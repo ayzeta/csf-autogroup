@@ -69,7 +69,8 @@ for (const L of ['tr', 'en']) {
     const ips = (h.match(/data-ip="[0-9.]+"/g) || []).join(' ');
     ok(L + ' AbuseIPDB aralık: özet (3 adres, en yüksek 100/100), tablo puana göre, IP kartına bağlı; ham tarih / boş alan yok', /\b3\b/.test(AG.abuseBlkSum(d.abuse)) && /100\/100/.test(h) && /<table class="ag-im-t ag-ab-t">/.test(h) && /^data-ip="158\.101\.136\.233"/.test(ips) && (h.match(/<tr>/g) || []).length === 4 && !/undefined|NaN|\d{4}-\d\d-\d\d|ab_|\{\d\}/.test(h), h.slice(0, 300) + ' ' + ips);
     const q = AG.abuseBlkHtml({ abk: true, abt: 5 }, 24), w = AG.abuseBlkHtml({ abk: true, abt: 5 }, 16);
-    ok(L + ' AbuseIPDB aralık: önbellekte yoksa düğme (bugünkü sayı), /24\'ten genişte düğme yok, açıklama; anahtarsızda hiçbir şey', /data-dr="abq"/.test(q) && /\b5\b/.test(q) && !/data-dr="abq"/.test(w) && /\/24/.test(w) && AG.abuseBlkHtml({ abuse: d.abuse }, 24) === '', q.slice(0, 200) + ' | ' + w);
+    // 1.15.170'ten beri kart sorguyu kendiliğinden başlatır (kullanıcı: "fazladan adım"): önbellekte yoksa düğme değil "sorgulanıyor"
+    ok(L + ' AbuseIPDB aralık: önbellekte yoksa kendiliğinden sorgulanıyor (bugünkü sayı), /24\'ten genişte sorgu yok, açıklama; anahtarsızda hiçbir şey', /ag-spin/.test(q) && /\b5\b/.test(q) && !/data-dr="abq"/.test(q) && !/ag-spin|data-dr="abq"/.test(w) && /\/24/.test(w) && AG.abuseBlkHtml({ abuse: d.abuse }, 24) === '', q.slice(0, 200) + ' | ' + w);
     const e = AG.abuseBlkSum({ err: 'x', code: 402 }), z = AG.abuseBlkSum({ n: 0, mx: 0, ips: [] });
     ok(L + ' AbuseIPDB aralık: 402 planın sınırı metniyle, bildirimsiz aralık kendi cümlesiyle', /\/24/.test(e) && !/HTTP/.test(e) && z && !/ab_|undefined|\{\d\}/.test(z + e), e + ' | ' + z);
   }

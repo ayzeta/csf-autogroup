@@ -1957,12 +1957,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   }
 
   /* ── Ayarlar sekmesi ───────────────────────────────────────────── */
-  var RANGES = {
-    THRESHOLD_24: [2, 50], THRESHOLD_24_PERMANENT: [2, 100], THRESHOLD_16: [2, 500], THRESHOLD_PFX: [2, 500], THRESHOLD_TEMP_24: [2, 50],
-    PERM_WINDOW_DAYS: [30, 365], BANLOG_DAYS: [30, 730], LOOKUP_TIMEOUT: [1, 10], SAYAC_RETENTION_DAYS: [7, 730], REVIEW_DAYS: [1, 90], BLOCK_EXPIRE_DAYS: [30, 3650], BLOCK_ACTIVE_DAYS: [1, 365], OWNER_TTL_DAYS: [1, 180], ABUSE_CACHE_H: [1, 168], ABUSE_IP_MAX: [1, 100000], ABUSE_BLK_MAX: [1, 10000], ABUSE_MAX_AGE: [1, 365], IMUNIFY_REFRESH_MIN: [10, 1440], CLOUD_REFRESH_DAYS: [1, 30], CLOUD_FAIL_DAYS: [1, 30], SVC_REFRESH_DAYS: [1, 30], SVC_FAIL_DAYS: [1, 30], GEO_REFRESH_DAYS: [7, 90], LOG_ROTATE_MB: [1, 100], LOG_ROTATE_KEEP: [1, 52], LOG_KEEP_DAYS: [1, 365], EVENTS_DAYS: [30, 730], RUN_DAYS: [31, 365]
-  };
-  // motorun CFG_TRY_KEYS'i ve api.php'nin dry_run listesiyle aynı küme (tests/ayar-tutarliligi denetler)
-  var TRY_KEYS = ['THRESHOLD_24', 'THRESHOLD_24_PERMANENT', 'THRESHOLD_16', 'THRESHOLD_PFX', 'THRESHOLD_TEMP_24', 'PERM_WINDOW_DAYS', 'LOOKUP', 'LOOKUP_TIMEOUT', 'SAYAC_RETENTION_DAYS', 'REVIEW_DAYS'];
+  // Sayı sınırları, seçenekler ve deneme anahtarları motorun ayar şemasından (CFG_SCHEMA → --config get --json: schema). Panelde elle
+  // yazılmaz: önce burada (RANGES, TRY_KEYS), api.php'de ve motorda üç kopya vardı (tests/ayar-tutarliligi kopyayı yasaklar)
+  function cfgSch(k) { return (CFG && CFG.schema && CFG.schema[k]) || {}; }
+  function cfgRange(k) { return cfgSch(k).r || null; }
+  function cfgTry(k) { return !!cfgSch(k).t; }
   // geçici eşiğin açıklamasına bu sunucudaki lfd geçici ban süresi (csf.conf: LF_TRIGGER_PERM ya da LF_*_PERM)
   function thrWin(k) {
     if (k !== 'THRESHOLD_TEMP_24' || !CFG || !CFG.csf) return '';
@@ -1978,8 +1977,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function changedKeys() { return Object.keys(DRAFT).filter(function (k) { return setNorm(k, DRAFT[k]) !== setNorm(k, CFG.values[k]); }); }
   function cfgErrors() {
     var e = {};
-    Object.keys(RANGES).forEach(function (k) {
-      var v = String(cv(k)), r = RANGES[k];
+    Object.keys((CFG && CFG.schema) || {}).forEach(function (k) {
+      var v = String(cv(k)), r = cfgRange(k);
+      if (!r) return;
       if (!/^\d{1,6}$/.test(v) || +v < r[0] || +v > r[1]) e[k] = t('range_v', r[0], r[1]);
     });
     // Yerel adresler de geçerli ("root", "root@localhost"); kural script'teki cfg_check ile aynı.
@@ -2017,10 +2017,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     }).catch(function (e) { jsErr(e); cfgLoading = false; toast(tErr(e.message), 'bad'); });
   }
   function field(k, errs) {
-    var r = RANGES[k], changed = CFG && String(cv(k)) !== String(CFG.values[k]);
+    var r = cfgRange(k) || ['', ''], changed = CFG && String(cv(k)) !== String(CFG.values[k]);
     return '<div class="ag-field' + (errs[k] ? ' bad' : '') + (changed ? ' changed' : '') + '"><div class="ag-field-l"><label for="ag-f-' + k + '">' + t('k_' + k) + '</label>' +
       '<span class="ag-sub">' + t('default_v', esc(CFG.defaults[k])) + '</span></div>' +
-      // sayı kutusu: − / + düğmeleriyle (tarayıcının küçük oklarına bağımlı değil), dar; sınırlar RANGES'tan
+      // sayı kutusu: − / + düğmeleriyle (tarayıcının küçük oklarına bağımlı değil), dar; sınırlar şemadan (cfgRange)
       '<div class="ag-numwrap"><button type="button" class="ag-numbtn" data-act="numstep" data-k="' + k + '" data-d="-1" tabindex="-1" aria-label="−">−</button>' +
       '<input class="ag-input ag-num" id="ag-f-' + k + '" data-cfg="' + k + '" type="number" inputmode="numeric" min="' + r[0] + '" max="' + r[1] + '" step="1" value="' + esc(cv(k)) + '">' +
       '<button type="button" class="ag-numbtn" data-act="numstep" data-k="' + k + '" data-d="1" tabindex="-1" aria-label="+">+</button></div>' +
@@ -2030,7 +2030,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // IP'si, susturma…). Önce panel blok eşiği için tekil sayısından "yaklaşık N blok" diyordu; tur o blokların bir kısmını banlamazdı.
   // Tam sonuç: Kaydet çubuğundaki "Kaydetmeden önce dene" (motorun deneme turu, kaydedilmemiş eşiklerle). Ağ eşiğinde 1.15.75'ten beri böyle.
   function thrImpact(k) {
-    if (!CFG || String(cv(k)) === String(CFG.values[k]) || !(+cv(k) > 0) || TRY_KEYS.indexOf(k) < 0 || !/^THRESHOLD_/.test(k)) return '';
+    if (!CFG || String(cv(k)) === String(CFG.values[k]) || !(+cv(k) > 0) || !cfgTry(k) || !/^THRESHOLD_/.test(k)) return '';
     return t(+cv(k) > +CFG.values[k] ? 'imp_up' : 'imp_try');
   }
   function seg(k, opts) {
@@ -2042,7 +2042,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     if (!CFG) return '';
     var ch = changedKeys(), errs = cfgErrors(), bad = Object.keys(errs).length > 0;
     if (!ch.length) return '';
-    var canTry = ch.some(function (k) { return TRY_KEYS.indexOf(k) >= 0; });
+    var canTry = ch.some(function (k) { return cfgTry(k); });
     // hata varsa hangi bölümde olduğu yazılır (Kaydet o yüzden kapalı)
     var badIn = bad ? settingsSections().filter(function (x) { return x.keys.some(function (k) { return errs[k]; }); }).map(function (x) { return x.label; }) : [];
     return '<div class="ag-savebar"><span>' + t('dirty_n', ch.length) + (badIn.length ? ' · <span class="ag-warn-t">' + esc(t('save_bad_in', badIn.join(', '))) + '</span>' : '') + '</span><div class="ag-grow"></div>' +
@@ -4409,7 +4409,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     },
     cfgtry: function () {
       var p = {};
-      changedKeys().forEach(function (k) { if (TRY_KEYS.indexOf(k) >= 0) p['set[' + k + ']'] = String(cv(k)); });
+      changedKeys().forEach(function (k) { if (cfgTry(k)) p['set[' + k + ']'] = String(cv(k)); });
       modal({
         icon: 'eye', tone: 'acc', title: t('m_try_t'), wide: true, okText: null, cancelText: t('close'),
         html: '<p>' + t('m_try_b') + '</p><pre class="ag-out" id="ag-try"><span class="ag-spin ag-spin-sm"></span>  ' + esc(t('m_dry_wait')) + '</pre>',

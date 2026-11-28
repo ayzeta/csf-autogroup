@@ -65,20 +65,131 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.171"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.172"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
 
+# ── Ayar şeması (T-1, 1.15.172): panelden ve --config set ile değişen her ayarın TEK tanımı ───────────────────
+# Satır: ANAHTAR|denetim|varsayılan|bayraklar. Ayar listesi (CFG_KEYS, sırası --config get'in sırası), sağlayıcı ayarları (PROV_KEYS),
+# "Kaydetmeden önce dene" anahtarları (CFG_TRY_KEYS), cfg_check'in sayı sınırları ve seçenekleri, dosya başı varsayılanları ve panelin
+# aldığı şema (--config get --json: defaults, schema) buradan üretilir; başka yerde elle yazılmaz (tests/ayar-tutarliligi denetler).
+#   denetim:   EN-AZ-EN-ÇOK (tam sayı aralığı) · o:a,b,c (seçeneklerden biri) · f (özel biçim: cfg_check'te kendi dalı)
+#   bayraklar: t = deneme turunda --set ile denenebilir · p = sağlayıcı / kaynak ayarı (biri kaydedilince hepsi yazılır, "auto" biter)
+#              k = boş kaydedilen boş kalır (varsayılana dönmez) · n = varsayılanı panele verilmez ("auto": CSF'teki elle kurulumu devralır)
+#              c = değeri config.env'de değil (CRON_MIN: crontab satırı)
+CFG_SCHEMA=(
+    'MSG_LANG|o:tr,en|en|'                                                                 # en | tr
+    'ALERT_MAIL|f|whm|'                                                                    # whm = WHM'deki iletişim adresi; ya da bir e-posta adresi
+    # Bildirim kanalları: all = WHM'de tanımlı kanalların hepsi (e-posta: bizim HTML mailimiz, adres WHM'den ·
+    # Slack: WHM'deki Slack adresi) · email = yalnız e-posta · slack = yalnız Slack. IC_* = Slack'e gidecek olaylar.
+    'NOTIFY|o:all,email,slack|all|'
+    'DIGEST|o:0,1|1|'                                                                      # 1 = haftalık özet maili
+    'DIGEST_DAY|o:1,2,3,4,5,6,7|1|'                                                        # 1 = pazartesi … 7 = pazar (09:00'dan sonraki ilk tur)
+    'IC_FIREWALL|o:0,1|1|'
+    'IC_LISTFULL|o:0,1|1|'
+    'IC_RUN|o:0,1|1|'
+    'IC_DIGEST|o:0,1|1|'
+    # IE_* = e-postaya gidecek olaylar (Slack'teki IC_* ile aynı dört sınıf): güvenlik duvarı sorunu, liste doluyor, tur bildirimleri, haftalık özet
+    'IE_FIREWALL|o:0,1|1|'
+    'IE_LISTFULL|o:0,1|1|'
+    'IE_RUN|o:0,1|1|'
+    'IE_DIGEST|o:0,1|1|'
+    'IC_REVIEW|o:0,1|1|'
+    'IE_REVIEW|o:0,1|1|'
+    'IC_SVCX|o:0,1|1|'
+    'IE_SVCX|o:0,1|1|'
+    'THRESHOLD_24|2-50|3|t'
+    'THRESHOLD_24_PERMANENT|2-100|5|t'
+    'THRESHOLD_16|2-500|5|t'
+    'THRESHOLD_PFX|2-500|4|t'                                                              # şüpheli aralık: duyurulan aralıkta (/17–/23) bu kadar tekil, en az 2 bloktan
+    'THRESHOLD_TEMP_24|2-50|3|t'
+    'LOOKUP|o:0,1|1|t'                                                                     # 1 = hostname/owner lookups in emails
+    'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
+    'SAYAC_RETENTION_DAYS|7-730|180|t'
+    'REVIEW_DAYS|1-90|7|t'                                                                 # "kontrol edilecekler" kaç gün geriye bakar
+    'LOG_KEEP_DAYS|1-365|30|'                                                              # yalnız logrotate yoksa (yedek yöntem): bu kadar günden eski satırlar silinir
+    # Olay kaydının saklama süresi (gün): banlar, uyarılar, elle işlemler ve ayar değişiklikleri EVENTS_DAYS, tur kayıtları RUN_DAYS.
+    # Önce satır sayısıyla tutuluyordu (5000 olay, 1000 tur): tur sıklığı değişince kapsadığı süre de değişiyordu (30 dakikada
+    # 1000 tur ~21 gün, 15 dakikada ~10 gün) ve 30 günlük karşılaştırma ile haftalık özetin tur sayımı eksik kalıyordu.
+    # RUN_DAYS en az 31: 30 günlük grafik ve haftalık özetin tur sayımı tur kayıtlarından okunur (özet kartları 7 gün önceyle karşılaştırır).
+    'EVENTS_DAYS|30-730|180|'
+    'RUN_DAYS|31-365|31|'
+    # Kalıcı tekil penceresi (gün): csf.deny'deki tarihinden bu kadar eski kalıcı tekil, blok (/24) ve şüpheli ağ (/16) eşiğine ve
+    # sağlayıcı sıralamasına sayılmaz (CSF'te banlı kalır). Tarihsiz satır sayılır (çoğunlukla yöneticinin bilinçli eklediği ban).
+    'PERM_WINDOW_DAYS|30-365|90|t'
+    # Ban geçmişi (banlog): lfd'nin ve CSF listelerinin tekil banları, ban bitince de (geçici banın süresi dolsa, CSF eski kalıcıyı
+    # silse de) sebebiyle durur. Saklama BANLOG_DAYS, en az PERM_WINDOW_DAYS (sağlayıcı sıralaması o pencereyi buradan okur).
+    'BANLOG_DAYS|30-730|90|'
+    'LOG_ROTATE_MB|1-100|1|'                                                               # logrotate: günlük bu boyutu geçince döndürülür
+    'LOG_ROTATE_KEEP|1-52|5|'                                                              # logrotate: saklanan sıkıştırılmış arşiv sayısı
+    'BLOCK_EXPIRE_DAYS|30-3650|365|'                                                       # bu süreden eski blok banları "eski" sayılır
+    'BLOCK_EXPIRE_AUTO|o:0,1|0|'                                                           # 1 = eski blok banları her turda kaldırılır
+    'CRON_MIN|o:*/5,*/10,*/15,*/30,0|*/10|c'
+    # Sağlayıcı (ASN) banı ve izinli servisler — istenen durum burada; motor her turda CSF'te kurar ve onarır.
+    # "auto": ayar hiç kaydedilmemişse CSF'teki mevcut duruma göre (elle kurulmuş olanı devralır).
+    'SVC_ALLOW|o:0,1|auto|pn'                                                              # 1 = yayımlanmış servis adresleri csf.allow'a yazılır (Include)
+    'SVC_SOURCES|f|google|pk'                                                              # virgüllü: google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake microsoft365 quiccloud
+    'SVC_EXTRA|f||p'                                                                       # boşlukla ayrılmış "ad|https://liste" ya da "ad|1.2.3.0/24"
+    'SVC_URLS|f||p'                                                                        # hazır kaynakların değiştirilmiş adresleri: "google-common|https://… bing|https://…"
+    'SVC_SKIP|f||p'                                                                        # seçili kaynakların alınmayan alt listeleri (virgüllü): ör. "openai-user,openai-gptbot"
+    'SVC_EXCEPT|f||p'                                                                      # izinli servis listelerinde olsa da izinli sayılmayan adresler (boşlukla; IP ya da CIDR)
+    'ASN_BAN|o:0,1|auto|pn'                                                                # 1 = ASN_LIST'teki sağlayıcılar banlanır
+    'ASN_LIST|f||p'                                                                        # ortak port listesiyle banlananlar, virgüllü: AS396982,AS14061
+    'ASN_ALL|f||p'                                                                         # her şeyi kapatılanlar (CC_DENY), virgüllü
+    'ASN_MODE|o:web,ports,all|web|p'                                                       # web (TCP 80,443 + UDP 443) | ports (ASN_TCP / ASN_UDP) | all (bütün portlar)
+    'ASN_TCP|f|80,443|pk'                                                                  # boş kaydedilirse boş kalır (varsayılana dönmez)
+    'ASN_UDP|f|443|pk'
+    # Bulut listeleriyle ban: bulut firmalarının kiraladığı sunucuların yayımlanmış adresleri, yalnız seçilen portlar (tools/cloud-ban.sh)
+    'CLOUD_BAN|o:0,1|0|p'                                                                  # 1 = açık
+    'CLOUD_SOURCES|f|gcp|pk'                                                               # virgüllü: gcp aws azure oracle digitalocean linode vultr
+    'CLOUD_TCP|f|80,443|pk'
+    'CLOUD_UDP|f|443|pk'
+    # liste başına ne kapatılsın (panel yazar): "ad=kip:servisler:portlar", boşlukla. kip svc = seçilen servisler ve portlar kapalı,
+    # all = her yeni bağlantı kapalı, exc = seçilenler dışında her şey kapalı. Ad CLOUD_ACTIVE'deki gibi (kendi listeleri x- önekli).
+    # Ayarı olmayan liste CLOUD_TCP / CLOUD_UDP ile (eski ortak port listesi; geçiş bunun üstünden kendiliğinden olur)
+    'CLOUD_MODES|f||p'
+    'CLOUD_URLS|f||p'                                                                      # değiştirilmiş kaynak adresleri: "gcp|https://… aws|https://…"
+    'CLOUD_EXTRA|f||p'                                                                     # kendi listeleriniz: "ad|https://liste" (düz IP listesi ya da JSON), boşlukla
+    'SRC_LABELS|f||'                                                                       # kendi kutu ve kaynaklarınızın görünen başlıkları (panel yazar): "tür:ad=başlık", "tür:kutu:d=açıklama", başlık kodlu (%20)
+    'ENABLED|o:0,1|1|p'                                                                    # 0 = duraklatıldı: tur ban koymaz, sağlayıcı / bulut banını CSF'ten kaldırır
+    'CLOUD_REFRESH_DAYS|1-30|1|'                                                           # kiralık sunucu listeleri bu kadar günde bir yeniden indirilir
+    'CLOUD_FAIL_DAYS|1-30|3|'                                                              # bir kiralık sunucu listesi bu kadar gün indirilemezse bildirilir
+    'SVC_REFRESH_DAYS|1-30|1|'                                                             # izinli servis listeleri bu kadar günde bir yeniden indirilir
+    'SVC_FAIL_DAYS|1-30|3|'                                                                # bir izinli servis listesi bu kadar gün indirilemezse bildirilir
+    'GEO_REFRESH_DAYS|7-90|25|'                                                            # CSF'in ASN verisi (ip2asn) bundan eskiyse lfd'ye yeniden indirtilir
+    'REFRESH_HOUR|o:off,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23|4|'  # izinli servis / kiralık liste / CDN site yenilemesi bu saatten sonraki ilk turda (0–23; off = saat yok, son yenilemeden tam süre sonra). Yenileme turu ~30 sn sürebilir: belli saatte olsun, sebebi bilinsin
+    'OWNER_TTL_DAYS|1-180|30|'
+    'IMUNIFY_REFRESH_MIN|10-1440|60|'                                                      # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
+    'BLOCK_ACTIVE_DAYS|1-365|30|'                                                          # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
+    # Birleşik servis dosyası (1.15.119): izinli servislerin CSF'e giden son adresleri (hariç tutulanlar dışında) tek dosyada, satır başına bir
+    # IPv4 / CIDR — ModSecurity (@ipMatchFromFile tek dosya alır) ve CageFS içindeki PHP okusun diye /opt altında (0755 dizin, 0644 dosya).
+    # Yalnız değişince yazılır; SVC_EXPORT_RELOAD=1 ise yazılınca web sunucusu yumuşak yeniden yüklenir (ModSecurity listeyi açılışta okur;
+    # lin'de LiteSpeed altında restartsrv_httpd --graceful'ın @ipMatchFromFile'ı yeniden okuttuğu ölçüldü, 2026-11-24). Varsayılan kapalı.
+    'SVC_EXPORT|o:0,1|0|'
+    'SVC_EXPORT_RELOAD|o:0,1|0|'
+    # AbuseIPDB (anahtar ayrı dosyada): kullanılsın mı, sonuç kaç saat saklanır, günlük sorgu sınırları (ücretsiz plan 1.000 IP / 100 blok),
+    # raporların kaç günlüğü sayılır (blok sorgusunda ücretsiz plan en çok 30)
+    'ABUSE_ON|o:0,1|1|'
+    'ABUSE_CACHE_H|1-168|24|'
+    'ABUSE_IP_MAX|1-100000|1000|'
+    'ABUSE_BLK_MAX|1-10000|100|'
+    'ABUSE_MAX_AGE|1-365|90|'
+)
+SVC_SOURCES_SET="${SVC_SOURCES+x}"      # izinli servis kaynakları hiç kaydedilmiş mi (varsayılan uygulanmadan önce; "auto" kararı)
+CFG_KEYS="" PROV_KEYS="" CFG_TRY_KEYS=""; declare -A CFG_RULE=() CFG_DEF=() CFG_FL=()
+for _l in "${CFG_SCHEMA[@]}"; do
+    _k="${_l%%|*}"; _l="${_l#*|}"; _r="${_l%%|*}"; _l="${_l#*|}"; _d="${_l%%|*}"; _f="${_l#*|}"
+    CFG_KEYS+="${CFG_KEYS:+ }$_k"; CFG_RULE[$_k]="$_r"; CFG_DEF[$_k]="$_d"; CFG_FL[$_k]="$_f"
+    [[ "$_f" == *p* ]] && PROV_KEYS+="${PROV_KEYS:+ }$_k"
+    [[ "$_f" == *t* ]] && CFG_TRY_KEYS+="${CFG_TRY_KEYS:+ }$_k"
+    [[ "$_f" == *c* ]] && continue
+    if [[ "$_f" == *k* ]]; then [ -n "${!_k+x}" ] || printf -v "$_k" '%s' "$_d"
+    else [ -n "${!_k}" ] || printf -v "$_k" '%s' "$_d"; fi
+done
+unset _l _k _r _d _f
+
 # ── Config (overridable via config.env) ─────────────────────────────────────
-MSG_LANG="${MSG_LANG:-en}"                       # en | tr
-ALERT_MAIL="${ALERT_MAIL:-whm}"                  # whm = WHM'deki iletişim adresi; ya da bir e-posta adresi
-# Bildirim kanalları: all = WHM'de tanımlı kanalların hepsi (e-posta: bizim HTML mailimiz, adres WHM'den ·
-# Slack: WHM'deki Slack adresi) · email = yalnız e-posta · slack = yalnız Slack. IC_* = Slack'e gidecek olaylar.
-NOTIFY="${NOTIFY:-all}"
-IC_FIREWALL="${IC_FIREWALL:-1}"; IC_LISTFULL="${IC_LISTFULL:-1}"; IC_RUN="${IC_RUN:-1}"; IC_DIGEST="${IC_DIGEST:-1}"; IC_REVIEW="${IC_REVIEW:-1}"; IC_SVCX="${IC_SVCX:-1}"
-# IE_* = e-postaya gidecek olaylar (Slack'teki IC_* ile aynı dört sınıf): güvenlik duvarı sorunu, liste doluyor, tur bildirimleri, haftalık özet
-IE_FIREWALL="${IE_FIREWALL:-1}"; IE_LISTFULL="${IE_LISTFULL:-1}"; IE_RUN="${IE_RUN:-1}"; IE_DIGEST="${IE_DIGEST:-1}"; IE_REVIEW="${IE_REVIEW:-1}"; IE_SVCX="${IE_SVCX:-1}"
 WWWACCT_SHADOW="${WWWACCT_SHADOW:-/etc/wwwacct.conf.shadow}"   # WHM'in Slack adresi burada (CONTACTSLACK); eklentide saklanmaz
 SLACK_BATCH_MIN="${SLACK_BATCH_MIN:-60}"         # tur bildirimleri Slack'e en fazla bu kadar dakikada bir (toplanarak) gider; acil olanlar hemen
 WWWACCT_CONF="${WWWACCT_CONF:-/etc/wwwacct.conf}"
@@ -93,55 +204,17 @@ LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"           # lfd'nin günlüğü: PERMBLOC
 LOGROTATE_CONF="${LOGROTATE_CONF:-/etc/logrotate.d/csf_autogroup}"   # varsa günlüğü logrotate döndürür (install.sh yazar)
 SAYAC_FILE="${SAYAC_FILE:-/var/lib/csf_autogroup/counter}"
 LOCK_FILE="${LOCK_FILE:-${SAYAC_FILE}.lock}"
-THRESHOLD_24="${THRESHOLD_24:-3}"
-THRESHOLD_24_PERMANENT="${THRESHOLD_24_PERMANENT:-5}"
-THRESHOLD_16="${THRESHOLD_16:-5}"
-THRESHOLD_PFX="${THRESHOLD_PFX:-4}"          # şüpheli aralık: duyurulan aralıkta (/17–/23) bu kadar tekil, en az 2 bloktan
-THRESHOLD_TEMP_24="${THRESHOLD_TEMP_24:-3}"
-LOOKUP="${LOOKUP:-1}"                            # 1 = hostname/owner lookups in emails
-LOOKUP_TIMEOUT="${LOOKUP_TIMEOUT:-2}"            # seconds per DNS query
-LOG_KEEP_DAYS="${LOG_KEEP_DAYS:-30}"           # yalnız logrotate yoksa (yedek yöntem): bu kadar günden eski satırlar silinir
-LOG_ROTATE_MB="${LOG_ROTATE_MB:-1}"             # logrotate: günlük bu boyutu geçince döndürülür
-LOG_ROTATE_KEEP="${LOG_ROTATE_KEEP:-5}"         # logrotate: saklanan sıkıştırılmış arşiv sayısı
-BLOCK_EXPIRE_DAYS="${BLOCK_EXPIRE_DAYS:-365}"   # bu süreden eski blok banları "eski" sayılır
-BLOCK_EXPIRE_AUTO="${BLOCK_EXPIRE_AUTO:-0}"     # 1 = eski blok banları her turda kaldırılır
 REPEAT16_MIN="${REPEAT16_MIN:-3}"               # şüpheli ağ, kontrol süresi içinde bu kadar ayrı günde işaretlenirse "tekrar eden"
-SAYAC_RETENTION_DAYS="${SAYAC_RETENTION_DAYS:-180}"
 # İzleme sınırı TEK ÖLÇÜT (1.15.143): sayaç satırının tarihi bu günden eski değilse blok izleniyor. Durum (İzlenenler), IP kartı, aralık
 # kartı (--inside), tek durum kaydı (obj_state w), özet, tur temizliği ve eylemler aynı sınırı kullanır. Önce İzlenenler listesi
 # saniyeden gün sayıyordu (yaz saati geçişinde bir gün ayrışabiliyordu)
 watch_cut() { date -d "$SAYAC_RETENTION_DAYS days ago" +%Y-%m-%d; }
-BLOCK_ACTIVE_DAYS="${BLOCK_ACTIVE_DAYS:-30}"  # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
-CLOUD_REFRESH_DAYS="${CLOUD_REFRESH_DAYS:-1}" # kiralık sunucu listeleri bu kadar günde bir yeniden indirilir
-CLOUD_FAIL_DAYS="${CLOUD_FAIL_DAYS:-3}"       # bir kiralık sunucu listesi bu kadar gün indirilemezse bildirilir
-SVC_REFRESH_DAYS="${SVC_REFRESH_DAYS:-1}"     # izinli servis listeleri bu kadar günde bir yeniden indirilir
-SVC_FAIL_DAYS="${SVC_FAIL_DAYS:-3}"           # bir izinli servis listesi bu kadar gün indirilemezse bildirilir
-GEO_REFRESH_DAYS="${GEO_REFRESH_DAYS:-25}"    # CSF'in ASN verisi (ip2asn) bundan eskiyse lfd'ye yeniden indirtilir
-REFRESH_HOUR="${REFRESH_HOUR:-4}"             # izinli servis / kiralık liste / CDN site yenilemesi bu saatten sonraki ilk turda (0–23; off = saat yok,
-                                              # son yenilemeden tam süre sonra). Yenileme turu ~30 sn sürebilir: belli saatte olsun, sebebi bilinsin
 EVENTS_FILE="${EVENTS_FILE:-$(dirname "$SAYAC_FILE")/events.jsonl}"   # WHM eklentisi / --status okur
-# Olay kaydının saklama süresi (gün): banlar, uyarılar, elle işlemler ve ayar değişiklikleri EVENTS_DAYS, tur kayıtları RUN_DAYS.
-# Önce satır sayısıyla tutuluyordu (5000 olay, 1000 tur): tur sıklığı değişince kapsadığı süre de değişiyordu (30 dakikada
-# 1000 tur ~21 gün, 15 dakikada ~10 gün) ve 30 günlük karşılaştırma ile haftalık özetin tur sayımı eksik kalıyordu.
-# RUN_DAYS en az 31: 30 günlük grafik ve haftalık özetin tur sayımı tur kayıtlarından okunur (özet kartları 7 gün önceyle karşılaştırır).
-EVENTS_DAYS="${EVENTS_DAYS:-180}"
-RUN_DAYS="${RUN_DAYS:-31}"
 IGNORE_FILE="${IGNORE_FILE:-$(dirname "$SAYAC_FILE")/ignored}"       # "yoksay" denen /16 ve /24'ler
-REVIEW_DAYS="${REVIEW_DAYS:-7}"                                        # "kontrol edilecekler" kaç gün geriye bakar
-# Kalıcı tekil penceresi (gün): csf.deny'deki tarihinden bu kadar eski kalıcı tekil, blok (/24) ve şüpheli ağ (/16) eşiğine ve
-# sağlayıcı sıralamasına sayılmaz (CSF'te banlı kalır). Tarihsiz satır sayılır (çoğunlukla yöneticinin bilinçli eklediği ban).
-PERM_WINDOW_DAYS="${PERM_WINDOW_DAYS:-90}"
-# Ban geçmişi (banlog): lfd'nin ve CSF listelerinin tekil banları, ban bitince de (geçici banın süresi dolsa, CSF eski kalıcıyı
-# silse de) sebebiyle durur. Saklama BANLOG_DAYS, en az PERM_WINDOW_DAYS (sağlayıcı sıralaması o pencereyi buradan okur).
-BANLOG_DAYS="${BANLOG_DAYS:-90}"
 BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
 OWNERS_FILE="${OWNERS_FILE:-$(dirname "$SAYAC_FILE")/owners}"      # /24 → ASN önbelleği (30 gün)
-OWNER_TTL_DAYS="${OWNER_TTL_DAYS:-30}"
-# AbuseIPDB (anahtar ayrı dosyada): kullanılsın mı, sonuç kaç saat saklanır, günlük sorgu sınırları (ücretsiz plan 1.000 IP / 100 blok),
-# raporların kaç günlüğü sayılır (blok sorgusunda ücretsiz plan en çok 30)
-ABUSE_ON="${ABUSE_ON:-1}"; ABUSE_CACHE_H="${ABUSE_CACHE_H:-24}"; ABUSE_IP_MAX="${ABUSE_IP_MAX:-1000}"; ABUSE_BLK_MAX="${ABUSE_BLK_MAX:-100}"; ABUSE_MAX_AGE="${ABUSE_MAX_AGE:-90}"
 BACKFILL_MAX="${BACKFILL_MAX:-50}"      # her turda en fazla bu kadar /24'ün sahibi sorgulanır
 IMUNIFY_BIN="${IMUNIFY_BIN:-$(command -v imunify360-agent 2>/dev/null)}"   # yoksa Imunify kısmı atlanır
 RESTORE_DIR="${RESTORE_DIR:-$(dirname "$SAYAC_FILE")/restore}"   # elle banın kaldırdığı kalıcı satırlar (ban kaldırılırken geri yüklenebilir)
@@ -153,47 +226,10 @@ SLACK_QUEUE="${SLACK_QUEUE:-$(dirname "$SAYAC_FILE")/slack_queue}"   # Slack'e g
 SLACK_LAST="${SLACK_LAST:-$(dirname "$SAYAC_FILE")/slack_last}"      # son toplu tur bildiriminin zamanı
 MODSEC_DB="${MODSEC_DB:-/var/cpanel/modsec/modsec.sqlite}"      # cPanel'in ModSecurity eşleşme kaydı (kural mesajları)
 MODSEC_CACHE="${MODSEC_CACHE:-$(dirname "$SAYAC_FILE")/modsec_msgs}"   # kural no → mesaj önbelleği
-IMUNIFY_REFRESH_MIN="${IMUNIFY_REFRESH_MIN:-60}"   # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
 IMUNIFY_BACKFILL="${IMUNIFY_BACKFILL:-200}"   # Imunify IP'leri için turda ayrıca bu kadar /24 sorgulanır
-DIGEST="${DIGEST:-1}"                   # 1 = haftalık özet maili
-DIGEST_DAY="${DIGEST_DAY:-1}"           # 1 = pazartesi … 7 = pazar (09:00'dan sonraki ilk tur)
-# Sağlayıcı (ASN) banı ve izinli servisler — istenen durum burada; motor her turda CSF'te kurar ve onarır.
-# "auto": ayar hiç kaydedilmemişse CSF'teki mevcut duruma göre (elle kurulmuş olanı devralır).
-SVC_SOURCES_SET="${SVC_SOURCES+x}"
-SVC_ALLOW="${SVC_ALLOW:-auto}"          # 1 = yayımlanmış servis adresleri csf.allow'a yazılır (Include)
-# Birleşik servis dosyası (1.15.119): izinli servislerin CSF'e giden son adresleri (hariç tutulanlar dışında) tek dosyada, satır başına bir
-# IPv4 / CIDR — ModSecurity (@ipMatchFromFile tek dosya alır) ve CageFS içindeki PHP okusun diye /opt altında (0755 dizin, 0644 dosya).
-# Yalnız değişince yazılır; SVC_EXPORT_RELOAD=1 ise yazılınca web sunucusu yumuşak yeniden yüklenir (ModSecurity listeyi açılışta okur;
-# lin'de LiteSpeed altında restartsrv_httpd --graceful'ın @ipMatchFromFile'ı yeniden okuttuğu ölçüldü, 2026-11-24). Varsayılan kapalı.
-SVC_EXPORT="${SVC_EXPORT:-0}"
-SVC_EXPORT_RELOAD="${SVC_EXPORT_RELOAD:-0}"
 SVCX_FILE="${SVCX_FILE:-/opt/csf-autogroup/services-all.txt}"
 SVCX_RELOAD_CMD="${SVCX_RELOAD_CMD:-/scripts/restartsrv_httpd --graceful}"
 SVCX_HTTPD="${SVCX_HTTPD:-/usr/sbin/httpd}"   # birleşik dosyanın Apache denetimi (httpd -t -c); yoksa denetim yapılmaz
-SVC_SOURCES="${SVC_SOURCES-google}"    # virgüllü: google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake microsoft365 quiccloud
-SVC_EXTRA="${SVC_EXTRA:-}"              # boşlukla ayrılmış "ad|https://liste" ya da "ad|1.2.3.0/24"
-SVC_URLS="${SVC_URLS:-}"                # hazır kaynakların değiştirilmiş adresleri: "google-common|https://… bing|https://…"
-SVC_SKIP="${SVC_SKIP:-}"                # seçili kaynakların alınmayan alt listeleri (virgüllü): ör. "openai-user,openai-gptbot"
-SVC_EXCEPT="${SVC_EXCEPT:-}"            # izinli servis listelerinde olsa da izinli sayılmayan adresler (boşlukla; IP ya da CIDR)
-ASN_BAN="${ASN_BAN:-auto}"              # 1 = ASN_LIST'teki sağlayıcılar banlanır
-ASN_LIST="${ASN_LIST:-}"                # ortak port listesiyle banlananlar, virgüllü: AS396982,AS14061
-ASN_ALL="${ASN_ALL:-}"                  # her şeyi kapatılanlar (CC_DENY), virgüllü
-ASN_MODE="${ASN_MODE:-web}"             # web (TCP 80,443 + UDP 443) | ports (ASN_TCP / ASN_UDP) | all (bütün portlar)
-ASN_TCP="${ASN_TCP-80,443}"         # boş kaydedilirse boş kalır (varsayılana dönmez)
-ASN_UDP="${ASN_UDP-443}"
-ENABLED="${ENABLED:-1}"                 # 0 = duraklatıldı: tur ban koymaz, sağlayıcı / bulut banını CSF'ten kaldırır
-# Bulut listeleriyle ban: bulut firmalarının kiraladığı sunucuların yayımlanmış adresleri, yalnız seçilen portlar (tools/cloud-ban.sh)
-CLOUD_BAN="${CLOUD_BAN:-0}"             # 1 = açık
-CLOUD_SOURCES="${CLOUD_SOURCES-gcp}"    # virgüllü: gcp aws azure oracle digitalocean linode vultr
-CLOUD_TCP="${CLOUD_TCP-80,443}"
-CLOUD_UDP="${CLOUD_UDP-443}"
-# liste başına ne kapatılsın (panel yazar): "ad=kip:servisler:portlar", boşlukla. kip svc = seçilen servisler ve portlar kapalı,
-# all = her yeni bağlantı kapalı, exc = seçilenler dışında her şey kapalı. Ad CLOUD_ACTIVE'deki gibi (kendi listeleri x- önekli).
-# Ayarı olmayan liste CLOUD_TCP / CLOUD_UDP ile (eski ortak port listesi; geçiş bunun üstünden kendiliğinden olur)
-CLOUD_MODES="${CLOUD_MODES:-}"
-CLOUD_URLS="${CLOUD_URLS:-}"            # değiştirilmiş kaynak adresleri: "gcp|https://… aws|https://…"
-SRC_LABELS="${SRC_LABELS:-}"            # kendi kutu ve kaynaklarınızın görünen başlıkları (panel yazar): "tür:ad=başlık", "tür:kutu:d=açıklama", başlık kodlu (%20)
-CLOUD_EXTRA="${CLOUD_EXTRA:-}"          # kendi listeleriniz: "ad|https://liste" (düz IP listesi ya da JSON), boşlukla
 CLOUD_ACTIVE="${CLOUD_SOURCES//,/ }"; for _x in $CLOUD_EXTRA; do CLOUD_ACTIVE+=" x-${_x%%|*}"; done   # etkin listelerin adları (ek listeler x- önekli)
 # Kapsama kararları (uyarı gizleme, gereksizleşen ban, sıralama, IP kartı, ban penceresi) için: liste gerçekten etkin mi.
 # Ayar açık ama duraklatılmış (ENABLED=0) ya da ipset varken ag_cloud kümesi yüklü değilse kapalı sayılır — liste dosyaları
@@ -940,11 +976,8 @@ mail() {
 
 # ── Settings: validation (panel + --config set + --dry-run --set) ──────────
 # Paneldeki her alanın tek kuralı burada; eklenti ayrıca kontrol etse de karar burada verilir.
-CFG_KEYS="MSG_LANG ALERT_MAIL NOTIFY DIGEST DIGEST_DAY IC_FIREWALL IC_LISTFULL IC_RUN IC_DIGEST IE_FIREWALL IE_LISTFULL IE_RUN IE_DIGEST IC_REVIEW IE_REVIEW IC_SVCX IE_SVCX THRESHOLD_24 THRESHOLD_24_PERMANENT THRESHOLD_16 THRESHOLD_PFX THRESHOLD_TEMP_24 LOOKUP LOOKUP_TIMEOUT SAYAC_RETENTION_DAYS REVIEW_DAYS LOG_KEEP_DAYS EVENTS_DAYS RUN_DAYS PERM_WINDOW_DAYS BANLOG_DAYS LOG_ROTATE_MB LOG_ROTATE_KEEP BLOCK_EXPIRE_DAYS BLOCK_EXPIRE_AUTO CRON_MIN SVC_ALLOW SVC_SOURCES SVC_EXTRA SVC_URLS SVC_SKIP SVC_EXCEPT ASN_BAN ASN_LIST ASN_ALL ASN_MODE ASN_TCP ASN_UDP CLOUD_BAN CLOUD_SOURCES CLOUD_TCP CLOUD_UDP CLOUD_MODES CLOUD_URLS CLOUD_EXTRA SRC_LABELS ENABLED CLOUD_REFRESH_DAYS CLOUD_FAIL_DAYS SVC_REFRESH_DAYS SVC_FAIL_DAYS GEO_REFRESH_DAYS REFRESH_HOUR OWNER_TTL_DAYS IMUNIFY_REFRESH_MIN BLOCK_ACTIVE_DAYS SVC_EXPORT SVC_EXPORT_RELOAD ABUSE_ON ABUSE_CACHE_H ABUSE_IP_MAX ABUSE_BLK_MAX ABUSE_MAX_AGE"
-PROV_KEYS="SVC_ALLOW SVC_SOURCES SVC_EXTRA SVC_URLS SVC_SKIP SVC_EXCEPT ASN_BAN ASN_LIST ASN_ALL ASN_MODE ASN_TCP ASN_UDP CLOUD_BAN CLOUD_SOURCES CLOUD_TCP CLOUD_UDP CLOUD_MODES CLOUD_URLS CLOUD_EXTRA ENABLED"
 SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake microsoft365 quiccloud"
 CLOUD_CATALOG="gcp aws azure oracle digitalocean linode vultr"
-CFG_TRY_KEYS="THRESHOLD_24 THRESHOLD_24_PERMANENT THRESHOLD_16 THRESHOLD_PFX THRESHOLD_TEMP_24 PERM_WINDOW_DAYS LOOKUP LOOKUP_TIMEOUT SAYAC_RETENTION_DAYS REVIEW_DAYS"
 logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici dosya + mv)
     local mb="${1:-$LOG_ROTATE_MB}" keep="${2:-$LOG_ROTATE_KEEP}" tmp
     [ -d "$(dirname "$LOGROTATE_CONF")" ] && command -v logrotate >/dev/null 2>&1 || return 1
@@ -956,13 +989,13 @@ logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici
 cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değer), 1 değil (CFG_ERR)
     local k="$1" v="$2" lo="" hi="" opts=""
     CFG_ERR=""; CFG_VAL="$v"
+    [ -n "${CFG_RULE[$k]+x}" ] || { CFG_ERR=$(m "$M_CFG_UNKNOWN" "$k"); return 1; }
+    case "${CFG_RULE[$k]}" in       # şemadaki denetim (CFG_SCHEMA): o:seçenekler, EN-AZ-EN-ÇOK; f = aşağıdaki özel dal
+        o:*) opts="${CFG_RULE[$k]#o:}"; opts="${opts//,/ }" ;;
+        [0-9]*-[0-9]*) lo="${CFG_RULE[$k]%-*}"; hi="${CFG_RULE[$k]#*-}" ;;
+    esac
+    if [ "${CFG_RULE[$k]}" = f ]; then
     case "$k" in
-        MSG_LANG) opts="tr en" ;;
-        LOOKUP) opts="0 1" ;;
-        CRON_MIN) opts="*/5 */10 */15 */30 0" ;;
-        DIGEST|IC_FIREWALL|IC_LISTFULL|IC_RUN|IC_DIGEST|IE_FIREWALL|IE_LISTFULL|IE_RUN|IE_DIGEST|IC_REVIEW|IE_REVIEW|IC_SVCX|IE_SVCX|ABUSE_ON) opts="0 1" ;;
-        NOTIFY) opts="all email slack" ;;
-        DIGEST_DAY) opts="1 2 3 4 5 6 7" ;;
         ALERT_MAIL)
             # Yerel adresler de geçerli: "root", "root@localhost" (cPanel root'un postasını
             # sunucunun iletişim adresine yönlendirir; script'in varsayılanı da budur).
@@ -970,32 +1003,6 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
             [ "$v" = whm ] && return 0
             [[ "$v" =~ ^[A-Za-z0-9._%+-]+(@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)?$ ]] && [ ${#v} -le 254 ] && return 0
             CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_EMAIL"); return 1 ;;
-        THRESHOLD_24|THRESHOLD_TEMP_24) lo=2; hi=50 ;;
-        THRESHOLD_24_PERMANENT) lo=2; hi=100 ;;
-        THRESHOLD_16|THRESHOLD_PFX) lo=2; hi=500 ;;
-        LOOKUP_TIMEOUT) lo=1; hi=10 ;;
-        SAYAC_RETENTION_DAYS) lo=7; hi=730 ;;
-        REVIEW_DAYS) lo=1; hi=90 ;;
-        LOG_KEEP_DAYS) lo=1; hi=365 ;;
-        EVENTS_DAYS) lo=30; hi=730 ;;
-        RUN_DAYS) lo=31; hi=365 ;;
-        PERM_WINDOW_DAYS) lo=30; hi=365 ;;
-        BANLOG_DAYS) lo=30; hi=730 ;;
-        LOG_ROTATE_MB) lo=1; hi=100 ;;
-        LOG_ROTATE_KEEP) lo=1; hi=52 ;;
-        BLOCK_EXPIRE_DAYS) lo=30; hi=3650 ;;
-        BLOCK_EXPIRE_AUTO) opts="0 1" ;;
-        CLOUD_REFRESH_DAYS|SVC_REFRESH_DAYS|CLOUD_FAIL_DAYS|SVC_FAIL_DAYS) lo=1; hi=30 ;;
-        GEO_REFRESH_DAYS) lo=7; hi=90 ;;
-        REFRESH_HOUR) opts="off 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23" ;;
-        OWNER_TTL_DAYS) lo=1; hi=180 ;;
-        ABUSE_CACHE_H) lo=1; hi=168 ;;
-        ABUSE_IP_MAX) lo=1; hi=100000 ;;
-        ABUSE_BLK_MAX) lo=1; hi=10000 ;;
-        ABUSE_MAX_AGE) lo=1; hi=365 ;;
-        IMUNIFY_REFRESH_MIN) lo=10; hi=1440 ;;
-        BLOCK_ACTIVE_DAYS) lo=1; hi=365 ;;
-        SVC_ALLOW|ASN_BAN|CLOUD_BAN|ENABLED|SVC_EXPORT|SVC_EXPORT_RELOAD) opts="0 1" ;;
         CLOUD_SOURCES)
             local x; CFG_VAL=""
             for x in ${v//,/ }; do
@@ -1003,7 +1010,6 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
                 case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
             done
             return 0 ;;
-        ASN_MODE) opts="web ports all" ;;
         SVC_SOURCES)
             local x; CFG_VAL=""
             for x in ${v//,/ }; do
@@ -1082,8 +1088,9 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
         ASN_TCP|ASN_UDP|CLOUD_TCP|CLOUD_UDP)
             [[ "$v" =~ ^([0-9]{1,5}(:[0-9]{1,5})?(,[0-9]{1,5}(:[0-9]{1,5})?){0,49})?$ ]] && return 0
             CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_PORTS"); return 1 ;;
-        *) CFG_ERR=$(m "$M_CFG_UNKNOWN" "$k"); return 1 ;;
+        *) CFG_ERR=$(m "$M_CFG_UNKNOWN" "$k"); return 1 ;;     # şemada f ama burada dalı yok
     esac
+    fi
     if [ -n "$opts" ]; then
         case " $opts " in *" $v "*) return 0 ;; esac
         CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$(m "$M_CFG_ONEOF" "${opts// /, }")"); return 1
@@ -8555,7 +8562,17 @@ do_config() {
                 o="{\"ok\":true,\"values\":{"
                 i=0
                 for k in $CFG_KEYS; do jstr "$(cfg_value "$k")"; o+="$([ $i -gt 0 ] && echo ,)\"$k\":$REPLY"; i=1; done
-                o+="},\"defaults\":{\"MSG_LANG\":\"en\",\"ALERT_MAIL\":\"whm\",\"DIGEST\":\"1\",\"DIGEST_DAY\":\"1\",\"NOTIFY\":\"all\",\"IC_FIREWALL\":\"1\",\"IC_LISTFULL\":\"1\",\"IC_RUN\":\"1\",\"IC_DIGEST\":\"1\",\"IE_FIREWALL\":\"1\",\"IE_LISTFULL\":\"1\",\"IE_RUN\":\"1\",\"IE_DIGEST\":\"1\",\"IC_REVIEW\":\"1\",\"IE_REVIEW\":\"1\",\"IC_SVCX\":\"1\",\"IE_SVCX\":\"1\",\"THRESHOLD_24\":\"3\",\"THRESHOLD_24_PERMANENT\":\"5\",\"THRESHOLD_16\":\"5\",\"THRESHOLD_PFX\":\"4\",\"THRESHOLD_TEMP_24\":\"3\",\"LOOKUP\":\"1\",\"LOOKUP_TIMEOUT\":\"2\",\"SAYAC_RETENTION_DAYS\":\"180\",\"REVIEW_DAYS\":\"7\",\"LOG_KEEP_DAYS\":\"30\",\"EVENTS_DAYS\":\"180\",\"RUN_DAYS\":\"31\",\"PERM_WINDOW_DAYS\":\"90\",\"BANLOG_DAYS\":\"90\",\"LOG_ROTATE_MB\":\"1\",\"LOG_ROTATE_KEEP\":\"5\",\"BLOCK_EXPIRE_DAYS\":\"365\",\"BLOCK_ACTIVE_DAYS\":\"30\",\"OWNER_TTL_DAYS\":\"30\",\"ABUSE_ON\":\"1\",\"ABUSE_CACHE_H\":\"24\",\"ABUSE_IP_MAX\":\"1000\",\"ABUSE_BLK_MAX\":\"100\",\"ABUSE_MAX_AGE\":\"90\",\"IMUNIFY_REFRESH_MIN\":\"60\",\"CLOUD_REFRESH_DAYS\":\"1\",\"CLOUD_FAIL_DAYS\":\"3\",\"SVC_REFRESH_DAYS\":\"1\",\"SVC_FAIL_DAYS\":\"3\",\"GEO_REFRESH_DAYS\":\"25\",\"REFRESH_HOUR\":\"4\",\"BLOCK_EXPIRE_AUTO\":\"0\",\"SVC_EXPORT\":\"0\",\"SVC_EXPORT_RELOAD\":\"0\",\"CRON_MIN\":\"*/10\"}"
+                # varsayılanlar ve şema ayar şemasından (CFG_SCHEMA): panel sayı sınırlarını, seçenekleri ve deneme anahtarlarını buradan alır
+                o+="},\"defaults\":{"; i=""
+                for k in $CFG_KEYS; do [[ "${CFG_FL[$k]}" == *n* ]] && continue; jstr "${CFG_DEF[$k]}"; o+="$i\"$k\":$REPLY"; i=,; done
+                o+="},\"schema\":{"; i=""
+                for k in $CFG_KEYS; do
+                    v="${CFG_RULE[$k]}"
+                    case "$v" in o:*) v="${v#o:}"; v="\"o\":[\"${v//,/\",\"}\"]" ;; f) v="\"f\":1" ;; *) v="\"r\":[${v%-*},${v#*-}]" ;; esac
+                    [[ "${CFG_FL[$k]}" == *t* ]] && v+=",\"t\":1"; [[ "${CFG_FL[$k]}" == *p* ]] && v+=",\"p\":1"
+                    o+="$i\"$k\":{$v}"; i=,
+                done
+                o+="}"
                 ALERT_MAIL=whm mail_to; jstr "$REPLY"; o+=",\"whm_contact\":$REPLY"
                 # AbuseIPDB: anahtarın kendisi panele gitmez — yalnız tanımlı mı, son 4 karakteri, bugünkü sorgu sayısı
                 local akt="" atd atb; abuse_key && akt="${REPLY: -4}"; abuse_today; atd=$REPLY; abuse_btoday; atb=$REPLY

@@ -284,12 +284,10 @@ switch ($a) {
         // Hiçbir şeyi değiştirmez; çıktı olduğu gibi gösterilir. "Kaydetmeden önce dene" için
         // kaydedilmemiş eşikler --set ile geçer (script yalnız bu anahtarları kabul eder).
         $args = ['--dry-run'];
-        // motorun CFG_TRY_KEYS'i ve ag.js TRY_KEYS ile aynı küme (tests/ayar-tutarliligi denetler; PERM_WINDOW_DAYS eksikti,
-        // panel gönderiyordu ama burada düşüyordu: deneme kayıtlı değerle koşuyordu)
-        $try = ['THRESHOLD_24', 'THRESHOLD_24_PERMANENT', 'THRESHOLD_16', 'THRESHOLD_PFX', 'THRESHOLD_TEMP_24',
-                'PERM_WINDOW_DAYS', 'LOOKUP', 'LOOKUP_TIMEOUT', 'SAYAC_RETENTION_DAYS', 'REVIEW_DAYS'];
+        // Hangi anahtarın denenebildiğini motorun ayar şeması söyler (t bayrağı; başka anahtar --set'te reddedilir, deneme koşmaz);
+        // burada yalnız biçim. Önce motorun CFG_TRY_KEYS'inin elle kopyası vardı: PERM_WINDOW_DAYS eksik kalmış, deneme kayıtlı değerle koşmuştu
         foreach ((array) ($_POST['set'] ?? []) as $k => $v) {
-            if (in_array($k, $try, true) && preg_match('/^[0-9]{1,6}$/', (string) $v)) {
+            if (preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', (string) $k) && preg_match('/^[0-9]{1,6}$/', (string) $v)) {
                 $args[] = '--set';
                 $args[] = $k . '=' . $v;
             }
@@ -310,12 +308,8 @@ switch ($a) {
         ag_json(is_array($d) ? $d : ['ok' => $r['rc'] === 0, 'message' => trim($r['out'])]);
 
     case 'config_set':
-        // Anahtar listesi ve kaba karakter süzgeci burada; asıl doğrulama script'te (cfg_check).
-        $keys = ['MSG_LANG', 'ALERT_MAIL', 'DIGEST', 'DIGEST_DAY', 'NOTIFY', 'IC_FIREWALL', 'IC_LISTFULL', 'IC_RUN', 'IC_DIGEST', 'IE_FIREWALL', 'IE_LISTFULL', 'IE_RUN', 'IE_DIGEST', 'IC_REVIEW', 'IE_REVIEW', 'IC_SVCX', 'IE_SVCX', 'THRESHOLD_24', 'THRESHOLD_24_PERMANENT', 'THRESHOLD_16', 'THRESHOLD_PFX', 'THRESHOLD_TEMP_24',
-                 'LOOKUP', 'LOOKUP_TIMEOUT', 'SAYAC_RETENTION_DAYS', 'REVIEW_DAYS', 'LOG_KEEP_DAYS', 'EVENTS_DAYS', 'RUN_DAYS', 'PERM_WINDOW_DAYS', 'BANLOG_DAYS', 'LOG_ROTATE_MB', 'LOG_ROTATE_KEEP', 'BLOCK_EXPIRE_DAYS', 'BLOCK_EXPIRE_AUTO', 'CRON_MIN',
-                 'SVC_ALLOW', 'SVC_SOURCES', 'SVC_EXTRA', 'SVC_URLS', 'SVC_SKIP', 'SVC_EXCEPT', 'ASN_BAN', 'ASN_LIST', 'ASN_ALL', 'ASN_MODE', 'ASN_TCP', 'ASN_UDP',
-                 'CLOUD_BAN', 'CLOUD_SOURCES', 'CLOUD_TCP', 'CLOUD_UDP', 'CLOUD_MODES', 'CLOUD_URLS', 'CLOUD_EXTRA', 'SRC_LABELS', 'ENABLED',
-                 'CLOUD_REFRESH_DAYS', 'CLOUD_FAIL_DAYS', 'SVC_REFRESH_DAYS', 'SVC_FAIL_DAYS', 'GEO_REFRESH_DAYS', 'REFRESH_HOUR', 'OWNER_TTL_DAYS', 'IMUNIFY_REFRESH_MIN', 'BLOCK_ACTIVE_DAYS', 'SVC_EXPORT', 'SVC_EXPORT_RELOAD', 'ABUSE_ON', 'ABUSE_CACHE_H', 'ABUSE_IP_MAX', 'ABUSE_BLK_MAX', 'ABUSE_MAX_AGE'];
+        // Anahtarın biçimi ve kaba karakter süzgeci burada; anahtarın geçerliliği, sınırlar ve seçenekler motorun ayar şemasında
+        // (CFG_SCHEMA; cfg_check bilinmeyen anahtarı reddeder). Önce burada motorun anahtar listesinin elle kopyası vardı (T-1).
         // listeler virgül, elle eklenen servisler boşluk ve "ad|adres" içerir; diğerleri tek değer. Bu desenler YALNIZ karakter kümesi
         // ön kapısıdır (kabuğa giden değerde beklenmedik karakter olmasın); geçerlilik ve sınırlar motorun cfg_check'inde, tek yerde.
         // Uzunluk üst sınırları motorun kabul edebileceği en uzun değerden büyüktür (1.15.134: CLOUD_EXTRA 6000, SVC_URLS 6000,
@@ -326,7 +320,7 @@ switch ($a) {
         $args = ['--config', 'set'];
         foreach ((array) ($_POST['v'] ?? []) as $k => $v) {
             $v = trim((string) $v);
-            if (!in_array($k, $keys, true) || strlen($v) > 400000 || !preg_match($re[$k] ?? '/^[A-Za-z0-9@._%+*\/:-]{0,254}$/', $v)) {
+            if (!preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', (string) $k) || strlen($v) > 400000 || !preg_match($re[$k] ?? '/^[A-Za-z0-9@._%+*\/:-]{0,254}$/', $v)) {
                 ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_value: ' . $k]);
             }
             $args[] = $k . '=' . $v;

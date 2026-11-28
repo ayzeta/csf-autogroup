@@ -51,7 +51,7 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     printf 'NOTIFY\t%s\n' all email slack
     printf 'ALERT_MAIL\t%s\n' whm root root@localhost 'admin+csf@ornek.com.tr'
     printf 'DIGEST_DAY\t%s\n' 1 7
-    printf 'THRESHOLD_24\t3\nTHRESHOLD_24_PERMANENT\t5\nTHRESHOLD_16\t5\nTHRESHOLD_TEMP_24\t3\n'
+    printf 'THRESHOLD_24\t3\nTHRESHOLD_24_PERMANENT\t5\nTHRESHOLD_16\t5\nTHRESHOLD_PFX\t4\nTHRESHOLD_PFX\t500\nTHRESHOLD_TEMP_24\t3\n'
     printf 'LOOKUP_TIMEOUT\t3\nSAYAC_RETENTION_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
     # yenileme ve süre ayarları (varsayılanlar ve uçlar)
     printf 'CLOUD_REFRESH_DAYS\t%s\n' 1 30; printf 'CLOUD_FAIL_DAYS\t%s\n' 3 30; printf 'SVC_REFRESH_DAYS\t%s\n' 1 7; printf 'SVC_FAIL_DAYS\t%s\n' 1 3
@@ -92,46 +92,14 @@ cl=$(env SIM_ROOT="$R" PATH="$W/bin:/usr/bin:/bin" AG_BY=test bash "$R/app/csf_a
 for key in $(cut -f1 "$W/values.tsv" | sort -u); do
     printf '%s\n' "$cl" | grep -qx "$key" || printf 'MOTOR\t%s\t-\tayar listesinde (CFG_KEYS) yok: --config set bu anahtarı yazmaz\n' "$key" >> "$W/engine.out"
 done
-# panelin kaydettiği her anahtar (api.php izin listesi) motorun ayar listesinde
-for key in $(php -r '$s = file_get_contents($argv[1]); $i = strpos($s, "case '"'"'config_set'"'"'"); $j = strpos($s, "\$re", $i); preg_match_all("/'"'"'([A-Z][A-Z0-9_]+)'"'"'/", substr($s, $i, $j - $i), $m); echo implode(" ", array_unique($m[1]));' "$(wp "$API")"); do
-    printf '%s\n' "$cl" | grep -qx "$key" || printf 'PANEL\t%s\t-\tapi.php kaydediyor ama motorun ayar listesinde (CFG_KEYS) yok\n' "$key" >> "$W/engine.out"
-done
-
-# "Kaydetmeden önce dene" anahtarları üç yerde aynı küme: motor CFG_TRY_KEYS (ayar listesinde olanlar), api.php dry_run'ın $try
-# listesi (listede olmayan --set sessizce düşer), panelin TRY_KEYS'i (hangi değişiklikte düğme çıkar). 1.15.92'de PERM_WINDOW_DAYS
-# panelde ve motorda vardı, api.php'de yoktu: deneme kaydedilmiş değerle koşuyordu
-sorted() { tr ' ,' '\n\n' | tr -d "'[];" | sed '/^$/d' | sort -u | paste -sd' ' -; }
-ek=$(for k in $(sed -n 's/^CFG_TRY_KEYS="\([^"]*\)".*/\1/p' "$ENG"); do sed -n 's/^CFG_KEYS="\([^"]*\)".*/ \1 /p' "$ENG" | grep -q " $k " && echo "$k"; done | sorted)
-ak=$(awk "/case 'dry_run'/{f=1} f && /\\\$try = \\[/{g=1} g{print} g && /\\];/{exit}" "$API" | sed 's/.*\$try = \[//' | grep -oE "'[A-Z0-9_]+'" | sorted)
-jk=$(grep -oE "var TRY_KEYS = \[[^]]*\]" "$REPO/whm/assets/ag.js" | grep -oE "'[A-Z0-9_]+'" | sorted)
-if [ -z "$ek" ] || [ "$ek" != "$ak" ] || [ "$ek" != "$jk" ]; then
-    printf 'TRY\t-\t-\tdeneme anahtarları farklı: motor [%s] · api.php [%s] · ag.js [%s]\n' "$ek" "$ak" "$jk" >> "$W/engine.out"
-fi
-# Sayı sınırları iki yerde aynı: panelin RANGES'i (kutu − / +, alan hatası) ve motorun cfg_check'i (lo / hi). Biri değişip öteki
-# kalırsa panel motorun reddettiği değeri gönderir ya da motorun kabul ettiğini engeller. 1.15.122'de beş AbuseIPDB ayarı iki yere elle
-# yazıldı; bu kural yoktu (kullanıcının açık listesi, 2026-11-24)
-rj=$(awk '/var RANGES = \{/ { f = 1 } f { print } f && /\};/ { exit }' "$REPO/whm/assets/ag.js" | grep -oE '[A-Z][A-Z0-9_]+: \[-?[0-9]+, *-?[0-9]+\]' | sed -E 's/: \[(-?[0-9]+), *(-?[0-9]+)\]/ \1 \2/' | sort -u)
-re=$(awk '/^cfg_check\(\)/ { f = 1 } f && /^}/ { exit } f' "$ENG" | grep -oE '^ +[A-Z][A-Z0-9_|]+\) lo=-?[0-9]+; hi=-?[0-9]+' |
-    sed -E 's/^ +//; s/\) lo=(-?[0-9]+); hi=(-?[0-9]+)/ \1 \2/' | awk '{ n = split($1, k, "|"); for (i = 1; i <= n; i++) print k[i], $2, $3 }' | sort -u)
-if [ -z "$rj" ] || [ -z "$re" ]; then
-    printf 'SINIR\t-\t-\tsınırlar okunamadı (ag.js RANGES %s satır, motor cfg_check %s satır)\n' "$(printf '%s' "$rj" | grep -c .)" "$(printf '%s' "$re" | grep -c .)" >> "$W/engine.out"
-else
-    diff <(printf '%s\n' "$rj") <(printf '%s\n' "$re") | grep -E '^[<>]' | sed 's/^</panel (ag.js RANGES):/; s/^>/motor (cfg_check):/' |
-        while IFS= read -r l; do printf 'SINIR\t-\t-\tyalnız %s\n' "$l"; done >> "$W/engine.out"
-fi
-# Varsayılanlar iki yerde aynı: motorun dosya başındaki ANAHTAR="${ANAHTAR:-değer}" ve --config get'in panele verdiği varsayılan listesi
-# (panel "varsayılan N" yazısını ve Ayar geçmişini buradan çizer)
-dj=$(env SIM_ROOT="$R" PATH="$W/bin:/usr/bin:/bin" AG_BY=test bash "$R/app/csf_autogroup.sh" --config get --json 2>/dev/null | grep -oE '"defaults":\{[^}]*\}' | grep -oE '"[A-Z][A-Z0-9_]+":"[^"]*"' | sed -E 's/^"([^"]+)":"(.*)"$/\1 \2/' | sort -u)
-nd=0
-while read -r k v; do
-    [ -n "$k" ] || continue
-    h=$(grep -oE "(^|[ ;])$k=\"\\\$\\{$k:-[^}]*\\}\"" "$ENG" | head -n 1 | sed -E "s/.*:-([^}]*)\\}\"$/\\1/")
-    [ -n "$h" ] || continue      # dosya başında varsayılanı başka biçimde (hesaplanan) olanlar
-    nd=$((nd + 1))
-    [ "$h" = "$v" ] || printf 'VARSAYILAN\t%s\t-\tdosya başı "%s", --config get "%s"\n' "$k" "$h" "$v" >> "$W/engine.out"
-done < <(printf '%s\n' "$dj")
-[ "$nd" -ge 20 ] || printf 'VARSAYILAN\t-\t-\tyalnız %s anahtarın varsayılanı karşılaştırılabildi: test deseni dosya başını okuyamıyor\n' "$nd" >> "$W/engine.out"
-[ -n "$dj" ] || printf 'VARSAYILAN\t-\t-\t--config get varsayılan listesi okunamadı\n' >> "$W/engine.out"
+# Tek ayar şeması (T-1, 1.15.172): her ayarın anahtarı, denetimi, varsayılanı ve bayrakları motorun CFG_SCHEMA dizisinde. Önce aynı bilgi
+# altı yerde elle yazılıydı (motor CFG_KEYS / PROV_KEYS / CFG_TRY_KEYS, cfg_check dalları, dosya başı varsayılanları, --config get'in
+# varsayılan listesi; api.php anahtar ve deneme listeleri; panel RANGES ve TRY_KEYS) ve bu test kopyaları birbiriyle karşılaştırıyordu.
+# Şimdi kopya YASAK: sema_check.php kopyaların yokluğunu, şemadan türeyenlerin (JSON şeması, varsayılanlar) doğruluğunu, panelin sayı
+# kutularının şemada aralığı olduğunu, her ayarın bir örnek değerle sınandığını ve belgelerdeki varsayılanları denetler
+env SIM_ROOT="$R" PATH="$W/bin:/usr/bin:/bin" AG_BY=test bash "$R/app/csf_autogroup.sh" --config get --json > "$W/get.json" 2>/dev/null
+php "$(wp "$H/sema_check.php")" "$(wp "$ENG")" "$(wp "$API")" "$(wp "$REPO/whm/assets/ag.js")" "$(wp "$REPO/config.env.example")" \
+    "$(wp "$REPO/README.md")" "$(wp "$W/get.json")" "$(wp "$W/values.tsv")" >> "$W/engine.out"
 # ALERT_MAIL (1.15.134): kurulum betiği, panel ve motor aynı deseni ve 254 karakter sınırını kullanır (install.sh "a@.." kabul ediyordu)
 me=$(grep -A6 '^        ALERT_MAIL)' "$ENG" | grep -oE '=~ \^[^ ]+\$ \]\]' | head -n 1 | sed 's/^=~ //; s/ ]]$//')
 mi=$(grep -E '^ *ALERT_MAIL\)' "$REPO/install.sh" | grep -oE '=~ \^[^ ]+\$ \]\]' | head -n 1 | sed 's/^=~ //; s/ ]]$//')

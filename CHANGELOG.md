@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.15.172 — 2026-11-29
+
+- Every setting is now defined once, in the engine's settings table: its
+  name, its allowed values or range, its default, and whether **Try before
+  saving** can use it. The settings list, the checks, the defaults, the
+  provider settings group, and what the panel and its server side accept
+  are all built from that table. Before, the same information was written
+  out by hand in six places, and a mismatch between them could reject a
+  valid value or skip a setting during a trial run. Nothing changes in
+  the values you see or save.
+
 ## 1.15.171 — 2026-11-28
 
 - The provider card uses the same sections as the IP and range cards:
