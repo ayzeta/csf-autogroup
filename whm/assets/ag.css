@@ -1502,3 +1502,24 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-dr-imp { padding: 12px 0; }
 .ag-dr-imp > .ag-muted { margin: 0 0 8px; }
 .ag-dr-imp .ag-impact.ag-im { margin-top: 0; padding: 0; border-top: 0; }
+
+/* Ban kuralları — blok banı karşılaştırma tablosu (1.15.181): üç yol sütunda, aynı sorular satırda; dar kapta satır başlığı + yol adlı hücreler */
+.ag-ld-sum { background: var(--ag-accent-soft); border: 1px solid var(--ag-accent-line); border-radius: var(--ag-radius-sm); padding: 10px 12px; margin: 10px 0 14px; font-size: 13px; line-height: 1.6; color: var(--ag-text-2); }
+.ag-ld-sum p { margin: 0; } .ag-ld-sum p + p { margin-top: 6px; } .ag-ld-sum b { font-weight: 600; color: var(--ag-text); } .ag-ld-sum b.ag-chg { color: var(--ag-accent); }
+.ag-ladder { display: grid; grid-template-columns: minmax(120px, 0.9fr) repeat(3, minmax(0, 1fr)); font-size: 13px; border-top: 1px solid var(--ag-line-soft); }
+.ag-ladder > div { padding: 9px 8px; border-bottom: 1px solid var(--ag-line-soft); min-width: 0; overflow-wrap: anywhere; position: relative; }
+.ag-ld-h { font-weight: 600; font-size: 12px; color: var(--ag-text-2); background: var(--ag-zebra); }
+.ag-ld-r { font-weight: 600; color: var(--ag-text); } .ag-ld-r small { display: block; font-weight: 400; font-size: 11.5px; color: var(--ag-text-3); }
+.ag-ld-c.s2 { grid-column: span 2; } .ag-ld-c.off { opacity: .45; } .ag-ld-c.changed { box-shadow: inset 3px 0 0 var(--ag-accent); }
+.ag-ld-c.bad .ag-numwrap, .ag-ld-c.bad .ag-sel { border-color: #f87171; box-shadow: 0 0 0 3px var(--ag-bad-soft); }
+.ag-ld-c .ag-sel { width: auto; max-width: 100%; height: 32px; } .ag-unit { color: var(--ag-text-2); font-size: 12.5px; } .ag-ld-pm { color: var(--ag-d-ban-t); font-weight: 600; }
+.ag-ld-notes { margin-top: 8px; font-size: 12px; }
+.ag-field .ag-sel { width: auto; min-width: 150px; }
+@container agwrap (max-width: 700px) {
+  .ag-ladder { grid-template-columns: minmax(0, 1fr); } .ag-ld-h { display: none; } .ag-ld-c.na { display: none; } .ag-ld-c.s2 { grid-column: auto; }
+  .ag-ld-r { background: var(--ag-zebra); margin-top: 6px; } .ag-ld-c[data-l]::before { content: attr(data-l); display: block; font-size: 11.5px; color: var(--ag-text-3); margin-bottom: 4px; }
+}
+
+/* Kaydet çubuğu telefonda (1.15.181): üç düğme (Vazgeç · Kaydetmeden önce dene · Kaydet) tek satıra sığmıyor, sağdan taşıyordu → yazı üstte,
+   düğmeler alt satırda; çubuğun altta ayırdığı boşluk iki satıra göre */
+@media (max-width: 600px) { .ag-savebar { flex-wrap: wrap; row-gap: 8px; } .ag-savebar > span { flex-basis: 100%; } .ag-savebar .ag-grow { display: none; } #ag-savebar-slot:not(:empty) { height: 140px; } }

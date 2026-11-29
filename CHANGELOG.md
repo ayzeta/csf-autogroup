@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.15.181 — 2026-11-29
+
+- *Settings → Ban rules* is laid out for comparing. The block ban card is
+  now one table: the three ways a block gets banned (permanent single bans,
+  temp bans at the same time, slowly spread violations) are columns, and every
+  row asks the same question (threshold, counted period, result, temp ban
+  duration, if it repeats while watched, do not delete mark, watch period).
+  Every setting keeps its own key; nothing is merged. On a phone the table
+  becomes rows with the column name above each value.
+- Above the table, the rules as they stand are written out in plain
+  sentences, built from the settings. A changed value is highlighted there
+  before saving.
+- Settings that depend on another one show it: while slowly spread
+  violations are off, the "make permanent" choice that only applies to them is
+  greyed out, and its hint says why.
+- One kind of input per kind of value, on every settings page: counts and
+  sizes (IPs, archives, MB, AbuseIPDB limits) keep the − / + box, and every
+  duration (ban rules, list refresh and warnings, owner lookups, CSF's ASN data,
+  history / run / ban history / log retention, DNS timeout, Imunify360 refresh,
+  AbuseIPDB) is a list of plain choices ("3 days", "90 days", "off") instead of
+  a number box. A saved value that is not in the list stays in it, so no setting
+  is lost. Setting names no longer carry "(days)", "(hours)" or "(s)", since the
+  value says it. Durations under a minute now read in seconds, as in the log.
+
 ## 1.15.180 — 2026-11-29
 
 - A block that keeps coming back with slowly spread violations is now made

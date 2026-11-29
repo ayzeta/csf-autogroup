@@ -768,9 +768,26 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       check('lfd ağ banı: kullanıcının kapattığı ayarda kart yok (eklenti açmaz)', nb1.sec && !nb1.card, JSON.stringify(nb1));
       // geçici blok banı süresi (TEMP_BLOCK_H, 1.15.179): ortak seçim alanı (selField), seçenekler şemadan, ilki "CSF ile aynı"; altında motorun çözdüğü
       // şu anki süre (config tblk). Saat seçimi (REFRESH_HOUR) aynı bileşenden: iki alanın sınıfı ve yapısı aynı
-      const tb = await page.evaluate(() => { const s = document.querySelector('select[data-cfg="TEMP_BLOCK_H"]'), f = s && s.closest('.ag-field');
-        return s ? { n: s.options.length, o0: s.options[0].text, v: s.value, now: /Şu an: /.test(f.innerText), cls: s.className } : null; });
-      check('geçici blok banı süresi: seçim alanı (CSF ile aynı + saatler), şu anki süre notu', !!tb && tb.n === 10 && tb.o0 === 'CSF ile aynı' && tb.now && tb.cls === 'ag-input', JSON.stringify(tb));
+      const tb = await page.evaluate(() => { const s = document.querySelector('select[data-cfg="TEMP_BLOCK_H"]'), f = s && s.closest('.ag-field, .ag-ld-c');
+        return s && f ? { n: s.options.length, o0: s.options[0].text, v: s.value, now: /Şu an: /.test(f.innerText), cls: s.className } : null; });
+      check('geçici blok banı süresi: seçim alanı (CSF ile aynı + saatler), şu anki süre notu', !!tb && tb.n === 10 && tb.o0 === 'CSF ile aynı' && tb.now && /\bag-input\b/.test(tb.cls), JSON.stringify(tb));
+      // BLOK BANI KARŞILAŞTIRMA TABLOSU (1.15.181; kullanıcı: "ban kuralları en sade, en net; birbirini etkileyenler işleyişi bozamayacak şekilde"):
+      // üç yol başlığı, sekiz ayarın her biri kendi girişiyle (birleştirme yok), ayarlardan kurulan canlı özet; yavaş pencere kapalıyken ona bağlı
+      // "kalıcıya alma" hücresi soluk ve özet bunu söyler; süre ayarları seçim listesi (sayı kutusu değil); değiştirilen değer özette vurgulu
+      const ld = await page.evaluate(() => { const L = document.querySelector('.ag-ladder'); if (!L) return null;
+        const keys = ['THRESHOLD_24', 'THRESHOLD_TEMP_24', 'PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'TEMP_BLOCK_H', 'TEMP_SLOW_PERM', 'THRESHOLD_24_PERMANENT', 'SAYAC_RETENTION_DAYS'];
+        return { h: Array.from(L.querySelectorAll('.ag-ld-h')).map(x => x.innerText.trim()).filter(Boolean), miss: keys.filter(k => !L.querySelector('[data-cfg="' + k + '"]')),
+          sel: ['PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'SAYAC_RETENTION_DAYS'].filter(k => (L.querySelector('[data-cfg="' + k + '"]') || {}).tagName !== 'SELECT'),
+          sum: ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ') }; });
+      check('blok banı tablosu: üç yol, sekiz ayar kendi girişiyle, süreler seçim listesi, canlı özet', !!ld && ld.h.length === 3 && !ld.miss.length && !ld.sel.length && /farklı IP/.test(ld.sum), JSON.stringify(ld));
+      const ld2 = await page.evaluate(async () => { const s = document.querySelector('select[data-cfg="TEMP_SLOW_H"]'); if (!s) return null; s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 300)); const c = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_PERM"]');
+        const b = document.querySelector('[data-act="numstep"][data-k="THRESHOLD_TEMP_24"][data-d="1"]'); if (b) b.click(); await new Promise(r => setTimeout(r, 300));
+        return { off: !!c && c.classList.contains('off'), sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
+      check('blok banı tablosu: yavaş pencere kapalıyken kalıcıya alma hücresi soluk, özet kapalı der, değişen eşik özette vurgulu', !!ld2 && ld2.off && /kapalı/.test(ld2.sum) && ld2.chg.length >= 1, JSON.stringify(ld2));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+      await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       await page.unroute('**/api.php*', nbr);
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
       await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
@@ -842,7 +859,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     const sxc = '.ag-card:has([data-k="SVC_EXPORT"])';
     // bölüm ayarlar sunucudan gelince çizilir: sabit 500 ms, istek kuyrukta gecikince kartı bulamıyordu ([null,null], 2026-11-25 iki koşu)
     await page.waitForSelector(sxc, { timeout: 20000 }).catch(async () => console.log('  [tanı] birleşik dosya kartı 20 sn\'de çizilmedi · istekler: ' + apiSon(6)));
-    const sx0 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli.off [data-k="SVC_EXPORT_RELOAD"]'), ref: !!c.querySelector('[data-k="SVC_REFRESH_DAYS"]') } : null; }, sxc);
+    const sx0 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli.off [data-k="SVC_EXPORT_RELOAD"]'), ref: !!c.querySelector('[data-cfg="SVC_REFRESH_DAYS"]') } : null; }, sxc);   // girişin kendisi (1.15.181'den beri seçim listesi; −/+ düğmesi yok)
     await page.click(sxc + ' [data-act="cfgchip"][data-k="SVC_EXPORT"][data-v="1"]').catch(() => {}); await page.waitForTimeout(400);
     const sx1 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli:not(.off) [data-k="SVC_EXPORT_RELOAD"]'), yol: /services-all\.txt/.test(c.innerText), not: /restartsrv_httpd --graceful/.test(c.innerText), nosvc: /(Sağlayıcılar sekmesinde devre dışı|off on the Providers tab)/.test(c.innerText) } : null; }, sxc);
     check('Ayarlar: birleşik servis dosyası izinli servis listelerinin kartında (yenileme ayarlarıyla; açınca yeniden yükleme seçeneği etkin, dosya yolu, izinli servisler kapalı notu)', !!sx0 && sx0.rl && sx0.ref && !!sx1 && sx1.rl && sx1.yol && sx1.not && sx1.nosvc, JSON.stringify([sx0, sx1]));
@@ -866,7 +883,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       // kapsama yüzünden bir kısmını banlamazdı). Taslak sonra geri alınır
       if (v0 > 2) {
         await page.click('[data-act="numstep"][data-k="THRESHOLD_24"][data-d="-1"]'); await page.waitForTimeout(200);
-        const hi = await page.evaluate(() => { const f = document.querySelector('#ag-f-THRESHOLD_24'); const w = f && f.closest('.ag-field'); const i = w && w.querySelector('.ag-field-i'); return i ? i.textContent : ''; });
+        // 1.15.181'den beri eşik blok banı tablosunda: not tablonun altında (#ag-ld-notes), yazarken yenilenir
+        const hi = await page.evaluate(() => { const f = document.querySelector('#ag-f-THRESHOLD_24'); const w = f && (f.closest('.ag-field') || document.getElementById('ag-ld-notes')); const i = w && (w.querySelector('.ag-field-i')); return i ? i.textContent : ''; });
         const tryBtn = await page.$('[data-act="cfgtry"]');
         check('Ayarlar: blok eşiği düşünce tahmini sayı yok, deneme turuna yönlendirir', /Kaydetmeden önce dene|Try before saving/.test(hi) && !/yaklaşık|about \d/.test(hi) && !!tryBtn, hi.slice(0, 90));
         await page.click('[data-act="numstep"][data-k="THRESHOLD_24"][data-d="1"]'); await page.waitForTimeout(200);

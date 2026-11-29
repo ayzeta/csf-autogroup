@@ -429,13 +429,18 @@ its own:
   (at most one run later); they do not change what is counted (temp bans that
   start and end between two runs are counted on the next run). Every run, even
   a quiet one, adds a summary line to the log and a run record to History.
-- **Ban rules** — block ban (`/24`): permanent singles needed, the count that
-  makes it *kept* (`do not delete`) and the temp block ban; suspicious network
-  (`/16`, permanent and temp single bans counted together); the permanent
-  single window (default 90 days, see below); the watch period
-  (a temp-banned block is banned for good if, within it, the temp threshold is
-  reached again at the same time or its permanent singles reach the block
-  threshold); how
+- **Ban rules** — the block ban (`/24`) is one comparison table: the three
+  ways a block gets banned (permanent single bans, temp bans at the same time,
+  slowly spread violations) are columns, and each row is the same question for
+  all three: threshold, counted period (the permanent singles' period, default
+  90 days, see below; the slow window), result, temp block ban duration, what
+  happens if it repeats while watched (same time: permanent the 2nd time; slow:
+  `TEMP_SLOW_PERM`), the *kept* (`do not delete`) mark and the watch period.
+  Above it, the rules are written out in plain sentences from the current
+  values, with unsaved changes highlighted; a setting that only applies to the
+  slow way is greyed out while that way is off. Counts use a − / + box,
+  durations a list of plain choices. Then suspicious range and network
+  (`/16`, permanent and temp single bans counted together); how
   long entries stay in *Needs review*; and the old bans: old-block limit
   (default 365 days), how recent an attempt keeps a block from being old
   (default 30 days), and whether old block bans are removed automatically
@@ -492,7 +497,7 @@ its own:
   Imunify360, ModSecurity hit log, sqlite3) and what happens when one is
   missing, **Record keeping**: how many days History (bans, warnings, manual
   actions, setting changes; default 180), the run records (default 31) and the
-  ban history (default 90, at least the permanent single window) are kept, with
+  ban history (default 90, at least the counted period of permanent singles) are kept, with
   how many there are now and how far back they go; and the log file: rotated by the
   system's logrotate (`/etc/logrotate.d/csf_autogroup`, written from these
   settings; default 1 MB, 5 compressed archives); where logrotate is missing,
@@ -525,7 +530,7 @@ block that comes back turns into a permanent one.
 
 **What the thresholds count.** Permanent singles count if their date in
 `csf.deny` (lfd and `csf -d` write it at the end of the line) is within the
-*permanent single window* (default 90 days); older ones stay banned in CSF but
+*counted period of permanent singles* (`PERM_WINDOW_DAYS`, default 90 days); older ones stay banned in CSF but
 do not count toward the block (`/24`) and network (`/16`) thresholds or the
 provider ranking, and when the block is banned they are removed with the
 others. Lines without a date count. Temp singles count for as long as each ban
@@ -544,7 +549,7 @@ for temp bans, without a duration for permanent ones), the temp list (manual
 why. The record stays after the ban ends (a temp ban expires, CSF drops an old
 line when the list is full, lfd's log rotates): a ban that leaves the list
 before its time is recorded as ending at that run. It is kept for the ban
-history period (default 90 days, at least the permanent single window). The
+history period (default 90 days, at least the counted period of permanent singles). The
 temp threshold, the provider ranking, the service behind a PERMBLOCK, the IP
 card's *Ban history* and the range card's IP table all read it. The first run
 fills it from lfd's log archives.
