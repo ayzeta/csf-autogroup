@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.176"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.177"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -106,6 +106,9 @@ CFG_SCHEMA=(
     'THRESHOLD_16|2-500|5|t'
     'THRESHOLD_PFX|2-500|4|t'                                                              # şüpheli aralık: duyurulan aralıkta (/17–/23) bu kadar tekil, en az 2 bloktan
     'THRESHOLD_TEMP_24|2-50|3|t'
+    # yavaş yayılan ihlal (1.15.177): bir blokta aynı anda olmasa da bu kadar saatte THRESHOLD_TEMP_24 farklı IP geçici banlanırsa 12 saatlik
+    # geçici blok banı (kalıcıya alma yalnız "aynı anda" ölçütüyle); 0 = kapalı. lin'in 38 günlük verisinde 72 sa · 3 IP: 7 yeni blok
+    'TEMP_SLOW_H|0-720|72|t'
     'LOOKUP|o:0,1|1|t'                                                                     # 1 = hostname/owner lookups in emails
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
     'SAYAC_RETENTION_DAYS|7-730|180|t'
@@ -398,6 +401,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_TB24="%s.0/24 -> %s geçici tekil ban, 12 saatlik geçici blok banı (ilk kez)"
   M_TADD24T_FAIL="HATA geçici blok banı eklenemedi: %s.0/24"
   M_TC24="Auto-grouped temp /24: %s geçici tekil (12 saat)"
+  M_TC24_SLOW="Auto-grouped temp /24: %s farklı IP geçici banlandı, aynı anda değil, %s saat içinde (12 saat)"
+  M_TB24_SLOW="%s.0/24 -> yavaş yayılan ihlal: %s farklı IP %s saat içinde geçici banlandı (aynı anda değil), 12 saatlik geçici blok banı"
   M_T24_DONE="Geçici blok turu bitti. %s yeni geçici blok banı, %s kalıcıya alındı."
   M_MAILT24_BODY="Aşağıdaki bloklar (/24) 12 saatliğine geçici banlandı:"
   M_MAILT24_SUBJ="%s geçici blok banı"
@@ -691,6 +696,8 @@ else
   M_TB24="%s.0/24 -> %s temp single bans, 12-hour temp block ban (first time)"
   M_TADD24T_FAIL="ERROR could not add temp block ban: %s.0/24"
   M_TC24="Auto-grouped temp /24: %s temp singles (12h)"
+  M_TC24_SLOW="Auto-grouped temp /24: %s different IPs temp-banned, not at the same time, within %s hours (12h)"
+  M_TB24_SLOW="%s.0/24 -> slowly spread violations: %s different IPs temp-banned within %s hours (not at the same time), 12-hour temp block ban"
   M_T24_DONE="Temp block pass done. %s new temp block ban(s), %s made permanent."
   M_MAILT24_BODY="The following blocks (/24) were temp-banned for 12 hours:"
   M_MAILT24_SUBJ="%s temp block ban(s)"
@@ -3070,7 +3077,7 @@ temp_peak() {    # stdin "ip|başlangıç|bitiş|…" → stdout "önek|en çok|
 # Blok sayısı: pencerede aynı anda geçici banlı en çok tekil (temp_peak); şu an duranlar "şimdi" anında da sayılır.
 # Önce tur bunu kendi döngüsünde, panel tpk_load'da (şu an duranları "şimdi"de saymadan), IP kartının ağ satırı da anlık sayıyla
 # (izinlileri de sayarak) ayrı ayrı yapıyordu.
-declare -A TPK_N=() TPK_I=() TEL_OK=() TEL_NOTE=() TEL_T=()
+declare -A TPK_N=() TPK_I=() TEL_OK=() TEL_NOTE=() TEL_T=() TSL_N=() TSL_I=()
 TEL_IPS=()
 temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar dosya sırasıyla, sonra pencereden gelenler), TEL_OK[ip]=1|0,
     # TEL_NOTE[ip] (ban sebebi), TEL_T[ip] (ban anı), TPK_N[önek] / TPK_I[önek] (blok başına en çok aynı anda banlı ve o IP'ler).
@@ -3107,6 +3114,33 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
             for ip in "${TEL_IPS[@]}"; do if [ -n "${WFF[$ip]}" ]; then TEL_OK[$ip]=0; else keep+=("$ip"); fi; done
             TEL_IPS=("${keep[@]}")
         fi
+    fi
+    # YAVAŞ YAYILAN İHLAL (TEMP_SLOW_H, 1.15.177): aynı anda olmasa da son TEMP_SLOW_H saatte blokta geçici banlanmış farklı IP'ler → TSL_N /
+    # TSL_I. Süzgeçler aynı (tel_ok + bütün portlara izin). Bloğun son kararından (eklentinin bloğa banı, elle ban / kaldırma, eski blok ya
+    # da liste sınırıyla kalkma) önce başlayan banlar sayılmaz: ban bitince aynı eski banlar bloğu yeniden banlatmasın. lin'in 38 günlük
+    # verisinde "aynı anda" ölçütü bir bloktan her gün bir IP gelen saldırıyı kaçırıyordu (160.79.106.0/24: 33 günde 19 IP)
+    TSL_N=(); TSL_I=()
+    if [[ "${TEMP_SLOW_H:-0}" =~ ^[0-9]+$ ]] && [ "${TEMP_SLOW_H:-0}" -gt 0 ]; then
+        local sw sc=() ts2; local -A SOK=() LB=()
+        sw=$(temp_window $(( now - TEMP_SLOW_H * 3600 )))
+        while IFS='|' read -r ip ts2 _ tr; do
+            [ -n "$ip" ] && [ -z "${SOK[$ip]+x}" ] || continue
+            if [ -n "${TEL_OK[$ip]+x}" ]; then SOK[$ip]=${TEL_OK[$ip]}; continue; fi
+            [ -n "${TEL_NOTE[$ip]+x}" ] || TEL_NOTE[$ip]="$tr"
+            if tel_ok "$ip"; then SOK[$ip]=1; sc+=("$ip"); else SOK[$ip]=0; fi
+        done <<< "$sw"
+        if [ "${#sc[@]}" -gt 0 ]; then while read -r ip; do [ -n "$ip" ] && SOK[$ip]=0; done < <(printf '%s\n' "${sc[@]}" | wl_ff_ips); fi
+        [ -r "$EVENTS_FILE" ] && while read -r x ts2; do [ -n "$x" ] && LB[$x]=$ts2; done < <(
+            grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk '
+                match($0, /"cidr":"[0-9]+\.[0-9]+\.[0-9]+\.0\/24"/) { c = substr($0, RSTART + 8, RLENGTH - 9); sub(/\.0\/24$/, "", c)
+                    if (match($0, /"t":[0-9]+/)) T[c] = substr($0, RSTART + 4, RLENGTH - 4) }
+                END { for (c in T) print c, T[c] }')
+        while IFS='|' read -r ip ts2 _; do
+            [ -n "$ip" ] && [ "${SOK[$ip]}" = 1 ] || continue
+            x="${ip%.*}"; [ -n "${LB[$x]}" ] && [ "${ts2:-0}" -le "${LB[$x]}" ] && continue
+            case "${TSL_I[$x]} " in *" $ip "*) continue ;; esac
+            TSL_N[$x]=$(( ${TSL_N[$x]:-0} + 1 )); TSL_I[$x]+=" $ip"
+        done <<< "$sw"
     fi
     local ok=" "; for ip in "${TEL_IPS[@]}"; do ok+="$ip "; done
     while IFS='|' read -r x n ip; do TPK_N[$x]=$n; TPK_I[$x]="$ip"; done < <(
@@ -5183,7 +5217,7 @@ do_lookup() {
         local bold=(${ipsold24[$bp]:-})     # kalıcı tekil penceresinden eski (eşiğe sayılmayan) tekiller
         # "e": eşiğe sayılan tekil (turun sayımı: servisi zaten kapalı olanlar düşülür); tekil yoksa hesaplanmaz
         local bel=${count24[$bp]:-0}; [ "$bel" -gt 0 ] && { open_count SINGLE_NOTE ${ips24[$bp]}; bel=$REPLY; }
-        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"e\":$bel}"
+        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"w\":${TSL_N[$bp]:-0},\"wh\":${TEMP_SLOW_H:-0},\"e\":$bel}"   # w: yavaş yayılan ihlal sayımı (temp_elig, turla aynı)
         # ağ (/16): turun şüpheli ağ sayımının kendisi (net_count). Eşik THRESHOLD_16 ve en az 2 farklı blok
         # basamaklar turunkiyle aynı (net_count): ağda bu IP'nin sahibinin tekilleri ve alt birimleri (u: duyurulan aralık ya da blok),
         # duyurulan aralıkta (/17–/23) aralığın tekilleri ve blokları; h = bugün basamağı tutuyor mu
@@ -9019,53 +9053,62 @@ TPK_OK=1                            # aynı süreçte panel yolu (lookup) yenide
 prof "turn geçici okuma"
 # ── Temp /24 grouping ───────────────────────────────────────────────────────
 temp_added24=0; temp_added24_body=""; temp_perm_added24=0; temp_perm_added24_body=""
-for prefix in $(printf '%s\n' "${!temp_count24[@]}" | sort -V); do
-    n="${temp_count24[$prefix]}"
-    if [ "$n" -ge "$THRESHOLD_TEMP_24" ]; then
+# iki tetik: "aynı anda" (temp_count24, temp_peak) ve yavaş yayılan ihlal (TSL_N: son TEMP_SLOW_H saatte farklı IP, temp_elig). Yavaş tetik
+# yalnız geçici blok banı verir: izlenen blokta da kalıcıya almaz (kullanıcı kararı 2026-11-29; ev / mobil hatların kalıcı kapanma riski)
+for prefix in $(printf '%s\n' "${!temp_count24[@]}" "${!TSL_N[@]}" | sort -uV); do
+    n="${temp_count24[$prefix]:-0}"; slow=0; tips="${temp_ips24[$prefix]}"
+    if [ "$n" -lt "$THRESHOLD_TEMP_24" ]; then
+        [ "${TSL_N[$prefix]:-0}" -ge "$THRESHOLD_TEMP_24" ] || continue
+        slow=1; n="${TSL_N[$prefix]}"; tips="${TSL_I[$prefix]}"
+    fi
+    {
         ip2int "$prefix.0"; lo=$REPLY
         if perm_covers "$lo" $((lo + 255)); then logr "$(m "$M_TSKIP24" "$prefix")"; continue; fi
-        open_count TNOTE ${temp_ips24[$prefix]}
+        open_count TNOTE $tips
         if [ "$REPLY" -lt "$THRESHOLD_TEMP_24" ]; then logr "$(m "$M_C24_CLOSED" "$prefix" "$n" "$REPLY")"; continue; fi
-        if wl_check "$prefix" "${temp_ips24[$prefix]}"; then
-            wl_skip "${prefix}.0/24" "$n" "$prefix" "${temp_ips24[$prefix]}" temp; continue
+        if wl_check "$prefix" "$tips"; then
+            wl_skip "${prefix}.0/24" "$n" "$prefix" "$tips" temp; continue
         fi
         wlp="$WL_PASS"                            # izni geçen izinliler (wl_cut, 1.15.176)
         wlpkv=(); [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
+        slkv=(); [ "$slow" = 1 ] && slkv=("slow=$TEMP_SLOW_H")
         # izleniyor mu: sayaç satırı izleme süresi içinde olmalı (süresi dolmuş satırlar turun SONUNDA silinir; o turda
-        # süresi dolan blok kalıcıya değil yeniden geçiciye gitsin)
-        if awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null; then
+        # süresi dolan blok kalıcıya değil yeniden geçiciye gitsin). Yavaş tetik kalıcıya almaz
+        if [ "$slow" = 0 ] && awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null; then
             csf_run -d "${prefix}.0/24" "$(m "$M_TC24_PERM" "$n")"
             if perm_added "${prefix}.0/24"; then
                 DC_LO+=("$lo"); DC_HI+=($((lo + 255))); DC_TXT+=("${prefix}.0/24")
                 log "$(m "$M_TOK24_PERM" "$prefix" "$n")"
                 temp_perm_added24=$((temp_perm_added24 + 1))
                 temp_perm_added24_body+="$(m "$M_TB24_PERM" "$prefix" "$n")$NL"
-                owner_line "${temp_ips24[$prefix]# }"; temp_perm_added24_body+="$REPLY"; owner_kv
+                owner_line "${tips# }"; temp_perm_added24_body+="$REPLY"; owner_kv
                 [ -n "$wlp" ] && temp_perm_added24_body+="$(m "$M_WLP" "$wlp")$NL"
-                ip_lines "${temp_ips24[$prefix]}" temp 0; temp_perm_added24_body+="$REPLY"
+                ip_lines "$tips" temp 0; temp_perm_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"
                 TURN_B24[$prefix]=1; ev promote "${prefix}.0/24" "n=$n" "dnd=true" "${OKV[@]}" "${wlpkv[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24_FAIL" "$prefix")"
             fi
         else
-            csf_run -td "${prefix}.0/24" 43200 "$(m "$M_TC24" "$n")"
+            if [ "$slow" = 1 ]; then tcm=$(m "$M_TC24_SLOW" "$n" "$TEMP_SLOW_H"); else tcm=$(m "$M_TC24" "$n"); fi
+            csf_run -td "${prefix}.0/24" 43200 "$tcm"
             if temp_added "${prefix}.0/24"; then
                 TC_LO+=("$lo"); TC_HI+=($((lo + 255)))
                 log "$(m "$M_TOK24" "$prefix" "$n")"
                 temp_added24=$((temp_added24 + 1))
-                temp_added24_body+="$(m "$M_TB24" "$prefix" "$n")$NL"
-                owner_line "${temp_ips24[$prefix]# }"; temp_added24_body+="$REPLY"; owner_kv
+                if [ "$slow" = 1 ]; then temp_added24_body+="$(m "$M_TB24_SLOW" "$prefix" "$n" "$TEMP_SLOW_H")$NL"
+                else temp_added24_body+="$(m "$M_TB24" "$prefix" "$n")$NL"; fi
+                owner_line "${tips# }"; temp_added24_body+="$REPLY"; owner_kv
                 [ -n "$wlp" ] && temp_added24_body+="$(m "$M_WLP" "$wlp")$NL"
-                ip_lines "${temp_ips24[$prefix]}" temp 0; temp_added24_body+="$REPLY"
+                ip_lines "$tips" temp 0; temp_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"       # süresi dolmuş eski satır tur sonuna kadar duruyordu: IP kartı o arada eskisini okuyup "izlenmiyor" diyordu
                 cnt_add "$prefix $(date '+%Y-%m-%d')"
-                TURN_B24[$prefix]=1; ev temp24 "${prefix}.0/24" "n=$n" "ttl=43200" "${OKV[@]}" "${wlpkv[@]}" "ips=$IPS_J"
+                TURN_B24[$prefix]=1; ev temp24 "${prefix}.0/24" "n=$n" "ttl=43200" "${OKV[@]}" "${wlpkv[@]}" "${slkv[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24T_FAIL" "$prefix")"
             fi
         fi
-    fi
+    }
 done
 if [ "$temp_added24" -gt 0 ]; then
     mail_add "$(m "$M_MAILT24_SUBJ" "$temp_added24")" "$(m "$M_MAILT24_BODY")$NL$NL$temp_added24_body"

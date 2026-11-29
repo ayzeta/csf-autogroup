@@ -511,11 +511,12 @@ block that comes back turns into a permanent one.
 
 | Trigger | Action |
 |--------|--------|
-| `/24` with **≥3** permanent single bans | permanently ban the `/24`, remove the singles |
+| `/24` with **≥3** permanent single bans | permanently ban the `/24` (the singles stay) |
 | `/24` with **≥5** permanent singles when it is banned (or a watched `/24`) | ban `/24` + `do not delete` |
 | announced range (`/17`–`/23`, from the owner cache) with **≥4** singles across **≥2** `/24`s (permanent and temp counted together, each IP once) | flag as suspicious range by email, suggest banning that range, no auto-ban; reported again only when a new IP comes in (at most once a day). With a partial ban on the range, only bans after it that hit a service it leaves open count |
 | `/16` with **≥5** singles of the same owner across **≥2** sub-units (announced ranges; a `/24` when the range is unknown, `/24` or `/16` and wider; banned blocks count as sub-units, their singles do not) | flag as suspicious network by email, no auto-ban, same repeat rules. The singles of an announced range that is over its own threshold are reported with that range and not counted again here; bans of different owners in the same `/16` are not added together |
 | `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for 12h, watch it |
+| `/24` with **≥3** different IPs temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for 12h, watch it; this rule alone never makes it permanent |
 | watched `/24` with **≥3** temp bans at the same time again, or **≥3** permanent singles | permanent ban + `do not delete` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
 | deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |
@@ -793,7 +794,7 @@ tab. Key options:
   is the older master switch and still works; the panel writes `all` and
   uses the per-event keys.
 - `THRESHOLD_24`, `THRESHOLD_24_PERMANENT`, `THRESHOLD_16`, `THRESHOLD_TEMP_24` —
-  sensitivity.
+  sensitivity. `TEMP_SLOW_H` — slowly spread violations window in hours (default 72, `0` = off).
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
 ## Uninstall

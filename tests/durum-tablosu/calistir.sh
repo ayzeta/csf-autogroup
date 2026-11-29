@@ -40,7 +40,10 @@ mk() {   # ad → temiz kök: boş listeler, sınırlar, taklit araçlar
     # CSF'in iplookup'ı (lfd'nin CC_IGNORE kararı) taklit modülden: gerçek CSF kurulu makinede de gerçek coğrafi veri okunmasın
     mkdir -p "$W/lib/ConfigServer"; cp "$REPO/tests/durum-tablosu/LookUpIP.pm" "$W/lib/ConfigServer/LookUpIP.pm"
     printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$W/bin/csf" \
-        "CSF_VAR=$R/var/lib/csf" "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "CSF_LIB=$W/lib" > "$R/app/config.env"
+        "CSF_VAR=$R/var/lib/csf" "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "CSF_LIB=$W/lib" \
+        "TEMP_SLOW_H=0" > "$R/app/config.env"
+    # TEMP_SLOW_H=0 (1.15.177): yavaş ihlal tetiği son 72 saatin ban geçmişini okur; LFD_LOG'suz kökler makinenin GERÇEK lfd.log'unu
+    # okuyor (test makinesinin yakın banları ilgisiz kökleri banlatıyordu). Tetiğin kuralları onu kendi günlükleriyle açar (TEMP_SLOW_H=72)
 }
 # $R/bin: yalnız o köke özel taklit araçlar (ör. ipset; ortak $W/bin'e konsa "ipset yok" varsayan kurallar değişir)
 run() { kok_on || return 0; env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" "$@"; }
@@ -1466,6 +1469,23 @@ mk wltemp; printf '151.80.7.50 # ofis\n' >> "$A"; for x in 1 2 3; do printf '%s|
 mcheck "izinli IP'li blok: geçici blok banı da konur, olay izinliyi taşır" "grep -q '|151.80.7.0/24|' '$T' && grep '\"type\":\"temp24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"wlp\":'"
 mk wlman; printf '151.80.7.50 # ofis\n' >> "$A"
 mcheck "izinli IP'li blok: ban penceresi verisi izinliyi wlp'de verir (wl boş), elle ban zorlamasız konur" "run --inside 151.80.7.0/24 --json 2>/dev/null | grep -q '\"wl\":\"\",\"wl_retry\":false,\"wlp\":\"csf.allow: 151.80.7.50 (ofis)\"' && run --action ban24 151.80.7 2>&1 | grep -q 'izinli 1 kayıt geçmeye devam eder' && grep -q '^151.80.7.0/24 ' '$D'"
+# YAVAŞ YAYILAN İHLAL (1.15.177, TEMP_SLOW_H; kullanıcı kararı 2026-11-29): aynı anda olmasa da 72 saatte 3 farklı IP geçici banlanırsa 12 saatlik
+# geçici blok banı; kalıcıya almaz; bloğun son kararından önceki banlar sayılmaz. lin'in verisinde "aynı anda" ölçütü bir bloktan her gün
+# bir IP gelen saldırıyı kaçırıyordu. Banlar lfd günlüğünde (tw): 60, 40, 20 saat önce, birer saat — hiç çakışmıyor
+HS=3600
+tw slow1 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; echo "TEMP_SLOW_H=72" >> "$R/app/config.env"
+mcheck "yavaş ihlal: IP kartı aynı sayıyı verir (w 3, pencere 72)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"w\":3,\"wh\":72,'"
+quiet
+mcheck "yavaş ihlal: 72 saatte çakışmayan 3 geçici ban → geçici blok banı, olay slow taşır" "twban && grep '\"type\":\"temp24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slow\":72'"
+tw slowoff 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; echo "TEMP_SLOW_H=0" >> "$R/app/config.env"; quiet
+mcheck "yavaş ihlal: TEMP_SLOW_H=0 iken banlanmaz" "! twban"
+tw slowold 1800 151.80.7.1:$((100*HS)):$HS 151.80.7.2:$((90*HS)):$HS 151.80.7.3:$((80*HS)):$HS; echo "TEMP_SLOW_H=72" >> "$R/app/config.env"; quiet
+mcheck "yavaş ihlal: pencere dışındaki (80–100 saat önce) banlar sayılmaz" "! twban"
+tw slowlb 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; echo "TEMP_SLOW_H=72" >> "$R/app/config.env"
+printf '{"t":%s,"type":"manual_unban","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 30 * HS ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
+mcheck "yavaş ihlal: bloğun son kararından (30 sa önce elle kaldırma) önceki banlar sayılmaz" "! twban"
+tw slowwat 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; echo "TEMP_SLOW_H=72" >> "$R/app/config.env"; printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; quiet
+mcheck "yavaş ihlal: izlenen blokta da yalnız geçici ban (kalıcıya almaz)" "twban && ! grep -q '^151.80.7.0/24' '$D' && ! grep -q '\"type\":\"promote\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

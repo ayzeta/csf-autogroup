@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.15.177 — 2026-11-29
+
+- Slowly spread violations are caught. A `/24` also gets a 12-hour temp ban when as many
+  different IPs as the temp threshold (default 3) are temp-banned in it within
+  `TEMP_SLOW_H` hours (default 72), even if never at the same time. The
+  existing rule only counts temp bans at the same time, so violations coming
+  from one IP a day in the same block went unnoticed: in a month of real data,
+  one block reached 19 offending IPs before it was banned. Only bans after the
+  block's last ban or manual removal count, so the same old bans don't ban it
+  again when the 12 hours are up, and this rule alone never makes a block
+  permanent (that still needs the temp threshold at the same time while the
+  block is watched). `TEMP_SLOW_H=0` turns it off; it is in *Settings → Ban
+  rules*.
+- The email and the History entry say when a temp block ban came from this
+  rule, and the IP card's block row shows the count for it.
+- The README's trigger table still said permanent block bans remove the
+  singles; since 1.15.175 they stay.
+
 ## 1.15.176 — 2026-11-29
 
 - A block with an allowed address inside is now banned when that allow keeps
