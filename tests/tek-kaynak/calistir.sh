@@ -220,6 +220,8 @@ else echo "GEÇTİ: kural metni panelde ruleText, mail / Slack'te rule_text — 
 # DURUM ADI (P4, 1.15.159): aynı kapatan kaydı için tablo hücresi (stText) = rozet (impState); ikisi de keyTok → tokText (durum-adi.js)
 if command -v node >/dev/null 2>&1; then
   da=$(node "$D/tests/tek-kaynak/durum-adi.js" "$J" 2>&1); [ $? = 0 ] && echo "$da" | tail -n 1 || { echo "$da" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
+  # AYNI ARALIKTA İKİ BAN (1.15.174): Şu an kalıcı satırı seçer, aralık kartı iki banı da yazar (iki-ban.js)
+  ib=$(node "$D/tests/tek-kaynak/iki-ban.js" "$J" 2>&1); [ $? = 0 ] && echo "$ib" | tail -n 1 || { echo "$ib" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
 fi
 # csf.deny SATIR TARİHİ tek tanım (P2 M-A, 1.15.173): " - Sat Sep 26 12:00:00 2026" kalıbı motorda yalnız RE_DATE (bash) ve AWK_DEP'te
 # (deny_t / deny_cut). Önce altı kopya vardı (parse_deny ld, ban geçmişi, datekey, iki de(), bash'te dört re_d / sed / glob); satır

@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.15.174 — 2026-11-29
+
+- On servers where CSF has IPv6 turned on (`IPV6 = "1"`), a single IPv6
+  address in lfd's temporary ban list broke the plugin. The overview did
+  not load at all, and runs silently counted no temporary singles, so a
+  /24 that had reached the temporary threshold was not banned. The plugin
+  works on IPv4 only; IPv6 lines in the temporary list are now skipped
+  (they still count towards the list's size limit).
+- A range can carry two bans at once: a temporary ban from the plugin and
+  a permanent `csf.deny` line from somewhere else (for example lfd's own
+  `LF_NETBLOCK`). In that case:
+  - **Remove ban** in the panel removed the permanent line and left the
+    temporary ban, the opposite of what the window said. It now removes
+    the ban the window shows. From the command line, `--action unban`
+    removes neither and asks for `--layer perm` or `--layer temp`.
+  - The range card listed only the plugin's temporary ban ("59 min left")
+    and hid the permanent line; it now lists both.
+  - **Now** showed "temporary · 52 min left"; it now shows the permanent
+    ban, which stays after the temporary one ends.
+
 ## 1.15.173 — 2026-11-29
 
 - The date at the end of a csf.deny line (`- Sat Sep 26 12:00:00 2026`)

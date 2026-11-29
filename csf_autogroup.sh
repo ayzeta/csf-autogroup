@@ -28,6 +28,7 @@
 #   csf_autogroup.sh --action ban16|ban24 TARGET [--keep]    manual ban; covered entries are removed unless --keep
 #   csf_autogroup.sh --action banpfx A.B.C.D/N …             same for an announced prefix, /8–/23 except /16 (all ban16 options)
 #   csf_autogroup.sh --action unban CIDR [--restore]         lift a ban; --restore brings back what a manual ban removed
+#     unban … --layer perm|temp   when the range has both a csf.deny line and a temp ban, which one to lift (without it: neither)
 #     ban16|ban24 … --mode svc --svc web,ssh,ftp,cp,smtp,mread,dns [--ports 8080,…]       block only these (inbound)
 #     ban16|ban24 … --mode exc --svc web,ssh,ftp,cp,smtp,mread,dns,mout,wout [--ports …]  full ban, these stay open
 #     ban16|ban24 … --replace   change the mode of an existing CSF Auto-Group ban
@@ -65,7 +66,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.173"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.174"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -246,7 +247,7 @@ TODAY=$(date '+%Y-%m-%d')
 NL=$'\n'
 
 # ── Command line ────────────────────────────────────────────────────────────
-MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; CLEAN=1; RESTORE=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""
+MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; CLEAN=1; RESTORE=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
@@ -265,7 +266,9 @@ while [ $# -gt 0 ]; do
         --mode)    BMODE="${2:-}"; shift ;;      # elle ban: all | svc (yalnız seçilen servisler) | exc (her şey, seçilenler hariç)
         --svc)     BSVC="${2:-}"; shift ;;
         --ports)   BPORTS="${2:-}"; shift ;;
-        --replace) REPLACE=1 ;;          # eklentinin kendi banının kipini değiştir
+        --replace) REPLACE=1 ;;
+        --layer)   BLAYER="${2:-}"; shift ;;  # kaldırma: aynı aralıkta kalıcı (csf.deny) ve geçici (csf.tempban) ban birlikteyse hangisi
+          # eklentinin kendi banının kipini değiştir
         --ttl)     BTTL="${2:-0}"; shift ;;  # elle ban (tek IP, aralık) ve izin: süre (saniye; 0 = kalıcı)
         --note)    BNOTE="${2:-}"; shift ;;  # elle izin: csf.allow satırının notu
         --states)  IMP_STATES="${2:-}"; shift ;;  # Etkisini ölç: günlük okumadan yalnız bu IP'lerin şu anki durumu (eylemden sonra ekran)
@@ -544,6 +547,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_FIX_UDP="%s: kısmi ban/istisnaya eksik UDP 443 satırı eklendi (HTTP/3)"
   M_A_UNBANFAIL="%s kaldırılamadı: %s"
   M_A_NOTFOUND="%s ne csf.deny'de ne geçici listede birebir bulunamadı"
+  M_A_TWO="%s için iki ban var (csf.deny'de kalıcı satır ve geçici liste); hiçbiri kaldırılmadı: hangisinin kalkacağı seçilmeli (--layer perm ya da temp)"
   M_A_IGNORED="%s %s tarihine kadar susturuldu"; M_A_IGNORED_F="%s elle kaldırılana kadar susturuldu"
   M_A_UNIGNORED="%s artık susturulmuyor"
   M_A_NOTIGN="%s susturulanlar listesinde değil"
@@ -840,6 +844,7 @@ else
   M_FIX_UDP="%s: added the missing UDP 443 line to the partial ban/exception (HTTP/3)"
   M_A_UNBANFAIL="%s could not be removed: %s"
   M_A_NOTFOUND="%s is not in csf.deny or the temp list (exact match)"
+  M_A_TWO="%s has two bans (a permanent line in csf.deny and the temp list); neither was removed: choose which one to lift (--layer perm or temp)"
   M_A_IGNORED="%s is muted until %s"; M_A_IGNORED_F="%s is muted until unmuted by hand"
   M_A_UNIGNORED="%s is no longer muted"
   M_A_NOTIGN="%s is not on the muted list"
@@ -3472,7 +3477,10 @@ tb_load() {      # → TB_T başlangıç, TB_E bitiş, TB_A adres, TB_P portlar,
     local t a p d s c i=0
     while IFS='|' read -r t a p d s c || [ -n "$t$a" ]; do
         TB_NL=$((TB_NL + 1))
-        [ -n "$a" ] || continue
+        # yalnız IPv4 (tek adres ya da aralık): lfd IPV6=1 iken IPv6 adresini de geçici banlar; satır ip2int'e girince bash
+        # aritmetiği düşüyor, durum çıktısı hiç çıkmıyor ve tur geçici blok bölümünü sessizce 0 sayıyordu (WSL CSF 16.33, 2026-11-29).
+        # Satır yine TB_NL'e sayılır: DENY_TEMP_IP_LIMIT dosyanın bütün satırlarıyla karşılaştırılır
+        [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?$ ]] || continue
         [[ "$t" =~ ^[0-9]+$ ]] || t=0; [[ "$s" =~ ^[0-9]+$ ]] || s=0
         TB_T+=("$t"); TB_E+=("$(( t + s ))"); TB_A+=("$a"); TB_P+=("$p"); TB_D+=("$d"); TB_C+=("$c")
         if [[ "$a" == */* ]]; then TB_RI+=("$i"); elif [ -z "${TB_IP[$a]+x}" ]; then TB_IP[$a]=$i; fi
@@ -7395,8 +7403,16 @@ do_action() {    # NAME TARGET [DAYS]
             act_out 0 "$(m "$M_A_REWATCHED" "$t.0/24")" ;;
         unban)
             { [[ "$t" =~ $CIDR4_RE ]] && cidr_range "$t"; } || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
+            case "$BLAYER" in ""|temp|perm) ;; *) act_out 2 "$(m "$M_BAD_TARGET" "$BLAYER")"; return ;; esac
             line=$(deny_line "$t")
-            if [ -z "$line" ] && grep -qF "|s=$t # csf_autogroup:" "$DENY_FILE" 2>/dev/null; then   # kısmi ban
+            # aynı aralıkta kalıcı satır (csf.deny; eklentinin ya da lfd NETBLOCK gibi başkasının) ve geçici ban (csf.tempban) birlikte
+            # olabilir. Önce csf.deny satırı seçiliyordu: panelde "geçici · 53 dk kaldı" yazan elle banın "Banı kaldır"ı lfd'nin kalıcı
+            # satırını silip geçici banı bırakıyordu (WSL CSF 16.33, 2026-11-29). Katman verilmemişse ve ikisi de varsa hiçbiri kalkmaz
+            local tbp=0; tb_present "$t" && tbp=1
+            if [ -z "$BLAYER" ] && [ -n "$line" ] && [ "$tbp" = 1 ]; then act_out 1 "$(m "$M_A_TWO" "$t")"; return; fi
+            [ "$BLAYER" = temp ] && line=""
+            [ "$BLAYER" = perm ] && tbp=0
+            if [ -z "$line" ] && [ "$BLAYER" != temp ] && grep -qF "|s=$t # csf_autogroup:" "$DENY_FILE" 2>/dev/null; then   # kısmi ban
                 file_drop_locked "$DENY_FILE" "|s=$t # csf_autogroup:" || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
                 csf_run -r
                 log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_PREMOVED" "$t")")"
@@ -7406,7 +7422,7 @@ do_action() {    # NAME TARGET [DAYS]
             UB_RN=0
             if [ -n "$line" ]; then
                 unban_full_core "$t" || { act_out 1 "$UB_ERR"; return; }
-            elif tb_present "$t"; then
+            elif [ "$tbp" = 1 ]; then
                 csf_run -tr "$t"
                 tb_present "$t" && { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
             else

@@ -2834,10 +2834,21 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   }
   // tek durum kaydının kısa metni (tablo hücresi): izin önce, sonra en güçlü kapatan (tekil, geçici, aralık, liste…); kapatan yoksa ""
   function stMain(v) {
-    var ks = (v && v.k) || [], ord = ['ip', 'temp', 'cidr', 'bk', 'imu', 'cl', 'asn', 'cc', 'port'], b = null;
+    // kalıcı aralık satırı geçiciden önce: aynı /24'te elle geçici ban ve lfd NETBLOCK'un kalıcı satırı birlikteyken "Şu an" yalnız
+    // "geçici · 52 dk kaldı" diyordu, oysa süre bitince aralık kalıcı satırla kapalı kalır (WSL CSF 16.33, 2026-11-29)
+    var ks = (v && v.k) || [], ord = ['ip', 'cidr', 'temp', 'bk', 'imu', 'cl', 'asn', 'cc', 'port'], b = null;
     ks.forEach(function (k) { if (k.m === 'all' && (!b || ord.indexOf(k.t) < ord.indexOf(b.t))) b = k; });
     if (!b) ks.forEach(function (k) { if (!b || ord.indexOf(k.t) < ord.indexOf(b.t)) b = k; });
     return b;
+  }
+  // aralık kartının "Aralığa uygulanan banlar"ında eklentinin kendi satırı (g, S.groups) dışında kalan tam ban: aralığın kendi adresindeki
+  // csf.deny satırı ya da geçici ban, en çok bir tane. Eklentinin banı varsa onun katmanı (kalıcı / geçici) dışındaki satır yine yazılır:
+  // aynı /24'te elle geçici ban ve lfd NETBLOCK'un kalıcı satırı birlikteyken kart yalnız "elle · 53 dk kaldı" diyordu (WSL CSF 16.33,
+  // 2026-11-29); kısmi ban (kipi ports) tam banı saymaz
+  function rgOther(cidr, g, st) {
+    var gTmp = !!g && (g.kind === 'temp' || (g.kind === 'manual' && g.ttl > 0));
+    return ((st && st.k) || []).filter(function (k) { return k.m === 'all' && k.a === cidr && (k.t === 'cidr' || k.t === 'temp') && !k.own &&
+      (!g || g.kind === 'partial' || (k.t === 'temp') !== gTmp); }).slice(0, 1);
   }
   // kapatanın kısa adı (kartın "tamamı kapalı: …" cümlesi): aralık, liste ya da kod
   function stName(b) {
@@ -3562,7 +3573,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     return modal({ icon: 'shield', tone: 'acc', title: t('ip_unban_t', ip), okText: t('unban'),
       html: '<p>' + esc(t('ip_unban_b', t('ip_k_' + k))) + '</p>' + (k === 'perm' && /lfd/.test(String(d.deny)) ? '<p class="ag-muted">' + esc(t('ip_unban_lfd')) + '</p>' : '') +
         (k === 'temp' ? '' : '<div class="ag-note">' + esc(t('csfr_note')) + '</div>')   // kalıcı / kısmi kaldırma csf -r
-    }).then(function (m) { return m.ok ? doAction('unban', ip) : null; });
+    }).then(function (m) { return m.ok ? doAction('unban', ip, { layer: k === 'temp' ? 'temp' : 'perm' }) : null; });
   }
   /* Elle /24 ya da /16 banı: önce içindekiler okunur (motorun --inside taraması; ban eylemi aynı hesabı
      kullanır), pencere neyin kapsanacağını, beyaz liste çakışmasını ve "kapsananları kaldır"ı gösterir. */
@@ -3990,7 +4001,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       }).then(function (m) {
         if (!m.ok) return;
         var ok = 0, bad = 0, rs = m.el.querySelector('#ag-restore'), rsOn = !rs || rs.checked;
-        L.reduce(function (pr, g) { return pr.then(function () { return doAction('unban', g.cidr, rsOn ? { restore: '1' } : {}).then(function (r) { if (r && r.ok) ok++; else bad++; }); }); }, Promise.resolve())
+        L.reduce(function (pr, g) { return pr.then(function () { return doAction('unban', g.cidr, { restore: rsOn ? '1' : '', layer: g.kind === 'temp' || (g.kind === 'manual' && g.ttl > 0) ? 'temp' : 'perm' }).then(function (r) { if (r && r.ok) ok++; else bad++; }); }); }, Promise.resolve())
           .then(function () { if (L.length > 1) toast(t('pv_cov_done', num(ok), num(bad)), bad ? 'bad' : 'ok'); });
       });
     },
@@ -4564,8 +4575,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         typed: dnd || kind === 'manual' || kind === 'partial' ? c : null, okText: t('unban'), okClass: 'ag-btn-danger-solid'
       }).then(function (m) {
         if (!m.ok) return;
-        var rb = m.el.querySelector('#ag-restore');
-        doAction('unban', c, rb && rb.checked ? { restore: '1' } : {});
+        var rb = m.el.querySelector('#ag-restore'), o = rb && rb.checked ? { restore: '1' } : {};
+        // hangi ban: aynı aralıkta kalıcı satır (eklentinin ya da lfd NETBLOCK gibi başkasının) ve geçici ban birlikte olabilir; motor
+        // katmansız istekte ikisi de varsa hiçbirini kaldırmaz (önce kalıcı satırı silip pencerenin gösterdiği geçici banı bırakıyordu)
+        o.layer = kind === 'temp' || (kind === 'manual' && g.ttl > 0) ? 'temp' : 'perm';
+        doAction('unban', c, o);
       });
     },
     ignore: function (el) {
@@ -5211,7 +5225,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       }   // kapsayan ban (d.cover) yalnız sonuç satırında yazılır; katman listesinde ve soruda yinelenmez
       // aralığın eklenti dışı kendi satırı (csf.deny'ye elle / başka araçla yazılmış): durum kaydından (1.15.149; 104.28.0.0/16 kartı
       // "tamamı banlı" deyip banın ne olduğunu hiç söylemiyordu — IP kartının seviye satırı "kalıcı banlı (eklenti dışı satır)" diyordu)
-      if (!g) (d.st && d.st.k || []).filter(function (k) { return k.m === 'all' && k.a === cidr && (k.t === 'cidr' || k.t === 'temp') && !k.own; }).slice(0, 1).forEach(function (k) {
+      rgOther(cidr, g, d.st).forEach(function (k) {
         lay.push(statePill(k.t === 'temp' ? 'temp' : 'perm', t(k.t === 'temp' ? 'l_temp' : 'lv_perm_x')) + (k.end > 0 ? ' <span class="ag-muted">· ' + esc(t('left_short', dur(Math.max(0, k.end - nowSec())))) + '</span>' : ''));
       });
       if (own) lay.push(statePill('part', t('rg_part', ruleText('svc', svcNames(d.partial_svc, d.partial_extra) || '?')), t('l_part_h')));

@@ -245,6 +245,9 @@ switch ($a) {
         if ($name === 'unban' && ($_POST['restore'] ?? '') === '1') {   // elle banın kaldırdıklarını geri yükle
             $args[] = '--restore';
         }
+        if ($name === 'unban' && in_array($_POST['layer'] ?? '', ['perm', 'temp'], true)) {   // aynı aralıkta iki ban: hangisi
+            array_push($args, '--layer', (string) $_POST['layer']);
+        }
         if (in_array($name, ['ban1', 'ban16', 'ban24', 'banpfx', 'allow1'], true)) {   // süre (saniye, en çok 30 gün; 0 = kalıcı); banda yalnız "Her şey" ile
             $ttl = (int) ($_POST['ttl'] ?? 0);
             if ($ttl < 0 || $ttl > 2592000) { ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_ttl']); }

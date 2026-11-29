@@ -1406,6 +1406,27 @@ mcheck "IE_REVIEW=0: ban altında ihlal mail yazmaz, Geçmiş'e yine yazılır" 
 # "CC_DENY FR" / "CC_DENY_PORTS AS16276 · tcp 80,443" basıyordu. Duyurulan aralık "Duyurulan blok" değil (blok = /24).
 mk lkcc; printf '%s\n' 'CC_DENY = "FR"' 'CC_DENY_PORTS = "AS16276"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 mcheck "düz metin sorgu: ülke ve sağlayıcı banı kapsayan adı ve kural metniyle, ham CC_DENY ve 'Duyurulan blok' yok" "run --lookup 151.80.7.5 2>/dev/null > '$W/out/lkcc.txt'; grep -qE 'Ülke +ülke banı FR · her şey kapalı' '$W/out/lkcc.txt' && grep -qE 'Sağlayıcı +sağlayıcı banı AS16276 · kapalı: Web' '$W/out/lkcc.txt' && ! grep -qE 'CC_DENY|Duyurulan blok' '$W/out/lkcc.txt'"
+# IPv6 GEÇİCİ BAN (1.15.174): lfd IPV6=1 iken IPv6 adresini de geçici banlar (csf.tempban). Satır geçici listenin tek okuyucusuna (tb_load)
+# girince ip2int'in bash aritmetiği düşüyordu: durum çıktısı hiç çıkmıyor (panel açılmıyor), tur geçici blok bölümünü sessizce 0 sayıyordu
+# (WSL CSF 16.33'te ölçüldü, 2026-11-29). IPv6 satırı IPv4 tekillerden ÖNCE: eski motor bütün bölümü terk ediyordu
+mk ipv6tb; printf '%s|2001:db8:1::1||inout|3600|lfd - (sshd) Failed SSH login from 2001:db8:1::1 (Unknown): 10 in the last 3600 secs\n' "$NOW" >> "$T"
+for x in 1 2 3; do printf '%s|151.80.7.%s||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.%s\n' "$NOW" "$x" "$x" >> "$T"; done
+mcheck "IPv6 geçici ban: durum çıktısı yine çıkar (geçerli JSON, geçici liste satır sayısına IPv6 satırı da girer)" "run --status --json 2>/dev/null | node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const j=JSON.parse(s);process.exit(j.ok&&j.usage.temp[0]===4?0:1)})'"
+quiet
+mcheck "IPv6 geçici ban: tur IPv4 geçici tekilleri yine sayar (3 geçici tekil → geçici blok banı)" "grep -q '|151.80.7.0/24|' '$T'"
+# AYNI ARALIKTA İKİ BAN (1.15.174): elle geçici /24 (csf.tempban) ve başkasının kalıcı satırı (lfd NETBLOCK, csf.deny) birlikte. Önce
+# "Banı kaldır" csf.deny satırını seçiyordu: panelde "geçici · 53 dk kaldı" yazan banın kaldırılması lfd'nin kalıcı satırını silip geçici
+# banı bırakıyordu (WSL CSF 16.33'te ölçüldü). Şimdi katman (--layer) verilmeden ikisi de varsa hiçbiri kalkmaz
+ub2() { printf '%s\n' "151.80.7.0/24 # lfd: (NETBLOCK) 151.80.7.0/24 (FR/France/-) has had more than 4 blocks in the last 86400 secs - $DT" >> "$D"
+        printf '%s|151.80.7.0/24||inout|3600|csf_autogroup: elle geçici /24 ban (root)\n' "$NOW" >> "$T"; }
+mk ub2; ub2; quiet --action unban 151.80.7.0/24
+mcheck "iki ban, katmansız kaldırma: hiçbiri kalkmaz" "grep -q '^151.80.7.0/24 ' '$D' && grep -q '|151.80.7.0/24|' '$T'"
+quiet --action unban 151.80.7.0/24 --layer temp
+mcheck "iki ban, --layer temp: yalnız geçici ban kalkar, kalıcı satır durur" "grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '|151.80.7.0/24|' '$T'"
+mk ub2p; ub2; quiet --action unban 151.80.7.0/24 --layer perm
+mcheck "iki ban, --layer perm: yalnız kalıcı satır kalkar, geçici ban durur" "! grep -q '^151.80.7.0/24 ' '$D' && grep -q '|151.80.7.0/24|' '$T'"
+mk ub1; printf '%s|151.80.7.0/24||inout|3600|csf_autogroup: elle geçici /24 ban (root)\n' "$NOW" >> "$T"; quiet --action unban 151.80.7.0/24
+mcheck "tek ban (yalnız geçici), katmansız kaldırma: eskisi gibi kalkar" "! grep -q '|151.80.7.0/24|' '$T'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
