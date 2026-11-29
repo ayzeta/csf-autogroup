@@ -1523,3 +1523,6 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 /* Kaydet çubuğu telefonda (1.15.181): üç düğme (Vazgeç · Kaydetmeden önce dene · Kaydet) tek satıra sığmıyor, sağdan taşıyordu → yazı üstte,
    düğmeler alt satırda; çubuğun altta ayırdığı boşluk iki satıra göre */
 @media (max-width: 600px) { .ag-savebar { flex-wrap: wrap; row-gap: 8px; } .ag-savebar > span { flex-basis: 100%; } .ag-savebar .ag-grow { display: none; } #ag-savebar-slot:not(:empty) { height: 140px; } }
+
+/* öneri kutusundaki düğmeler (1.15.182): uzun açıklayıcı metin ("… ortak listeye ekle (7 sağlayıcı)") dar ekranda satır kırar, taşmaz */
+.ag-mode-hint .ag-btn { max-width: 100%; white-space: normal; height: auto; min-height: 28px; line-height: 1.3; text-align: left; padding-top: 5px; padding-bottom: 5px; }

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.15.182 — 2026-11-29
+
+- *Providers → port list*: the "Add …" button under "port-list providers hit
+  services that are not in this list" adds the service to CSF's shared port
+  list, which applies to every provider on the port list. The button now says
+  so ("Add Mail sending (SMTP) to the shared list (7 providers)") and is no
+  longer the highlighted choice. Each provider the violations came from gets a
+  targeted "Ban only this provider fully" in its line (it switches to
+  Everything, the others are not touched). When mail sending is suggested, a
+  warning says that closing it also refuses mail from mail servers at those
+  providers to the hosted domains (port 25).
+- A pass over every button for the same kind of gap:
+  - A provider's details suggested changing the shared port list even when
+    the provider was on Everything (all ports already closed, and the shared
+    list does not apply to it). Now it says all its ports are closed; on the
+    port list it offers the targeted choice and says how many providers the
+    shared list covers.
+  - "Add to provider ban" said the whole network would be banned; it adds
+    the provider with the shared port list. The window now says so and how to
+    close the whole network, and, when provider ban is off, that saving
+    applies the other providers in the list again too.
+  - "Add to allowed services" (Measure impact) now always asks first and says
+    the IP gets through on every port before every ban, and that allowed
+    services get turned on if they are off. Before, it only asked when the
+    IP was banned.
+  - Removing all bans covered by a provider ban now says how many times CSF
+    is reloaded (once per permanent or partial ban).
+  - Excluding a whole range from the allowed services no longer says "this
+    address": it gives the range size and says every address in it loses the
+    allow.
+
 ## 1.15.181 — 2026-11-29
 
 - *Settings → Ban rules* is laid out for comparing. The block ban card is

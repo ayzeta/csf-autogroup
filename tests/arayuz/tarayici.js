@@ -1609,6 +1609,20 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('sağlayıcı port listesi: servis adıyla özet ve CSF\'e yazılan değer', !!ap0 && /Kapalı: Web/.test(ap0) && /TCP 80,443 · UDP 443/.test(ap0), JSON.stringify(ap0));
     const apSrc = await page.evaluate(() => { const r = document.querySelector('#ag-prov-card .ag-mode-hint .ag-att-src'); return r ? { t: r.innerText.replace(/\s+/g, ' '), ip: !!r.querySelector('.ag-cidr[data-ip="198.51.100.25"]'), asn: /64500/.test(r.innerHTML) } : null; });
     check('sağlayıcı port listesi: öneri ihlalin hangi sağlayıcıdan ve IP\'den geldiğini söyler (IP bağlantılı)', !!apSrc && apSrc.ip && apSrc.asn, JSON.stringify(apSrc));
+    // 1.15.182 (kullanıcı: "SMTP ekle hepsine mi ekliyor"): ortak liste düğmesi kaç sağlayıcıyı etkilediğini söyler, ihlalin geldiği satırda hedefli
+    // "yalnız bu sağlayıcıyı tamamen banla" (asnmode all, satırdaki Her şey ile aynı eylem), posta servisinde port 25 uyarısı
+    const apAct = await page.evaluate(() => { const h = document.querySelector('#ag-prov-card .ag-ports ~ .ag-mode-hint, #ag-prov-card .ag-mode-hint'); if (!h) return null;
+      const one = h.querySelector('.ag-att-src [data-act="asnmode"][data-k="AS64500"][data-v="all"]'), all = h.querySelector('[data-act="asnsvcadd"]');
+      return { one: !!one, all: all ? all.innerText : '', mail: /port 25/.test(h.innerText) }; });
+    check('sağlayıcı port listesi: ortak liste düğmesi sağlayıcı sayısını söyler, ihlalin geldiği sağlayıcıya hedefli seçenek, posta uyarısı', !!apAct && apAct.one && /ortak listeye ekle \(\d+ sağlayıcı\)/.test(apAct.all) && apAct.mail, JSON.stringify(apAct));
+    // işlev tutarlılığı turu (1.15.182): sağlayıcı ayrıntısının önerisi sağlayıcının KİPİNE göre. Port listesindeyken hedefli seçenek + ortak listenin
+    // kapsamı (N sağlayıcı); hedefli seçenekle Her şey'e geçince "bütün portları kapalı" der, ona uygulanmayan ortak listeyi önermez. Sonra geri alınır
+    const sdA = await page.evaluate(() => { const d = document.querySelector('#ag-prov-card .ag-srcd'); if (!d) return null;
+      return { one: !!d.querySelector('[data-act="asnmode"][data-k="AS64500"][data-v="all"]'), chg: ((d.querySelector('[data-act="asnports"]') || {}).innerText || '') }; });
+    await page.click('#ag-prov-card .ag-srcd [data-act="asnmode"][data-k="AS64500"][data-v="all"]').catch(() => {}); await page.waitForTimeout(400);
+    const sdB = await page.evaluate(() => { const d = document.querySelector('#ag-prov-card .ag-srcd'); return d ? { ports: !!d.querySelector('[data-act="asnports"]'), ok: /Her şey kipi/.test(d.innerText) } : null; });
+    check('sağlayıcı ayrıntısı: öneri kipe göre (port listesinde hedefli seçenek ve ortak listenin sağlayıcı sayısı; Her şey\'de yanlış öneri yok)', !!sdA && sdA.one && /\(\d+ sağlayıcı\)/.test(sdA.chg) && !!sdB && !sdB.ports && sdB.ok, JSON.stringify([sdA, sdB]));
+    await page.click('#ag-prov-card [data-act="asnmode"][data-k="AS64500"][data-v="ports"]').catch(() => {}); await page.waitForTimeout(400);
     await page.unroute('**/api.php', spr);
     await tik(page, '#ag-prov-card .ag-ports [data-act="asnports"]'); await page.waitForSelector('.ag-modal #ag-svcbox [data-svc="ssh"]', { timeout: 10000 }).catch(() => {});
     const ap1 = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); if (!m) return null;
