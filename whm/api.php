@@ -245,6 +245,9 @@ switch ($a) {
         if ($name === 'unban' && ($_POST['restore'] ?? '') === '1') {   // elle banın kaldırdıklarını geri yükle
             $args[] = '--restore';
         }
+        if ($name === 'unban' && ($_POST['singles'] ?? '') === '1') {   // aralığın içindeki tek IP banları da kalksın
+            $args[] = '--singles';
+        }
         if ($name === 'unban' && in_array($_POST['layer'] ?? '', ['perm', 'temp'], true)) {   // aynı aralıkta iki ban: hangisi
             array_push($args, '--layer', (string) $_POST['layer']);
         }

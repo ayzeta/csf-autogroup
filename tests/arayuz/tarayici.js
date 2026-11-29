@@ -501,6 +501,32 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.evaluate(() => { const b = document.getElementById('ag-test-ub'); if (b) b.remove(); });
   }
   await page.unroute('**/api.php', rpr);
+  // 1.15.175: kapsanan tekiller silinmiyor; kaldırma penceresi içindeki tek IP banlarını motordan ("in", sgl_inside) gösterir ve
+  // "onları da kaldır" kutusu sunar (varsayılan kapalı; kalan kalıcılar eşiği dolduruyorsa uyarı). İşaretlenince istek singles=1 taşır
+  let sgReq = '';
+  const sgr = async route => { const pd = route.request().postData() || '';
+    if (/^a=restore_plan/.test(pd)) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ips: [],
+      in: [{ ip: '203.0.113.5', k: 'p', why: '(sshd) Failed SSH login' }, { ip: '203.0.113.6', k: 'p', why: '(sshd) Failed SSH login' },
+           { ip: '203.0.113.7', k: 'p', why: '(sshd) Failed SSH login' }, { ip: '203.0.113.8', k: 't', why: '(sshd) Failed SSH login' }] }) });
+    if (/(^|&)a=action/.test(pd) && /name=unban/.test(pd)) { sgReq = pd; return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, code: 0, message: 'test' }) }); }
+    return route.fallback(); };
+  await page.route('**/api.php', sgr);
+  await page.evaluate(() => { const b = document.createElement('button'); b.id = 'ag-test-ub'; b.setAttribute('data-act', 'unban'); b.setAttribute('data-c', '203.0.113.0/24');
+    b.setAttribute('data-kind', 'perm'); b.setAttribute('data-dnd', '0'); b.setAttribute('data-restore', '0'); document.getElementById('ag-app').appendChild(b); });
+  await page.click('#ag-test-ub'); await page.waitForSelector('.ag-modal #ag-sglout', { timeout: 8000 }).catch(() => {});
+  const sg = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); const cb = m && m.querySelector('#ag-sglout');
+    return m ? { box: !!cb, on: cb ? cb.checked : null, n: m.querySelectorAll('.ag-rs-l').length, txt: m.innerText } : null; });
+  check('blok kaldırma: içindeki tek IP banları listelenir, "onları da kaldır" kutusu varsayılan kapalı, 3 kalıcı tekil eşiği doldurunca uyarı',
+    !!sg && sg.box && sg.on === false && sg.n === 4 && /yeniden banlanır|banned again/.test(sg.txt), JSON.stringify(sg && { box: sg.box, on: sg.on, n: sg.n, txt: sg.txt.slice(0, 300) }));
+  if (sg && sg.box) {
+    await page.click('.ag-modal #ag-sglout'); await page.click('.ag-modal [data-m="ok"]');
+    await page.waitForFunction(() => !document.querySelector('.ag-modal'), null, { timeout: 8000 }).catch(() => {});
+    for (let i = 0; i < 40 && !sgReq; i++) await page.waitForTimeout(100);
+    check('blok kaldırma: kutu işaretlenince istek singles=1 ve katman (perm) taşır', /singles=1/.test(sgReq) && /layer=perm/.test(sgReq), sgReq.slice(0, 200));
+  }
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-modal'), null, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => { const b = document.getElementById('ag-test-ub'); if (b) b.remove(); });
+  await page.unroute('**/api.php', sgr);
   // Tur süresi ipucu: calistir.sh'nin olay kaydına eklediği tur (motorun durum çıktısından): kısmen inen liste "indirilemedi" der
   const tips = await page.$$eval('.ag-spark i', L => L.map(i => i.title));
   check('Tur süresi ipucu turu uzatan işleri yazar (yenilenen, inemeyen, csf -r)', tips.some(x => /izinli servis listeleri yenilendi/.test(x) &&

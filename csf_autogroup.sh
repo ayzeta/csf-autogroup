@@ -25,14 +25,15 @@
 #   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  what a manual ban would cover
-#   csf_autogroup.sh --action ban16|ban24 TARGET [--keep]    manual ban; covered entries are removed unless --keep
+#   csf_autogroup.sh --action ban16|ban24 TARGET           manual ban; bans and watches inside stay as they are
 #   csf_autogroup.sh --action banpfx A.B.C.D/N …             same for an announced prefix, /8–/23 except /16 (all ban16 options)
-#   csf_autogroup.sh --action unban CIDR [--restore]         lift a ban; --restore brings back what a manual ban removed
+#   csf_autogroup.sh --action unban CIDR [--singles]         lift a ban; --singles also lifts the single-IP bans inside
+#     unban … --restore   bans added before 1.15.175 removed what they covered: bring those back
 #     unban … --layer perm|temp   when the range has both a csf.deny line and a temp ban, which one to lift (without it: neither)
 #     ban16|ban24 … --mode svc --svc web,ssh,ftp,cp,smtp,mread,dns [--ports 8080,…]       block only these (inbound)
 #     ban16|ban24 … --mode exc --svc web,ssh,ftp,cp,smtp,mread,dns,mout,wout [--ports …]  full ban, these stay open
 #     ban16|ban24 … --replace   change the mode of an existing CSF Auto-Group ban
-#     ban16|ban24|banpfx … --ttl SECONDS   temporary ban (everything); covered entries stay
+#     ban16|ban24|banpfx … --ttl SECONDS   temporary ban (everything)
 #   csf_autogroup.sh --action ban1 IP [--mode svc --svc …] [--ttl SECONDS]   ban one IP
 #   csf_autogroup.sh --action allow1 IP [--ttl SECONDS] [--note TEXT]        allow one IP (csf.allow / temporary)
 #   csf_autogroup.sh --action unallow1 IP                    remove that allow (its own csf.allow line or temporary allow)
@@ -66,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.174"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.175"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -247,7 +248,7 @@ TODAY=$(date '+%Y-%m-%d')
 NL=$'\n'
 
 # ── Command line ────────────────────────────────────────────────────────────
-MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; CLEAN=1; RESTORE=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""
+MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
@@ -261,8 +262,9 @@ while [ $# -gt 0 ]; do
         --restore-plan) MODE=rplan ;;   # kaldırma penceresi: otomatik blok banı kalkınca geri yüklenecek tekiller (restore_plan)
         --abuse-block) MODE=abuseblk ;;   # aralık kartındaki düğme: AbuseIPDB blok sorgusu (/16–/31; kart açılınca sorulmaz)
         --prov-apply) MODE=prov ;;
-        --keep)    CLEAN=0 ;;
+        --keep)    ;;                            # 1.15.175 öncesi "kapsananları kaldırma"; artık içindekilere hiç dokunulmuyor (eski çağrılar bozulmasın)
         --restore) RESTORE=1 ;;
+        --singles) SINGLES=1 ;;                  # kaldırma: aralığın içindeki tek IP banları da kalkar (sgl_lift)
         --mode)    BMODE="${2:-}"; shift ;;      # elle ban: all | svc (yalnız seçilen servisler) | exc (her şey, seçilenler hariç)
         --svc)     BSVC="${2:-}"; shift ;;
         --ports)   BPORTS="${2:-}"; shift ;;
@@ -348,13 +350,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_OK24="BLOK BANI: %s.0/24 (%s kalıcı tekil ban)"
   M_B24_DND="%s.0/24 -> %s kalıcı tekil ban, kalıcı blok banı + do not delete"
   M_B24="%s.0/24 -> %s kalıcı tekil ban, kalıcı blok banı"
-  M_DELSINGLE="Silindi tekil: %s"
-  M_DELSINGLE_FAIL="UYARI tekil silinemedi: %s"
-  M_KEPT_DND="Tekil tutuldu (do not delete): %s"
-  M_TAG_FAIL="silinemedi";                                         M_TAG_KEPT="do not delete, tutuldu"
   M_ADD24_FAIL="HATA blok banı eklenemedi: %s.0/24"
   M_24_DONE="Blok turu bitti. %s yeni blok banı."
-  M_MAIL24_BODY="Aşağıdaki bloklar (/24) kalıcı banlandı, içlerindeki tekil banlar silindi:"
+  M_MAIL24_BODY="Aşağıdaki bloklar (/24) kalıcı banlandı; içlerindeki tekil banlar yerinde kalır:"
   M_MAIL24_SUBJ="%s blok banı"
   M_OWNER="   Sahip: %s"
   M_WARN16="ŞÜPHELİ AĞ: %s.0.0/16 - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
@@ -391,7 +389,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DG_RV="Son 7 günün kontrol kayıtları: %s izinli IP'den ihlal kaydı · %s açık servis kaydı · %s ban altında ihlal kaydı"
   M_MAIL16_BODY="Aşağıdaki ağlarda (/16) birçok bloktan tekil ban (kalıcı ve geçici) birikti. Ağ banlanmadı;\nelle bakılması önerilir:"
   M_MAIL16_SUBJ="%s şüpheli ağ"
-  M_TCLEAN="Temizlendi: %s (kalıcı ban kapsamında)"
   M_TSKIP24="ATLANDI geçici blok: %s.0/24 zaten kalıcı banlı"
   M_TC24_PERM="Auto-grouped from temp /24: %s geçici tekil, 2. kez grup ihlali nedeniyle kalıcı banlandı - do not delete"
   M_TOK24_PERM="KALICIYA ALINDI: %s.0/24 (%s geçici tekil ban) [2. kez - do not delete]"
@@ -479,7 +476,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_UA_NONE="%s için csf.allow'da kendi satırı ya da geçici izin yok (Include edilen dosyadaki izin o dosyadan kaldırılır)"
   M_UA_FAIL="%s izinden çıkarılamadı: %s"
   M_DUR_D="%s gün"; M_DUR_DH="%s gün %s sa"; M_DUR_H="%s sa"; M_DUR_HM="%s sa %s dk"; M_DUR_M="%s dk"; M_DUR_S="%s sn"
-  M_A_CLEANED="%s · %s kayıt kaldırıldı"
   M_IN_COVER="Zaten kapsanıyor: %s"
   M_IN_SUM="İçinde: %s blok banı, %s tekil ban (%s do not delete), %s geçici ban, %s izlenen blok, %s başka aralık"
   M_IN_WL="İzin listesi çakışması: %s"
@@ -488,6 +484,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_A_NOREC="%s izlenmiyor"
   M_A_UNBANNED="%s kaldırıldı"
   M_A_RESTORED="%s · %s kayıt geri yüklendi"
+  M_A_SGLOUT="%s · içindeki %s tekil ban da kaldırıldı"
   M_RESTORED_NOTE="%s kaldırılınca geri yüklendi"
   M_A_PCOMMENT="elle /%s kısmi ban (%s)"
   M_A_PBANNED="%s: kısmi ban · %s"
@@ -496,7 +493,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_A_NOSVC="En az bir servis seçilmeli"
   M_A_BADPORTS="Geçersiz port: %s (tek port ya da 30000-35000 gibi aralık, virgülle)"
   M_A_CHANGED="%s: ban güncellendi"
-  M_A_NOSAVE="%s: kurtarma kopyası yazılamadı (%s); kapsananlar yerinde bırakıldı"
   M_A_NODRY="Elle işlemler kuru çalıştırmada (--dry-run) yapılmaz"
   M_CFG_SVCX="ad|https://adres ya da ad|IP biçiminde, en çok 50 kayıt"
   M_CFG_CLX="ad|https://adres biçiminde (ad: küçük harf, rakam, tire; en çok 60 karakter), en çok 50 kayıt"
@@ -648,13 +644,9 @@ else
   M_OK24="BLOCK BAN: %s.0/24 (%s permanent single bans)"
   M_B24_DND="%s.0/24 -> %s permanent single bans, permanent block ban + do not delete"
   M_B24="%s.0/24 -> %s permanent single bans, permanent block ban"
-  M_DELSINGLE="Removed single: %s"
-  M_DELSINGLE_FAIL="WARNING could not remove single: %s"
-  M_KEPT_DND="Single kept (do not delete): %s"
-  M_TAG_FAIL="not removed";                                        M_TAG_KEPT="do not delete, kept"
   M_ADD24_FAIL="ERROR could not add block ban: %s.0/24"
   M_24_DONE="Block pass done. %s new block ban(s)."
-  M_MAIL24_BODY="The following blocks (/24) were permanently banned and the single bans inside them removed:"
+  M_MAIL24_BODY="The following blocks (/24) were permanently banned; the single bans inside them stay:"
   M_MAIL24_SUBJ="%s block ban(s)"
   M_OWNER="   Owner: %s"
   M_WARN16="SUSPICIOUS NETWORK: %s.0.0/16 - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
@@ -689,7 +681,6 @@ else
   M_DG_RV="Review records of the last 7 days: %s allowed-IP violation records · %s open-service records · %s violation-under-a-ban records"
   M_MAIL16_BODY="Single bans (permanent and temp) have piled up across several blocks of the following networks (/16). The network was not banned;\nmanual review recommended:"
   M_MAIL16_SUBJ="%s suspicious network(s)"
-  M_TCLEAN="Cleaned: %s (covered by a permanent ban)"
   M_TSKIP24="SKIPPED temp block: %s.0/24 already permanently banned"
   M_TC24_PERM="Auto-grouped from temp /24: %s temp singles, 2nd group violation -> permanent ban - do not delete"
   M_TOK24_PERM="MADE PERMANENT: %s.0/24 (%s temp single bans) [2nd time - do not delete]"
@@ -777,7 +768,6 @@ else
   M_UA_NONE="%s has no line of its own in csf.allow and no temporary allow (an allow from an included file is removed in that file)"
   M_UA_FAIL="could not remove the allow of %s: %s"
   M_DUR_D="%s d"; M_DUR_DH="%s d %s h"; M_DUR_H="%s h"; M_DUR_HM="%s h %s min"; M_DUR_M="%s min"; M_DUR_S="%s s"
-  M_A_CLEANED="%s · %s entries removed"
   M_IN_COVER="Already covered: %s"
   M_IN_SUM="Inside: %s block bans, %s single bans (%s do not delete), %s temp bans, %s watched blocks, %s other ranges"
   M_IN_WL="Allow list overlap: %s"
@@ -786,6 +776,7 @@ else
   M_A_NOREC="%s is not watched"
   M_A_UNBANNED="%s removed"
   M_A_RESTORED="%s · %s entries restored"
+  M_A_SGLOUT="%s · the %s single bans inside were lifted too"
   M_RESTORED_NOTE="restored when %s was removed"
   M_A_PCOMMENT="manual /%s partial ban (%s)"
   M_A_PBANNED="%s: partial ban · %s"
@@ -794,7 +785,6 @@ else
   M_A_NOSVC="Pick at least one service"
   M_A_BADPORTS="Invalid port: %s (single ports or ranges like 30000-35000, comma separated)"
   M_A_CHANGED="%s: ban updated"
-  M_A_NOSAVE="%s: the restore copy could not be written (%s); covered entries were left in place"
   M_A_NODRY="Manual actions are not run in a dry run (--dry-run)"
   M_CFG_SVCX="name|https://url or name|IP, at most 50 entries"
   M_CFG_CLX="name|https://url (name: lowercase letters, digits, dash; at most 60 characters), at most 50 entries"
@@ -1203,7 +1193,6 @@ temp_covers() {  # LO HI → aktif bir geçici CIDR ban bu aralığı kapsıyor 
     return 1
 }
 perm_added()   { [ "$DRY" = 1 ] || deny_has "$1"; }                   # csf -d gerçekten yazdı mı?
-still_denied() { [ "$DRY" = 1 ] && return 1; deny_has "$1"; }           # csf -dr sonrası satır duruyor mu?
 cnt_add()        { [ "$DRY" = 1 ] || echo "$1" >> "$SAYAC_FILE"; }      # sayaç: kuru çalıştırmada yazılmaz
 cnt_del_prefix() { [ "$DRY" = 1 ] || sed -i "/^${1//./\\.} /d" "$SAYAC_FILE"; }
 temp_added() {   # CIDR → csf -td gerçekten tuttu mu? Sayaç kaydı buna bağlı, kaybolmasın diye iki yoldan bakılır.
@@ -1482,8 +1471,8 @@ h_doc() {        # BAŞLIK ALT_BAŞLIK GÖVDE(kart satırları) → REPLY = tam 
     REPLY+="$3<tr><td align=\"center\" style=\"padding:8px 4px 4px;\">$foot</td></tr></table></td></tr></table></body></html>"
 }
 h_text() {       # BÖLÜM_METNİ → REPLY = kartın içi. Uyarı mailinin metin biçimini okur:
-    # giriş paragrafı · "BLOK -> açıklama" başlıkları · "   Sahibi:/Not:" satırları · "   - IP  host  [sahip]  sebep  [etiket]"
-    REPLY=$(printf '%s\n' "$1" | awk -v tk="[$M_TAG_KEPT]" -v tf="[$M_TAG_FAIL]" -v hi="$M_H_IP" -v hh="$M_H_HOST" -v hw="$M_H_WHY" \
+    # giriş paragrafı · "BLOK -> açıklama" başlıkları · "   Sahibi:/Not:" satırları · "   - IP  host  [sahip]  sebep"
+    REPLY=$(printf '%s\n' "$1" | awk -v hi="$M_H_IP" -v hh="$M_H_HOST" -v hw="$M_H_WHY" \
                                      -v more="$M_H_MORE" -v mono="$H_MONO" -v ff="$H_FONT" '
         function esc(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); gsub(/"/, "\\&quot;", s); return s }
         function box(st, c) { return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"font-family:" ff ";" st "\">" c "</td></tr></table>" }
@@ -1501,14 +1490,13 @@ h_text() {       # BÖLÜM_METNİ → REPLY = kartın içi. Uyarı mailinin meti
                 next }
             if (l ~ /^   - /) {
                 inb = 1; opent(); s = substr(l, 6); n = split(s, f, /  +/)
-                own = ""; why = ""; tag = ""
+                own = ""; why = ""
                 for (k = 3; k <= n; k++) {
-                    if (f[k] ~ /^\[/) { if (f[k] == tk || f[k] == tf) tag = f[k]; else own = f[k] }
+                    if (f[k] ~ /^\[/) own = f[k]
                     else why = why (why != "" ? "  " : "") f[k] }
                 h = (f[2] == "-" || f[2] == "") ? "<span style=\"color:#9aa1ad;\">—</span>" : esc(f[2])
                 if (own != "") h = h "<br><span style=\"font-size:11.5px;color:#5f6776;\">" esc(substr(own, 2, length(own) - 2)) "</span>"
                 w = esc(why)
-                if (tag != "") w = w " <span style=\"background:" (tag == tf ? "#fff7ed;color:#c2410c" : "#f3f4f6;color:#4b5563") ";font-size:11px;white-space:nowrap;\">&nbsp;" esc(substr(tag, 2, length(tag) - 2)) "&nbsp;</span>"
                 bg = (zr % 2) ? " bgcolor=\"#f7f8fa\"" : ""
                 o = o "<tr><td valign=\"top\"" bg " style=\"padding:6px 8px 6px 18px;font-family:" mono ";font-size:12.5px;color:#4338ca;white-space:nowrap;\">" esc(f[1]) "</td><td valign=\"top\"" bg " style=\"padding:6px 8px;font-family:" ff ";font-size:12.5px;color:#4b5563;word-break:break-all;\">" h "</td><td valign=\"top\"" bg " style=\"padding:6px 18px 6px 8px;font-family:" ff ";font-size:12.5px;color:#111827;\">" w "</td></tr>"
                 zr++; next }
@@ -4693,10 +4681,6 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         o+=",\"own_full\":$ownf,\"open\":\"${opn%%|*}\",\"open_extra\":\"$([ -n "$opn" ] && echo "${opn#*|}")\",\"restore\":$rcn"
         o+=",\"singles\":${#IN_SGL[@]},\"singles_dnd\":${#IN_SGLD[@]},\"temps\":${#IN_TMP[@]}"
         jarr "${IN_WATCHA[@]/%/.0/24}"; o+=",\"watched\":$REPLY"
-        # "boşalır": CSF'in sınırına giren satırlar (do not delete olanlar zaten sayılmaz)
-        local fr=0 fx fl
-        for fx in "${IN_BLK[@]}" "${IN_OTH[@]}" "${IN_SGL[@]}"; do fl="${DLINE[$fx]}"; [ -n "$fl" ] && ! is_dnd "$fl" && fr=$((fr + 1)); done
-        o+=",\"removable\":$(( ${#IN_BLK[@]} + ${#IN_OTH[@]} + ${#IN_SGL[@]} + ${#IN_SGLD[@]} )),\"free\":$fr"
         # tek durum (obj_state): aralığın kendisi ve kartta görünen her IP (tekiller, geçiciler, ihlal edenler, panelin gönderdiği
         # Kontrol edilecekler / ban / izleme IP'leri: --states). Kartın hükmü ve IP tablosu yalnız bunu okur (önce kart kendisi hesaplıyordu:
         # geçici aralık banını ve kiralık listenin her şey kipini görmüyordu)
@@ -5476,12 +5460,6 @@ ban_partial() {  # CIDR BITS PORTLAR — yalnız seçilen servislere gelen bağl
        "mode=\"svc\"" "svc=\"$BSVC\"" "extra=\"$BPORTS\"" "ports=\"$pp\"" "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
     act_out 0 "$(m "$M_A_PBANNED" "$c" "$(part_rule "$pp")")"
 }
-restore_save() { # CIDR SATIRLAR → kapsananların kopyası; ilk satırda banın zamanı (geri yüklemede yaş hesabı için)
-    local rf
-    restore_file "$1"; rf="$REPLY"
-    mkdir -p "$RESTORE_DIR" 2>/dev/null; chmod 700 "$RESTORE_DIR" 2>/dev/null
-    { printf '#t|%s\n' "$(date +%s)"; printf '%s\n' "$2"; } > "$rf.tmp" 2>/dev/null && mv -f "$rf.tmp" "$rf"
-}
 # Otomatik blok banı kalkarken geri yüklenecek tekiller — TEK SEÇİM (P13, 1.15.143): kaldırma eylemi ve kaldırma penceresinin önizlemesi
 # (--restore-plan) aynı işlevden. Olay kaydında banı koyduran IP'lerden atlananlar: şu an csf.deny'de duran, başka bir aralık banının
 # kapsadığı, izin listesindeki (ban işlemez). Önce pencere olay kaydındaki IP'lerin hepsini sayıyordu (fazla sayı, yanlış eşik uyarısı)
@@ -5507,6 +5485,41 @@ restore_plan() { # CIDR → stdout "IP<TAB>sebep" satırları (sırası olay kay
               if (ip in S) continue; S[ip] = 1
               v = ipn(ip); cov = 0; for (i = 1; i <= n; i++) if (v >= LO[i] && v <= HI[i]) { cov = 1; break }
               if (!cov) print ip "\t" w } }')
+}
+# Aralığın içindeki tek IP banları — TEK LİSTE (1.15.175): kaldırma penceresinin "içindeki tekil banları da kaldır" seçeneği
+# (--restore-plan "in") ve kaldırma eylemi (--singles) aynı listeden. csf.deny'deki tekil satırlar ("do not delete" işaretliler hariç:
+# kullanıcının silinmesin dediği satıra dokunulmaz) ve geçici listedeki tek IP banları. Kapsanan tekiller 1.15.175'ten beri silinmiyor;
+# blok kalkınca yerinde kalırlar ve eşiği dolduruyorlarsa sonraki turda bloğu yeniden banlatırlar (geri yükle seçeneğiyle aynı kural)
+sgl_inside() {   # CIDR → stdout "IP<TAB>p|t<TAB>sebep"
+    local lo hi ip rest i; local -A S=()
+    cidr_range "$1" || return 1; lo=$R_LO; hi=$R_HI
+    while read -r ip rest; do
+        [[ "$ip" =~ $IPV4_RE ]] && [ -z "${S[$ip]}" ] || continue
+        ip2int "$ip"; (( REPLY >= lo && REPLY <= hi )) || continue
+        is_dnd "$rest" && continue
+        S[$ip]=1; short_reason "$rest" "$ip"; printf '%s\tp\t%s\n' "$ip" "$REPLY"
+    done < <(grep -v '^[[:space:]]*\(#\|$\)' "$DENY_FILE" 2>/dev/null)
+    tb_load
+    for i in "${!TB_A[@]}"; do
+        ip="${TB_A[i]}"; [[ "$ip" =~ $IPV4_RE ]] && [ -z "${S[$ip]}" ] || continue
+        ip2int "$ip"; (( REPLY >= lo && REPLY <= hi )) || continue
+        S[$ip]=1; short_reason "${TB_C[i]}" "$ip"; printf '%s\tt\t%s\n' "$ip" "$REPLY"
+    done
+}
+sgl_lift() {     # CIDR → aralığın içindeki tek IP banlarını kaldır (sgl_inside listesi); SG_N kaldırılan sayısı. Kalıcılar tek kilitli
+    # yazımla dosyadan (csf -dr lfd'nin tekrar ban sayacını — csf.tempip — da silerdi; eklenti hiçbir yerde silmez), geçiciler csf -tr
+    local ip k w tokf n=0; SG_N=0
+    tokf=$(mktemp) || return 1
+    while IFS=$'\t' read -r ip k w; do
+        [ -n "$ip" ] || continue
+        if [ "$k" = p ]; then printf '%s\n' "$ip" >> "$tokf"; n=$((n + 1)); else csf_run -tr "$ip"; tb_present "$ip" || SG_N=$((SG_N + 1)); fi
+    done < <(sgl_inside "$1")
+    if [ "$n" -gt 0 ]; then
+        file_rewrite "$DENY_FILE" "$tokf" /dev/null "" || { rm -f "$tokf"; return 1; }
+        while read -r ip; do deny_has "$ip" || SG_N=$((SG_N + 1)); done < "$tokf"
+        csf_run -r
+    fi
+    rm -f "$tokf"; tb_reset
 }
 unban_full_core() { # CIDR → tam banı kaldır; RESTORE=1 ise kapsananları geri yükle; banın izin istisnaları da gider.
     # Hepsi tek kilitli yazım ve tek csf -r (satır başına csf -d / -dr yerine) → UB_RN (geri yüklenen), UB_ERR
@@ -7321,28 +7334,13 @@ do_action() {    # NAME TARGET [DAYS]
             fi
             # kısmi ban: aralığı tamamen kapsamaz; içindekilere ve izlemelere dokunulmaz
             if [ "$BMODE" = svc ]; then part_ports; ban_partial "$cidr" "$bits" "$REPLY"; return; fi
-            # Sıra, yarıda kesilse (panelin süre sınırı) bile güvenli kalacak biçimde: önce kurtarma kopyası ve izin
-            # satırları, sonra ban, sonra kapsananlar tek yazımda, tek csf -r, en sonda geçici banlar.
-            local x rb=0 rs=0 rt=0 rw=0 xn=0 ln msg rf tokf subf save="" rem=() ownp=() inx=()
+            # İçindekilere dokunulmaz (1.15.175): tekil ve geçici banlar, iç aralık banları, kısmi banlar, izlemeler ve içteki "hariç"
+            # banların istisna satırları olduğu gibi kalır; ban kalkınca hepsi kendi hâlinde sürer. Önce "Kapsananları kaldır" (varsayılan
+            # açık) bunları siler, kopyasını geri yükleme dosyasına yazardı. İçteki hariç banın istisna satırları izin listesinde: CSF izni
+            # bandan önce uygular (ölçüldü), o portlar bu banla da açık kalır — ban penceresi söyler
+            local xn=0 msg rf
             restore_file "$cidr"; rf="$REPLY"
             rm -f "$rf"                                    # aynı aralığın eski kopyası: ban yokken kalmış, artık geçersiz
-            if [ "$CLEAN" = 1 ]; then
-                ownp=($(own_partials_inside "$lo" "$hi"))
-                for x in "${IN_BLK[@]}" "${IN_OTH[@]}" "${IN_SGL[@]}" "${IN_SGLD[@]}"; do
-                    ln="${DLINE[$x]}"; [ -n "$ln" ] || continue
-                    rem+=("$x"); save+="$ln"$'\n'
-                    # içteki kendi "hariç" banının izin satırları da onunla gider (kalsalar o portlar açık kalırdı)
-                    if [[ "$ln" == *"csf_autogroup:"* ]] && grep -qF "csf_autogroup: exception for $x [" "$CSF_DIR/csf.allow" 2>/dev/null; then
-                        inx+=("$x"); save+="$(grep -F "csf_autogroup: exception for $x [" "$CSF_DIR/csf.allow" | sed 's/^/allow|/')"$'\n'
-                    fi
-                done
-                for x in "${ownp[@]}"; do save+="$(grep -F "|s=$x # csf_autogroup:" "$DENY_FILE")"$'\n'; done
-                # izlenen blokların sayaç satırları: ban kalkınca izleme süresi dolmamışsa geri gelir ("tekrar geldi" kaybolmasın)
-                for x in "${IN_WATCH[@]}"; do save+="$(grep -E "^${x//./\\.} " "$SAYAC_FILE" | sed 's/^/cnt|/')"$'\n'; done
-                if [ -n "$save" ] && ! restore_save "$cidr" "${save%$'\n'}"; then
-                    log "$(m "$M_A_NOSAVE" "$cidr" "$RESTORE_DIR")"; rem=(); inx=(); ownp=(); CLEAN=0
-                fi
-            fi
             if [ "$BMODE" = exc ]; then
                 file_append_locked "$CSF_DIR/csf.allow" "$EXC_LINES" || { rm -f "$rf"; act_out 1 "$(m "$M_A_BANFAIL" "$cidr" "csf.allow")"; return; }
                 xn=$(grep -c . <<< "$EXC_LINES")
@@ -7352,39 +7350,14 @@ do_action() {    # NAME TARGET [DAYS]
                 [ "$BMODE" = exc ] && file_drop_locked "$CSF_DIR/csf.allow" "csf_autogroup: exception for $cidr ["
                 rm -f "$rf"; act_out 1 "$(m "$M_A_BANFAIL" "$cidr" "${CSF_OUT%%$NL*}")"; return
             fi
-            # banlı aralıkta izlemenin anlamı yok; kapsananlar kaldırılıyorsa satırlar geri yükleme dosyasında, kalıyorsa izleme de kalır
-            [ "$CLEAN" = 1 ] && for x in "${IN_WATCH[@]}"; do cnt_del_prefix "$x"; rw=$((rw + 1)); done
-            # kapsananlar ve içteki kendi kısmi banlarımız tek kilitli yazımda (her biri için ayrı csf -dr yerine)
-            tokf=$(mktemp); subf=$(mktemp)
-            [ ${#rem[@]} -gt 0 ] && printf '%s\n' "${rem[@]}" > "$tokf"
-            for x in "${ownp[@]}"; do printf '%s\n' "|s=$x # csf_autogroup:" >> "$subf"; done
-            if [ ${#rem[@]} -gt 0 ] || [ ${#ownp[@]} -gt 0 ]; then
-                file_rewrite "$DENY_FILE" "$tokf" "$subf" "" || log "$(m "$M_A_BANFAIL" "$cidr" "csf.deny")"
-            fi
-            : > "$subf"
-            for x in "${inx[@]}"; do printf '%s\n' "csf_autogroup: exception for $x [" >> "$subf"; done
-            [ ${#inx[@]} -gt 0 ] && file_rewrite "$CSF_DIR/csf.allow" /dev/null "$subf" ""
-            rm -f "$tokf" "$subf"
-            local -A LEFT=()                                # yazımdan sonra dosyada kalan adresler (tek okuma)
-            while read -r x _; do [ -n "$x" ] && LEFT[$x]=1; done < "$DENY_FILE"
-            for x in "${rem[@]}"; do
-                [ -n "${LEFT[$x]}" ] && continue
-                if [[ "$x" == */* ]]; then rb=$((rb + 1)); else rs=$((rs + 1)); fi
-            done
-            local rp=0                                      # içteki kısmi banlar (bölünmüş satırlar tek kayıt)
-            for x in "${ownp[@]}"; do grep -qF "|s=$x # csf_autogroup:" "$DENY_FILE" || rp=$((rp + 1)); done
-            if [ ${#rem[@]} -gt 0 ] || [ ${#ownp[@]} -gt 0 ] || [ "$BMODE" = exc ]; then csf_run -r; fi
-            if [ "$CLEAN" = 1 ]; then
-                for x in "${IN_TMP[@]}"; do csf_run -tr "$x"; tb_present "$x" || rt=$((rt + 1)); done
-            fi
+            [ "$BMODE" = exc ] && csf_run -r              # istisna satırları izin listesine yeni yazıldı
             jstr "$WL_HIT"; jw="$REPLY"
             owners_load; inside_owner "${t%.*}" "$t"; owner_kv
             log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_BANNED" "$cidr")")"
-            ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=$((rb + rs + rp))" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
+            ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
                "mode=\"$BMODE\"" $([ "$BMODE" = exc ] && echo "open=\"$BSVC\" extra=\"$BPORTS\"") \
-               "removed={\"ranges\":$rb,\"singles\":$rs,\"partials\":$rp,\"temps\":$rt,\"watched\":$rw}" "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
+               "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
             msg="$(m "$M_A_BANNED" "$cidr")"
-            [ $((rb + rs + rp + rt)) -gt 0 ] && msg="$(m "$M_A_CLEANED" "$msg" $((rb + rs + rp + rt)))"
             [ "$xn" -gt 0 ] && msg="$(m "$M_A_EXC" "$msg" "$xn")"
             act_out 0 "$msg" ;;
         forget)
@@ -7408,16 +7381,18 @@ do_action() {    # NAME TARGET [DAYS]
             # aynı aralıkta kalıcı satır (csf.deny; eklentinin ya da lfd NETBLOCK gibi başkasının) ve geçici ban (csf.tempban) birlikte
             # olabilir. Önce csf.deny satırı seçiliyordu: panelde "geçici · 53 dk kaldı" yazan elle banın "Banı kaldır"ı lfd'nin kalıcı
             # satırını silip geçici banı bırakıyordu (WSL CSF 16.33, 2026-11-29). Katman verilmemişse ve ikisi de varsa hiçbiri kalkmaz
-            local tbp=0; tb_present "$t" && tbp=1
+            local tbp=0 msg; tb_present "$t" && tbp=1
             if [ -z "$BLAYER" ] && [ -n "$line" ] && [ "$tbp" = 1 ]; then act_out 1 "$(m "$M_A_TWO" "$t")"; return; fi
             [ "$BLAYER" = temp ] && line=""
             [ "$BLAYER" = perm ] && tbp=0
             if [ -z "$line" ] && [ "$BLAYER" != temp ] && grep -qF "|s=$t # csf_autogroup:" "$DENY_FILE" 2>/dev/null; then   # kısmi ban
                 file_drop_locked "$DENY_FILE" "|s=$t # csf_autogroup:" || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
                 csf_run -r
+                SG_N=0; [ "$SINGLES" = 1 ] && sgl_lift "$t"
                 log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_PREMOVED" "$t")")"
-                ev manual_unban "$t" "by=\"$AG_BY\"" "mode=\"svc\""
-                act_out 0 "$(m "$M_A_PREMOVED" "$t")"; return
+                ev manual_unban "$t" "by=\"$AG_BY\"" "mode=\"svc\"" "singles=$SG_N"
+                msg="$(m "$M_A_PREMOVED" "$t")"; [ "$SG_N" -gt 0 ] && msg="$(m "$M_A_SGLOUT" "$msg" "$SG_N")"
+                act_out 0 "$msg"; return
             fi
             UB_RN=0
             if [ -n "$line" ]; then
@@ -7428,10 +7403,13 @@ do_action() {    # NAME TARGET [DAYS]
             else
                 act_out 1 "$(m "$M_A_NOTFOUND" "$t")"; return
             fi
+            SG_N=0; [ "$SINGLES" = 1 ] && [[ "$t" == */* ]] && sgl_lift "$t"
             log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_UNBANNED" "$t")")"
-            ev_ips_of "$t"; ev manual_unban "$t" "by=\"$AG_BY\"" "restored=$UB_RN" ${REPLY:+"ips=$REPLY"}
-            if [ "$UB_RN" -gt 0 ]; then act_out 0 "$(m "$M_A_RESTORED" "$(m "$M_A_UNBANNED" "$t")" "$UB_RN")"
-            else act_out 0 "$(m "$M_A_UNBANNED" "$t")"; fi ;;
+            ev_ips_of "$t"; ev manual_unban "$t" "by=\"$AG_BY\"" "restored=$UB_RN" "singles=$SG_N" ${REPLY:+"ips=$REPLY"}
+            msg="$(m "$M_A_UNBANNED" "$t")"
+            [ "$UB_RN" -gt 0 ] && msg="$(m "$M_A_RESTORED" "$msg" "$UB_RN")"
+            [ "$SG_N" -gt 0 ] && msg="$(m "$M_A_SGLOUT" "$msg" "$SG_N")"
+            act_out 0 "$msg" ;;
         expire)
             # hedef = arayüzün gördüğü gün sayısı; ayar arada değiştiyse işlem yapılmaz
             [ "$t" = "$BLOCK_EXPIRE_DAYS" ] || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
@@ -8771,7 +8749,9 @@ case "$MODE" in
     rplan) LOG_MODE=quiet                        # {"ok":true,"ips":[{"ip","why"}]}: kaldırma eyleminin geri yükleyeceği tekiller, aynı işlevden
         cidr_range "${ARGS[0]:-}" && [[ "${ARGS[0]}" == */* ]] || { echo '{"ok":false,"error":"bad_input"}'; exit 2; }
         _o=""; while IFS=$'\t' read -r _i _w; do jstr "$_w"; _o+="${_o:+,}{\"ip\":\"$_i\",\"why\":$REPLY}"; done < <(restore_plan "${ARGS[0]}")
-        echo "{\"ok\":true,\"ips\":[$_o]}"; exit 0 ;;
+        # "in": aralığın içinde şu an duran tek IP banları (sgl_inside; kaldırma eyleminin --singles listesi), k: p kalıcı, t geçici
+        _n=""; while IFS=$'\t' read -r _i _k _w; do jstr "$_w"; _n+="${_n:+,}{\"ip\":\"$_i\",\"k\":\"$_k\",\"why\":$REPLY}"; done < <(sgl_inside "${ARGS[0]}")
+        echo "{\"ok\":true,\"ips\":[$_o],\"in\":[$_n]}"; exit 0 ;;
     objstate) LOG_MODE=quiet
         for _k in "${ARGS[@]}"; do [[ "$_k" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$ ]] || { echo '{"ok":false,"error":"bad_input"}'; exit 2; }; done
         st_prep || exit 1
@@ -8930,28 +8910,12 @@ for prefix in $(printf '%s\n' "${!count24[@]}" | sort -V); do
     added24=$((added24 + 1))
     owner_line "${ips24[$prefix]# }"; added24_body+="$REPLY"; owner_kv
     addj=""
-    # Tekiller csf -dr ile değil dosyadan silinir: csf -dr lfd'nin tekrar ban geçmişini (csf.tempip) de siler, saldırgan
-    # bir daha gelirse lfd onu yeniden "ilk kez" sayar (ölçüldü, CSF 16.33). /24 zaten kapsadığı için güvenlik duvarındaki
-    # eski tekil kurallar bir sonraki CSF yüklemesine kadar kalsa da sonuç aynı.
-    dels=$(mktemp)
-    for ip in ${ips24[$prefix]} ${ipsold24[$prefix]}; do
-        [[ "${SINGLE_NOTE[$ip]}" =~ [Dd][Oo][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee] ]] || echo "$ip" >> "$dels"
-    done
-    if [ "$DRY" = 1 ]; then sed 's/^/      [dry-run] csf.deny: remove /' "$dels"
-    elif [ -s "$dels" ]; then file_rewrite "$DENY_FILE" "$dels" /dev/null ""   # yazılamazsa aşağıdaki denetim "silinemedi" der
-    fi
-    rm -f "$dels"
+    # Kapsanan tekiller SİLİNMEZ (1.15.175): blok banı onları zaten kapsar; blok kalkınca her biri yine ayrı ayrı banlı kalır (doğru
+    # davranış: her biri ayrı banlanmıştı). Önce dosyadan siliniyor, bunu telafi için geri yükleme mekanizması tutuluyordu; lin'de 2 ayda
+    # 50 tekil (csf.deny 318 → en çok 368 / 1.000 satır). "do not delete" tekiller mailde ve olayda eskisi gibi işaretli (res kept)
     for ip in $(printf '%s\n' ${ips24[$prefix]} ${ipsold24[$prefix]} | sort -V); do
-        tag=""; res=removed
-        if [[ "${SINGLE_NOTE[$ip]}" =~ [Dd][Oo][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee] ]]; then
-            # "do not delete" satırlarına dokunulmaz; /24 zaten kapsıyor, olduğu gibi kalsın.
-            log "$(m "$M_KEPT_DND" "$ip")"; tag="  [$M_TAG_KEPT]"; res=kept
-        else
-            if still_denied "$ip"; then log "$(m "$M_DELSINGLE_FAIL" "$ip")"; tag="  [$M_TAG_FAIL]"; res=fail
-            else log "$(m "$M_DELSINGLE" "$ip")"; fi
-        fi
-        ip_line "$ip" "${SINGLE_NOTE[$ip]}" 0; added24_body+="$REPLY$tag$NL"
-        addj+="${addj:+,}${IPJ%\}},\"res\":\"$res\"}"
+        ip_line "$ip" "${SINGLE_NOTE[$ip]}" 0; added24_body+="$REPLY$NL"
+        if is_dnd "${SINGLE_NOTE[$ip]}"; then addj+="${addj:+,}${IPJ%\}},\"res\":\"kept\"}"; else addj+="${addj:+,}$IPJ"; fi
     done
     TURN_B24[$prefix]=1; ev add24 "${prefix}.0/24" "n=$n" "dnd=$([ "$dnd24" = 1 ] && echo true || echo false)" "${OKV[@]}" "ips=[$addj]"
     [ "$dnd24" = 1 ] || TURN_ADDED+=("${prefix}.0/24")   # turun sonundaki liste sınırı denetimi için (CSF bu turda silerse)
@@ -8965,20 +8929,16 @@ logr "$(m "$M_24_DONE" "$added24")"
 prof "turn /24 kalıcı gruplama"
 # ── /16: şüpheli ağ uyarısı geçici banlar okunduktan sonra, kalıcı ve geçici tekiller birlikte (aşağıda) ─
 warn16=0
-# ── Read temp bans + clear singles already covered permanently ──────────────
-# IPv6 satırları (ör. "2001:db8::1") IPv4 sayılmasın diye adres tam eşleşmeli.
+# ── Read temp bans ──────────────────────────────────────────────────────────
+# IPv6 satırları (ör. "2001:db8::1") IPv4 sayılmasın diye adres tam eşleşmeli. Kalıcı ban kapsamındaki geçici tekil banlar artık
+# kaldırılmaz (1.15.175): kendi süreleriyle biter, eşiğe zaten sayılmaz (kapsama kararı "önce"). Önce csf -tr ile kaldırılıp
+# clean_temp olayı yazılıyordu; eski olaylar Geçmiş'te okunmaya devam eder
 declare -A temp_count24 temp_ips24 TNOTE
 TC_LO=(); TC_HI=()
 for x in "${TB_RI[@]}"; do cidr_range "${TB_A[x]}" && { TC_LO+=("$R_LO"); TC_HI+=("$R_HI"); }; done   # temp_covers
 for x in "${!TB_A[@]}"; do
     ip="${TB_A[x]}"; [[ "$ip" =~ $IPV4_RE ]] || continue
     [ -z "${TNOTE[$ip]+x}" ] || continue; TNOTE[$ip]="${TB_C[x]}"
-    ip2int "$ip"; n=$REPLY
-    if [ -n "${DENY_IP[$ip]+x}" ] || perm_covers "$n" "$n"; then
-        csf_run -tr "$ip"; log "$(m "$M_TCLEAN" "$ip")"
-        short_reason "${TNOTE[$ip]}" "$ip"; jstr "$REPLY"
-        ev clean_temp "$ip" "why=$REPLY"
-    fi
 done
 # eşik sayımı (temp_elig; panelle ortak): son turdan bu yana her blokta AYNI ANDA geçici banlı en çok tekil (ban geçmişi + geçici
 # liste). Şu an listede olmayan (iki tur arasında açılıp kapanmış) banlar da sayılır; kalıcıya alınmış, aralık banının içinde

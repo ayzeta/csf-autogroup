@@ -537,15 +537,16 @@ mcheck "geçici liste: IP kartının blok geçici sayısı duran satırları say
 mk rewatch; printf '151.80.7 %s\n151.80.9 %s\n' "$(date -d '-10 days' +%F)" "$(date -d '-3 days' +%F)" >> "$C"
 mcheck "izlemeyi yeniden başlat: tarih bugün, öteki satır dokunulmaz, olay kaydı" "run --action rewatch 151.80.7 2>&1 | grep -q 'izleme süresi yeniden başladı' && grep -q \"^151.80.7 $(date +%F)\$\" '$C' && grep -q \"^151.80.9 $(date -d '-3 days' +%F)\$\" '$C' && grep -q '\"type\":\"manual_rewatch\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 mcheck "izlenmeyen blok için 'izlenmiyor'" "run --action rewatch 151.80.8 2>&1 | grep -q 'izlenmiyor'"
-# Otomatik /24: tekiller csf -dr ile değil dosyadan silinir (csf -dr lfd'nin tekrar ban geçmişini de siler)
+# Otomatik /24: tekiller silinmez (1.15.175; önce dosyadan siliniyordu) ve csf -dr hiç çağrılmaz (lfd'nin tekrar ban sayacını siler)
 R="$W/roots/b24auto"
-mcheck "otomatik /24 banı tekilleri dosyadan siler, csf -dr çağırmaz" "grep -q '^151.80.7.0/24 ' '$R/etc/csf/csf.deny' && ! grep -qE '^151\.80\.7\.[1-6] ' '$R/etc/csf/csf.deny' && ! grep -q 'csf -dr' '$R/csf_calls.log'"
-# Tam aralık banı izlenen bloğun sayaç satırını saklar; ban kalkınca süresi dolmadıysa geri gelir. --keep ile izleme hiç kesilmez.
+mcheck "otomatik /24 banı tekilleri silmez, csf -dr çağırmaz" "grep -q '^151.80.7.0/24 ' '$R/etc/csf/csf.deny' && [ \"\$(grep -cE '^151\.80\.7\.[1-6] ' '$R/etc/csf/csf.deny')\" = 6 ] && ! grep -q 'csf -dr' '$R/csf_calls.log'"
+# Tam aralık banı izlemeye dokunmaz (1.15.175; önce sayaç satırını alıp geri yükleme dosyasına yazıyordu). Süresi dolmuş satır turun
+# sayaç temizliğine kalır. --keep (eski çağrı) etkisiz, sonuç aynı
 W10=$(date -d '-10 days' +%F); W400=$(date -d '-400 days' +%F)
 mk rwatch;  printf '151.80.7 %s\n151.80.9 %s\n' "$W10" "$W400" >> "$C"; quiet --action ban16 151.80
-mcheck "tam /16 banı izleme satırını sayaçtan alır, geri yükleme dosyasına yazar" "! grep -q '^151.80.7 ' '$C' && grep -q '^cnt|151.80.7 $W10' '$R/var/lib/csf_autogroup/restore/151.80.0.0_16'"
+mcheck "tam /16 banı izleme satırlarına dokunmaz, geri yükleme dosyası yazılmaz" "grep -q '^151.80.7 $W10\$' '$C' && grep -q '^151.80.9 $W400\$' '$C' && [ ! -e '$R/var/lib/csf_autogroup/restore/151.80.0.0_16' ]"
 quiet --action unban 151.80.0.0/16
-mcheck "ban kalkınca (geri yükleme seçilmese de) süresi dolmamış izleme geri gelir, dolmuş gelmez" "grep -q '^151.80.7 $W10\$' '$C' && ! grep -q '^151.80.9 ' '$C'"
+mcheck "ban kalkınca izleme satırı yerinde" "grep -q '^151.80.7 $W10\$' '$C'"
 mk rwatchk; printf '151.80.7 %s\n' "$W10" >> "$C"; quiet --action ban16 151.80 --keep
 mcheck "kapsananlar tutulursa (--keep) izleme de sürer" "grep -q '^151.80.7 $W10\$' '$C'"
 mk rwatcho; printf '151.80.7 %s\n' "$W10" >> "$C"; quiet --action ban16 151.80; sed -i '/^151\.80\.0\.0\/16 /d' "$D"; quiet
@@ -878,9 +879,9 @@ mk keep3; evl 200 add24 7; evl 200 add24 8; evl 200 temp24 9
 printf '151.80.7.0/24 # Auto-grouped /24: 3 kalıcı tekil nedeniyle kalıcı banlandı - %s\n' "$DT" >> "$D"; printf '151.80.9 %s\n' "$(date +%F)" >> "$C"; quiet
 mcheck "saklama · duran blok banının ve izlenen bloğun 200 günlük kaydı kalır, duranı olmayanınki silinir" "grep -q '151.80.7.0' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '151.80.9.0' '$R/var/lib/csf_autogroup/events.jsonl' && ! grep -q '151.80.8.0' '$R/var/lib/csf_autogroup/events.jsonl'"
 mcheck "saklama · durum çıktısı olay kaydının başlangıcını verir (kaydı olmayan eski ban için)" "run --status --json 2>/dev/null | grep -q '\"ev_start\":[1-9][0-9]*,'"
-# kaldırılan banın sebebi kayıtta: kalıcı banın kapsadığı geçici ban temizlenirken
+# kalıcı banın kapsadığı geçici ban kaldırılmaz (1.15.175; önce csf -tr ile kaldırılıp clean_temp yazılıyordu): kendi süresiyle biter
 mk tclean; single 151.80.7.9 sshd; printf '%s|151.80.7.9||in|3600|lfd: (pop3d) Failed POP3 login from 151.80.7.9 (FR/France/-): 5 in the last 3600 secs\n' "$NOW" >> "$T"; quiet
-mcheck "kayıt · kalıcı banın kapsadığı geçici ban temizlenince sebebi de kayda girer" "grep '\"type\":\"clean_temp\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"why\":\"(pop3d) Failed POP3 login'"
+mcheck "kalıcı banın kapsadığı geçici ban yerinde kalır, clean_temp yazılmaz" "grep -q '|151.80.7.9|' '$T' && ! grep -q '\"type\":\"clean_temp\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 # 40'tan fazla IP'li şüpheli ağ: kayıt hepsini tutar (mail ilk 40'ı yazar); 23 blok × 2 tekil (blok eşiği 3'ün altında)
 mk w16big; for b in $(seq 10 32); do single "151.80.$b.1" sshd; single "151.80.$b.2" sshd; done; quiet
 mcheck "kayıt · 46 IP'li şüpheli ağ uyarısında 46 IP de kayıtta (önce ilk 40)" "[ \$(grep '\"type\":\"warn16\"' '$R/var/lib/csf_autogroup/events.jsonl' | head -n 1 | grep -o '\"ip\":\"' | wc -l) = 46 ]"
@@ -913,7 +914,7 @@ mcheck "kaldırma · 2 geri yüklenen + 1 yeni tekil = eşik 3: blok banlanır" 
 # (151.80.7.2) ve zaten banlı (151.80.7.3) IP önizlemede de yok; önce pencere olay kaydının üç IP'sini birden gösteriyordu
 mk ubpl; ubev; printf '151.80.7.2 # izin\n' >> "$A"; printf '151.80.7.3 # lfd: (sshd) Failed SSH login - %s\n' "$DT" >> "$D"
 RPL=$(run --restore-plan 151.80.7.0/24 2>/dev/null); quiet --action unban 151.80.7.0/24 --restore
-mcheck "kaldırma önizlemesi = kaldırma eylemi: izinli ve zaten banlı IP ikisinde de yok, yalnız 151.80.7.1 geri gelir" "[ '$RPL' = '{\"ok\":true,\"ips\":[{\"ip\":\"151.80.7.1\",\"why\":\"(sshd) Failed SSH login\"}]}' ] && [ \$(grep -c 'kaldırılınca geri yüklendi' '$D') = 1 ] && grep -q '^151.80.7.1 # lfd: .*kaldırılınca geri yüklendi' '$D'"
+mcheck "kaldırma önizlemesi = kaldırma eylemi: izinli ve zaten banlı IP ikisinde de yok, yalnız 151.80.7.1 geri gelir" "[ '$RPL' = '{\"ok\":true,\"ips\":[{\"ip\":\"151.80.7.1\",\"why\":\"(sshd) Failed SSH login\"}],\"in\":[{\"ip\":\"151.80.7.3\",\"k\":\"p\",\"why\":\"(sshd) Failed SSH login\"}]}' ] && [ \$(grep -c 'kaldırılınca geri yüklendi' '$D') = 1 ] && grep -q '^151.80.7.1 # lfd: .*kaldırılınca geri yüklendi' '$D'"
 mk ubno; ubev; quiet --action unban 151.80.7.0/24
 mcheck "kaldırma · geri yükle seçili değilse tekil geri gelmez" "! grep -q 'kaldırılınca geri yüklendi' '$D' && ! grep -q '^151.80.7.0/24' '$D'"
 # 1.15.134 (P0, ev_ips_of): ban altında ihlal kaydı banın aralığıyla ve ihlal eden IP'lerle yazılır; geri yükleme ve kaldırma kaydı
@@ -1056,7 +1057,7 @@ mcheck "kalıcı pencere: 2 yeni + 1 eski (120 gün) tekil → blok banlanmaz (e
 run --lookup 151.80.7.1 --json > "$W/out/pwold.lookup.json" 2>/dev/null
 mcheck "kalıcı pencere: IP kartı eski tekili ayrıca söyler (o: 1)" "grep -q '\"blk\":{\"s\":2,\"o\":1,' '$W/out/pwold.lookup.json'"
 mk pwnew; for x in 1 2 3; do single 151.80.7.$x sshd; done; single 151.80.7.4 sshd "$OLDDT"; quiet
-mcheck "kalıcı pencere: 3 yeni + 1 eski → blok banlanır, eski tekil de csf.deny'den silinir" "p24 && ! grep -q '^151.80.7.4 ' '$D'"
+mcheck "kalıcı pencere: 3 yeni + 1 eski → blok banlanır, tekiller (eski dahil) yerinde" "p24 && grep -q '^151.80.7.4 ' '$D'"
 mk pwnodate; single 151.80.7.1 sshd; single 151.80.7.2 sshd; printf '%s\n' "151.80.7.3 # elle eklendi" >> "$D"; quiet
 mcheck "kalıcı pencere: tarihsiz tekil sayılır (2 yeni + 1 tarihsiz → blok banlanır)" "p24"
 mk pw16; for x in 7.1 8.1 9.1; do single 151.80.$x sshd; done; for x in 10.1 11.1 12.1; do single 151.80.$x sshd "$OLDDT"; done; quiet
@@ -1427,6 +1428,25 @@ mk ub2p; ub2; quiet --action unban 151.80.7.0/24 --layer perm
 mcheck "iki ban, --layer perm: yalnız kalıcı satır kalkar, geçici ban durur" "! grep -q '^151.80.7.0/24 ' '$D' && grep -q '|151.80.7.0/24|' '$T'"
 mk ub1; printf '%s|151.80.7.0/24||inout|3600|csf_autogroup: elle geçici /24 ban (root)\n' "$NOW" >> "$T"; quiet --action unban 151.80.7.0/24
 mcheck "tek ban (yalnız geçici), katmansız kaldırma: eskisi gibi kalkar" "! grep -q '|151.80.7.0/24|' '$T'"
+# KAPSANAN TEKİLLER SİLİNMEZ (1.15.175, kullanıcı kararı 2026-11-29): blok banı tekilleri zaten kapsar; blok kalkınca her biri ayrı ayrı
+# banlı kalır. Önce otomatik kalıcı blok banı ve elle aralık banı tekilleri csf.deny'den, kalıcı kapsamdaki geçici tekilleri geçici
+# listeden siliyor; geri yükleme bunu telafi ediyordu (lin'de 2 ayda 50 tekil). Kaldırmada --singles içindeki tek IP banlarını da kaldırır
+# (sgl_inside: "do not delete" tekil hariç), --restore-plan "in" aynı listeyi verir
+mk ksauto; for x in 1 2 3; do single 151.80.7.$x sshd; done; printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$NOW" >> "$T"; quiet
+mcheck "otomatik kalıcı blok banı: tekiller csf.deny'de kalır, kapsamdaki geçici tekil geçici listede kalır" "grep -q '^151.80.7.0/24 ' '$D' && [ \"\$(grep -cE '^151\.80\.7\.[123] ' '$D')\" = 3 ] && grep -q '|151.80.7.9|' '$T' && ! grep -q '\"type\":\"clean_temp\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+mk ksman; for x in 1 2; do single 151.80.7.$x sshd; done; printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$NOW" >> "$T"
+printf '151.80.7 %s\n' "$(date +%F)" >> "$C"; quiet --action ban16 151.80
+mcheck "elle /16 banı: tekiller, geçici tekil ve izleme satırı yerinde; geri yükleme dosyası yazılmaz" "grep -q '^151.80.0.0/16 ' '$D' && [ \"\$(grep -cE '^151\.80\.7\.[12] ' '$D')\" = 2 ] && grep -q '|151.80.7.9|' '$T' && grep -q '^151.80.7 ' '$C' && [ ! -e '$R/var/lib/csf_autogroup/restore/151.80.0.0_16' ]"
+mk ksun; for x in 1 2 3; do single 151.80.7.$x sshd; done; printf '%s\n' "151.80.7.4 # elle: ofis - do not delete - $DT" >> "$D"
+printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$NOW" >> "$T"; quiet --action ban24 151.80.7
+RPL=$(run --restore-plan 151.80.7.0/24 2>/dev/null)
+mcheck "kaldırma önizlemesi \"in\": içindeki kalıcı ve geçici tekiller, do not delete tekil hariç" "printf '%s' '$RPL' | node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{const j=JSON.parse(s),a=j.in.map(x=>x.ip+x.k).sort().join();process.exit(a===\"151.80.7.1p,151.80.7.2p,151.80.7.3p,151.80.7.9t\"?0:1)})'"
+quiet --action unban 151.80.7.0/24
+mcheck "blok kaldırma (--singles yok): tekiller yerinde kalır" "! grep -q '^151.80.7.0/24 ' '$D' && [ \"\$(grep -cE '^151\.80\.7\.[1234] ' '$D')\" = 4 ] && grep -q '|151.80.7.9|' '$T'"
+quiet
+mcheck "blok kaldırma (--singles yok): eşiği dolduran tekiller sonraki turda bloğu yeniden banlatır" "grep -q '^151.80.7.0/24 ' '$D'"
+quiet --action unban 151.80.7.0/24 --singles
+mcheck "blok kaldırma --singles: kalıcı ve geçici tekiller kalkar, do not delete tekil kalır, olay singles sayısını taşır" "! grep -qE '^151\.80\.7\.[123] ' '$D' && grep -q '^151.80.7.4 ' '$D' && ! grep -q '|151.80.7.9|' '$T' && grep -q '\"type\":\"manual_unban\",\"cidr\":\"151.80.7.0/24\".*\"singles\":4' '$R/var/lib/csf_autogroup/events.jsonl'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

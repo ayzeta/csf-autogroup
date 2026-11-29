@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.15.175 — 2026-11-29
+
+- Block bans no longer remove the single bans they cover. Before, an
+  automatic permanent block ban deleted the single bans inside it from
+  `csf.deny`, a manual range ban offered **Remove covered entries** (on by
+  default), and temporary single bans already covered by a permanent block
+  were lifted; a restore mechanism then put things back when the block was
+  removed. Now everything inside stays as it is, and once a block ban is
+  lifted each single ban keeps working on its own. The gain from removing them
+  was small (a few dozen lines over two months on a busy server, against a
+  1,000-line limit), while removing and restoring entries made the behaviour
+  harder to follow.
+- Removing a range ban lists the single-IP bans inside it and offers **Also
+  lift the N single bans inside** (off by default; `do not delete` lines are
+  never lifted). Left unchecked, the permanent ones count towards the block
+  threshold as usual: if they meet it, the block is banned again on the next
+  run, and the window says so. From the command line: `--action unban CIDR
+  --singles`.
+- Bans added before this version did remove what they covered; removing one of
+  them still offers **Restore** as before.
+- In the manual ban window, an *Everything except* ban inside the range is now
+  pointed out: the services it leaves open stay open under the new ban too,
+  because CSF applies allows before bans.
+
 ## 1.15.174 — 2026-11-29
 
 - On servers where CSF has IPv6 turned on (`IPV6 = "1"`), a single IPv6

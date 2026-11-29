@@ -342,29 +342,23 @@ Manual bans run the same allow list checks as automatic ones (for a `/16`, the
 blocks inside with single bans are checked too), including Imunify360's own
 whitelist. Manual `/24` and `/16` bans open the same window: it first lists what is inside
 the range (CSF Auto-Group block bans, single bans, temp bans, watched blocks,
-other ranges and port-limited rules), shows any allow list overlap, and offers
-**Remove covered entries** (on by default): every permanent entry inside the
-range (block bans, single bans, other ranges, `do not delete` ones included)
-leaves the permanent list and the temp bans leave the temp list; the window
-shows how many lines each list frees and what happens to each row. Watching
-ends for blocks inside when covered entries are removed (with the option off it
-goes on); port-limited rules are left alone. The
-removed permanent entries are saved: when you later remove the ban, **Restore
-the N entries removed when this ban was added** puts them back exactly as they
-were (comments, dates and `do not delete` markers). Temp bans are not restored,
-they would have expired anyway. The removed IPs and their ban reasons also stay
-with the new ban (**⋯ → IPs**). A range containing one of this server's own IPs
-can't be banned at all.
+other ranges and port-limited rules) and shows any allow list overlap. Nothing
+inside the range is removed: single bans, temp bans, other ranges, partial bans
+and watching all stay as they are, and each keeps working on its own once the
+new ban is lifted. The IPs and their ban reasons also stay with the new ban
+(**⋯ → IPs**). If an *Everything except* ban sits inside the range, the
+services it leaves open stay open under the new ban too (its exception lines
+are in the allow list, and CSF applies allows before bans); the window says so.
+A range containing one of this server's own IPs can't be banned at all.
 
-Removing an **automatic permanent** block ban works the same way: **Restore the N single
-bans this ban rests on** (on by default) puts the IPs it replaced back in the
-permanent list as permanent single bans dated today, with their original reasons,
-so those IPs are not fully unblocked with the block. A temp block ban is only lifted
-(`csf -tr`); the single bans inside are left as they are and there is nothing to restore. Restored singles count towards the block threshold
-like any single ban: if they meet it, the block is banned again on the next
-run (the dialog says so), otherwise when new bans complete it. IPs already banned, covered by another range ban or in the allow list are
-skipped. Old block bans removed automatically are not restored, since that
-removal is there to free space in the list.
+Automatic block bans don't remove the single bans they cover either. When you
+remove any range ban, the window lists the single-IP bans inside it (permanent
+and temporary, `do not delete` ones excepted) and offers **Also lift the N
+single bans inside** (off by default). Left unchecked, they stay banned one by
+one; if the permanent ones meet the block threshold, the block is banned again
+on the next run (the window says so). Bans added before 1.15.175 did remove what
+they covered: for those, the window still offers **Restore** as before. A temp
+block ban is lifted with `csf -tr`.
 
 **What to block** — the same window lets you choose:
 
@@ -554,11 +548,10 @@ temp threshold, the provider ranking, the service behind a PERMBLOCK, the IP
 card's *Ban history* and the range card's IP table all read it. The first run
 fills it from lfd's log archives.
 
-Temp bans already covered by a permanent block are cleared, watch records expire
-after the watch period (`SAYAC_RETENTION_DAYS`, default 180 days), and the log is capped. Singles marked
-`do not delete` are never removed. A `/24` already covered by a broader block in
-`csf.deny` (a `/22`, `/16`, …) is left alone. Folding singles into ranges also
-keeps `csf.deny` from overflowing its line limit.
+Watch records expire after the watch period (`SAYAC_RETENTION_DAYS`, default
+180 days), and the log is capped. Single bans covered by a block ban stay in
+their lists (temp ones end on their own). A `/24` already covered by a broader
+block in `csf.deny` (a `/22`, `/16`, …) is left alone.
 
 ### Owner info
 
