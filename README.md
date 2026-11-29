@@ -664,6 +664,32 @@ ranges) and says in the row when a source is empty, does not open or would
 also cut local networks. "Details" opens the same window as for providers:
 the offending IPs in the list and Measure impact.
 
+### With lfd's network ban (LF_NETBLOCK)
+
+CSF has its own block ban: with `LF_NETBLOCK = "1"`, lfd bans a whole block
+(`LF_NETBLOCK_CLASS`: `/24`, `/16` or `/8`) permanently when it sees more than
+`LF_NETBLOCK_COUNT` bans in it within `LF_NETBLOCK_INTERVAL` seconds. It counts
+ban events, so repeat bans of the same IP add up (it needed at least three
+different IPs in our tests), it bans at once and permanently, and it also bans a
+block with an allowed address or this server's own address inside. It is off by
+default.
+
+The plugin works with it on: an lfd network ban shows in *Active bans* as
+*lfd network ban* (always permanent, not a plugin ban), and it is written to
+History when lfd adds it (bans that were already there when the plugin was
+updated are not). The removal window says how many bans lfd still keeps for
+that block: removing the ban does not clear lfd's counter, so lfd may ban the
+block again.
+
+With both on, lfd's permanent ban overrides the plugin's temp decision (temp ban
+first, watch, then permanent), so *Settings → Ban rules* recommends turning it
+off while it is on. The switch is the same On / Off control as the other
+settings and is saved with the Save bar: the plugin changes the `LF_NETBLOCK`
+line in `csf.conf` to `"0"` and restarts lfd, and the change is written to the
+settings history. Installing or updating the plugin never touches it. The
+plugin turns it back on only if it turned it off itself; if you turned it off by
+hand, the card is not shown.
+
 ### AbuseIPDB
 
 With an AbuseIPDB API key (Settings → Server → AbuseIPDB; a free account

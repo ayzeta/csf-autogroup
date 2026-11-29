@@ -729,6 +729,47 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
       await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
     }
+    // lfd'nin ağ banı (LF_NETBLOCK, 1.15.178): test makinesinde kapalı → ayar cevabı "açık" taklit edilir. Ban kuralları'nda kart, aç / kapa
+    // öteki anahtarlarla AYNI bileşen (seg çipi data-act="cfgchip" data-k="CSF_NETBLOCK"), kapatma önerisi; Kapalı çipi taslağa yazar, Kaydet
+    // onay penceresi csf.conf'un değişip lfd'nin yeniden başlayacağını söyler; kaydedilmez (Vazgeç). Kapalı ve eklentinin değilse kart yok
+    {
+      let nbv = { on: 1, cls: 'C', cnt: 4, int: 86400, mine: 0, w: 1 };
+      const nbr = async route => {
+        const pd = route.request().postData() || '';
+        if (!/^a=config_get/.test(pd)) return route.continue();
+        let r; try { r = await route.fetch(); } catch (e) { return; }
+        let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+        if (j && j.ok) j.netblock = nbv;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
+      };
+      await page.route('**/api.php*', nbr);
+      await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
+      await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
+      if (await tik(page, '.ag-setnav [data-s="thr"]')) await page.waitForSelector('[data-k="CSF_NETBLOCK"]', { timeout: 10000 }).catch(() => {});
+      const nb0 = await page.evaluate(() => { const c = document.querySelector('.ag-card:has([data-k="CSF_NETBLOCK"])');
+        return c ? { chips: c.querySelectorAll('.ag-chip[data-act="cfgchip"][data-k="CSF_NETBLOCK"]').length, on: !!c.querySelector('.ag-chip.on[data-k="CSF_NETBLOCK"][data-v="1"]'),
+          warn: !!c.querySelector('.ag-warnbox'), txt: c.innerText.replace(/\s+/g, ' ') } : null; });
+      check('lfd ağ banı: açıkken Ban kuralları\'nda kart, Etkin / Devre dışı çipi, kapatma önerisi ve eşik (/24, 4, 24 saat)', !!nb0 && nb0.chips === 2 && nb0.on && nb0.warn && /\/24/.test(nb0.txt) && /24 saat/.test(nb0.txt), JSON.stringify(nb0));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'netblock', w); await shot('netblock-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+      await page.click('.ag-chip[data-k="CSF_NETBLOCK"][data-v="0"]').catch(() => {}); await page.waitForTimeout(400);
+      const nbBar = await page.evaluate(() => !!document.querySelector('.ag-savebar'));
+      await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+      const nbm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
+      check('lfd ağ banı: Devre dışı çipi taslağa yazar; onay penceresi csf.conf ve lfd yeniden başlatmayı söyler', nbBar && /LF_NETBLOCK/.test(nbm) && /lfd/.test(nbm), nbBar + ' ' + nbm.slice(0, 260));
+      if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
+      await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
+      // kullanıcının kapattığı (eklentinin değil): kart yok
+      nbv = { on: 0, cls: 'C', cnt: 4, int: 86400, mine: 0, w: 1 };
+      await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
+      await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
+      if (await tik(page, '.ag-setnav [data-s="thr"]')) await page.waitForSelector('[data-cfg="TEMP_SLOW_H"]', { timeout: 10000 }).catch(() => {});
+      const nb1 = await page.evaluate(() => ({ card: !!document.querySelector('[data-k="CSF_NETBLOCK"]'), sec: !!document.querySelector('[data-cfg="TEMP_SLOW_H"]') }));
+      check('lfd ağ banı: kullanıcının kapattığı ayarda kart yok (eklenti açmaz)', nb1.sec && !nb1.card, JSON.stringify(nb1));
+      await page.unroute('**/api.php*', nbr);
+      await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
+      await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
+    }
     // CSF blok listeleri (1.15.118: Sağlayıcılar sekmesinin bir katmanı; 1.15.117'de Ayarlar'daydı). Test makinesinin gerçek csf.blocklists'i:
     // üstte katman özet kutusu (tıklanınca karta gider), kart katman bileşeniyle (pc), her liste bir satır. 1.15.123: aç / kapa öteki
     // katmanlarla AYNI bileşen (kullanıcı: "sağlayıcılar sayfasında bir sürü aç-kapa anahtarı var, blok listelerini farklı yapmışsın"):

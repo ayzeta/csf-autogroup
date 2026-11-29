@@ -1486,6 +1486,31 @@ printf '{"t":%s,"type":"manual_unban","cidr":"151.80.7.0/24","by":"root"}\n' "$(
 mcheck "yavaş ihlal: bloğun son kararından (30 sa önce elle kaldırma) önceki banlar sayılmaz" "! twban"
 tw slowwat 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; echo "TEMP_SLOW_H=72" >> "$R/app/config.env"; printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; quiet
 mcheck "yavaş ihlal: izlenen blokta da yalnız geçici ban (kalıcıya almaz)" "twban && ! grep -q '^151.80.7.0/24' '$D' && ! grep -q '\"type\":\"promote\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+# lfd'NİN AĞ BANI (LF_NETBLOCK, 1.15.178): lfd'nin kendi koyduğu "lfd: (NETBLOCK)" satırı Aktif aralık banlarında lfdnet türüyle, Geçmiş'te
+# lfd_netblock olayıyla (yalnız eklenti çalışırken yeni konanlar; ilk tur duranları sessizce işaretler); Ayarlar kapatmayı önerir (--config
+# netblock off; açma yalnız eklentinin kapattığını geri alır); kaldırma penceresi lfd'nin bu blok için tuttuğu sayacı söyler (rplan "nb").
+# lfd yeniden başlatma köke özel taklit systemctl'e gider: gerçek CSF kurulu test makinesinde lfd'ye dokunulmasın
+nbk() { mk "$1"; kok_on || return 0; mkdir -p "$R/bin"; printf '%s\n' '#!/bin/bash' "echo \"\$*\" >> '$R/systemctl.log'" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
+    printf '%s\n' 'LF_NETBLOCK = "1"' 'LF_NETBLOCK_COUNT = "4"' 'LF_NETBLOCK_INTERVAL = "86400"' 'LF_NETBLOCK_CLASS = "C"' >> "$R/etc/csf/csf.conf"; }
+nbl() { printf '%s\n' "$1 # lfd: (NETBLOCK) $1 (FR/France/-) has had more than 4 blocks in the last 86400 secs - $DT" >> "$D"; }
+nbk nbgrp; nbl 151.80.7.0/24; for x in 1 2 3; do single 151.80.7.$x sshd; done
+mcheck "lfd ağ banı: Aktif banlar listesinde lfdnet türüyle, eski blok sayılmaz" "run --status --json 2>/dev/null | grep -o '{[^{}]*\"151.80.7.0/24\"[^{}]*}' | grep '\"kind\":\"lfdnet\"' | grep -vq '\"old\":true'"
+nbk nbev; nbl 151.80.7.0/24; quiet
+mcheck "lfd ağ banı: ilk tur duranı Geçmiş'e yazmaz (güncelleme anı)" "! grep -q '\"lfd_netblock\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null"
+nbl 151.80.8.0/24; quiet
+mcheck "lfd ağ banı: sonradan konan Geçmiş'e bir kez lfd_netblock olarak" "[ \$(grep -c '\"type\":\"lfd_netblock\",\"cidr\":\"151.80.8.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl') = 1 ] && ! grep -q '\"lfd_netblock\",\"cidr\":\"151.80.7' '$R/var/lib/csf_autogroup/events.jsonl' && quiet && [ \$(grep -c '\"lfd_netblock\"' '$R/var/lib/csf_autogroup/events.jsonl') = 1 ]"
+nbk nboff
+mcheck "lfd ağ banı: Ayarlar verisi açık, eklentinin değil" "run --config get --json 2>/dev/null | grep -q '\"netblock\":{\"on\":1,\"cls\":\"C\",\"cnt\":4,\"int\":86400,\"mine\":0'"
+mcheck "lfd ağ banı: kapatma csf.conf'u değiştirir, lfd yeniden başlar, ayar geçmişine yazılır" "run --config netblock off >/dev/null 2>&1 && grep -q '^LF_NETBLOCK = \"0\"' '$R/etc/csf/csf.conf' && grep -q 'restart lfd' '$R/systemctl.log' && grep '\"type\":\"config\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'CSF_NETBLOCK' && run --config get --json 2>/dev/null | grep -q '\"netblock\":{\"on\":0,[^}]*\"mine\":1'"
+mcheck "lfd ağ banı: eklentinin kapattığı geri açılır" "run --config netblock on >/dev/null 2>&1 && grep -q '^LF_NETBLOCK = \"1\"' '$R/etc/csf/csf.conf' && [ ! -e '$R/var/lib/csf_autogroup/netblock.off' ]"
+nbk nbhand; sed -i 's/^LF_NETBLOCK = "1"/LF_NETBLOCK = "0"/' "$R/etc/csf/csf.conf"
+mcheck "lfd ağ banı: kullanıcının kapattığını eklenti açmaz" "! run --config netblock on >/dev/null 2>&1; grep -q '^LF_NETBLOCK = \"0\"' '$R/etc/csf/csf.conf' && [ ! -s '$R/systemctl.log' ]"
+nbk nbplan; quiet --action ban24 151.80.7; for x in 1 2 3; do printf '151.80.7.%s|0|%s|lfd: test\n' "$x" "$(( $(date +%s) - 600 ))" >> "$R/var/lib/csf/csf.tempip"; done
+printf '151.80.9.1|0|%s|lfd: test\n151.80.7.4|0|%s|lfd: eski\n' "$(date +%s)" "$(( $(date +%s) - 90000 ))" >> "$R/var/lib/csf/csf.tempip"
+mcheck "lfd ağ banı: kaldırma planı lfd'nin bu blok için tuttuğu sayacı verir (pencere içi, yalnız blok)" "run --restore-plan 151.80.7.0/24 2>/dev/null | grep -q '\"nb\":{\"n\":3,\"c\":4,\"h\":24}'"
+# lfd'nin banının IP'leri lfd'nin kısa geçici banları: kaldırırken kalıcı tekil diye geri yüklenmez (WSL'de gerçek lfd ile görüldü), olay IP'leri yine taşır
+nbl 151.80.6.0/24; printf '{"t":%s,"type":"lfd_netblock","cidr":"151.80.6.0/24","why":"(NETBLOCK)","n":2,"ips":[{"ip":"151.80.6.1","why":"(sshd) Failed SSH login"},{"ip":"151.80.6.2","why":"(sshd) Failed SSH login"}]}\n' "$(date +%s)" >> "$R/var/lib/csf_autogroup/events.jsonl"
+mcheck "lfd ağ banı: kaldırmada geri yüklenecek tekil yok, kaldırma kaydı IP'leri taşır" "run --restore-plan 151.80.6.0/24 2>/dev/null | grep -q '\"ips\":\[\]' && run --action unban 151.80.6.0/24 --restore >/dev/null 2>&1 && ! grep -q '^151.80.6.1 ' '$D' && grep '\"type\":\"manual_unban\",\"cidr\":\"151.80.6.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '151.80.6.1'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

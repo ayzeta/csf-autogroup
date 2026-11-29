@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.15.178 — 2026-11-29
+
+- The plugin now works alongside lfd's own block ban (`LF_NETBLOCK`). A block
+  lfd banned this way shows in *Active bans* as *lfd network ban* (always
+  permanent, not a plugin ban); before, it was listed nowhere and the block's
+  card called it a line from outside the plugin. A new one is written to
+  History with the last lfd bans in that block.
+- *Settings → Ban rules* recommends turning `LF_NETBLOCK` off while it is on:
+  with both on, lfd's permanent ban overrides the plugin's temp-first decision,
+  and lfd's counter stays when the plugin lifts a block. It is the same On / Off
+  switch as the other settings, confirmed with the Save bar; saving changes that
+  one line in `csf.conf`, restarts lfd and is written to the settings history.
+  The plugin only turns it back on if it turned it off itself, and install or
+  update never touch it.
+- The removal window of a block says how many bans lfd still counts for it
+  while `LF_NETBLOCK` is on. Removing an lfd network ban does not offer to
+  restore its IPs as permanent singles: lfd only ever temp-banned them.
+
 ## 1.15.177 — 2026-11-29
 
 - Slowly spread violations are caught. A `/24` also gets a 12-hour temp ban when as many

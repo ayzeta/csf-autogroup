@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.177"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.178"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -563,6 +563,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_L_OWNER="Sahip"; M_L_PREFIX="Duyurulan aralık"; M_L_REG="Kayıt"; M_L_DENY="csf.deny"
   M_L_TEMP="Geçici liste"; M_L_WL="İzin listesi"; M_L_CLOUD="Kiralık liste"; M_L_BKL="Blok listesi"; M_AB_LINE="puan %s/100 · %s · son bildirim %s · %s"; M_AB_REP="%s bildirim (%s kişi%s)"; M_AB_WIN=", son %s günde"; M_AB_NONE="bildirim yok"; M_AB_NONE_W="son %s günde bildirim yok"; M_AB_LIM="bugünkü sorgu sınırı doldu (%s/%s)"; M_AB_ERR="sorgulanamadı (HTTP %s): %s"; M_AB_BAD="AbuseIPDB anahtarı yalnız harf ve rakam olmalı (20–200 karakter)"; M_L_PENDING="İzleniyor"; M_L_IGN="Susturuldu"; M_L_ACCT="Denemeler"
   M_BKL_BAD="Liste adı ya da işlem geçersiz (beklenen: AD on|off)"; M_BKL_NONE="%s listesi csf.blocklists dosyasında yok"; M_BKL_NOTMINE="%s listesini eklenti etkinleştirmedi; elle etkinleştirilen listeyi eklenti devre dışı bırakmaz (csf.blocklists dosyasından kaldırılır)"; M_BKL_ON="%s blok listesi etkinleştirildi; csf ve lfd yeniden başladı, lfd listeyi indiriyor"; M_BKL_OFF="%s blok listesi devre dışı bırakıldı; csf ve lfd yeniden başladı"
+  M_NB_BAD="İşlem geçersiz (beklenen: on ya da off; csf.conf'ta LF_NETBLOCK satırı olmalı)"; M_NB_NOTMINE="lfd'nin ağ banını (LF_NETBLOCK) eklenti kapatmadı; eklenti yalnız kendi kapattığını geri açar"
+  M_NB_OFF="lfd'nin ağ banı (LF_NETBLOCK) devre dışı bırakıldı; lfd yeniden başladı"; M_NB_ON="lfd'nin ağ banı (LF_NETBLOCK) yeniden etkinleştirildi; lfd yeniden başladı"
   M_SVCX_WROTE="Birleşik servis dosyası yazıldı: %s IP / aralık (%s)"; M_SVCX_SHRINK="Birleşik servis dosyası yazılmadı: yeni liste %s IP / aralık, öncekinin (%s) yarısından az (%s)"; M_SVCX_FAIL="Birleşik servis dosyası yazılamadı (%s)"; M_SVCX_RELOAD="Web sunucusu yeniden yüklendi: %s"; M_SVCX_RELOADF="Web sunucusu yeniden yüklenemedi: %s (çıkış %s): %s"; M_SVCX_BAD="Birleşik servis dosyası yazılmadı: Apache yeni listeyi (%s adres) ModSecurity kuralında kabul etmedi, önceki dosya korunuyor (%s): %s"
   M_H_NOREASON="geçici ban (günlükte sebep yok)"
   M_CFG_BAD="Geçersiz değer: %s = %s (%s olmalı)"
@@ -857,6 +859,8 @@ else
   M_L_OWNER="Owner"; M_L_PREFIX="Announced range"; M_L_REG="Registry"; M_L_DENY="csf.deny"
   M_L_TEMP="Temp list"; M_L_WL="Allow list"; M_L_CLOUD="Rented-server list"; M_L_BKL="Blocklist"; M_AB_LINE="score %s/100 · %s · last report %s · %s"; M_AB_REP="%s reports (%s users%s)"; M_AB_WIN=", last %s days"; M_AB_NONE="no reports"; M_AB_NONE_W="no reports in the last %s days"; M_AB_LIM="daily query limit reached (%s/%s)"; M_AB_ERR="could not query (HTTP %s): %s"; M_AB_BAD="The AbuseIPDB key must be letters and digits only (20–200 characters)"; M_L_PENDING="Watched"; M_L_IGN="Muted"; M_L_ACCT="Attempts"
   M_BKL_BAD="Invalid list name or action (expected: NAME on|off)"; M_BKL_NONE="List %s is not in csf.blocklists"; M_BKL_NOTMINE="List %s was not turned on by the plugin; the plugin does not turn off a list turned on by hand (turn it off in csf.blocklists)"; M_BKL_ON="Blocklist %s turned on; csf and lfd restarted, lfd is downloading the list"; M_BKL_OFF="Blocklist %s turned off; csf and lfd restarted"
+  M_NB_BAD="Invalid action (expected: on or off; csf.conf must have an LF_NETBLOCK line)"; M_NB_NOTMINE="lfd's network ban (LF_NETBLOCK) was not turned off by the plugin; the plugin only turns back on what it turned off"
+  M_NB_OFF="lfd's network ban (LF_NETBLOCK) turned off; lfd restarted"; M_NB_ON="lfd's network ban (LF_NETBLOCK) turned back on; lfd restarted"
   M_SVCX_WROTE="Combined services file written: %s IPs / ranges (%s)"; M_SVCX_SHRINK="Combined services file not written: the new list has %s IPs / ranges, less than half of the previous %s (%s)"; M_SVCX_FAIL="Combined services file could not be written (%s)"; M_SVCX_RELOAD="Web server reloaded: %s"; M_SVCX_RELOADF="Web server reload failed: %s (exit %s): %s"; M_SVCX_BAD="Combined services file not written: Apache did not accept the new list (%s addresses) in a ModSecurity rule, the previous file is kept (%s): %s"
   M_H_NOREASON="temp ban (no reason in the log)"
   M_CFG_BAD="Invalid value: %s = %s (must be %s)"
@@ -1243,7 +1247,7 @@ jstr() {         # dizgi → REPLY = JSON dizgisi (tırnaklı, kaçışlı)
 # Banı koyduran olay türleri — TEK TANIM (1.15.134). Banın IP'leri ve sebebi yalnız bu türlerden okunur: aynı aralığa sonradan
 # yazılan ban altında ihlal / açık servis kaydının IP'leri banın IP'leri değildir. Önce dört yerde dört ayrı liste vardı ve
 # ev_ips_of türe hiç bakmıyordu: ihlal kaydından sonra "kaldır + geri yükle" ihlal eden IP'leri csf.deny'ye yazabiliyordu
-EV_BAN_TYPES="add24|promote|temp24|manual_ban|manual_change"
+EV_BAN_TYPES="add24|promote|temp24|manual_ban|manual_change|lfd_netblock"   # lfd_netblock: lfd'nin ağ banı (1.15.178)
 # Öteki olay türü kümeleri de burada — TEK TANIM (T-3, 1.15.160); panel durum çıktısındaki "evtypes"tan okur (önce panelde ayrı
 # BAN_TYPES / BAN_IPS_TYPES / NEW_TYPES dizileri, motorda uyarı türleri üç yerde elle yazılıydı):
 #   EV_IPS_TYPES  banın IP'lerini taşıyanlar (koyan + kaldıran: kaldırma kaydı banın IP'lerini kopyalar)
@@ -1251,7 +1255,7 @@ EV_BAN_TYPES="add24|promote|temp24|manual_ban|manual_change"
 #   EV_NEW_TYPES  panelin "yeni" noktası (son ziyaretten beri gelen ban / tespit)
 EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
-EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban"
+EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock"
 ev_ips_of() {    # CIDR → REPLY = olay kaydında o aralığın banını koyduran son kaydın IP listesi (JSON dizisi "[…]", yoksa boş). Ban kaldırılırken
     # kaldırma olayına kopyalanır: asıl ban kaydı, ban artık durmadığı için saklama süresinde silinir; "neden banlanmıştı"
     # sorusunun cevabı kaldırma kaydında kalsın. JSON dizgileri içindeki köşeli parantez ve kaçışlar sayılmaz.
@@ -3772,8 +3776,11 @@ do_status() {
         # alınıyordu: eklentinin koyduğu kalıcı tek IP banı Aktif banlar'da yoktu, Geçmiş kaydı "artık banlı değil" diyor ve yeniden
         # "IP'yi banla" sunuyordu; IP kartı ise "tamamen banlı" (canlıda görüldü). lfd'nin tekilleri liste dışı kalır (eşik sayımında)
         [[ "$tok" == */* ]] || [[ "$line" == *"csf_autogroup:"* ]] || continue
-        case "$line" in *Auto-grouped*|*csf_autogroup:*) ;; *) continue ;; esac
+        # lfd'nin ağ banı (LF_NETBLOCK; satır "BLOK # lfd: (NETBLOCK) …", ölçüldü): eklentinin değil ama aralık banı; listede kendi türüyle
+        # (lfdnet, 1.15.178) — önce hiçbir listede, Geçmiş'te ve ban geçmişinde yoktu, kart "eklenti dışı satır" diyordu
+        case "$line" in *Auto-grouped*|*csf_autogroup:*|*"lfd: (NETBLOCK)"*) ;; *) continue ;; esac
         kind=perm; [[ "$line" == *"from temp"* ]] && kind=promoted; [[ "$line" == *csf_autogroup:* ]] && kind=manual
+        [[ "$line" == *"lfd: (NETBLOCK)"* ]] && kind=lfdnet
         dnd=false; is_dnd "$line" && dnd=true
         n=0; [[ "$line" =~ $re_n ]] && n="${BASH_REMATCH[1]}"
         added=""; [[ "$line" =~ $RE_DATE ]] && added="${BASH_REMATCH[1]}"
@@ -3814,7 +3821,7 @@ do_status() {
         local gx=""
         [ "$grn" -gt 0 ] && gx+=",\"restore\":$grn,\"rips\":\"$grip\""
         [ -n "${EXC_S[$tok]+x}" ] && gx+=",\"open\":\"${EXC_S[$tok]}\",\"open_extra\":\"${EXC_X[$tok]}\""
-        [ "$kind" != manual ] && [ "$dnd" = false ] && blk_old "$tok" "$added" "$now" && gx+=",\"old\":true"   # expire_blocks'un ölçütü
+        [ "$kind" != manual ] && [ "$kind" != lfdnet ] && [ "$dnd" = false ] && blk_old "$tok" "$added" "$now" && gx+=",\"old\":true"   # expire_blocks'un ölçütü (lfd'nin ağ banı eklentinin değil)
         groups+=("{\"cidr\":\"$tok\",\"kind\":\"$kind\",\"dnd\":$dnd,${HIT[$tok]:+\"hit\":${HIT[$tok]},}\"n\":${g_n[gi]},\"added\":$added,\"ttl\":0${gu:+,\"under\":\"$gu\"}${PCOV[$tok]:+,\"pcov\":\"${PCOV[$tok]}\"}$gx}")
         pa "gj · json satırı"
         [ "$added" -gt 0 ] && [[ "$tok" == */* ]] && ghist+="$added $kind $tok"$'\n'      # grafik yalnız aralık banlarını sayar (tek IP banı değil)
@@ -5556,6 +5563,9 @@ ban_partial() {  # CIDR BITS PORTLAR — yalnız seçilen servislere gelen bağl
 # kapsadığı, izin listesindeki (ban işlemez). Önce pencere olay kaydındaki IP'lerin hepsini sayıyordu (fazla sayı, yanlış eşik uyarısı)
 restore_plan() { # CIDR → stdout "IP<TAB>sebep" satırları (sırası olay kaydındaki gibi)
     local t="$1" rip rwhy rv evl; local -A RH=()
+    # lfd'nin ağ banında (1.15.178) geri yüklenecek tekil yok: IP'ler lfd'nin kısa GEÇİCİ banları, hiç kalıcı tekil olmadılar (kalıcı
+    # tekil diye yazmak banı ağırlaştırırdı). Kaldırma olayı IP'leri yine taşır (ev_ips_of)
+    grep -qF "$t # lfd: (NETBLOCK)" "$DENY_FILE" 2>/dev/null && return 0
     ev_ips_of "$t"; evl="$REPLY"; [ -n "$evl" ] || return 0   # load_whitelist REPLY'yi ezer (önizleme kipinde liste yüklü değil)
     while read -r rip _; do [ -n "$rip" ] && RH[$rip]=1; done < "$DENY_FILE"
     [ "$WL_LOADED" = 1 ] || load_whitelist
@@ -6170,6 +6180,62 @@ bkl_load() {     # → BKL_NAMES = etkin ve dosyası olan listelerin adları (bo
 # kalkar, csf -ra (4,4 sn); lfd listeyi ~1 sn'de indirir ($CSF_VAR/csf.block.AD, değişme saati = son indirme), bl_AD kümesine yükler,
 # LOCALINPUT'ta DENYIN'den sonra; kapatınca csf -ra (5,2 sn) küme ve zincir kalkar, dosya diskte kalır.
 BKL_MINE="$(dirname "$SAYAC_FILE")/bkl.mine"     # eklentinin panelden açtığı listeler: kapatma yalnız bunlara (elle açılana dokunulmaz)
+# ── lfd'nin kendi ağ banı (LF_NETBLOCK) — 1.15.178, kullanıcı kararı 2026-11-29 (ONERI-RAPOR madde 4) ─────────────────────────────
+# Ölçüldü (WSL CSF 16.33, gerçek lfd; lfd 8370–8625): lfd her banını csf.tempip'e "IP|kalıcı|zaman|sebep" yazar; yeni bir banda aynı
+# sınıftaki (C /24, B /16, A /8) ÖTEKİ IP'lerin satırları + yeni ban > LF_NETBLOCK_COUNT (LF_NETBLOCK_INTERVAL içinde) olunca bloğu
+# her zaman KALICI banlar: "BLOK # lfd: (NETBLOCK) BLOK (…) has had more than N blocks in the last S secs". Ban olayı sayar (en az 3
+# farklı IP gerekti), izinli IP'li ve sunucunun kendi aralığını da banlar. Eklentiyle birlikte açıkken lfd'nin kalıcı banı eklentinin
+# geçici kararını eziyor; eklenti bloğu kaldırsa da lfd'nin csf.tempip satırları kalıyor. Eklenti aynı işi geçici banla, farklı IP
+# sayarak, izinli IP'yi gözeterek ve yavaş yayılanı da (TEMP_SLOW_H) yakalayarak yapıyor → Ayarlar kapatmayı önerir (tek tıklama, onaylı,
+# ayar geçmişine yazılır; kurulum dokunmaz). Açma yalnız eklentinin kapattığını geri alır (NB_OFF işareti; csf-ozellik-acma standardı)
+NB_OFF="$(dirname "$SAYAC_FILE")/netblock.off"
+NB_SEEN="$(dirname "$SAYAC_FILE")/netblock.seen"
+nb_events() {    # tur: her YENİ lfd ağ banı satırını Geçmiş'e bir kez yazar (olay lfd_netblock; önce Geçmiş'te ve ban geçmişinde hiç yoktu).
+    # IP'ler ban geçmişinden: o bloktaki lfd banları, satırın tarihinden önceki LF_NETBLOCK_INTERVAL içinde. İlk tur (işaret dosyası yok)
+    # duranları sessizce işaretler: güncelleme anında eski banlar "şimdi olmuş" gibi yazılmasın. Deneme turu yazmaz
+    local line c ep iv ips ipl ip w why first=0
+    [ -e "$NB_SEEN" ] || first=1
+    iv=$(conf_val LF_NETBLOCK_INTERVAL); [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
+    while IFS= read -r line; do
+        c="${line%%[[:space:]]*}"; [[ "$c" =~ $CIDR4_RE && "$c" == */* ]] || continue
+        grep -qxF "$c" "$NB_SEEN" 2>/dev/null && continue
+        if [ "$first" = 1 ]; then [ "$DRY" = 1 ] || printf '%s\n' "$c" >> "$NB_SEEN"; continue; fi
+        ep=$(date +%s); [[ "$line" =~ $RE_DATE ]] && { ep=$(LC_ALL=C date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null) || ep=$(date +%s); }
+        cidr_range "$c" || continue
+        bl_load
+        ips=$(printf '%s\n' "$BLV" | LC_ALL=C awk -F'|' -v lo="$R_LO" -v hi="$R_HI" -v a="$(( ep - iv ))" -v b="$(( ep + 60 ))" '
+            $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $3 + 0 >= a && $3 + 0 <= b && $7 != "e" {
+                split($1, p, "."); v = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]; if (v >= lo && v <= hi) print $1 "\t" $5 }')
+        ipl=""
+        while IFS=$'\t' read -r ip w; do
+            [ -n "$ip" ] || continue
+            [ -n "${SINGLE_NOTE[$ip]+x}${TNOTE[$ip]+x}" ] || TNOTE[$ip]="$w"; ipl+=" $ip"
+        done <<< "$ips"
+        # sebep lfd'nin cümlesi, blok adresi ve ülke kısmı olmadan: "(NETBLOCK) has had more than 4 blocks in the last 86400 secs"
+        # (short_reason "(NETBLOCK)"da kesiyordu). Tetikleyen son IP'yi lfd tekil banlamaz, günlüğe de adını yazmaz (ölçüldü) → IP'ler banlananlar
+        w="${line#*has had }"; [[ "$w" =~ $RE_DCUT ]] && w="${BASH_REMATCH[1]}"; [ "$w" != "$line" ] && w="(NETBLOCK) has had $w" || w="(NETBLOCK)"
+        jstr "$w"; why="$REPLY"
+        owner_lookup "${c%/*}"; owner_kv
+        ip_lines "$ipl" mix 0
+        if [ "$DRY" = 1 ]; then log "      [dry-run] lfd_netblock $c"; continue; fi
+        ev lfd_netblock "$c" "why=$why" "${OKV[@]}" "n=${IPS_TOTAL:-0}" "ips=$IPS_J"
+        printf '%s\n' "$c" >> "$NB_SEEN"
+    done < <(grep -F 'lfd: (NETBLOCK)' "$DENY_FILE" 2>/dev/null)
+    [ "$first" = 1 ] && [ "$DRY" != 1 ] && touch "$NB_SEEN"
+    return 0
+}
+nb_count() {     # BLOK_CIDR → REPLY = lfd'nin bu blok için csf.tempip'te tuttuğu ban olayı sayısı (LF_NETBLOCK_INTERVAL içinde; csf.tempip'in
+    # TEK okuyucusu). NB_C = eşik (LF_NETBLOCK_COUNT: bu sayıdan fazlası olunca lfd bloğu kalıcı banlar). NETBLOCK kapalıysa 0
+    REPLY=0; NB_C=$(conf_val LF_NETBLOCK_COUNT)
+    [ "$(conf_val LF_NETBLOCK)" = 1 ] && [ -r "$CSF_VAR/csf.tempip" ] || return 0
+    local iv; iv=$(conf_val LF_NETBLOCK_INTERVAL); [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
+    cidr_range "$1" || return 0
+    REPLY=$(LC_ALL=C awk -F'|' -v lo="$R_LO" -v hi="$R_HI" -v cut="$(( $(date +%s) - iv ))" '
+        $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ && $3 + 0 > cut { a = $1; sub(/\/.*/, "", a); split(a, p, ".")
+            v = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]; if (v >= lo && v <= hi) n++ }
+        END { print n + 0 }' "$CSF_VAR/csf.tempip" 2>/dev/null)
+    [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0
+}
 bkl_conf() {
     [ -r "$CSF_DIR/csf.blocklists" ] || return 0
     awk '/^[[:space:]]*$/ { d = ""; det = ""; next }
@@ -8668,6 +8734,9 @@ do_config() {
                     bj+="${bj:+,}{\"n\":\"$bn\",\"on\":$([ "$bon" = 1 ] && echo true || echo false),\"iv\":$biv,\"mx\":$bmx,\"url\":$bu,\"d\":$bd,\"det\":$bdt,\"c\":$bc,\"t\":$bt,\"lm\":$blm,\"pt\":$(num "$pt"),\"ph\":$(num "$ph"),\"pc\":$(num "$pc"),\"pp\":$(num "$pp"),\"p6\":$(num "$p6"),\"mine\":$(grep -qxF "$bn" "$BKL_MINE" 2>/dev/null && echo true || echo false)}"
                 done < <(bkl_conf)
                 o+=",\"bkl\":[$bj],\"bkl_ipset\":\"$(conf_val LF_IPSET)\",\"bkl_file\":$([ -w "$CSF_DIR/csf.blocklists" ] && echo true || echo false)"
+                # lfd'nin ağ banı (LF_NETBLOCK): Ayarlar → Ban kuralları kartı. mine = eklenti kapattı (geri açılabilir), w = csf.conf yazılabilir
+                local nbc nbi; nbc=$(conf_val LF_NETBLOCK_COUNT); nbi=$(conf_val LF_NETBLOCK_INTERVAL)
+                o+=",\"netblock\":{\"on\":$([ "$(conf_val LF_NETBLOCK)" = 1 ] && echo 1 || echo 0),\"cls\":\"$(conf_val LF_NETBLOCK_CLASS)\",\"cnt\":$(num "$nbc"),\"int\":$(num "$nbi"),\"mine\":$([ -e "$NB_OFF" ] && echo 1 || echo 0),\"w\":$([ -w "$CSF_CONF" ] && echo 1 || echo 0)}"
                 # birleşik servis dosyası (Ayarlar → Kaynaklar ve yenileme): yolu, satır sayısı, son yazım; son yeniden yükleme (zaman, çıkış kodu)
                 local xr=0 xc="" xe=""; [ -r "$(dirname "$SAYAC_FILE")/svcx.reload" ] && read -r xr xc xe < "$(dirname "$SAYAC_FILE")/svcx.reload"
                 local kt=0 kr=0 ke=""; [ -r "$(dirname "$SAYAC_FILE")/svcx.check" ] && read -r kt kr _ ke < "$(dirname "$SAYAC_FILE")/svcx.check"
@@ -8807,6 +8876,30 @@ do_config() {
             log "$(m "$M_CFG_LOG" "$AG_BY" "CSF_BLOCKLIST:$bn" "$([ "$bw" = on ] && echo 0 || echo 1)" "$([ "$bw" = on ] && echo 1 || echo 0)")"
             ev config "" "by=\"$AG_BY\"" "changes=[{\"key\":\"CSF_BLOCKLIST:$bn\",\"from\":\"$([ "$bw" = on ] && echo 0 || echo 1)\",\"to\":\"$([ "$bw" = on ] && echo 1 || echo 0)\"}]"
             act_out 0 "$(m "$([ "$bw" = on ] && echo "$M_BKL_ON" || echo "$M_BKL_OFF")" "$bn")" ;;
+        netblock)
+            # lfd'nin ağ banı (LF_NETBLOCK) kapat / geri aç — Ayarlar'ın önerisi (1.15.178): yalnız panelde kullanıcının işlemiyle; csf.conf'ta
+            # tek satır değişir, lfd yeniden başlar (lfd ayarı; csf kuralları değişmez). Açma yalnız eklentinin kapattığını geri alır (NB_OFF)
+            local nw="${ARGS[1]:-}" ncur
+            [[ "$nw" =~ ^(on|off)$ ]] || { act_out 2 "$M_NB_BAD"; return; }
+            [ -w "$CSF_CONF" ] || { act_out 1 "$(m "$M_ERR_NOFILE" "$CSF_CONF")"; return; }
+            grep -qE '^[[:space:]]*LF_NETBLOCK[[:space:]]*=' "$CSF_CONF" || { act_out 2 "$M_NB_BAD"; return; }
+            CONF_OK=0; ncur=$(conf_val LF_NETBLOCK)
+            if [ "$nw" = off ]; then
+                [ "$ncur" = 1 ] || { act_out 0 "$M_CFG_NOCHANGE"; return 0; }
+                sed -i -E 's/^([[:space:]]*LF_NETBLOCK[[:space:]]*=[[:space:]]*)"?1"?/\1"0"/' "$CSF_CONF" || { act_out 1 "$M_CFG_WFAIL"; return; }
+                : > "$NB_OFF"
+            else
+                [ "$ncur" = 1 ] && { act_out 0 "$M_CFG_NOCHANGE"; return 0; }
+                [ -e "$NB_OFF" ] || { act_out 2 "$M_NB_NOTMINE"; return; }
+                sed -i -E 's/^([[:space:]]*LF_NETBLOCK[[:space:]]*=[[:space:]]*)"?0"?/\1"1"/' "$CSF_CONF" || { act_out 1 "$M_CFG_WFAIL"; return; }
+                rm -f "$NB_OFF"
+            fi
+            CONF_OK=0
+            [ "$(conf_val LF_NETBLOCK)" = "$([ "$nw" = on ] && echo 1 || echo 0)" ] || { act_out 1 "$M_CFG_WFAIL"; return; }
+            lfd_restart
+            log "$(m "$M_CFG_LOG" "$AG_BY" "CSF_NETBLOCK" "$([ "$nw" = on ] && echo 0 || echo 1)" "$([ "$nw" = on ] && echo 1 || echo 0)")"
+            ev config "" "by=\"$AG_BY\"" "changes=[{\"key\":\"CSF_NETBLOCK\",\"from\":\"$([ "$nw" = on ] && echo 0 || echo 1)\",\"to\":\"$([ "$nw" = on ] && echo 1 || echo 0)\"}]"
+            act_out 0 "$([ "$nw" = on ] && echo "$M_NB_ON" || echo "$M_NB_OFF")" ;;
         test-mail)
             local out rc
             # Panel bağlantısı test mailinde de var: gerçek bir uyarı beklemeden bağlantı denenebilsin.
@@ -8846,7 +8939,9 @@ case "$MODE" in
         _o=""; while IFS=$'\t' read -r _i _w; do jstr "$_w"; _o+="${_o:+,}{\"ip\":\"$_i\",\"why\":$REPLY}"; done < <(restore_plan "${ARGS[0]}")
         # "in": aralığın içinde şu an duran tek IP banları (sgl_inside; kaldırma eyleminin --singles listesi), k: p kalıcı, t geçici
         _n=""; while IFS=$'\t' read -r _i _k _w; do jstr "$_w"; _n+="${_n:+,}{\"ip\":\"$_i\",\"k\":\"$_k\",\"why\":$REPLY}"; done < <(sgl_inside "${ARGS[0]}")
-        echo "{\"ok\":true,\"ips\":[$_o],\"in\":[$_n]}"; exit 0 ;;
+        # "nb": lfd'nin ağ banı açıksa lfd'nin bu blok için csf.tempip'te tuttuğu ban olayı sayısı ve eşiği (nb_count; kaldırma sayacı silmez)
+        _b=""; if [ "$(conf_val LF_NETBLOCK)" = 1 ]; then nb_count "${ARGS[0]}"; _b=",\"nb\":{\"n\":$REPLY,\"c\":$(num "$NB_C"),\"h\":$(( $(num "$(conf_val LF_NETBLOCK_INTERVAL)") / 3600 ))}"; fi
+        echo "{\"ok\":true,\"ips\":[$_o],\"in\":[$_n]$_b}"; exit 0 ;;
     objstate) LOG_MODE=quiet
         for _k in "${ARGS[@]}"; do [[ "$_k" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$ ]] || { echo '{"ok":false,"error":"bad_input"}'; exit 2; }; done
         st_prep || exit 1
@@ -9118,6 +9213,7 @@ if [ "$temp_perm_added24" -gt 0 ]; then
 fi
 logr "$(m "$M_T24_DONE" "$temp_added24" "$temp_perm_added24")"
 
+nb_events             # lfd'nin yeni ağ banları Geçmiş'e (1.15.178)
 prof "turn /24 geçici gruplama"
 # ── /16: şüpheli ağ, kalıcı ve geçici tekiller birlikte; yalnız uyarı, günde bir kez ──────────────
 # Aynı ağdan gelen saldırı, LFD'nin onu hangi listeye koyduğuna bakılmadan görülsün: bir IP bir kez sayılır
