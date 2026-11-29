@@ -1522,6 +1522,25 @@ mcheck "geçici blok banı süresi: CSF kalıcı banlıyorsa (PERM 1) eklentinin
 tbk tbset; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "7200"' >> "$R/etc/csf/csf.conf"; echo "TEMP_BLOCK_H=6" >> "$R/app/config.env"; quiet
 mcheck "geçici blok banı süresi: Ayarlar'da seçilen saat CSF'in süresinden önce gelir (6 sa), mail ve csf yorumu süreyi yazar" "grep -q '|151.80.7.0/24||in|21600|.*(6 sa)' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":21600,\"src\":\"set\"' && grep -q 'GEÇİCİ BLOK BANI: 151.80.7.0/24 (3 geçici tekil ban) \[6 sa, ilk kez\]' '$R/autogroup.log'"
 mcheck "geçici blok banı süresi: geçersiz değer reddedilir" "! run --config set TEMP_BLOCK_H=5 >/dev/null 2>&1 && run --config set TEMP_BLOCK_H=24 >/dev/null 2>&1 && grep -q '^TEMP_BLOCK_H=24' '$R/app/config.env'"
+# YAVAŞ YAYILAN İHLALDE KALICIYA ALMA (TEMP_SLOW_PERM, 1.15.180, kullanıcı kararı 2026-11-29): izlemede N. yavaş geçici banda blok kalıcı +
+# silinmez. Zincir olay kaydından (slow_count): ardışık banlar arası izleme süresini aşmaz; kalıcı ban / İzlemeden çıkar sıfırlar, elle kaldırma
+# sıfırlamaz. slp KÖK K: blokta K eski yavaş geçici ban (son 5 günden geriye 5'er gün arayla) + izleme kaydı + yeni yavaş tetik (60/40/20 sa önce)
+slp() { tw "$1" 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; kok_on || return 0
+    printf '%s\n' "TEMP_SLOW_H=72" >> "$R/app/config.env"; printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; local i
+    for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
+slpn() { grep -c "\"type\":\"$2\",\"cidr\":\"151.80.7.0/24\"" "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null; }
+slp slowp5 4; quiet
+mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*yavaş yayılan ihlal, izlemede 5. kez.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slowk\":5' && [ \$(slpn x temp24) = 4 ]"
+slp slowp3 2; run --lookup 151.80.7.9 --json > "$W/out/slowp3.lookup.json" 2>/dev/null; quiet
+mcheck "yavaş ihlal kalıcıya alma: 3. yavaş ban yalnız geçici; IP kartı zinciri verir (sk 2, sp 5)" "[ \$(slpn x temp24) = 3 ] && ! grep -q '^151.80.7.0/24 ' '$D' && grep -q '\"sk\":2,\"sp\":5' '$W/out/slowp3.lookup.json'"
+slp slowpf 4; printf '{"t":%s,"type":"manual_forget","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
+mcheck "yavaş ihlal kalıcıya alma: İzlemeden çıkar zinciri sıfırlar (yalnız geçici)" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
+slp slowpu 4; printf '{"t":%s,"type":"manual_unban","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
+mcheck "yavaş ihlal kalıcıya alma: elle kaldırma zinciri sıfırlamaz (5. banda yine kalıcı)" "grep -q '^151.80.7.0/24 .*izlemede 5. kez' '$D'"
+slp slowp0 4; echo "TEMP_SLOW_PERM=0" >> "$R/app/config.env"; quiet
+mcheck "yavaş ihlal kalıcıya alma: 0 = hiç (yalnız geçici)" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
+slp slowpg 0; for i in 4 3 2 1; do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (300 + i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; quiet
+mcheck "yavaş ihlal kalıcıya alma: izleme süresinden (180 gün) eski zincir sayılmaz" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

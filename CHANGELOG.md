@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.15.180 — 2026-11-29
+
+- A block that keeps coming back with slowly spread violations is now made
+  permanent. Each slow temp block ban counts while the block is watched; the
+  5th one (`TEMP_SLOW_PERM`, *Settings → Ban rules*, `0` = never) bans it
+  permanently and marks it do not delete, like the same-time rule does the 2nd
+  time. Before, slow violations only ever got temp block bans, so a patient
+  attacker could come back after every one. In a month of real data, one block
+  came back every 2–6 days and would have reached its 5th ban 15 days after the
+  first. Removing a ban by hand does not reset the count; *Stop watching* does,
+  and so does a block that stays quiet for the whole watch period.
+- The IP card's block row shows where the block is in that count (for example
+  "slow bans 2/5"); the email, the log, the `csf.deny` comment and History say
+  which time it was.
+
 ## 1.15.179 — 2026-11-29
 
 - The temp block ban's duration is now a setting, *Settings → Ban rules →

@@ -516,7 +516,7 @@ block that comes back turns into a permanent one.
 | announced range (`/17`–`/23`, from the owner cache) with **≥4** singles across **≥2** `/24`s (permanent and temp counted together, each IP once) | flag as suspicious range by email, suggest banning that range, no auto-ban; reported again only when a new IP comes in (at most once a day). With a partial ban on the range, only bans after it that hit a service it leaves open count |
 | `/16` with **≥5** singles of the same owner across **≥2** sub-units (announced ranges; a `/24` when the range is unknown, `/24` or `/16` and wider; banned blocks count as sub-units, their singles do not) | flag as suspicious network by email, no auto-ban, same repeat rules. The singles of an announced range that is over its own threshold are reported with that range and not counted again here; bans of different owners in the same `/16` are not added together |
 | `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for `TEMP_BLOCK_H` (default: same as CSF, `LF_TRIGGER_PERM`; 12h when CSF has no single time), watch it |
-| `/24` with **≥3** different IPs temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `TEMP_BLOCK_H`, watch it; this rule alone never makes it permanent |
+| `/24` with **≥3** different IPs temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `TEMP_BLOCK_H`, watch it; the `TEMP_SLOW_PERM`th such ban while watched (default 5th) makes it permanent + `do not delete` |
 | watched `/24` with **≥3** temp bans at the same time again, or **≥3** permanent singles | permanent ban + `do not delete` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
 | deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |
@@ -820,7 +820,7 @@ tab. Key options:
   is the older master switch and still works; the panel writes `all` and
   uses the per-event keys.
 - `THRESHOLD_24`, `THRESHOLD_24_PERMANENT`, `THRESHOLD_16`, `THRESHOLD_TEMP_24` —
-  sensitivity. `TEMP_BLOCK_H` — how long a temp block ban lasts: `csf` (default; the time lfd temp-bans an IP for, `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours) or hours (1–168). `TEMP_SLOW_H` — slowly spread violations window in hours (default 72, `0` = off).
+  sensitivity. `TEMP_BLOCK_H` — how long a temp block ban lasts: `csf` (default; the time lfd temp-bans an IP for, `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours) or hours (1–168). `TEMP_SLOW_H` — slowly spread violations window in hours (default 72, `0` = off). `TEMP_SLOW_PERM` — which slow temp block ban while the block is watched makes it permanent (default 5, `0` = never; the chain counts while the block is watched, a manual removal does not reset it, *Stop watching* does).
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
 ## Uninstall
