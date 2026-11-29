@@ -950,6 +950,25 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.keyboard.press('Escape'); await page.waitForTimeout(300);
     }
   }
+  // 1.15.176: izni ban altında da geçen izinli (motor wl_cut → inside "wlp") aralığın banını engellemez; kartın İzin listesi bölümü onu
+  // yazar ve "geçmeye devam eder" der (önce izin çakışması d.wl'deydi; karar değişince kart "Yok" yazmasın). Cevaba wlp eklenir
+  if (await page.$('#ag-lk-ip')) {
+    const wlr = async route => {
+      const pd = route.request().postData() || '';
+      if (!/^a=inside/.test(pd)) return route.fallback();
+      let r; try { r = await route.fetch(); } catch (e) { return; }
+      let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+      if (j && j.ok) { j.wl = ''; j.wl_retry = false; j.wlp = 'csf.allow: 198.51.100.50 (test ofis)'; j.wlp_n = 1; }
+      return route.fulfill({ status: r.status(), contentType: 'application/json', body: JSON.stringify(j) });
+    };
+    await page.route('**/api.php', wlr);
+    await page.fill('#ag-lk-ip', '198.51.100.0/24'); await page.press('#ag-lk-ip', 'Enter');
+    await page.waitForSelector('.ag-drawer .ag-verdict', { timeout: 30000 }).catch(() => {});
+    const wtx = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); return d ? d.innerText : ''; });
+    check('aralık kartı: izni ban altında da geçen izinli İzin listesi bölümünde, "geçmeye devam eder" notuyla', /198\.51\.100\.50/.test(wtx) && /geçmeye devam eder|keep getting through/.test(wtx), wtx.slice(0, 400));
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+    await page.unroute('**/api.php', wlr);
+  }
   // AbuseIPDB aralık sorgusu (1.15.116): test makinesinde anahtar yok → aralık kartı cevabına anahtar bilgisi (abk) eklenir, blok
   // sorgusunun cevabı taklit edilir (14 adres: 12'si görünür, "hepsini göster"). Kart açılınca sorgu GİTMEZ; düğmeyle bir kez
   if (await page.$('#ag-lk-ip')) {

@@ -602,8 +602,25 @@ data (see the table below). Alert emails end with a link to the plugin
 ### Allow lists
 
 Before banning a `/24` (permanent or temp), CSF Auto-Group checks it against
-every list CSF uses to say "don't block this". If **any** entry overlaps the
-`/24`, nothing is banned and you get one email a day naming the entry:
+every list CSF uses to say "don't block this". What happens depends on whether
+the entry still lets its address through once the range is banned (measured
+with real traffic through CSF):
+
+- **The allow still works under a ban** — a full `csf.allow` entry (IP or
+  range, also from `Include` files), a temp allow (`csf -ta`), a port rule
+  paired with its reverse-direction rule (`tcp|in|d=22|s=IP` +
+  `tcp|out|s=22|d=IP`), `GLOBAL_ALLOW` and `DYNDNS` (their CSF chains come
+  before the ban chain). The block **is banned**; the allowed addresses keep
+  getting through, and the email, the History entry and the range card say so.
+- **The allow would be cut by the ban** — `csf.ignore`, `csf.rignore`,
+  `CC_IGNORE` (these only stop LFD, they are not firewall allows), a one-way
+  port rule (only the incoming or only the outgoing line, a single port or
+  `1:65535`; the reply is dropped in the other direction), the Imunify360
+  whitelist (its rule returns to CSF instead of accepting), or one of this
+  server's own addresses. Nothing is banned and you get one email a day naming
+  the entry; the block is listed as *Skipped*.
+
+The checked sources:
 
 | Source | What is checked |
 |--------|-----------------|
@@ -616,10 +633,8 @@ every list CSF uses to say "don't block this". If **any** entry overlaps the
 | `csf.rignore` | a banned IP whose reverse DNS matches (forward-confirmed, like LFD) |
 | Imunify360 whitelist (only with Imunify360) | the server's local whitelist: manual entries and search engine bots Imunify whitelisted; expired entries are ignored, refreshed every `IMUNIFY_REFRESH_MIN` minutes (default 60) |
 
-This matters most for `csf.ignore`: CSF lets `csf.allow` addresses through even
-inside a banned range, but `csf.ignore` only stops LFD, so a `/24` ban would
-block those addresses. If a check can't be completed because DNS isn't
-answering, the block is retried on the next run instead of being banned.
+If a check can't be completed because DNS isn't answering, the block is
+retried on the next run instead of being banned.
 
 ### CSF blocklists
 

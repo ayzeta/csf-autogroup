@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.175"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.176"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -485,6 +485,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_A_UNBANNED="%s kaldırıldı"
   M_A_RESTORED="%s · %s kayıt geri yüklendi"
   M_A_SGLOUT="%s · içindeki %s tekil ban da kaldırıldı"
+  M_WLP="   İzinli, geçmeye devam eder: %s"; M_A_WLP="%s · içindeki izinli %s kayıt geçmeye devam eder"
   M_RESTORED_NOTE="%s kaldırılınca geri yüklendi"
   M_A_PCOMMENT="elle /%s kısmi ban (%s)"
   M_A_PBANNED="%s: kısmi ban · %s"
@@ -777,6 +778,7 @@ else
   M_A_UNBANNED="%s removed"
   M_A_RESTORED="%s · %s entries restored"
   M_A_SGLOUT="%s · the %s single bans inside were lifted too"
+  M_WLP="   Allowed, still let through: %s"; M_A_WLP="%s · %s allowed entries inside are still let through"
   M_RESTORED_NOTE="restored when %s was removed"
   M_A_PCOMMENT="manual /%s partial ban (%s)"
   M_A_PBANNED="%s: partial ban · %s"
@@ -2509,6 +2511,45 @@ wl_overlap() {   # LO HI → WL_HIT = çakışan beyaz liste kaydı, satır yoru
     done
     return 1
 }
+wl_pair_txt() {  # İZİN_METNİ → 0 = gelişmiş satırın karşı yön satırı da var (çift: aynı protokol, adres ve port; port alanı karşı türde:
+    # gelen d=P ↔ giden s=P, gelen s=P ↔ giden d=P; bütün portlarda tür fark etmez). Ban altında yalnız çift satır trafiği geçirir,
+    # tek yönlü satırın açtığı bağlantının cevabı öbür yönde düşer (ölçüldü, CSF 16.33). IP kartı ve aralık banı kararı aynı işlev
+    local re='\((tcp|udp) (in|out) ([sd])=([^)]*)\): ([0-9./]+)' wpr wod wot wpp wcd wi
+    [[ "$1" =~ $re ]] || return 1
+    wpr="${BASH_REMATCH[1]}"; wpp="${BASH_REMATCH[4]}"; wcd="${BASH_REMATCH[5]}"
+    [ "${BASH_REMATCH[2]}" = in ] && wod=out || wod=in
+    [ "${BASH_REMATCH[3]}" = d ] && wot=s || wot=d
+    for wi in "${!WL_TXT[@]}"; do
+        [[ "${WL_TXT[wi]}" == *"($wpr $wod $wot=$wpp): $wcd" ]] && return 0
+        [[ "$wpp" =~ ^[01][:_]65535$ ]] && [[ "${WL_TXT[wi]}" =~ \($wpr\ $wod\ [sd]=[01][:_]65535\):\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$wcd" ] && return 0
+    done
+    return 1
+}
+# Aralık banı izinli adresi KESER mi — TEK KARAR (1.15.176, kullanıcı kararı 2026-11-29: izinli IP geçsin, bloğun kalanı banlansın; lfd
+# NETBLOCK da böyle). Gerçek trafikle ölçüldü (banlı /24, kalıcı ve geçici aralık banı aynı): csf.allow düz izin, geçici izin (csf -ta),
+# gelişmiş çift satır GEÇER; csf.ignore (yalnız lfd yoksayması), tek yönlü gelişmiş satır (tek port ya da 1:65535) KESİLİR; Imunify360
+# izin listesi CSF banını aşmaz (RETURN, lin'de ölçüldü). GLOBAL_ALLOW / dyndns zincirleri ALLOWIN ile birlikte DENYIN'den önce (ölçüldü).
+wl_cut() {       # LO HI → 0 = çakışan izinlerden en az biri banla kesilir (WL_HIT o kayıt; ban konmaz, bugünkü "atlandı"), 1 = hiçbiri
+    # kesilmez; WL_PASS = geçen kayıtlar ("csf.allow: IP (yorum)" · ile), WL_PASS_N sayısı (ban konur, izinliler geçmeye devam eder)
+    local i
+    WL_HIT=""; WL_HIT_CM=""; WL_PASS=""; WL_PASS_N=0
+    [ "$WL_LOADED" = 1 ] || load_whitelist
+    for i in "${!WL_LO[@]}"; do
+        (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) || continue
+        wl_full_idx "$i"
+        # aralığın tamamına izin veren kayıt: ban hiçbir adresi kesmez, yalnız anlamsız satır olurdu → bugünkü gibi atlanır
+        if [ "$REPLY" = 1 ] && (( WL_LO[i] <= $1 && WL_HI[i] >= $2 )); then
+            WL_HIT="${WL_TXT[i]}${WL_CM[i]:+ (${WL_CM[i]})}"; WL_HIT_CM="${WL_CM[i]}"; return 0
+        fi
+        if [ "$REPLY" = 1 ] || { [ "$REPLY" = 0 ] && wl_pair_txt "${WL_TXT[i]}"; }; then
+            WL_PASS_N=$((WL_PASS_N + 1))
+            [ "$WL_PASS_N" -le 10 ] && WL_PASS+="${WL_PASS:+ · }${WL_TXT[i]}${WL_CM[i]:+ (${WL_CM[i]})}"
+            continue
+        fi
+        WL_HIT="${WL_TXT[i]}${WL_CM[i]:+ (${WL_CM[i]})}"; WL_HIT_CM="${WL_CM[i]}"; return 0
+    done
+    return 1
+}
 wl_best() {      # LO HI → WL_HIT gibi, ama çakışan kayıtlardan bütün portlara izin vereni önce: aynı IP için hem tek portluk hem
     # tam izin satırı varsa ilk bulunan (tek portluk) "ban işler" dedirtiyordu, oysa tam izin yüzünden ban işlemez (IP kartı)
     local i b=-1
@@ -2542,9 +2583,10 @@ wl_range16() {   # A.B LO HI → /16 için /24 ile aynı beyaz liste kontrolleri
     # olan bloklarla CC_IGNORE / CC_ALLOW (sahip önbellekten, ucuz) ve csf.rignore (her IP bir ters DNS sorgusu).
     # Sorgular sınırlı: en çok 30 blok, rignore için toplam 30 IP örneği — yüzlerce tekilli bir /16'da pencere
     # ve ban dakikalarca beklemesin (otomatik /24 banındaki sorgu sayısıyla aynı düzey)
-    local p n=0 q=30 ips
+    local p n=0 q=30 ips wp wpn
     WL_HIT=""; WL_RETRY=0
-    wl_overlap "$2" "$3" && return 0
+    wl_cut "$2" "$3" && return 0                 # izinliyi kesen kayıt (aralık banı kararı, 1.15.176); geçenler WL_PASS'ta
+    wp="$WL_PASS"; wpn=$WL_PASS_N                # aşağıdaki blok sorguları (wl_check) ezmesin
     # bloklar aralığın sayısal sınırlarıyla seçilir (önek metniyle değil): /16'dan geniş duyurulan aralıkta (1.15.88, /8'e kadar) öteki
     # ağlardaki bloklar da sorulur — önce yalnız ilk /16'nın ("A.B.") blokları sorulurdu, /12 banı öteki 15 ağdaki CC_IGNORE / rignore
     # kayıtlarını görmezdi
@@ -2557,6 +2599,7 @@ wl_range16() {   # A.B LO HI → /16 için /24 ile aynı beyaz liste kontrolleri
         wl_check "$p" "$ips" && return 0
     done
     if [ "$n" = 0 ]; then local fp="$(( $2 >> 24 )).$(( ($2 >> 16) & 255 )).$(( ($2 >> 8) & 255 ))"; wl_check "$fp" "$fp.1" && return 0; fi
+    WL_PASS="$wp"; WL_PASS_N=$wpn
     return 1
 }
 wl_check() {     # PREFIX24 "IP IP ..." → 0 = banlama (WL_HIT dolu; WL_RETRY=1 ise doğrulanamadı, sonraki tur)
@@ -2564,7 +2607,7 @@ wl_check() {     # PREFIX24 "IP IP ..." → 0 = banlama (WL_HIT dolu; WL_RETRY=1
     WL_RETRY=0
     read -r first _ <<< "$2"
     ip2int "$1.0"; lo=$REPLY; hi=$((lo + 255))
-    wl_overlap "$lo" "$hi" && return 0
+    wl_cut "$lo" "$hi" && return 0       # izinliyi kesen kayıt; izni geçenler (WL_PASS) banı engellemez (1.15.176)
     # CC_ALLOW: güvenlik duvarının izin kümesi CSF'in bölge dosyalarından kurulur; aralığa değen kod varsa ban o adreslerde işlemez
     # (wl_overlap gibi herhangi bir çakışma). CC_IGNORE: lfd'nin kendi kararı (csf_cc_ignore), tekil başına. İkisi de DNS istemez.
     if [ -n "$CC_LIST" ]; then
@@ -2699,6 +2742,12 @@ wl_ff_lines() {  # → stdout "W lo hi indis ff" (her beyaz liste kaydı; ff wl_
                 if (p ~ /^tcp in [sd]=[01][:_]65535$/) { ff = 3; C[NR] = c } else if (p ~ /^tcp out [sd]=[01][:_]65535$/) O[c] = 1 }
             L[NR] = $1; H[NR] = $2; F[NR] = ff }
             END { for (i = 1; i <= NR; i++) print "W", L[i], H[i], i - 1, (F[i] == 3 && (C[i] in O) ? 1 : F[i]) }'
+}
+wl_ff_ips() {    # stdin IP'ler → stdout bütün portlara izinli olanlar (ff 1; wl_ff_lines ile aynı ölçüt), tek awk geçişi
+    [ "$WL_LOADED" = 1 ] || load_whitelist
+    { wl_ff_lines; sed 's/^/I /'; } | LC_ALL=C awk '$1 == "W" && $5 == 1 { n++; L[n] = $2; H[n] = $3; next }
+        $1 == "I" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { split($2, p, "."); v = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
+            for (i = 1; i <= n; i++) if (v >= L[i] && v <= H[i]) { print $2; break } }'
 }
 ineff_load() {   # → INEFF[IP] = izin kaydı ("csf.allow: IP (yorum)"), INEFF_S = " IP IP … ": banı İŞLEMEYEN tekil ve geçici IP banları.
     # CSF izinleri banlardan önce uygular (LOCALINPUT: ALLOWIN → DENYIN); csf -td izin denetlemez (ölçüldü 16.33), lfd izinli IP'ye
@@ -3048,6 +3097,17 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
         TEL_T[$ip]="$ts"
         if tel_ok "$ip"; then TEL_OK[$ip]=1; TEL_IPS+=("$ip"); else TEL_OK[$ip]=0; fi
     done <<< "$twl"
+    # bütün portlara izinli IP'nin banı işlemez, sayılmaz: geçici listede ya da csf.deny'de duranlar INEFF'te; yalnız günlük penceresinden
+    # gelenler (liste satırı kalkmış) burada, tek awk geçişiyle. Önce sayılıyordu; izin çakışması bloğu zaten atlattığı için görünmüyordu
+    # (1.15.176'dan beri izni geçen izinli bloğu atlatmıyor: izinli IP'nin banı eşiği doldurmamalı)
+    if [ "${#TEL_IPS[@]}" -gt 0 ]; then
+        local -A WFF=(); local keep=()
+        while read -r ip; do [ -n "$ip" ] && WFF[$ip]=1; done < <(printf '%s\n' "${TEL_IPS[@]}" | wl_ff_ips)
+        if [ "${#WFF[@]}" -gt 0 ]; then
+            for ip in "${TEL_IPS[@]}"; do if [ -n "${WFF[$ip]}" ]; then TEL_OK[$ip]=0; else keep+=("$ip"); fi; done
+            TEL_IPS=("${keep[@]}")
+        fi
+    fi
     local ok=" "; for ip in "${TEL_IPS[@]}"; do ok+="$ip "; done
     while IFS='|' read -r x n ip; do TPK_N[$x]=$n; TPK_I[$x]="$ip"; done < <(
         { printf '%s\n' "$twl"; for ip in "${cur[@]}"; do printf '%s|%s|%s|\n' "$ip" "$now" "$((now + 1))"; done; } |
@@ -4631,6 +4691,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         # CSF blok listesi aralığın tamamını kapsıyorsa (her şey kapalı): bilgi — ban engellenmez (liste günlük değişir, kendi ban kalıcı)
         if bkl_range "$clo" "$chi"; then o+=",\"bkl\":\"$REPLY\""; else o+=",\"bkl\":\"\""; fi
         jstr "$WL_HIT"; o+=",\"wl\":$REPLY,\"wl_retry\":$([ "$WL_RETRY" = 1 ] && echo true || echo false)"
+        jstr "$WL_PASS"; o+=",\"wlp\":$REPLY,\"wlp_n\":${WL_PASS_N:-0}"   # izni geçen izinli adresler: ban konunca geçmeye devam eder (wl_cut)
         jstr "$OWN_LONG"; o+=",\"owner\":$REPLY"
         # AbuseIPDB: kart açılınca SORULMAZ (blok sorgusu günde 100); anahtar varsa abk, önbellekte sonuç varsa abuse (düğme sorar)
         if abuse_on; then abuse_btoday; o+=",\"abk\":true,\"abt\":$REPLY,\"abm\":$ABUSE_BLK_MAX,\"abc\":$ABUSE_CACHE_H"; abuse_block "$c" cache && o+=",\"abuse\":$REPLY"; fi
@@ -5053,14 +5114,8 @@ do_lookup() {
     # sunucunun bu adrese açtığı bağlantılar için, ban onları da keser.
     local wle=""
     if [[ "$wl" =~ \((tcp|udp)\ (in|out)\ ([sd])=([^\)]*)\):\ ([0-9./]+) ]]; then
-        local wpr="${BASH_REMATCH[1]}" wdr="${BASH_REMATCH[2]}" wpt="${BASH_REMATCH[3]}" wpp="${BASH_REMATCH[4]}" wcd="${BASH_REMATCH[5]}" wod wot wi
-        [ "$wdr" = in ] && wod=out || wod=in
-        [ "$wpt" = d ] && wot=s || wot=d
-        wle="$wdr"
-        for wi in "${!WL_TXT[@]}"; do
-            [[ "${WL_TXT[wi]}" == *"($wpr $wod $wot=$wpp): $wcd" ]] && { wle=pair; break; }
-            [[ "$wpp" =~ ^[01][:_]65535$ ]] && [[ "${WL_TXT[wi]}" =~ \($wpr\ $wod\ [sd]=[01][:_]65535\):\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$wcd" ] && { wle=pair; break; }
-        done
+        wle="${BASH_REMATCH[2]}"
+        wl_pair_txt "$wl" && wle=pair      # çift satır: aralık banı kararıyla aynı işlev (wl_cut)
         if [ "$wle" = in ]; then
             wle=in_ok
             { [ -n "$deny" ] || [[ "$cvj" == *'"kind":"cidr"'* ]]; } && [ "$(conf_val LF_BLOCKINONLY)" != 1 ] && wle=in_x
@@ -5456,9 +5511,11 @@ ban_partial() {  # CIDR BITS PORTLAR — yalnız seçilen servislere gelen bağl
     jstr "$WL_HIT"; jw="$REPLY"
     owners_load; inside_owner "${c%.0/24}"; owner_kv
     log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_PBANNED" "$c" "$(part_rule "$pp")")")"
-    ev manual_ban "$c" "by=\"$AG_BY\"" "wl=$jw" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
+    ev manual_ban "$c" "by=\"$AG_BY\"" "wl=$jw" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" "${wlpkv[@]}" \
        "mode=\"svc\"" "svc=\"$BSVC\"" "extra=\"$BPORTS\"" "ports=\"$pp\"" "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
-    act_out 0 "$(m "$M_A_PBANNED" "$c" "$(part_rule "$pp")")"
+    local pmsg; pmsg="$(m "$M_A_PBANNED" "$c" "$(part_rule "$pp")")"
+    [ "${wlpn:-0}" -gt 0 ] && pmsg="$(m "$M_A_WLP" "$pmsg" "$wlpn")"
+    act_out 0 "$pmsg"
 }
 # Otomatik blok banı kalkarken geri yüklenecek tekiller — TEK SEÇİM (P13, 1.15.143): kaldırma eylemi ve kaldırma penceresinin önizlemesi
 # (--restore-plan) aynı işlevden. Olay kaydında banı koyduran IP'lerden atlananlar: şu an csf.deny'de duran, başka bir aralık banının
@@ -7316,6 +7373,8 @@ do_action() {    # NAME TARGET [DAYS]
             # doğrulanamadı (ülke / ters DNS bilinmiyor): izin kaydı değil, otomatik ban bunu sonraki tura bırakır; elle banı engellemez
             [ "${WL_RETRY:-0}" = 1 ] && WL_HIT=""
             if [ -n "$WL_HIT" ] && [ "$FORCE" != 1 ]; then act_out 4 "$(m "$M_A_WL" "$cidr" "$WL_HIT")"; return; fi
+            # izni geçen izinliler (wl_cut, 1.15.176): ban konur, onlar geçmeye devam eder — olayda ve sonuç mesajında
+            local wlpn=${WL_PASS_N:-0} wlpkv=(); [ -n "$WL_PASS" ] && { jstr "$WL_PASS"; wlpkv=("wlp=$REPLY"); }
             # süreli ban (yalnız "Her şey"): csf -td, iki yönlü. İçindeki banlara, izlemelere ve kısmi banlara dokunulmaz: süre bitince
             # aralık banından önceki hâline döner (kalıcı bandaki temizlik ve geri yükleme kopyası yok)
             if [ "$BTTL" -gt 0 ]; then
@@ -7327,8 +7386,9 @@ do_action() {    # NAME TARGET [DAYS]
                 jstr "$WL_HIT"; jw="$REPLY"
                 owners_load; inside_owner "${t%.*}" "$t"; owner_kv
                 local msg; msg="$(m "$M_AR_TBANNED" "$cidr" "$(dur_text "$BTTL")")"
+                [ "$wlpn" -gt 0 ] && msg="$(m "$M_A_WLP" "$msg" "$wlpn")"
                 log "$(m "$M_A_LOG" "$AG_BY" "$msg")"
-                ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
+                ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" "${wlpkv[@]}" \
                    "mode=\"all\"" "ttl=$BTTL" "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
                 act_out 0 "$msg"; return
             fi
@@ -7354,11 +7414,12 @@ do_action() {    # NAME TARGET [DAYS]
             jstr "$WL_HIT"; jw="$REPLY"
             owners_load; inside_owner "${t%.*}" "$t"; owner_kv
             log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_BANNED" "$cidr")")"
-            ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
+            ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" "${wlpkv[@]}" \
                "mode=\"$BMODE\"" $([ "$BMODE" = exc ] && echo "open=\"$BSVC\" extra=\"$BPORTS\"") \
                "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
             msg="$(m "$M_A_BANNED" "$cidr")"
             [ "$xn" -gt 0 ] && msg="$(m "$M_A_EXC" "$msg" "$xn")"
+            [ "$wlpn" -gt 0 ] && msg="$(m "$M_A_WLP" "$msg" "$wlpn")"
             act_out 0 "$msg" ;;
         forget)
             [[ "$t" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
@@ -8887,6 +8948,7 @@ for prefix in $(printf '%s\n' "${!count24[@]}" | sort -V); do
     if wl_check "$prefix" "${ips24[$prefix]}"; then
         wl_skip "${prefix}.0/24" "$n" "$prefix" "${ips24[$prefix]}" perm; continue
     fi
+    wlp="$WL_PASS"                                # izni geçen izinliler (wl_cut, 1.15.176): ban konur, onlar geçmeye devam eder
     # izlenen blok (geçici banı bitmiş ya da CSF'in liste sınırıyla silinmiş) yeniden geldi: silinmez işaretli kalıcı ban
     dnd24=0; [ "$n" -ge "$THRESHOLD_24_PERMANENT" ] && dnd24=1
     awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null && dnd24=1
@@ -8909,6 +8971,7 @@ for prefix in $(printf '%s\n' "${!count24[@]}" | sort -V); do
     fi
     added24=$((added24 + 1))
     owner_line "${ips24[$prefix]# }"; added24_body+="$REPLY"; owner_kv
+    [ -n "$wlp" ] && added24_body+="$(m "$M_WLP" "$wlp")$NL"
     addj=""
     # Kapsanan tekiller SİLİNMEZ (1.15.175): blok banı onları zaten kapsar; blok kalkınca her biri yine ayrı ayrı banlı kalır (doğru
     # davranış: her biri ayrı banlanmıştı). Önce dosyadan siliniyor, bunu telafi için geri yükleme mekanizması tutuluyordu; lin'de 2 ayda
@@ -8917,7 +8980,8 @@ for prefix in $(printf '%s\n' "${!count24[@]}" | sort -V); do
         ip_line "$ip" "${SINGLE_NOTE[$ip]}" 0; added24_body+="$REPLY$NL"
         if is_dnd "${SINGLE_NOTE[$ip]}"; then addj+="${addj:+,}${IPJ%\}},\"res\":\"kept\"}"; else addj+="${addj:+,}$IPJ"; fi
     done
-    TURN_B24[$prefix]=1; ev add24 "${prefix}.0/24" "n=$n" "dnd=$([ "$dnd24" = 1 ] && echo true || echo false)" "${OKV[@]}" "ips=[$addj]"
+    wlpkv=(); [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
+    TURN_B24[$prefix]=1; ev add24 "${prefix}.0/24" "n=$n" "dnd=$([ "$dnd24" = 1 ] && echo true || echo false)" "${OKV[@]}" "${wlpkv[@]}" "ips=[$addj]"
     [ "$dnd24" = 1 ] || TURN_ADDED+=("${prefix}.0/24")   # turun sonundaki liste sınırı denetimi için (CSF bu turda silerse)
     [ "$dnd24" = 1 ] && cnt_del_prefix "$prefix"     # silinmez kalıcı ban kondu: izleme bitti
 done
@@ -8965,6 +9029,8 @@ for prefix in $(printf '%s\n' "${!temp_count24[@]}" | sort -V); do
         if wl_check "$prefix" "${temp_ips24[$prefix]}"; then
             wl_skip "${prefix}.0/24" "$n" "$prefix" "${temp_ips24[$prefix]}" temp; continue
         fi
+        wlp="$WL_PASS"                            # izni geçen izinliler (wl_cut, 1.15.176)
+        wlpkv=(); [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
         # izleniyor mu: sayaç satırı izleme süresi içinde olmalı (süresi dolmuş satırlar turun SONUNDA silinir; o turda
         # süresi dolan blok kalıcıya değil yeniden geçiciye gitsin)
         if awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null; then
@@ -8975,9 +9041,10 @@ for prefix in $(printf '%s\n' "${!temp_count24[@]}" | sort -V); do
                 temp_perm_added24=$((temp_perm_added24 + 1))
                 temp_perm_added24_body+="$(m "$M_TB24_PERM" "$prefix" "$n")$NL"
                 owner_line "${temp_ips24[$prefix]# }"; temp_perm_added24_body+="$REPLY"; owner_kv
+                [ -n "$wlp" ] && temp_perm_added24_body+="$(m "$M_WLP" "$wlp")$NL"
                 ip_lines "${temp_ips24[$prefix]}" temp 0; temp_perm_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"
-                TURN_B24[$prefix]=1; ev promote "${prefix}.0/24" "n=$n" "dnd=true" "${OKV[@]}" "ips=$IPS_J"
+                TURN_B24[$prefix]=1; ev promote "${prefix}.0/24" "n=$n" "dnd=true" "${OKV[@]}" "${wlpkv[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24_FAIL" "$prefix")"
             fi
@@ -8989,10 +9056,11 @@ for prefix in $(printf '%s\n' "${!temp_count24[@]}" | sort -V); do
                 temp_added24=$((temp_added24 + 1))
                 temp_added24_body+="$(m "$M_TB24" "$prefix" "$n")$NL"
                 owner_line "${temp_ips24[$prefix]# }"; temp_added24_body+="$REPLY"; owner_kv
+                [ -n "$wlp" ] && temp_added24_body+="$(m "$M_WLP" "$wlp")$NL"
                 ip_lines "${temp_ips24[$prefix]}" temp 0; temp_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"       # süresi dolmuş eski satır tur sonuna kadar duruyordu: IP kartı o arada eskisini okuyup "izlenmiyor" diyordu
                 cnt_add "$prefix $(date '+%Y-%m-%d')"
-                TURN_B24[$prefix]=1; ev temp24 "${prefix}.0/24" "n=$n" "ttl=43200" "${OKV[@]}" "ips=$IPS_J"
+                TURN_B24[$prefix]=1; ev temp24 "${prefix}.0/24" "n=$n" "ttl=43200" "${OKV[@]}" "${wlpkv[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24T_FAIL" "$prefix")"
             fi

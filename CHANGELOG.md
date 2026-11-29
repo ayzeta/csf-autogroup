@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.15.176 — 2026-11-29
+
+- A block with an allowed address inside is now banned when that allow keeps
+  working under the ban: the allowed address still gets through, the rest of
+  the block is closed. Before, any allow list entry overlapping the block
+  stopped the ban. Measured with real traffic through CSF: a full `csf.allow`
+  entry, a temp allow (`csf -ta`) and a port rule paired with its
+  reverse-direction rule get through a banned range; `GLOBAL_ALLOW` and
+  `DYNDNS` chains come before the ban chain too.
+- The block is still skipped, as before, when the allow would be cut by the
+  ban: `csf.ignore`, `csf.rignore` and `CC_IGNORE` (these only stop lfd), a
+  one-way port rule, the Imunify360 allow list, one of this server's own
+  addresses, or an allow covering the whole range.
+- The email, the History entry, the ban window and the range card name the
+  allowed entries that keep getting through.
+- The Glossary's allow list entry said a single-port allow line "opens just
+  that port"; under a ban it does so only together with its reverse-direction
+  line, and a one-way line lets nothing through.
+
 ## 1.15.175 — 2026-11-29
 
 - Block bans no longer remove the single bans they cover. Before, an

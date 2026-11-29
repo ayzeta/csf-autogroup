@@ -475,7 +475,7 @@ mcheck "ülke banı: bölge dosyası yokken CSF FR'yi kapatmaz → blok banlanı
 mcheck "ülke banı: bölge dosyası yokken IP kartı ülke banı göstermez" "! run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"kind\":\"cc\"'"
 # ağ sayımı yalnız gerçekten banlanan bloğun tekillerini düşer: beyaz liste yüzünden banlanmayan (Atlandı) bloğun tekilleri ağa sayılır
 # (önce eşiği aşan her bloğun tekilleri düşülüyordu: ne blok banına ne ağ uyarısına giriyorlardı)
-mk ncskip; printf '151.80.7.50 # müşteri\n' >> "$A"; for x in 7.1 7.2 7.3 8.1 8.2; do single 151.80.$x sshd; done; quiet
+mk ncskip; printf '151.80.7.50 # müşteri\n' >> "$R/etc/csf/csf.ignore"; for x in 7.1 7.2 7.3 8.1 8.2; do single 151.80.$x sshd; done; quiet   # csf.ignore: banla kesilirdi, blok atlanır (1.15.176; csf.allow'daki izinli artık bloğu atlatmıyor)
 mcheck "ağ sayımı: beyaz liste yüzünden banlanmayan bloğun tekilleri ağ uyarısına girer (3 + 2, eşik 5)" "! grep -q '^151.80.7.0/24' '$D' && grep -q '\"type\":\"warn16\",\"cidr\":\"151.80.0.0/16\",\"n\":5' '$R/var/lib/csf_autogroup/events.jsonl'"
 mk ncban; for x in 7.1 7.2 7.3 8.1 8.2; do single 151.80.$x sshd; done; quiet
 mcheck "ağ sayımı: bu turda banlanan bloğun tekilleri ağa sayılmaz (3 banlandı + 2 → uyarı yok)" "grep -q '^151.80.7.0/24' '$D' && ! grep -q '\"type\":\"warn16\"' '$R/var/lib/csf_autogroup/events.jsonl'"
@@ -1447,6 +1447,25 @@ quiet
 mcheck "blok kaldırma (--singles yok): eşiği dolduran tekiller sonraki turda bloğu yeniden banlatır" "grep -q '^151.80.7.0/24 ' '$D'"
 quiet --action unban 151.80.7.0/24 --singles
 mcheck "blok kaldırma --singles: kalıcı ve geçici tekiller kalkar, do not delete tekil kalır, olay singles sayısını taşır" "! grep -qE '^151\.80\.7\.[123] ' '$D' && grep -q '^151.80.7.4 ' '$D' && ! grep -q '|151.80.7.9|' '$T' && grep -q '\"type\":\"manual_unban\",\"cidr\":\"151.80.7.0/24\".*\"singles\":4' '$R/var/lib/csf_autogroup/events.jsonl'"
+# İZİNLİ IP'Lİ BLOK (1.15.176, kullanıcı kararı 2026-11-29; lfd NETBLOCK da böyle): izni ban altında da geçen kayıt (csf.allow tam izin,
+# geçici izin, gelişmiş çift satır) bloğun banını ENGELLEMEZ — izinli geçer, kalanı kapanır; izni banla kesilecek kayıt (csf.ignore, tek
+# yönlü gelişmiş satır, Imunify, sunucu IP'si) bugünkü gibi atlatır. Gerçek trafikle ölçüldü (WSL CSF 16.33). Aralığın tamamına izin
+# veren kayıt da atlatır (ban hiçbir şeyi kesmezdi)
+wlb() { for x in 1 2 3; do single 151.80.7.$x sshd; done; }
+mk wlpass; printf '151.80.7.50 # ofis\n' >> "$A"; wlb; quiet
+mcheck "izinli IP'li blok: csf.allow tam izinli IP varken blok banlanır, olay izinliyi taşır (wlp)" "grep -q '^151.80.7.0/24 ' '$D' && grep '\"type\":\"add24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"wlp\":\"csf.allow: 151.80.7.50 (ofis)\"'"
+mk wlpair; printf 'tcp|in|d=22|s=151.80.7.50 # ssh ofis\ntcp|out|s=22|d=151.80.7.50 # ssh ofis\n' >> "$A"; wlb; quiet
+mcheck "izinli IP'li blok: gelişmiş çift satır varken blok banlanır" "grep -q '^151.80.7.0/24 ' '$D'"
+mk wl1way; printf 'tcp|in|d=22|s=151.80.7.50 # ssh ofis\n' >> "$A"; wlb; quiet
+mcheck "izinli IP'li blok: tek yönlü gelişmiş satır varken blok atlanır (izinli de kesilirdi)" "! grep -q '^151.80.7.0/24 ' '$D' && grep -q '\"type\":\"skip_wl\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+mk wlign; printf '151.80.7.50 # yoksay\n' >> "$R/etc/csf/csf.ignore"; wlb; quiet
+mcheck "izinli IP'li blok: csf.ignore'daki IP varken blok atlanır (csf.ignore güvenlik duvarı izni değil)" "! grep -q '^151.80.7.0/24 ' '$D' && grep -q '\"type\":\"skip_wl\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+mk wlwhole; printf '151.80.7.0/24 # musteri ag\n' >> "$A"; quiet --action ban24 151.80.7
+mcheck "izinli IP'li blok: aralığın tamamı izinliyken elle ban izin çakışmasıyla durur" "! grep -q '^151.80.7.0/24 ' '$D'"
+mk wltemp; printf '151.80.7.50 # ofis\n' >> "$A"; for x in 1 2 3; do printf '%s|151.80.7.%s||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.%s\n' "$NOW" "$x" "$x" >> "$T"; done; quiet
+mcheck "izinli IP'li blok: geçici blok banı da konur, olay izinliyi taşır" "grep -q '|151.80.7.0/24|' '$T' && grep '\"type\":\"temp24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"wlp\":'"
+mk wlman; printf '151.80.7.50 # ofis\n' >> "$A"
+mcheck "izinli IP'li blok: ban penceresi verisi izinliyi wlp'de verir (wl boş), elle ban zorlamasız konur" "run --inside 151.80.7.0/24 --json 2>/dev/null | grep -q '\"wl\":\"\",\"wl_retry\":false,\"wlp\":\"csf.allow: 151.80.7.50 (ofis)\"' && run --action ban24 151.80.7 2>&1 | grep -q 'izinli 1 kayıt geçmeye devam eder' && grep -q '^151.80.7.0/24 ' '$D'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
