@@ -30,9 +30,9 @@ const lit = new Set([...code.matchAll(/['"]([A-Za-z][A-Za-z0-9_]*)['"]/g)].map(m
 const pre = new Set([...code.matchAll(/['"]([a-z][a-z0-9_]*_)['"]\s*\+/g), ...code.matchAll(/\b[tT]\(\s*['"]([a-z][a-z0-9_]*)['"]\s*\+/g)].map(m => m[1]));
 for (const s of lit) if (/^[a-z][a-z0-9_]*_$/.test(s)) pre.add(s);
 const suf = new Set([...code.matchAll(/\+\s*['"](_[a-z0-9_]+)['"]/g)].map(m => m[1]));
-// çizilen ayar alanları: field('AYAR'…), data-cfg, var k = 'AYAR' ve field(k…)'ya giden dizilerin bulunduğu satırlar
+// çizilen ayar alanları: field('AYAR'…), selField('AYAR'…) (seçim listesi, 1.15.179), data-cfg, var k = 'AYAR' ve field(k…)'ya giden dizilerin bulunduğu satırlar
 const drawn = new Set();
-for (const m of code.matchAll(/(?:field\(|data-cfg=\\?["']|var k = )'?([A-Z][A-Z0-9_]+)/g)) drawn.add(m[1]);
+for (const m of code.matchAll(/(?:field\(|selField\(|data-cfg=\\?["']|var k = )'?([A-Z][A-Z0-9_]+)/g)) drawn.add(m[1]);
 for (const l of code.split('\n')) if (/\.map\(function \(k\) \{ return field\(k/.test(l)) for (const x of l.matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
 const used = new Set();
 for (const k of keys) {

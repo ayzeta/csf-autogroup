@@ -1511,6 +1511,17 @@ mcheck "lfd ağ banı: kaldırma planı lfd'nin bu blok için tuttuğu sayacı v
 # lfd'nin banının IP'leri lfd'nin kısa geçici banları: kaldırırken kalıcı tekil diye geri yüklenmez (WSL'de gerçek lfd ile görüldü), olay IP'leri yine taşır
 nbl 151.80.6.0/24; printf '{"t":%s,"type":"lfd_netblock","cidr":"151.80.6.0/24","why":"(NETBLOCK)","n":2,"ips":[{"ip":"151.80.6.1","why":"(sshd) Failed SSH login"},{"ip":"151.80.6.2","why":"(sshd) Failed SSH login"}]}\n' "$(date +%s)" >> "$R/var/lib/csf_autogroup/events.jsonl"
 mcheck "lfd ağ banı: kaldırmada geri yüklenecek tekil yok, kaldırma kaydı IP'leri taşır" "run --restore-plan 151.80.6.0/24 2>/dev/null | grep -q '\"ips\":\[\]' && run --action unban 151.80.6.0/24 --restore >/dev/null 2>&1 && ! grep -q '^151.80.6.1 ' '$D' && grep '\"type\":\"manual_unban\",\"cidr\":\"151.80.6.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '151.80.6.1'"
+# GEÇİCİ BLOK BANI SÜRESİ (TEMP_BLOCK_H, 1.15.179; önce kodda sabit 43200): varsayılan "CSF ile aynı" = LF_TRIGGER açıkken LF_TRIGGER_PERM saniyesi
+# (csf.conf açıklaması + lfd ~1685, ölçüldü); CSF'te tek süre yoksa (LF_TRIGGER 0 ya da PERM 1 = kalıcı) 12 saat; saat seçilirse o. csf.tempban'ın
+# süre alanı, olayın ttl'i ve ayar ekranının verisi (tblk) aynı işlevden (temp_block_sec)
+tbk() { mk "$1"; kok_on || return 0; for x in 1 2 3; do printf '%s|151.80.7.%s||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.%s\n' "$NOW" "$x" "$x" >> "$T"; done; }
+tbk tbcsf; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "7200"' >> "$R/etc/csf/csf.conf"; quiet
+mcheck "geçici blok banı süresi: varsayılan CSF ile aynı (LF_TRIGGER_PERM 7200), olay ve ayar ekranı aynı süreyi söyler" "grep -q '|151.80.7.0/24||in|7200|' '$T' && grep '\"type\":\"temp24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"ttl\":7200' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":7200,\"src\":\"csf\"'"
+tbk tbperm; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "1"' >> "$R/etc/csf/csf.conf"; quiet
+mcheck "geçici blok banı süresi: CSF kalıcı banlıyorsa (PERM 1) eklentinin varsayılanı 12 saat" "grep -q '|151.80.7.0/24||in|43200|' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":43200,\"src\":\"def\"'"
+tbk tbset; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "7200"' >> "$R/etc/csf/csf.conf"; echo "TEMP_BLOCK_H=6" >> "$R/app/config.env"; quiet
+mcheck "geçici blok banı süresi: Ayarlar'da seçilen saat CSF'in süresinden önce gelir (6 sa), mail ve csf yorumu süreyi yazar" "grep -q '|151.80.7.0/24||in|21600|.*(6 sa)' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":21600,\"src\":\"set\"' && grep -q 'GEÇİCİ BLOK BANI: 151.80.7.0/24 (3 geçici tekil ban) \[6 sa, ilk kez\]' '$R/autogroup.log'"
+mcheck "geçici blok banı süresi: geçersiz değer reddedilir" "! run --config set TEMP_BLOCK_H=5 >/dev/null 2>&1 && run --config set TEMP_BLOCK_H=24 >/dev/null 2>&1 && grep -q '^TEMP_BLOCK_H=24' '$R/app/config.env'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

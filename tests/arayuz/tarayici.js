@@ -766,6 +766,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (await tik(page, '.ag-setnav [data-s="thr"]')) await page.waitForSelector('[data-cfg="TEMP_SLOW_H"]', { timeout: 10000 }).catch(() => {});
       const nb1 = await page.evaluate(() => ({ card: !!document.querySelector('[data-k="CSF_NETBLOCK"]'), sec: !!document.querySelector('[data-cfg="TEMP_SLOW_H"]') }));
       check('lfd ağ banı: kullanıcının kapattığı ayarda kart yok (eklenti açmaz)', nb1.sec && !nb1.card, JSON.stringify(nb1));
+      // geçici blok banı süresi (TEMP_BLOCK_H, 1.15.179): ortak seçim alanı (selField), seçenekler şemadan, ilki "CSF ile aynı"; altında motorun çözdüğü
+      // şu anki süre (config tblk). Saat seçimi (REFRESH_HOUR) aynı bileşenden: iki alanın sınıfı ve yapısı aynı
+      const tb = await page.evaluate(() => { const s = document.querySelector('select[data-cfg="TEMP_BLOCK_H"]'), f = s && s.closest('.ag-field');
+        return s ? { n: s.options.length, o0: s.options[0].text, v: s.value, now: /Şu an: /.test(f.innerText), cls: s.className } : null; });
+      check('geçici blok banı süresi: seçim alanı (CSF ile aynı + saatler), şu anki süre notu', !!tb && tb.n === 10 && tb.o0 === 'CSF ile aynı' && tb.now && tb.cls === 'ag-input', JSON.stringify(tb));
       await page.unroute('**/api.php*', nbr);
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
       await page.click('.ag-tabs [data-tab="settings"]'); await page.waitForSelector('.ag-setnav [data-s]', { timeout: 20000 }).catch(() => {});
@@ -1573,11 +1578,21 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('kutular: ekranda ham liste adı yok', ham.length === 0, ham.join(', '));
     // sağlayıcı banının ortak port listesi: servis adlarıyla özet ve CSF'e yazılan değer; "Değiştir" servis çipli pencere (hariç kipi
     // yok); SSH seçilince CSF değeri TCP 22,80,443 olur, Uygula taslağa yazar
+    // port listesinin önerisi ihlalin KAYNAĞINI söyler (1.15.179; kullanıcı: "SMTP'ye de ihlal var diyor ama hangisinde olduğu yok"): test sağlayıcısının
+    // ayrıntı verisine bir SMTP ihlali enjekte edilir → öneride sağlayıcı (AS rozeti) ve IP (adres bağlantısı)
+    const spr = async route => { const pd = route.request().postData() || '';
+      if (!/^a=src_ips/.test(pd) || !/asn=AS64500/.test(pd)) return route.continue();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ips: [['198.51.100.25', 'smtp', 0, '']] }) }); };
+    await page.route('**/api.php', spr);
     await ac('ASN_BAN'); await page.waitForSelector('#ag-asn-add', { timeout: 10000 }).catch(() => {});
     await page.fill('#ag-asn-add', 'AS64500').catch(() => {}); await tik(page, '[data-act="asnaddin"]'); await page.waitForTimeout(600);
-    const ap0 = await page.evaluate(() => { const b = document.querySelector('#ag-prov-card [data-act="asnports"]'); const s = b ? b.closest('.ag-sec') : null; return s ? s.innerText : null; });
+    await page.waitForSelector('#ag-prov-card .ag-mode-hint .ag-att-src', { timeout: 10000 }).catch(() => {});
+    const ap0 = await page.evaluate(() => { const b = document.querySelector('#ag-prov-card .ag-ports [data-act="asnports"]'); const s = b ? b.closest('.ag-sec') : null; return s ? s.innerText : null; });
     check('sağlayıcı port listesi: servis adıyla özet ve CSF\'e yazılan değer', !!ap0 && /Kapalı: Web/.test(ap0) && /TCP 80,443 · UDP 443/.test(ap0), JSON.stringify(ap0));
-    await tik(page, '#ag-prov-card [data-act="asnports"]'); await page.waitForSelector('.ag-modal #ag-svcbox [data-svc="ssh"]', { timeout: 10000 }).catch(() => {});
+    const apSrc = await page.evaluate(() => { const r = document.querySelector('#ag-prov-card .ag-mode-hint .ag-att-src'); return r ? { t: r.innerText.replace(/\s+/g, ' '), ip: !!r.querySelector('.ag-cidr[data-ip="198.51.100.25"]'), asn: /64500/.test(r.innerHTML) } : null; });
+    check('sağlayıcı port listesi: öneri ihlalin hangi sağlayıcıdan ve IP\'den geldiğini söyler (IP bağlantılı)', !!apSrc && apSrc.ip && apSrc.asn, JSON.stringify(apSrc));
+    await page.unroute('**/api.php', spr);
+    await tik(page, '#ag-prov-card .ag-ports [data-act="asnports"]'); await page.waitForSelector('.ag-modal #ag-svcbox [data-svc="ssh"]', { timeout: 10000 }).catch(() => {});
     const ap1 = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); if (!m) return null;
       return { web: !!m.querySelector('[data-svc="web"].on'), modes: m.querySelectorAll('[data-mode]').length, out: !!m.querySelector('[data-svc="mout"],[data-svc="wout"]') }; });
     check('sağlayıcı port listesi: pencere servis çipleriyle, Web seçili, kip ve giden servis yok', !!ap1 && ap1.web && ap1.modes === 0 && !ap1.out, JSON.stringify(ap1));
@@ -1587,7 +1602,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'port-listesi', w); }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.click('.ag-modal [data-m="ok"]').catch(() => {}); await page.waitForTimeout(400);
-    const ap3 = await page.evaluate(() => { const b = document.querySelector('#ag-prov-card [data-act="asnports"]'); const s = b ? b.closest('.ag-sec') : null; return s ? s.innerText : null; });
+    const ap3 = await page.evaluate(() => { const b = document.querySelector('#ag-prov-card .ag-ports [data-act="asnports"]'); const s = b ? b.closest('.ag-sec') : null; return s ? s.innerText : null; });
     check('sağlayıcı port listesi: Uygula taslağa yazar, özet "Kapalı: Web, SSH", kaydet çubuğu çıkar', !!ap3 && /Kapalı: Web, SSH/.test(ap3) && /TCP 22,80,443/.test(ap3) && !!(await page.$('.ag-savebar')), JSON.stringify(ap3));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(400); await layoutChecks(page, 'prov-kutular', w); await shot(`prov-kutular-${w}`); }
     await page.setViewportSize({ width: 1280, height: 900 });

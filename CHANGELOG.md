@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.15.179 — 2026-11-29
+
+- The temp block ban's duration is now a setting, *Settings → Ban rules →
+  Temp block ban duration* (`TEMP_BLOCK_H`). Before, it was always 12 hours,
+  whatever CSF used. The default is **Same as CSF**: the time lfd temp-bans a
+  single IP for (`LF_TRIGGER_PERM` while `LF_TRIGGER` is on). When CSF has no
+  single temp ban time (`LF_TRIGGER` is off, so each service has its own, or
+  `LF_TRIGGER_PERM` is permanent), it stays 12 hours. It can also be set to 1–168
+  hours. The field shows the time in use and where it comes from; the email,
+  the log, the `csf.tempban` comment and History give the actual time. The
+  watch period does not depend on it.
+- *Providers → port list*: the hint "port-list providers hit services that are
+  not in this list" now says which provider and which IPs each violation came
+  from (IPs open the IP card); before it only gave a count. The port list window
+  lists the same.
+
 ## 1.15.178 — 2026-11-29
 
 - The plugin now works alongside lfd's own block ban (`LF_NETBLOCK`). A block
