@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.15.173 — 2026-11-29
+
+- The date at the end of a csf.deny line (`- Sat Sep 26 12:00:00 2026`)
+  is now read by a single rule everywhere. Before, six places each had
+  their own copy of that rule. On a hand-edited line with trailing spaces,
+  a Windows line ending, or no weekday, some of them found the date and
+  others did not: the ban history in the IP card, for example, showed such
+  a ban as undated while the ban list showed its date. Lines written by
+  CSF and lfd themselves were never affected.
+
 ## 1.15.172 — 2026-11-29
 
 - Every setting is now defined once, in the engine's settings table: its

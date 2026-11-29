@@ -65,7 +65,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.172"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.173"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -1309,7 +1309,7 @@ allow_viol_events() {
 }
 pb_load() {      # eklentinin kısmi banları (csf.deny gelişmiş satırları; bölünmüş olanlar tek kayıt) → PB_P TCP portları, PB_U UDP portları
     # (1.15.134: önce ikisi tek listedeydi; sağlayıcı banı kapsaması UDP portunu TCP listesinde arıyordu), PB_S servis,
-    local pl re_d='- ([A-Z][a-z]{2} [A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} [0-9]{4})[[:space:]]*$'   # PB_X ek portlar, PB_D tarih
+    local pl   # PB_X ek portlar, PB_D tarih (RE_DATE)
     declare -gA PB_P=() PB_U=() PB_S=() PB_D=() PB_X=()
     while IFS= read -r pl; do
         adv_parse "$pl" || continue
@@ -1318,7 +1318,7 @@ pb_load() {      # eklentinin kısmi banları (csf.deny gelişmiş satırları; 
         else PB_P[$ADV_CIDR]+="${PB_P[$ADV_CIDR]:+,}$ADV_PORTS"; fi
         [[ "$pl" =~ $RE_SV ]] && PB_S[$ADV_CIDR]="${BASH_REMATCH[1]}"
         [[ "$pl" =~ $RE_PO ]] && PB_X[$ADV_CIDR]="${BASH_REMATCH[1]}"
-        [[ "$pl" =~ $re_d ]] && PB_D[$ADV_CIDR]="${BASH_REMATCH[1]}"
+        [[ "$pl" =~ $RE_DATE ]] && PB_D[$ADV_CIDR]="${BASH_REMATCH[1]}"
     done < <(grep -F '# csf_autogroup:' "$DENY_FILE" 2>/dev/null | grep -F '|')
 }
 # Açık servis: kısmi ban yalnız seçilen servisleri kapatıyor, bandan sonra açık kalan servislere blok (/24) ya da ağ eşiği kadar
@@ -1766,7 +1766,7 @@ blk_old() {      # CIDR EKLENME_EPOCH NOW → 0 = eski (kaldırılabilir), 2 = s
     (( ($3 - $2) / 86400 >= BLOCK_EXPIRE_DAYS ))
 }
 expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır (yalnız otomatik eklenenler) → EXP_N, EXP_BODY
-    local line tok ds ep age now re_d='- ([A-Z][a-z]{2} [A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} [0-9]{4})[[:space:]]*$' list=() rc
+    local line tok ds ep age now list=() rc
     EXP_N=0; EXP_BODY=""
     now=$(date +%s); hits_load
     while IFS= read -r line; do
@@ -1774,7 +1774,7 @@ expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır
         [[ "$tok" =~ $CIDR4_RE && "$tok" == */24 ]] || continue
         [[ "$line" == *Auto-grouped* ]] || continue          # elle eklenenlere (csf_autogroup:) dokunulmaz
         is_dnd "$line" && continue                           # do not delete (tekrar gelip kalıcıya alınan / elle işaretlenen) korunur
-        ep=0; [[ "$line" =~ $re_d ]] && { ds="${BASH_REMATCH[1]}"; ep=$(LC_ALL=C date -d "$ds" +%s 2>/dev/null) || ep=0; }
+        ep=0; [[ "$line" =~ $RE_DATE ]] && { ds="${BASH_REMATCH[1]}"; ep=$(LC_ALL=C date -d "$ds" +%s 2>/dev/null) || ep=0; }
         blk_old "$tok" "$ep" "$now"; rc=$?
         [ "$rc" = 2 ] && { logr "$(m "$M_EXP_ACTIVE" "$tok" "$(( (now - HIT[$tok]) / 86400 ))")"; continue; }   # hâlâ deneniyor
         [ "$rc" = 0 ] && list+=("$tok $(( (now - ep) / 86400 ))")
@@ -2133,7 +2133,7 @@ resolve_a() {    # HOSTNAME → REPLY = IPv4 adresleri (satır satır)
 short_reason() { # "# lfd: (sshd) Failed SSH login from IP (CC/..): 5 in ... - Sat Sep 26 ..." → "(sshd) Failed SSH login"
     local r="$1" w
     r="${r#"${r%%[![:space:]]*}"}"; r="${r#\#}"; r="${r#"${r%%[![:space:]]*}"}"; r="${r#lfd: }"; r="${r#lfd - }"
-    r="${r% - [A-Z][a-z][a-z] [A-Z][a-z][a-z] *}"
+    [[ "$r" =~ $RE_DCUT ]] && r="${BASH_REMATCH[1]}"
     # geri yüklenen tekilin notu ("… - 172.94.9.0/24 kaldırılınca geri yüklendi", iki dilde) ayrılır: 100 karakter sınırı yalnız sebebe
     # uygulanır, not sonda tam kalır (1.15.149; sınır adresin ortasına denk geliyordu: "- 172.94.9.0/...")
     local rn=""
@@ -2323,7 +2323,7 @@ wl_load() {      # FILE LABEL [DEPTH] — IP, CIDR, gelişmiş satır (tcp|in|d=
     local file="$1" label="$2" depth="${3:-0}" wls
     [ -r "$file" ] || return
     pa "wl_önce"
-    wls="$(awk -v lab="$label" -v dep="$depth" '
+    wls="$(awk -v lab="$label" -v dep="$depth" "$AWK_DEP"'
         function q(x) { gsub(/[\\"$`]/, "\\\\&", x); return "\"" x "\"" }
         '"$AWK_SCM"'
         { l = $0; sub(/\r$/, "", l)
@@ -2332,7 +2332,7 @@ wl_load() {      # FILE LABEL [DEPTH] — IP, CIDR, gelişmiş satır (tcp|in|d=
           cm = ""; k = index(l, "#")
           if (k) { cm = substr(l, k + 1); gsub(/^[ \t]+|[ \t]+$/, "", cm)
                    # panelden verilen izin ("csf_autogroup: elle izin (kim) - not - <CSF tarihi>"): yorum yalnız kullanıcının notu
-                   if (cm ~ /^csf_autogroup: (elle izin|manual allow) \(/) { sub(/ - [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9:]+ [0-9]+$/, "", cm); if (!sub(/^[^)]*\) - /, "", cm)) cm = "" }
+                   if (cm ~ /^csf_autogroup: (elle izin|manual allow) \(/) { cm = deny_cut(cm); if (!sub(/^[^)]*\) - /, "", cm)) cm = "" }
                    else if (cm ~ /csf_autogroup:/ || cm ~ /^do not delete/) cm = ""
                    cm = scm(cm); r = substr(l, 1, k - 1) } else r = l
           sub(/^[ \t]+/, "", r); if (r == "") next
@@ -2647,13 +2647,8 @@ parse_deny() {   # FILE MAIN(1|0) [DEPTH]
     # kalıcı tekil penceresi: satırın sonundaki tarih (lfd, csf -d ve eklenti "- Sat Sep 26 12:00:00 2026" yazar) PERM_WINDOW_DAYS'ten
     # eskiyse tekil blok sayımına (count24) girmez, OLD_SGL / ipsold24'e yazılır (CSF'te banlı kalır; blok banlanınca o da silinir).
     # Tarihsiz satır sayılır.
-    eval "$(LC_ALL=C awk -v main="$2" -v dep="$depth" -v cut="$(( $(date +%s) - PERM_WINDOW_DAYS * 86400 ))" '
+    eval "$(LC_ALL=C awk -v main="$2" -v dep="$depth" -v cut="$(( $(date +%s) - PERM_WINDOW_DAYS * 86400 ))" "$AWK_DEP"'
         function q(x) { gsub(/[\\"$`]/, "\\\\&", x); return "\"" x "\"" }
-        function ld(x,  a, n, h, i) {   # satır sonundaki "Gün Ay GG SS:DD:ss YYYY" → epoch (yoksa 0)
-            if (!match(x, /[A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][ \t]*$/)) return 0
-            n = split(substr(x, RSTART, RLENGTH), a, /[ \t]+/); split(a[4], h, ":")
-            if (!MO["Jan"]) { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); for (i = 1; i <= 12; i++) MO[M[i]] = i }
-            return mktime(a[5] " " MO[a[2]] " " a[3] " " h[1] " " h[2] " " h[3]) }
         { l = $0; sub(/\r$/, "", l)
           if (l ~ /^Include[ \t]+[^ \t]/) {
               if (dep < 5) { f = l; sub(/^Include[ \t]+/, "", f); sub(/[ \t].*$/, "", f); printf "parse_deny %s 0 %d\n", q(f), dep + 1 }
@@ -2672,7 +2667,7 @@ parse_deny() {   # FILE MAIN(1|0) [DEPTH]
               printf "DENY_IP[%s]=1\n", tok
               if (main == 1 && !(tok in SN)) {
                   SN[tok] = 1; printf "SINGLE_NOTE[%s]=%s\n", tok, q(substr(l, length(tok) + 1))
-                  p = tok; sub(/\.[0-9]+$/, "", p); e = ld(l); printf "SGL_T[%s]=%d\n", tok, e   # ban anı (tarihsiz satır 0): cov_decide
+                  p = tok; sub(/\.[0-9]+$/, "", p); e = deny_t(l); printf "SGL_T[%s]=%d\n", tok, e   # ban anı (tarihsiz satır 0): cov_decide
                   if (e > 0 && e < cut + 0) { printf "OLD_SGL[%s]=%d;ipsold24[%s]+=\" %s\"\n", tok, e, p, tok }
                   else { C[p]++; IPS[p] = IPS[p] " " tok; if (!(p in PO)) { PO[p] = ++np; PL[np] = p } } }
           } }
@@ -2910,12 +2905,9 @@ bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangı�
               d = 0; if (match($0, /"ttl":[0-9]+/)) d = substr($0, RSTART + 6, RLENGTH - 6) + 0
               r = (d > 0 ? rt : rp); sub(/%s/, by, r); gsub(/\|/, " ", r)
               print "M|" ip "|" (d > 0 ? "t" : "p") "|" t "|" (d > 0 ? t + d : 0) "|" r }'
-        [ -r "$DENY_FILE" ] && LC_ALL=C awk '
-            BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", A, " "); for (i = 1; i <= 12; i++) MO[A[i]] = i }
-            $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !S[$1]++ { c = $0; sub(/^[^#]*#[ \t]*/, "", c); if (c == $0) c = ""; e = 0
-                if (match(c, /[A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][ \t]*$/)) {
-                    split(substr(c, RSTART, RLENGTH), a, /[ \t]+/); split(a[4], h, ":"); e = mktime(a[5] " " MO[a[2]] " " a[3] " " h[1] " " h[2] " " h[3])
-                    c = substr(c, 1, RSTART - 1); sub(/[ \t]*-[ \t]*$/, "", c) }
+        [ -r "$DENY_FILE" ] && LC_ALL=C awk "$AWK_DEP"'
+            $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !S[$1]++ { c = $0; sub(/^[^#]*#[ \t]*/, "", c); if (c == $0) c = ""
+                e = deny_t(c); c = deny_cut(c)
                 gsub(/\|/, " ", c); print "D|" $1 "|p|" (e > 0 ? e : 0) "|0|" c }' "$DENY_FILE"
       } | LC_ALL=C awk -F'|' -v now="$now" -v mark="${mark:-0}" -v cut=$(( now - keep * 86400 )) -v tbok="$tbok" '
         ($1 == "V" || ($1 == "B" && $8 == "e")) { if ($4 + 0 >= VT[$2] + 0) { VT[$2] = $4 + 0; VK[$2] = $3; VR[$2] = $6 }; next }   # olay kaydından: IP başına en son
@@ -3654,7 +3646,7 @@ day_epoch() {    # YYYY-MM-DD → REPLY (epoch), aynı gün için tek date çağ
 }
 do_status() {
     local now limit tlimit pc tc running=false last line tok kind dnd n added c u b
-    local re_n=': ([0-9]+) ' re_d='- ([A-Z][a-z]{2} [A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} [0-9]{4})[[:space:]]*$'
+    local re_n=': ([0-9]+) '
     now=$(date +%s)
     prof start
     parse_deny "$DENY_FILE" 1
@@ -3694,7 +3686,7 @@ do_status() {
         kind=perm; [[ "$line" == *"from temp"* ]] && kind=promoted; [[ "$line" == *csf_autogroup:* ]] && kind=manual
         dnd=false; is_dnd "$line" && dnd=true
         n=0; [[ "$line" =~ $re_n ]] && n="${BASH_REMATCH[1]}"
-        added=""; [[ "$line" =~ $re_d ]] && added="${BASH_REMATCH[1]}"
+        added=""; [[ "$line" =~ $RE_DATE ]] && added="${BASH_REMATCH[1]}"
         g_tok+=("$tok"); g_kind+=("$kind"); g_dnd+=("$dnd"); g_n+=("$n"); g_ds+=("${added:-Thu Jan  1 00:00:00 1970}")
     done < "$DENY_FILE"
     # Eklenme tarihleri tek date çağrısıyla (satır başına alt süreç yerine); sayı tutmazsa tek tek
@@ -4506,13 +4498,6 @@ AWK_CLS='function cls(r,  lf) {
     if (lf && r ~ /dns/) return "dns"
     if (lf && r ~ /http|404/) return "web"
     return "other"
-}
-function datekey(n,  a, k, M, i, h) {   # "… - Sat Sep 26 12:00:00 2026" → 20260926120000 (yoksa 0)
-    split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); k = split(n, a, /[ \t]+/)
-    if (k < 4 || a[k] !~ /^[0-9][0-9][0-9][0-9]$/ || a[k - 1] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) return 0
-    h = a[k - 1]; gsub(/:/, "", h)
-    for (i = 1; i <= 12; i++) if (M[i] == a[k - 3]) return (a[k] sprintf("%02d%02d", i, a[k - 2]) h) + 0
-    return 0
 }'
 part_thr() {     # CIDR|IP → REPLY = kısmi banı yetmeyen aralığın eşiği: /24 ve daha dar (tek IP = /32) blok eşiği, daha geniş ağ eşiği.
     # Tur bildirimi (part_open_events) ve Kontrol edilecekler satırı ikisi de bunu kullanır (önce ikisinde ayrı kopya vardı ve tek IP
@@ -4524,16 +4509,14 @@ attack_json() {  # LO HI [SONRA_EPOCH ATLANACAK_SERVİSLER] < "ip|sebep[|e:epoch
     # her IP bir kez; SONRA verilirse yalnız o zamandan sonra konan banlar (tekilde nottaki tarih, geçicide epoch).
     # ATK_LAST = sayılan banların en yenisinin zamanı (epoch; bilinmiyorsa 0) — Kontrol edilecekler'in düşme tarihi için
     # ATK_FIRST = sayılan banların en eskisinin zamanı (0: hiçbirinin zamanı bilinmiyor) — açık servis satırının İşaretlendi zamanı
-    local sk=0
-    [ -n "$3" ] && [ "$3" != 0 ] && sk=$(LC_ALL=C date -d "@$3" +%Y%m%d%H%M%S 2>/dev/null || echo 0)
-    REPLY=$(awk -F'|' -v lo="$1" -v hi="$2" -v se="${3:-0}" -v sk="$sk" -v skip=",${4}," -v ex="$INEFF_S" "$AWK_CLS"'
+    REPLY=$(awk -F'|' -v lo="$1" -v hi="$2" -v se="${3:-0}" -v skip=",${4}," -v ex="$INEFF_S" "$AWK_DEP$AWK_CLS"'
         function ipn(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
         $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !($1 in S) && !index(ex, " " $1 " ") {
             v = ipn($1); if (v < lo || v > hi) next
-            if (se > 0) { if ($3 ~ /^e:/) { if (substr($3, 3) + 0 <= se + 0) next } else { d = datekey($2); if (d == 0 || d <= sk + 0) next } }
+            if (se > 0) { if ($3 ~ /^e:/) { if (substr($3, 3) + 0 <= se + 0) next } else { d = deny_t($2); if (d <= 0 || d <= se + 0) next } }
             S[$1] = 1; k = cls($2); if (index(skip, "," k ",")) next; C[k]++
             if ($3 ~ /^e:/) t = substr($3, 3) + 0
-            else { d = sprintf("%.0f", datekey($2)); t = (d + 0 > 0) ? mktime(substr(d, 1, 4) " " substr(d, 5, 2) " " substr(d, 7, 2) " " substr(d, 9, 2) " " substr(d, 11, 2) " " substr(d, 13, 2)) : 0 }
+            else { t = deny_t($2); if (t < 0) t = 0 }
             if (t > L) L = t
             if (t > 0 && (F1 == 0 || t < F1)) F1 = t }
         END { o = ""; for (k in C) o = o (o == "" ? "" : ",") "\"" k "\":" C[k]; print "{" o "}|" (F1 + 0) "|" (L + 0) }')
@@ -5242,7 +5225,20 @@ strip_dnd() {    # CIDR → satırdaki "do not delete" ifadesini kaldır (csf -d
 }
 SSHD_CONFIG="${SSHD_CONFIG:-/etc/ssh/sshd_config}"
 RE_SV='\[svc=([a-z,]*)'; RE_PO=';ports=([0-9a-z,/-]+)'
+# csf.deny satırının TARİHİ tek tanım (P2 M-A, 1.15.173): lfd ve eklenti yorumun sonuna " - Sat Sep 26 12:00:00 2026" yazar
+# (sunucu kopyasında tarihli 184 satırın hepsi bu biçimde). bash: RE_DATE (BASH_REMATCH[1] = tarih metni), RE_DCUT (tarihsiz metin);
+# awk: AWK_DEP → deny_t(x) epoch (yoksa 0), deny_cut(x) tarihsiz metin. Önce altı kopya vardı: satır sonunda boşluk ya da CR, haftanın günü
+# yazılmamış satırda farklı cevap veriyorlardı (biri tarih görüyor, öteki görmüyordu). Bekçi tests/tek-kaynak
 RE_DATE='- ([A-Z][a-z]{2} [A-Z][a-z]{2} +[0-9]{1,2} [0-9:]{8} [0-9]{4})[[:space:]]*$'
+RE_DCUT="^(.*[^[:space:]])[[:space:]]+$RE_DATE"
+AWK_DEP='
+function deny_t(x,  a, h, i) {
+    if (!match(x, /- [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9][0-9]? [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][[:space:]]*$/)) return 0
+    split(substr(x, RSTART + 2), a, /[[:space:]]+/); split(a[4], h, ":")
+    i = index("JanFebMarAprMayJunJulAugSepOctNovDec", a[2]); if (!i || (i - 1) % 3) return 0
+    return mktime(a[5] " " ((i + 2) / 3) " " a[3] " " h[1] " " h[2] " " h[3]) }
+function deny_cut(x) { sub(/[[:space:]]*- [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9][0-9]? [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][[:space:]]*$/, "", x); return x }
+'
 SSH_PORTS_MEMO=""
 ssh_ports() {    # sunucunun SSH port(lar)ı → REPLY ("22" ya da "33330"); süreç başına bir kez (sshd -T pahalı, kapsama denetimi IP başına sorar)
     local p
@@ -6562,11 +6558,8 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
 asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aralıklarına düşen csf.deny banları ve şu anki kapsamları
     # COK: portlarının hepsini kiralık liste kapatan servisler (",web,"); yalnız o servisteki ban "listede, zaten kapalı" sayılır,
     # öteki servislerde (SSH, posta …) ve servisi bilinmeyen banlarda ban listenin kapatmadığı portları da kapatır (tur da böyle sayar)
-    awk -v rf="$1" -v af="$2" -v cf="$3" -v cweb="$4" -v cok="${5:-}" -v pc="${PERM_SVM:-$PERM_CACHE}" -v bf="${BLK_SVM:-/dev/null}" "$AWK_CLS"'
+    awk -v rf="$1" -v af="$2" -v cf="$3" -v cweb="$4" -v cok="${5:-}" -v pc="${PERM_SVM:-$PERM_CACHE}" -v bf="${BLK_SVM:-/dev/null}" "$AWK_DEP$AWK_CLS"'
         function v4(x,  p) { split(x, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
-        function de(x,  a, k, M, i, h) { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); k = split(x, a, /[ \t]+/)
-            if (k < 4 || a[k] !~ /^[0-9][0-9][0-9][0-9]$/ || a[k - 1] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) return 0
-            split(a[k - 1], h, ":"); for (i = 1; i <= 12; i++) if (M[i] == a[k - 3]) return mktime(a[k] " " i " " a[k - 2] " " h[1] " " h[2] " " h[3]); return 0 }
         function bs(L, H, n, v,  a, z, c, j) { a = 1; z = n; j = 0; while (a <= z) { c = int((a + z) / 2); if (L[c] <= v) { j = c; a = c + 1 } else z = c - 1 }; return j && H[j] >= v ? j : 0 }
         function js(x) { gsub(/\\/, "/", x); gsub(/"/, "", x); gsub(/[[:cntrl:]]/, " ", x); return "\"" x "\"" }
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); lo = x[1] + 0; hi = x[2] + 0
@@ -6589,12 +6582,12 @@ asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aral�
           if (k == "b" && sv == "other") {          # blok banı: olay kaydındaki IP sebeplerinden
               if (t0 in BS) sv = BS[t0]
               else {                                # olay kaydında yok: yorumda sebep yoksa "sebebi kayıtlı değil" (diğer değil)
-                  nq = tolower(cm); if (nq ~ /^auto-grouped/ || index($0, "#") == 0) nq = ""   # eklentinin blok yorumu sebep taşımaz
-                  gsub(/do not delete|[0-9]+ ip|[a-z][a-z][a-z] [a-z][a-z][a-z] +[0-9]+ [0-9:]+ [0-9]+/, "", nq)
+                  nq = tolower(deny_cut(cm)); if (nq ~ /^auto-grouped/ || index($0, "#") == 0) nq = ""   # eklentinin blok yorumu sebep taşımaz
+                  gsub(/do not delete|[0-9]+ ip/, "", nq)
                   if (nq !~ /[a-z]/) sv = "norec" } }
           cv = "open"; j = an ? bs(AL, AH, an, lo) : 0; if (j && AH[j] >= hi) cv = "allow:" AN[j]
           else if (cn && k == "s") { j = bs(CL, CH, cn, lo); if (j && CH[j] >= hi && index(cok, "," CN[j] ":" sv ",")) cv = "cloud:" CN[j] }
-          t = de(cm); r = cm; sub(/^lfd: */, "", r); sub(/ - [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9:]+ [0-9]+[[:space:]]*$/, "", r); r = substr(r, 1, 100)
+          t = deny_t(cm); r = deny_cut(cm); sub(/^lfd: */, "", r); r = substr(r, 1, 100)
           N++; K[k]++; if (t > LAST) LAST = t; SV[sv]++
           split(cv, w, ":"); CV[w[1]]++; if (w[2] != "") CS[w[1], w[2]]++
           I[N] = "[" js(t0) "," t "," js(k) "," js(cv) "," js(sv) "," js(r) "]"; IT[N] = t }
@@ -6650,18 +6643,15 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
           if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print "D\t" c "\t0\t\t" cm
           else if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/) print "C\t" c }' "$DENY_FILE" 2>/dev/null
       tb_lines | awk -F'|' '{ k = ($1 ~ /\//) ? "R" : "T"; print k "\t" $1 "\t" $2 "\t" $3 "\t" $6 }'   # dosyadaki satır = ban duruyor
-    } | awk -F'\t' -v rf="$rng" -v pc="$svm" "$AWK_CLS"'
+    } | awk -F'\t' -v rf="$rng" -v pc="$svm" "$AWK_DEP$AWK_CLS"'
         function v4(x,  p) { split(x, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
-        function de(x,  a, k, M, i, h) { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); k = split(x, a, /[ \t]+/)
-            if (k < 4 || a[k] !~ /^[0-9][0-9][0-9][0-9]$/ || a[k - 1] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) return 0
-            split(a[k - 1], h, ":"); for (i = 1; i <= 12; i++) if (M[i] == a[k - 3]) return mktime(a[k] " " i " " a[k - 2] " " h[1] " " h[2] " " h[3]); return 0 }
         function js(x) { gsub(/\\./, "", x); gsub(/"/, "", x); gsub(/[[:cntrl:]]/, " ", x); return "\"" substr(x, 1, 140) "\"" }
         function inr(v,  a, z, c, j) { a = 1; z = rn; j = 0; while (a <= z) { c = int((a + z) / 2); if (L[c] <= v) { j = c; a = c + 1 } else z = c - 1 }; return j && PM[j] >= v }
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); rn++; L[rn] = x[1] + 0; h = x[2] + 0; PM[rn] = (rn == 1 || h > PM[rn - 1]) ? h : PM[rn - 1] }
                 while ((getline l < pc) > 0) { split(l, x, " "); PC[x[1]] = x[2] } }
         $1 == "C" || $1 == "R" { next }
         { ip = $2; if (!(ip in IN)) IN[ip] = inr(v4(ip)); if (!IN[ip]) next
-          t = $3 + 0; if ($1 == "D") { t = de($5); D[ip] = 1 } else if ($1 == "T") TT[ip] = 1
+          t = $3 + 0; if ($1 == "D") { t = deny_t($5); D[ip] = 1 } else if ($1 == "T") TT[ip] = 1
           if (!(ip in BT) || t > BT[ip]) { BT[ip] = t; BW[ip] = ($1 == "E" ? $5 : $5); BF[ip] = ($1 == "E" ? $4 : $1 == "D" ? "deny" : "temp") } }
         END { n = 0
             for (ip in BT) { n++
@@ -7699,7 +7689,7 @@ aa_ineff_rows() {  # SINCE_EPOCH → stdout "Z|ip|zaman|sebep": CSF'te banı ola
         elif [ -n "${SINGLE_NOTE[$ip]+x}" ]; then note="${SINGLE_NOTE[$ip]}"
             # satırın sonundaki tarih; yoksa (elle yazılmış, "do not delete") zamanı bilinmez, satır açılmaz: date -d "" hata
             # vermeden bugünü döndürür, ban her gün yeniden "bugün" sayılıp her gün bildirilirdi
-            t=$(sed -n 's/.* - \([A-Z][a-z][a-z] [A-Z][a-z][a-z] [ 0-9]*[0-9] [0-9:]* [0-9]*\)[[:space:]]*$/\1/p' <<< "$note")
+            t=""; [[ "$note" =~ $RE_DATE ]] && t="${BASH_REMATCH[1]}"
             if [ -n "$t" ]; then t=$(LC_ALL=C date -d "$t" +%s 2>/dev/null) || t=0; else t=0; fi
         else continue; fi
         [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$1" ] || continue

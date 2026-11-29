@@ -221,5 +221,24 @@ else echo "GEÇTİ: kural metni panelde ruleText, mail / Slack'te rule_text — 
 if command -v node >/dev/null 2>&1; then
   da=$(node "$D/tests/tek-kaynak/durum-adi.js" "$J" 2>&1); [ $? = 0 ] && echo "$da" | tail -n 1 || { echo "$da" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
 fi
+# csf.deny SATIR TARİHİ tek tanım (P2 M-A, 1.15.173): " - Sat Sep 26 12:00:00 2026" kalıbı motorda yalnız RE_DATE (bash) ve AWK_DEP'te
+# (deny_t / deny_cut). Önce altı kopya vardı (parse_deny ld, ban geçmişi, datekey, iki de(), bash'te dört re_d / sed / glob); satır
+# sonunda boşluk ya da CR olunca ya da haftanın günü yazılmamışsa biri tarih görüyor öteki görmüyordu. Apache error_log'un
+# "[Tue Oct 20 … 2026]" biçimi (AWK_DK, köşeli parantezle başlar) ayrı biçim, sayılmaz
+dd=$(grep -nE '\[A-Z\]\[a-z\](\[a-z\]|\{2\}) +\[A-Z\]\[a-z\](\[a-z\]|\{2\})' "$SHF" | grep -vE "^[0-9]+:(RE_DATE='|    if \(!match\(x, /- \[A-Z\]|function deny_cut\(x\) \{)" | grep -vF '/^\[[A-Z]')
+dk=$(grep -cE 'function (ld|de|datekey)\(' "$SHF")
+if [ -n "$dd" ] || [ "$dk" != 0 ]; then echo "DÜŞTÜ: csf.deny tarih kalıbı tek tanımın dışında (eski çözücü işlevi $dk):"; echo "$dd" | cut -c1-150 | head -6; F=$((F + 1))
+else echo "GEÇTİ: csf.deny satır tarihi tek tanımdan (RE_DATE / AWK_DEP deny_t, deny_cut)"; fi
+# ve tek tanım kenar satırlarda bash ile awk'ta aynı tarihi verir (sonda boşluk, CR, tek haneli gün; haftanın günü yoksa ikisi de yok)
+if grep -q "^AWK_DEP='" "$SHF"; then
+  eval "$(grep -E "^RE_DATE='" "$SHF")"; eval "$(awk "/^AWK_DEP='/ { p = 1 } p { print } p && /^'\$/ { exit }" "$SHF")"
+  bad=""; for l in "1.2.3.4 # lfd: x - Sat Sep 26 12:00:00 2026" "1.2.3.5 # lfd: x - Sat Sep 26 12:00:00 2026  " $'1.2.3.6 # lfd: x - Sat Sep 26 12:00:00 2026\r' \
+                  "1.2.3.7 # x - Sun Sep  6 09:05:01 2026" "1.2.3.8 # lfd: x - Sep 26 12:00:00 2026"; do
+    b=0; [[ "$l" =~ $RE_DATE ]] && b=$(LC_ALL=C TZ=UTC date -d "${BASH_REMATCH[1]}" +%s)
+    a=$(printf '%s\n' "$l" | LC_ALL=C TZ=UTC awk "$AWK_DEP"'{ print deny_t($0) "|" deny_cut($0) }')
+    c=$(printf '%s' "${a#*|}" | tr -d '\r'); [ "${a%%|*}" = "$b" ] && { [ "$b" = 0 ] || [[ "$c" == *" x" ]]; } || bad+=" ${l%% *}(bash $b, awk ${a%%|*}, '$c')"
+  done
+  if [ -n "$bad" ]; then echo "DÜŞTÜ: csf.deny tarih tanımı kenar satırda ayrışıyor:$bad"; F=$((F + 1)); else echo "GEÇTİ: csf.deny tarih tanımı kenar satırlarda bash ve awk'ta aynı"; fi
+fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
