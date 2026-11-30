@@ -775,16 +775,24 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       // üç yol başlığı, sekiz ayarın her biri kendi girişiyle (birleştirme yok), ayarlardan kurulan canlı özet; yavaş pencere kapalıyken ona bağlı
       // "kalıcıya alma" hücresi soluk ve özet bunu söyler; süre ayarları seçim listesi (sayı kutusu değil); değiştirilen değer özette vurgulu
       const ld = await page.evaluate(() => { const L = document.querySelector('.ag-ladder'); if (!L) return null;
-        const keys = ['THRESHOLD_24', 'THRESHOLD_TEMP_24', 'PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'TEMP_BLOCK_H', 'TEMP_SLOW_PERM', 'THRESHOLD_24_PERMANENT', 'SAYAC_RETENTION_DAYS'];
+        // 1.15.183: önce kodda sabit olan üç karar da ayar (yavaş yolun eşiği, aynı anda yolunda kaçıncı kez kalıcı, silinmez işareti)
+        const keys = ['THRESHOLD_24', 'THRESHOLD_TEMP_24', 'TEMP_SLOW_N', 'PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'TEMP_BLOCK_H', 'TEMP_PROMOTE_N', 'TEMP_SLOW_PERM', 'THRESHOLD_24_PERMANENT', 'TEMP_PERM_DND', 'SAYAC_RETENTION_DAYS'];
         return { h: Array.from(L.querySelectorAll('.ag-ld-h')).map(x => x.innerText.trim()).filter(Boolean), miss: keys.filter(k => !L.querySelector('[data-cfg="' + k + '"]')),
           sel: ['PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'SAYAC_RETENTION_DAYS'].filter(k => (L.querySelector('[data-cfg="' + k + '"]') || {}).tagName !== 'SELECT'),
           sum: ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ') }; });
       check('blok banı tablosu: üç yol, sekiz ayar kendi girişiyle, süreler seçim listesi, canlı özet', !!ld && ld.h.length === 3 && !ld.miss.length && !ld.sel.length && /farklı IP/.test(ld.sum), JSON.stringify(ld));
       const ld2 = await page.evaluate(async () => { const s = document.querySelector('select[data-cfg="TEMP_SLOW_H"]'); if (!s) return null; s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true }));
-        await new Promise(r => setTimeout(r, 300)); const c = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_PERM"]');
+        await new Promise(r => setTimeout(r, 300)); const c = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_PERM"]'), cn = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_N"]');
         const b = document.querySelector('[data-act="numstep"][data-k="THRESHOLD_TEMP_24"][data-d="1"]'); if (b) b.click(); await new Promise(r => setTimeout(r, 300));
-        return { off: !!c && c.classList.contains('off'), sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
-      check('blok banı tablosu: yavaş pencere kapalıyken kalıcıya alma hücresi soluk, özet kapalı der, değişen eşik özette vurgulu', !!ld2 && ld2.off && /kapalı/.test(ld2.sum) && ld2.chg.length >= 1, JSON.stringify(ld2));
+        return { off: !!c && c.classList.contains('off') && !!cn && cn.classList.contains('off'), sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
+      check('blok banı tablosu: yavaş pencere kapalıyken ona bağlı hücreler (eşik, kalıcıya alma) soluk, özet kapalı der, değişen eşik özette vurgulu', !!ld2 && ld2.off && /kapalı/.test(ld2.sum) && ld2.chg.length >= 1, JSON.stringify(ld2));
+      // 1.15.183: kalıcıya alma sayısı ve silinmez işareti özette (önce "yine olursa kalıcı ve silinmez" sabit cümleydi)
+      const ld3 = await page.evaluate(async () => { const set = (k, v) => { const s = document.querySelector('select[data-cfg="' + k + '"]'); if (s) { s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); } return !!s; };
+        const ok = set('TEMP_PROMOTE_N', '3') && set('TEMP_PERM_DND', '0'); await new Promise(r => setTimeout(r, 300));
+        const sum = ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ');
+        set('TEMP_PROMOTE_N', '0'); await new Promise(r => setTimeout(r, 300));
+        return { ok, sum, sum0: ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ') }; });
+      check('blok banı tablosu: kalıcıya alma sayısı ve silinmez işareti özette (3. kez, silinmez yok; 0 = kalıcıya alınmaz)', !!ld3 && ld3.ok && /izlemede 3\. kez olursa kalıcı banlanır/.test(ld3.sum) && !/kalıcı ve silinmez/.test(ld3.sum) && /tekrarlansa da kalıcıya alınmaz/.test(ld3.sum0), JSON.stringify(ld3));
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
       await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);

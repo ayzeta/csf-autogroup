@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.182"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.183"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -115,6 +115,13 @@ CFG_SCHEMA=(
     # yavaş yayılan ihlalde kalıcıya alma (1.15.180, kullanıcı kararı 2026-11-29): izlemede bu kadarıncı yavaş geçici banda blok kalıcı +
     # silinmez (aynı anda yolunda 2. kez). 0 = hiç. lin verisinde ısrarcı 160.79.106.0/24 5. banına ilk bandan 15 gün sonra ulaşırdı
     'TEMP_SLOW_PERM|o:0,2,3,4,5,6,8,10|5|t'
+    # 1.15.183 (kullanıcı: "sorun çıkarmayacak şeyleri kullanıcı özelleştirebilmeli, sabit dayatmak doğru değil"); varsayılanlar önceki sabitler:
+    # yavaş yayılan ihlalin eşiği (önce THRESHOLD_TEMP_24'e bağlıydı; same = aynı anda eşiğiyle aynı — slow_thr)
+    'TEMP_SLOW_N|o:same,2,3,4,5,6,8,10|same|t'
+    # aynı anda yolunda izlemede kaçıncı geçici blok banında kalıcıya alınır (önce sabit 2); 0 = hiç (izlemede de geçici kalır)
+    'TEMP_PROMOTE_N|o:0,2,3,4,5,6,8,10|2|t'
+    # kalıcıya alınan blok (iki geçici yol) silinmez işareti alır mı (önce her zaman); 0: eski blok kaldırma (BLOCK_EXPIRE_*) kaldırabilir
+    'TEMP_PERM_DND|o:1,0|1|t'
     'LOOKUP|o:0,1|1|t'                                                                     # 1 = hostname/owner lookups in emails
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
     'SAYAC_RETENTION_DAYS|7-730|180|t'
@@ -399,9 +406,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAIL16_BODY="Aşağıdaki ağlarda (/16) birçok bloktan tekil ban (kalıcı ve geçici) birikti. Ağ banlanmadı;\nelle bakılması önerilir:"
   M_MAIL16_SUBJ="%s şüpheli ağ"
   M_TSKIP24="ATLANDI geçici blok: %s.0/24 zaten kalıcı banlı"
-  M_TC24_PERM="Auto-grouped from temp /24: %s geçici tekil, 2. kez grup ihlali nedeniyle kalıcı banlandı - do not delete"
-  M_TOK24_PERM="KALICIYA ALINDI: %s.0/24 (%s geçici tekil ban) [2. kez - do not delete]"
-  M_TB24_PERM="%s.0/24 -> %s geçici tekil ban, 2. kez, kalıcıya alındı [do not delete]"
+  M_TC24_PERM="Auto-grouped from temp /24: %s geçici tekil, izlemede %s. kez grup ihlali nedeniyle kalıcı banlandı%s"
+  M_TOK24_PERM="KALICIYA ALINDI: %s.0/24 (%s geçici tekil ban, izlemede %s. kez)%s"
+  M_TB24_PERM="%s.0/24 -> %s geçici tekil ban, izlemede %s. kez, kalıcıya alındı%s"
   M_TADD24_FAIL="HATA blok kalıcıya alınamadı: %s.0/24"
   M_TOK24="GEÇİCİ BLOK BANI: %s.0/24 (%s geçici tekil ban) [%s, ilk kez]"
   M_TB24="%s.0/24 -> %s geçici tekil ban, geçici blok banı: %s (ilk kez)"
@@ -412,10 +419,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_T24_DONE="Geçici blok turu bitti. %s yeni geçici blok banı, %s kalıcıya alındı."
   M_MAILT24_BODY="Aşağıdaki bloklar (/24) geçici banlandı (%s):"
   M_MAILT24_SUBJ="%s geçici blok banı"
-  M_MAILT24P_BODY="Aşağıdaki bloklar (/24) izleniyordu ve yeniden geçici ban eşiğine ulaştı; kalıcı ve silinmez (do not delete) olarak banlandı:"
-  M_TC24_PERM_SLOW="Auto-grouped from temp /24: yavaş yayılan ihlal, izlemede %s. kez (%s farklı IP %s saat içinde) - do not delete"
-  M_TOK24_PERM_SLOW="KALICIYA ALINDI: %s.0/24 (yavaş yayılan ihlal, izlemede %s. kez) [do not delete]"
-  M_TB24_PERM_SLOW="%s.0/24 -> yavaş yayılan ihlal: izlemede %s. kez (%s farklı IP %s saat içinde geçici banlandı), kalıcıya alındı [do not delete]"
+  M_MAILT24P_BODY="Aşağıdaki bloklar (/24) izleniyordu ve geçici ban eşiğine ayarlardaki kez kadar yeniden ulaştı; kalıcı banlandı:"
+  M_TC24_PERM_SLOW="Auto-grouped from temp /24: yavaş yayılan ihlal, izlemede %s. kez (%s farklı IP %s saat içinde)%s"
+  M_TOK24_PERM_SLOW="KALICIYA ALINDI: %s.0/24 (yavaş yayılan ihlal, izlemede %s. kez)%s"
+  M_TB24_PERM_SLOW="%s.0/24 -> yavaş yayılan ihlal: izlemede %s. kez (%s farklı IP %s saat içinde geçici banlandı), kalıcıya alındı%s"
   M_MAILT24P_SUBJ="%s blok kalıcıya alındı"
   M_WL_LOADED="İzin listesi yüklendi: %s IP / aralık, %s rignore alan adı"
   M_WL_SELF="sunucu IP'si"; M_FOREVER="süresiz"
@@ -629,7 +636,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DG_PBH="Banlı sağlayıcılar (sıralamalarda gösterilmez):"; M_DG_PBL="   %-9s %-44s %s"
   M_H_PROV="Sağlayıcı"; M_H_BLK="Blok"; M_H_SGL="Tekil"; M_H_OTH="CSF Auto-Group dışı"; M_H_OTHV="+%s blok"
   M_H_IMT="En çok engellenen sağlayıcılar · Imunify360"; M_H_IMS="Sunucunun kendi kara listesi · %s IP"; M_H_IPS="IP"; M_H_RSN="Sebep"
-  M_H_EXPT="İzlemesi bitecek bloklar"; M_H_EXPS="14 gün içinde; o zamana kadar geçici eşik aynı anda yeniden dolarsa ya da blok eşiği kadar kalıcı tekil birikirse kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
+  M_H_EXPT="İzlemesi bitecek bloklar"; M_H_EXPS="14 gün içinde; o zamana kadar izlemedeki tekrar sayısına ulaşırlarsa ya da blok eşiği kadar kalıcı tekil birikirse kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
   M_H_RUNS="Tur sağlığı"; M_H_RUNSS="son 7 gün"; M_H_RUNSV="%s tur · beklenen ~%s"
   M_H_GLOSS="tekil = tek IP banı · blok = /24 · ağ = /16 · do not delete = CSF liste dolsa da silmez"
   M_SQ_SUBJ="%s tur bildirimi (son %s dk)"
@@ -699,9 +706,9 @@ else
   M_MAIL16_BODY="Single bans (permanent and temp) have piled up across several blocks of the following networks (/16). The network was not banned;\nmanual review recommended:"
   M_MAIL16_SUBJ="%s suspicious network(s)"
   M_TSKIP24="SKIPPED temp block: %s.0/24 already permanently banned"
-  M_TC24_PERM="Auto-grouped from temp /24: %s temp singles, 2nd group violation -> permanent ban - do not delete"
-  M_TOK24_PERM="MADE PERMANENT: %s.0/24 (%s temp single bans) [2nd time - do not delete]"
-  M_TB24_PERM="%s.0/24 -> %s temp single bans, 2nd time, made permanent [do not delete]"
+  M_TC24_PERM="Auto-grouped from temp /24: %s temp singles, group violation %s times while watched -> permanent ban%s"
+  M_TOK24_PERM="MADE PERMANENT: %s.0/24 (%s temp single bans, %s times while watched)%s"
+  M_TB24_PERM="%s.0/24 -> %s temp single bans, %s times while watched, made permanent%s"
   M_TADD24_FAIL="ERROR could not make block permanent: %s.0/24"
   M_TOK24="TEMP BLOCK BAN: %s.0/24 (%s temp single bans) [%s, first time]"
   M_TB24="%s.0/24 -> %s temp single bans, temp block ban: %s (first time)"
@@ -712,10 +719,10 @@ else
   M_T24_DONE="Temp block pass done. %s new temp block ban(s), %s made permanent."
   M_MAILT24_BODY="The following blocks (/24) were temp-banned (%s):"
   M_MAILT24_SUBJ="%s temp block ban(s)"
-  M_MAILT24P_BODY="The following blocks (/24) were being watched and reached the temp ban threshold again, so they are now permanently banned (do not delete):"
-  M_TC24_PERM_SLOW="Auto-grouped from temp /24: slowly spread violations, %s times while watched (%s different IPs within %s hours) - do not delete"
-  M_TOK24_PERM_SLOW="MADE PERMANENT: %s.0/24 (slowly spread violations, %s times while watched) [do not delete]"
-  M_TB24_PERM_SLOW="%s.0/24 -> slowly spread violations: %s times while watched (%s different IPs temp-banned within %s hours), made permanent [do not delete]"
+  M_MAILT24P_BODY="The following blocks (/24) were being watched and reached the temp ban threshold again as many times as set, so they are now permanently banned:"
+  M_TC24_PERM_SLOW="Auto-grouped from temp /24: slowly spread violations, %s times while watched (%s different IPs within %s hours)%s"
+  M_TOK24_PERM_SLOW="MADE PERMANENT: %s.0/24 (slowly spread violations, %s times while watched)%s"
+  M_TB24_PERM_SLOW="%s.0/24 -> slowly spread violations: %s times while watched (%s different IPs temp-banned within %s hours), made permanent%s"
   M_MAILT24P_SUBJ="%s block(s) made permanent"
   M_WL_LOADED="Allow list loaded: %s IPs / ranges, %s rignore domains"
   M_WL_SELF="server IP"; M_FOREVER="indefinitely"
@@ -928,7 +935,7 @@ else
   M_DG_PBH="Banned providers (left out of the rankings):"; M_DG_PBL="   %-9s %-44s %s"
   M_H_PROV="Provider"; M_H_BLK="Blocks"; M_H_SGL="Singles"; M_H_OTH="Not from CSF Auto-Group"; M_H_OTHV="+%s blocks"
   M_H_IMT="Most blocked providers · Imunify360"; M_H_IMS="This server's own blacklist · %s IPs"; M_H_IPS="IPs"; M_H_RSN="Reason"
-  M_H_EXPT="Watched blocks expiring"; M_H_EXPS="within 14 days; they become permanent if, before then, the temp threshold is reached at the same time again or permanent singles reach the block threshold"; M_H_DAYS="%s days"; M_H_NONE_S="None"
+  M_H_EXPT="Watched blocks expiring"; M_H_EXPS="within 14 days; they become permanent if, before then, they reach the repeat count while watched or permanent singles reach the block threshold"; M_H_DAYS="%s days"; M_H_NONE_S="None"
   M_H_RUNS="Run health"; M_H_RUNSS="last 7 days"; M_H_RUNSV="%s runs · ~%s expected"
   M_H_GLOSS="single = one-IP ban · block = /24 · network = /16 · do not delete = CSF keeps it even when the list is full"
   M_SQ_SUBJ="%s run notices (last %s min)"
@@ -3684,7 +3691,7 @@ loghist_build() {
                 if (match(msg, /[0-9]+ IPs?[ ,]/)) { n = substr(msg, RSTART, RLENGTH); sub(/ .*/, "", n) }
                 if (match(msg, /[0-9]+ (farklı|distinct)/)) { sn = substr(msg, RSTART, RLENGTH); sub(/ .*/, "", sn) }
             }
-            if (ty == "promote" || msg ~ /\[do not delete\]/) dnd = "true"
+            if ((ty == "promote" && msg ~ /do not delete/) || msg ~ /\[do not delete\]/) dnd = "true"
             if (ty == "skip_wl" && match(msg, /\(.*\)$/)) wl = substr(msg, RSTART + 1, RLENGTH - 2)
             cur = "{\"t\":" t ",\"type\":\"" ty "\",\"cidr\":" js(c) ",\"day\":\"" substr(ts, 1, 10) "\"" (n != "" ? ",\"n\":" n : "") (sn != "" ? ",\"subnets\":" sn : "") \
                   (ty ~ /^(add24|promote)$/ ? ",\"dnd\":" dnd : "") (wl != "" ? ",\"wl\":" js(wl) : "") ",\"src\":\"log\""
@@ -4335,10 +4342,11 @@ do_status() {
         printf '"review_prev":%s,"review_win":{%s},' "$(num "$rprev")" "$rwin"
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
         printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(num "$REPEAT16_MIN")"
-        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s},' \
+        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"wr":{"pn":%s,"sh":%s,"sp":%s,"sn":%s}},' \
             "$(num "$THRESHOLD_24")" "$(num "$THRESHOLD_24_PERMANENT")" "$(num "$THRESHOLD_16")" "$(num "$THRESHOLD_PFX")" "$(num "$THRESHOLD_TEMP_24")" \
             "$(num "$SAYAC_RETENTION_DAYS")" "$(num "$REVIEW_DAYS")" "$([ "$LOOK_INIT" = 1 ] && echo true || echo false)" \
-            "$(num "$SVC_FAIL_DAYS")" "$(num "$CLOUD_FAIL_DAYS")" "$(num "$BLOCK_ACTIVE_DAYS")"
+            "$(num "$SVC_FAIL_DAYS")" "$(num "$CLOUD_FAIL_DAYS")" "$(num "$BLOCK_ACTIVE_DAYS")" \
+            "$(num "${TEMP_PROMOTE_N:-2}")" "$(num "${TEMP_SLOW_H:-0}")" "$(num "${TEMP_SLOW_PERM:-0}")" "$(slow_thr; num "$REPLY")"   # wr: izleme kuralı (panel watchRule, 1.15.183)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
         jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES"
@@ -5236,7 +5244,7 @@ do_lookup() {
         local bold=(${ipsold24[$bp]:-})     # kalıcı tekil penceresinden eski (eşiğe sayılmayan) tekiller
         # "e": eşiğe sayılan tekil (turun sayımı: servisi zaten kapalı olanlar düşülür); tekil yoksa hesaplanmaz
         local bel=${count24[$bp]:-0}; [ "$bel" -gt 0 ] && { open_count SINGLE_NOTE ${ips24[$bp]}; bel=$REPLY; }
-        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"w\":${TSL_N[$bp]:-0},\"wh\":${TEMP_SLOW_H:-0},\"sk\":$(slow_count "$bp"; echo "$REPLY"),\"sp\":${TEMP_SLOW_PERM:-0},\"e\":$bel}"   # w: yavaş yayılan ihlal sayımı (temp_elig, turla aynı)
+        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"w\":${TSL_N[$bp]:-0},\"wh\":${TEMP_SLOW_H:-0},\"sk\":$(slow_count "$bp"; echo "$REPLY"),\"sp\":${TEMP_SLOW_PERM:-0},\"e\":$bel,\"wt\":$(slow_thr; echo "$REPLY"),\"pn\":${TEMP_PROMOTE_N:-2}}"   # w: yavaş yayılan ihlal sayımı (temp_elig, turla aynı)
         # ağ (/16): turun şüpheli ağ sayımının kendisi (net_count). Eşik THRESHOLD_16 ve en az 2 farklı blok
         # basamaklar turunkiyle aynı (net_count): ağda bu IP'nin sahibinin tekilleri ve alt birimleri (u: duyurulan aralık ya da blok),
         # duyurulan aralıkta (/17–/23) aralığın tekilleri ve blokları; h = bugün basamağı tutuyor mu
@@ -5290,17 +5298,21 @@ do_lookup() {
 # Çıkış kodu: 0 tamam · 1 başarısız · 2 geçersiz girdi · 3 meşgul · 4 ek onay gerekiyor (beyaz liste)
 declare -A CSF_TN=() CSF_TMS=()   # csf çağrı sayısı ve süresi (ms), komut başına
 ms_s() { printf '%d,%d' $(( $1 / 1000 )) $(( $1 % 1000 / 100 )); }   # 14230 → "14,2"
-slow_count() {   # BLOK_ÖNEKİ (a.b.c) → REPLY = bu bloğun izlemedeki yavaş geçici ban zinciri (temp24 "slow" olayları). TEK KAYNAK olay kaydı (1.15.180)
+slow_count() {   # BLOK_ÖNEKİ (a.b.c) [all] → REPLY = bu bloğun izlemedeki yavaş geçici ban zinciri (temp24 "slow" olayları; "all" ile bütün geçici
+    # blok banları — aynı anda yolunun TEMP_PROMOTE_N sayımı, 1.15.183). TEK KAYNAK olay kaydı (1.15.180)
     # Zincir en yeniden geriye: ardışık iki ban arası izleme süresini (SAYAC_RETENTION_DAYS) aşmadıkça sürer — her ban izlemeyi yeniden
     # başlatıyor. Sıfırlayanlar: kalıcıya alma ya da kalıcı blok banı (promote, add24), "İzlemeden çıkar" (manual_forget). Elle kaldırma
     # (manual_unban) sıfırlamaz: saldırgan "elle kaldırıldı, baştan başlıyor" fırsatı bulmasın
     REPLY=0; [ -r "$EVENTS_FILE" ] || return 0
-    REPLY=$(grep -F "\"cidr\":\"$1.0/24\"" "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk -v R="$(( ${SAYAC_RETENTION_DAYS:-180} * 86400 ))" -v now="$(date +%s)" '
+    REPLY=$(grep -F "\"cidr\":\"$1.0/24\"" "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk -v R="$(( ${SAYAC_RETENTION_DAYS:-180} * 86400 ))" -v now="$(date +%s)" -v all="$([ "$2" = all ] && echo 1)" '
         match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0
             if ($0 ~ /"type":"(promote|add24|manual_forget)"/) { n = 0; last = 0; next }
-            if ($0 ~ /"type":"temp24"/ && $0 ~ /"slow":/) { if (last && t - last > R) n = 0; n++; last = t } }
+            if ($0 ~ /"type":"temp24"/ && (all || $0 ~ /"slow":/)) { if (last && t - last > R) n = 0; n++; last = t } }
         END { if (last && now - last > R) n = 0; print n + 0 }')
     [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0
+}
+slow_thr() {     # → REPLY = yavaş yayılan ihlalin eşiği (farklı IP): TEMP_SLOW_N, "same" ise aynı anda eşiği (THRESHOLD_TEMP_24). TEK KAYNAK (1.15.183)
+    REPLY="${TEMP_SLOW_N:-same}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$THRESHOLD_TEMP_24"
 }
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
 temp_block_sec() {   # → REPLY = geçici blok banının süresi (saniye), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)
@@ -9187,17 +9199,22 @@ temp_added24=0; temp_added24_body=""; temp_perm_added24=0; temp_perm_added24_bod
 # iki tetik: "aynı anda" (temp_count24, temp_peak) ve yavaş yayılan ihlal (TSL_N: son TEMP_SLOW_H saatte farklı IP, temp_elig). Yavaş tetik
 # geçici blok banı verir; izlemede TEMP_SLOW_PERM. yavaş banda kalıcıya alır (1.15.180; 1.15.177–179 hiç almıyordu, kullanıcı: "ısrarcı yavaş saldırgan bir süre sonra kalıcı listeye alınmalı")
 temp_block_sec; TB_S="$REPLY"; TB_TXT=$(dur_text "$TB_S")   # geçici blok banının süresi (TEMP_BLOCK_H, tek işlev; 1.15.179)
+slow_thr; TSN="$REPLY"                                       # yavaş yolun eşiği (TEMP_SLOW_N; 1.15.183)
+PRN="${TEMP_PROMOTE_N:-2}"; [[ "$PRN" =~ ^[0-9]+$ ]] || PRN=2  # aynı anda yolunda izlemede kaçıncı kez kalıcı (0 = hiç)
+DND_C=" - do not delete"; DND_T=" [do not delete]"; DND_E=true   # kalıcıya alınanda silinmez işareti (TEMP_PERM_DND)
+[ "${TEMP_PERM_DND:-1}" = 0 ] && { DND_C=""; DND_T=""; DND_E=false; }
 for prefix in $(printf '%s\n' "${!temp_count24[@]}" "${!TSL_N[@]}" | sort -uV); do
     n="${temp_count24[$prefix]:-0}"; slow=0; tips="${temp_ips24[$prefix]}"
     if [ "$n" -lt "$THRESHOLD_TEMP_24" ]; then
-        [ "${TSL_N[$prefix]:-0}" -ge "$THRESHOLD_TEMP_24" ] || continue
+        [ "${TSL_N[$prefix]:-0}" -ge "$TSN" ] || continue
         slow=1; n="${TSL_N[$prefix]}"; tips="${TSL_I[$prefix]}"
     fi
     {
         ip2int "$prefix.0"; lo=$REPLY
         if perm_covers "$lo" $((lo + 255)); then logr "$(m "$M_TSKIP24" "$prefix")"; continue; fi
         open_count TNOTE $tips
-        if [ "$REPLY" -lt "$THRESHOLD_TEMP_24" ]; then logr "$(m "$M_C24_CLOSED" "$prefix" "$n" "$REPLY")"; continue; fi
+        thr="$THRESHOLD_TEMP_24"; [ "$slow" = 1 ] && thr="$TSN"
+        if [ "$REPLY" -lt "$thr" ]; then logr "$(m "$M_C24_CLOSED" "$prefix" "$n" "$REPLY")"; continue; fi
         if wl_check "$prefix" "$tips"; then
             wl_skip "${prefix}.0/24" "$n" "$prefix" "$tips" temp; continue
         fi
@@ -9205,28 +9222,32 @@ for prefix in $(printf '%s\n' "${!temp_count24[@]}" "${!TSL_N[@]}" | sort -uV); 
         wlpkv=(); [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
         slkv=(); [ "$slow" = 1 ] && slkv=("slow=$TEMP_SLOW_H")
         # kalıcıya alma: "aynı anda" yolunda izlenen blokta (sayaç satırı izleme süresi içinde; süresi dolmuş satırlar turun SONUNDA silinir,
-        # o turda süresi dolan blok yeniden geçiciye gitsin) 2. kez; yavaş yolda izlemede TEMP_SLOW_PERM. kez (slow_count; 1.15.180)
+        # o turda süresi dolan blok yeniden geçiciye gitsin) TEMP_PROMOTE_N. kez (varsayılan 2: izleniyorsa yeter; daha büyükse izleme zincirindeki
+        # bütün geçici blok banları sayılır — slow_count all); yavaş yolda izlemede TEMP_SLOW_PERM. kez (slow_count; 1.15.180)
         promo=0; slk=0
         if [ "$slow" = 0 ]; then
-            awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null && promo=1
+            if [ "$PRN" -gt 0 ] && awk -v p="$prefix" -v d="$(watch_cut)" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null; then
+                slk=2; [ "$PRN" -gt 2 ] && { slow_count "$prefix" all; slk=$(( REPLY + 1 )); }
+                [ "$slk" -ge "$PRN" ] && promo=1
+            fi
         elif [[ "${TEMP_SLOW_PERM:-0}" =~ ^[0-9]+$ ]] && [ "${TEMP_SLOW_PERM:-0}" -gt 0 ]; then
             slow_count "$prefix"; slk=$(( REPLY + 1 )); [ "$slk" -ge "$TEMP_SLOW_PERM" ] && promo=1
         fi
         if [ "$promo" = 1 ]; then
-            if [ "$slow" = 1 ]; then tcm=$(m "$M_TC24_PERM_SLOW" "$slk" "$n" "$TEMP_SLOW_H"); else tcm=$(m "$M_TC24_PERM" "$n"); fi
+            if [ "$slow" = 1 ]; then tcm=$(m "$M_TC24_PERM_SLOW" "$slk" "$n" "$TEMP_SLOW_H" "$DND_C"); else tcm=$(m "$M_TC24_PERM" "$n" "$slk" "$DND_C"); fi
             csf_run -d "${prefix}.0/24" "$tcm"
             if perm_added "${prefix}.0/24"; then
                 DC_LO+=("$lo"); DC_HI+=($((lo + 255))); DC_TXT+=("${prefix}.0/24")
-                if [ "$slow" = 1 ]; then log "$(m "$M_TOK24_PERM_SLOW" "$prefix" "$slk")"; else log "$(m "$M_TOK24_PERM" "$prefix" "$n")"; fi
+                if [ "$slow" = 1 ]; then log "$(m "$M_TOK24_PERM_SLOW" "$prefix" "$slk" "$DND_T")"; else log "$(m "$M_TOK24_PERM" "$prefix" "$n" "$slk" "$DND_T")"; fi
                 temp_perm_added24=$((temp_perm_added24 + 1))
-                if [ "$slow" = 1 ]; then temp_perm_added24_body+="$(m "$M_TB24_PERM_SLOW" "$prefix" "$slk" "$n" "$TEMP_SLOW_H")$NL"
-                else temp_perm_added24_body+="$(m "$M_TB24_PERM" "$prefix" "$n")$NL"; fi
+                if [ "$slow" = 1 ]; then temp_perm_added24_body+="$(m "$M_TB24_PERM_SLOW" "$prefix" "$slk" "$n" "$TEMP_SLOW_H" "$DND_T")$NL"
+                else temp_perm_added24_body+="$(m "$M_TB24_PERM" "$prefix" "$n" "$slk" "$DND_T")$NL"; fi
                 owner_line "${tips# }"; temp_perm_added24_body+="$REPLY"; owner_kv
                 [ -n "$wlp" ] && temp_perm_added24_body+="$(m "$M_WLP" "$wlp")$NL"
                 ip_lines "$tips" temp 0; temp_perm_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"
                 TURN_B24[$prefix]=1; slpk=(); [ "$slow" = 1 ] && slpk=("slow=$TEMP_SLOW_H" "slowk=$slk")
-                TURN_B24[$prefix]=1; ev promote "${prefix}.0/24" "n=$n" "dnd=true" "${OKV[@]}" "${wlpkv[@]}" "${slpk[@]}" "ips=$IPS_J"
+                TURN_B24[$prefix]=1; ev promote "${prefix}.0/24" "n=$n" "dnd=$DND_E" "rk=$slk" "${OKV[@]}" "${wlpkv[@]}" "${slpk[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24_FAIL" "$prefix")"
             fi

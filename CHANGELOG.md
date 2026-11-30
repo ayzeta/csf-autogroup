@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.15.183 — 2026-11-30
+
+- *Settings → Ban rules*: three choices that were fixed in the code are now
+  settings in the comparison table, with today's behaviour as default:
+  - the slowly spread violations threshold (`TEMP_SLOW_N`): how many different
+    IPs the slow way needs; by default the same as the temp threshold, a
+    larger number makes only the slow way stricter;
+  - which temp block ban while watched makes a block permanent on the
+    same-time way (`TEMP_PROMOTE_N`, default the 2nd; `0` = never);
+  - whether a block made permanent through the temp ways gets the
+    `do not delete` mark (`TEMP_PERM_DND`, default yes).
+- The sentences that explained the watch rule (Watched blocks, the restart /
+  stop watching windows, the range card, the weekly summary) said "permanent
+  and kept if it happens again"; they now come from one place and say the
+  current rule.
+
 ## 1.15.182 — 2026-11-29
 
 - *Providers → port list*: the "Add …" button under "port-list providers hit

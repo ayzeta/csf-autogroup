@@ -1541,6 +1541,26 @@ slp slowp0 4; echo "TEMP_SLOW_PERM=0" >> "$R/app/config.env"; quiet
 mcheck "yavaş ihlal kalıcıya alma: 0 = hiç (yalnız geçici)" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
 slp slowpg 0; for i in 4 3 2 1; do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (300 + i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; quiet
 mcheck "yavaş ihlal kalıcıya alma: izleme süresinden (180 gün) eski zincir sayılmaz" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
+# YAVAŞ YOLUN EŞİĞİ (TEMP_SLOW_N, 1.15.183; önce THRESHOLD_TEMP_24'e bağlıydı): slp'nin yeni tetiği 72 saatte 3 farklı IP
+slp slowsn4 0; echo "TEMP_SLOW_N=4" >> "$R/app/config.env"; run --config get --json > "$W/out/slowsn4.cfg.json" 2>/dev/null; quiet
+mcheck "yavaş yolun eşiği: 4 IP seçiliyse 3 farklı IP banlatmaz (aynı anda eşiği 3 kalsa da), durum çıktısı çözülmüş eşiği verir" "[ \$(slpn x temp24) = 0 ] && run --status --json 2>/dev/null | grep -q '\"wr\":{\"pn\":2,\"sh\":72,\"sp\":5,\"sn\":4}'"
+slp slowsn3 0; printf '%s\n' "THRESHOLD_TEMP_24=4" "TEMP_SLOW_N=3" >> "$R/app/config.env"; quiet
+mcheck "yavaş yolun eşiği: aynı anda eşiği 4 iken yavaş yol kendi eşiğiyle (3) banlatır" "[ \$(slpn x temp24) = 1 ] && grep '\"type\":\"temp24\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slow\":72'"
+# AYNI ANDA YOLUNDA KALICIYA ALMA SAYISI (TEMP_PROMOTE_N, 1.15.183; önce sabit 2) ve SİLİNMEZ İŞARETİ (TEMP_PERM_DND; önce her zaman).
+# spr KÖK K: izlenen blokta K eski geçici blok banı (olay kaydı) + aynı anda 3 çakışan geçici tekil ban
+spr() { tw "$1" 1800 151.80.7.1:1500:600 151.80.7.2:1400:600 151.80.7.3:1300:600; kok_on || return 0
+    printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; local i
+    for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
+spr sprm2 1; quiet
+mcheck "kalıcıya alma: varsayılan izlemede 2. kez, csf yorumu ve olay kaçıncı olduğunu ve silinmezi söyler" "grep -q '^151.80.7.0/24 .*izlemede 2. kez grup ihlali.* - do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":true,\"rk\":2'"
+spr sprm3a 1; echo "TEMP_PROMOTE_N=3" >> "$R/app/config.env"; quiet
+mcheck "kalıcıya alma: 3 seçiliyse izlemedeki 2. geçici banda yalnız geçici" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 2 ]"
+spr sprm3b 2; echo "TEMP_PROMOTE_N=3" >> "$R/app/config.env"; quiet
+mcheck "kalıcıya alma: 3 seçiliyse izlemedeki 3. geçici banda kalıcı" "grep -q '^151.80.7.0/24 .*izlemede 3. kez' '$D'"
+spr sprm0 3; echo "TEMP_PROMOTE_N=0" >> "$R/app/config.env"; quiet
+mcheck "kalıcıya alma: 0 = hiç, izlemede de geçici" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 4 ]"
+spr sprdnd 1; echo "TEMP_PERM_DND=0" >> "$R/app/config.env"; quiet
+mcheck "kalıcıya alma: silinmez işareti kapalıysa csf satırında do not delete yok, olay dnd false" "grep -q '^151.80.7.0/24 .*izlemede 2. kez' '$D' && ! grep '^151.80.7.0/24 ' '$D' | grep -qi 'do not delete' && grep '\"type\":\"promote\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":false'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

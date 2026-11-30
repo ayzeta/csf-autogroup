@@ -54,6 +54,9 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     printf 'THRESHOLD_24\t3\nTHRESHOLD_24_PERMANENT\t5\nTHRESHOLD_16\t5\nTHRESHOLD_PFX\t4\nTHRESHOLD_PFX\t500\nTHRESHOLD_TEMP_24\t3\n'
     printf 'TEMP_SLOW_H\t%s\n' 0 72 720
     printf 'TEMP_SLOW_PERM\t%s\n' 0 2 5 10
+    printf 'TEMP_SLOW_N\t%s\n' same 2 4 10
+    printf 'TEMP_PROMOTE_N\t%s\n' 0 2 3 10
+    printf 'TEMP_PERM_DND\t%s\n' 1 0
     printf 'TEMP_BLOCK_H\t%s\n' csf 1 12 168
     printf 'LOOKUP_TIMEOUT\t3\nSAYAC_RETENTION_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
     # yenileme ve süre ayarları (varsayılanlar ve uçlar)
