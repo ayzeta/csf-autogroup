@@ -793,7 +793,16 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         set('TEMP_PROMOTE_N', '0'); await new Promise(r => setTimeout(r, 300));
         return { ok, sum, sum0: ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ') }; });
       check('blok banı tablosu: kalıcıya alma sayısı ve silinmez işareti özette (3. kez, silinmez yok; 0 = kalıcıya alınmaz)', !!ld3 && ld3.ok && /izlemede 3\. kez olursa kalıcı banlanır/.test(ld3.sum) && !/kalıcı ve silinmez/.test(ld3.sum) && /tekrarlansa da kalıcıya alınmaz/.test(ld3.sum0), JSON.stringify(ld3));
-      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w); }
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w);
+        // 1.15.183 (kullanıcı ekranı: "sütunlardaki açıklamalar dışarı taşıyor"): her hücre tek sütun (yayılan hücrenin notu öteki sütunun altına
+        // düşüyordu), hücrenin hiçbir öğesi hücre kutusunun dışına çıkmaz
+        const lw = await page.evaluate(() => { const L = document.querySelector('.ag-ladder'); if (!L) return null; const H = L.querySelector('.ag-ld-h:nth-child(2)'), out = [];
+          const cw = H && getComputedStyle(H).display !== 'none' ? H.getBoundingClientRect().width : 0;
+          L.querySelectorAll('.ag-ld-c').forEach(c => { const r = c.getBoundingClientRect(); if (getComputedStyle(c).display === 'none') return;
+            if (cw && r.width > cw + 2) out.push('geniş:' + (c.getAttribute('data-k') || c.innerText.slice(0, 20)));
+            c.querySelectorAll('*').forEach(e => { const q = e.getBoundingClientRect(); if (q.width && (q.right > r.right + 1 || q.left < r.left - 1)) out.push('taşan:' + (c.getAttribute('data-k') || '') + ':' + e.className); }); });
+          return out; });
+        check('blok banı tablosu ' + w + ' px: her hücre tek sütun, hücre içeriği hücrede kalır', !!lw && !lw.length, JSON.stringify(lw)); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
       await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       await page.unroute('**/api.php*', nbr);

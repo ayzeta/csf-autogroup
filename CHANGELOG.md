@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.184 — 2026-11-30
+
+- *Settings → Ban rules*: a setting shared by both temp ways (temp ban
+  duration, the *kept* mark, the watch period) no longer stretches across two
+  columns, where its note looked as if it belonged to the third. The third
+  column now says it is shared, and each cell's note sits under its control
+  inside the column.
+
 ## 1.15.183 — 2026-11-30
 
 - *Settings → Ban rules*: three choices that were fixed in the code are now
