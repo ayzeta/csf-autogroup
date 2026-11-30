@@ -34,7 +34,7 @@ foreach ($S as $k => $s) {
     if ($s['r'] !== 'f' && $has) { $bad($k, 'cfg_check\'te özel dalı var ama şemada f değil'); }
     if (preg_match('/^[^#\n]*\b' . $k . '="\$\{' . $k . ':?-/m', $E)) { $bad($k, 'motorda dosya başı varsayılanı elle yazılmış (şemadan gelmeli)'); }
 }
-foreach (['THRESHOLD_24', 'REVIEW_DAYS', 'ABUSE_IP_MAX'] as $k) {
+foreach (['RULE_B24_PERM_N', 'REVIEW_DAYS', 'ABUSE_IP_MAX'] as $k) {
     if (strpos($A, "'$k'") !== false) { $bad($k, 'api.php\'de ayar anahtarı listesi (motorun şeması karar verir)'); }
 }
 if (preg_match('/\$(keys|try)\s*=\s*\[\s*\'[A-Z]/', $A)) { $bad('api.php', 'api.php\'de elle yazılmış anahtar listesi'); }

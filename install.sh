@@ -18,6 +18,11 @@ command -v csf >/dev/null 2>&1 || [ -x /sbin/csf ] || echo "WARNING: csf not fou
 command -v dig >/dev/null 2>&1 || command -v host >/dev/null 2>&1 || \
     echo "NOTE: neither 'dig' nor 'host' found — install bind-utils (dnf install bind-utils) for owner/hostname info in emails and CC_IGNORE/csf.rignore checks."
 
+# 1.16 tek seferlik çevirme: kural ayarlarının eski adları (config.env + olay kaydındaki ayar kayıtları) yeni adlara. Yeni motor eski
+# adı okumaz; güncellemede (eski update.sh → bu install.sh) kod çekildikten hemen sonra, ilk iş bu. Çevrilecek bir şey yoksa dokunmaz.
+# Kurulu sunucularda çevirme bitince (config.env ve olay kaydında eski ad sayısı 0) bu adım ve tools/migrate-1.16.sh silinir.
+[ -f "$SRC/tools/migrate-1.16.sh" ] && [ -f "$SRC/config.env" ] && bash "$SRC/tools/migrate-1.16.sh" "$SRC/config.env"
+
 # Defaults (overridden by a previous run)
 MSG_LANG="en"; ALERT_MAIL="whm"; CRON_MIN="*/10"
 [ -f "$CONF" ] && . "$CONF"

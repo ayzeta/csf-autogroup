@@ -51,18 +51,20 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     printf 'NOTIFY\t%s\n' all email slack
     printf 'ALERT_MAIL\t%s\n' whm root root@localhost 'admin+csf@ornek.com.tr'
     printf 'DIGEST_DAY\t%s\n' 1 7
-    printf 'THRESHOLD_24\t3\nTHRESHOLD_24_PERMANENT\t5\nTHRESHOLD_16\t5\nTHRESHOLD_PFX\t4\nTHRESHOLD_PFX\t500\nTHRESHOLD_TEMP_24\t3\n'
-    printf 'TEMP_SLOW_H\t%s\n' 0 72 720
-    printf 'TEMP_SLOW_PERM\t%s\n' 0 2 5 10
-    printf 'TEMP_SLOW_N\t%s\n' 2 3 10 50
-    printf 'TEMP_PROMOTE_N\t%s\n' 0 2 3 10
-    printf 'TEMP_PERM_DND\t%s\n' 1 0
-    printf 'TEMP_BLOCK_H\t%s\n' csf 1 12 168
-    printf 'LOOKUP_TIMEOUT\t3\nSAYAC_RETENTION_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
+    printf 'RULE_B24_PERM_N\t3\nRULE_B24_PERM_DNDN\t5\nRULE_N16_ALL_N\t5\nRULE_PFX_ALL_N\t4\nRULE_PFX_ALL_N\t500\nRULE_B24_SAME_N\t3\n'
+    printf '%s\t%s\n' RULE_B24_PERM_ON 1 RULE_B24_PERM_ON 0 RULE_B24_SAME_ON 0 RULE_B24_SLOW_ON 0 RULE_B24_SLOW_DND 0 RULE_B24_SLOW_DUR csf RULE_B24_SLOW_DUR 168 \
+        RULE_B24_SAME_WATCH 7 RULE_B24_SAME_WATCH 730 RULE_B24_SLOW_WATCH 30 RULE_B24_PERM_WIN 30 RULE_B24_PERM_WIN 365
+    printf 'RULE_B24_SLOW_WIN\t%s\n' 1 72 720
+    printf 'RULE_B24_SLOW_REP\t%s\n' 0 2 5 10
+    printf 'RULE_B24_SLOW_N\t%s\n' 2 3 10 50
+    printf 'RULE_B24_SAME_REP\t%s\n' 0 2 3 10
+    printf 'RULE_B24_SAME_DND\t%s\n' 1 0
+    printf 'RULE_B24_SAME_DUR\t%s\n' csf 1 12 168
+    printf 'LOOKUP_TIMEOUT\t3\nWATCH_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
     # yenileme ve süre ayarları (varsayılanlar ve uçlar)
     printf 'CLOUD_REFRESH_DAYS\t%s\n' 1 30; printf 'CLOUD_FAIL_DAYS\t%s\n' 3 30; printf 'SVC_REFRESH_DAYS\t%s\n' 1 7; printf 'SVC_FAIL_DAYS\t%s\n' 1 3
     printf 'REFRESH_HOUR\t%s\n' off 0 4 23; printf 'GEO_REFRESH_DAYS\t%s\n' 7 25 90;printf 'OWNER_TTL_DAYS\t%s\n' 1 30 180; printf 'ABUSE_CACHE_H\t%s\n' 1 24 168; printf 'ABUSE_IP_MAX\t%s\n' 1 1000 100000; printf 'ABUSE_BLK_MAX\t%s\n' 1 100 10000; printf 'ABUSE_MAX_AGE\t%s\n' 1 90 365; printf 'IMUNIFY_REFRESH_MIN\t%s\n' 10 60 1440; printf 'BLOCK_ACTIVE_DAYS\t%s\n' 1 30 365
-    printf 'LOG_KEEP_DAYS\t%s\n' 1 365; printf 'EVENTS_DAYS\t%s\n' 30 180 730; printf 'RUN_DAYS\t%s\n' 31 365; printf 'PERM_WINDOW_DAYS\t%s\n' 30 90 365; printf 'BANLOG_DAYS\t%s\n' 30 90 730
+    printf 'LOG_KEEP_DAYS\t%s\n' 1 365; printf 'EVENTS_DAYS\t%s\n' 30 180 730; printf 'RUN_DAYS\t%s\n' 31 365; printf 'RULE_B24_PERM_WIN\t%s\n' 30 90 365; printf 'BANLOG_DAYS\t%s\n' 30 90 730
     # uzun ama geçerli değerler (1.15.134): motorun kabul ettiği en uzun biçimlere yakın; api.php'nin ön kapısı bunları reddetmemeli
     # (CLOUD_EXTRA 6000, SVC_URLS 6000, CLOUD_URLS 3000 karakterle kesiyordu)
     printf 'CLOUD_EXTRA\t'; for i in $(seq 1 50); do printf '%sliste-%02d|https://ornek.com/%s/ips.json|j:service=EC2&region=eu-north-1|-' "$([ "$i" -gt 1 ] && echo ' ')" "$i" "$(printf 'a%.0s' $(seq 1 120))"; done; echo

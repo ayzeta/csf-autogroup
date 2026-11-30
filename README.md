@@ -434,10 +434,10 @@ its own:
   spread-out temp bans) are columns, and each row is the same question for
   all three: threshold, counted period (the permanent singles' period, default
   30 days, see below; the spread-out window), result, temp block ban duration, what
-  happens if it repeats while watched (same time: `TEMP_PROMOTE_N`, default the
-  2nd time; spread-out: `TEMP_SLOW_PERM`), the *kept* (`do not delete`) mark
-  (`TEMP_PERM_DND`) and the watch period. The spread-out way has its own threshold
-  (`TEMP_SLOW_N`, default 3).
+  happens if it repeats while watched (same time: `RULE_B24_SAME_REP`, default the
+  2nd time; spread-out: `RULE_B24_SLOW_REP`), the *kept* (`do not delete`) mark
+  and the watch period. Every path has its own settings and a state row turns
+  a path on or off (its settings are kept while it is off).
   Above it, the rules are written out in plain sentences from the current
   values, with unsaved changes highlighted; a setting that only applies to the
   spread-out way is greyed out while that way is off. Counts use a − / + box,
@@ -522,9 +522,9 @@ block that comes back turns into a permanent one.
 | `/24` with **≥5** permanent singles when it is banned (or a watched `/24`) | ban `/24` + `do not delete` |
 | announced range (`/17`–`/23`, from the owner cache) with **≥4** singles across **≥2** `/24`s (permanent and temp counted together, each IP once) | flag as suspicious range by email, suggest banning that range, no auto-ban; reported again only when a new IP comes in (at most once a day). With a partial ban on the range, only bans after it that hit a service it leaves open count |
 | `/16` with **≥5** singles of the same owner across **≥2** sub-units (announced ranges; a `/24` when the range is unknown, `/24` or `/16` and wider; banned blocks count as sub-units, their singles do not) | flag as suspicious network by email, no auto-ban, same repeat rules. The singles of an announced range that is over its own threshold are reported with that range and not counted again here; bans of different owners in the same `/16` are not added together |
-| `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for `TEMP_BLOCK_H` (default: same as CSF, `LF_TRIGGER_PERM`; 12h when CSF has no single time), watch it |
-| `/24` with **≥3** different IPs (`TEMP_SLOW_N`, default 3) temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `TEMP_BLOCK_H`, watch it; the `TEMP_SLOW_PERM`th such ban while watched (default 5th) makes it permanent |
-| watched `/24` with **≥3** temp bans at the same time again (the `TEMP_PROMOTE_N`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp ways add `do not delete` unless `TEMP_PERM_DND=0` |
+| `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for `RULE_B24_SAME_DUR` (default: same as CSF, `LF_TRIGGER_PERM`; 12h when CSF has no single time), watch it |
+| `/24` with **≥3** different IPs (`RULE_B24_SLOW_N`, default 3) temp-banned within `RULE_B24_SLOW_WIN` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `RULE_B24_SLOW_DUR`, watch it; the `RULE_B24_SLOW_REP`th such ban while watched (default 5th) makes it permanent |
+| watched `/24` with **≥3** temp bans at the same time again (the `RULE_B24_SAME_REP`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp paths add `do not delete` unless the path's `…_DND=0` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
 | deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |
 | CSF disabled / in testing mode / rules not loaded, or LFD not running | alert: email once a day; Slack once when it starts and once when resolved |
@@ -532,7 +532,7 @@ block that comes back turns into a permanent one.
 
 **What the thresholds count.** Permanent singles count if their date in
 `csf.deny` (lfd and `csf -d` write it at the end of the line) is within the
-*counted period of permanent singles* (`PERM_WINDOW_DAYS`, default 30 days); older ones stay banned in CSF but
+*counted period of permanent singles* (`RULE_B24_PERM_WIN`, default 30 days); older ones stay banned in CSF but
 do not count toward the block (`/24`) and network (`/16`) thresholds or the
 provider ranking, and when the block is banned they are removed with the
 others. Lines without a date count. Temp singles count for as long as each ban
@@ -556,8 +556,9 @@ temp threshold, the provider ranking, the service behind a PERMBLOCK, the IP
 card's *Ban history* and the range card's IP table all read it. The first run
 fills it from lfd's log archives.
 
-Watch records expire after the watch period (`SAYAC_RETENTION_DAYS`, default
-180 days), and the log is capped. Single bans covered by a block ban stay in
+Watch records expire after the watch period (that of the path that temp-banned the
+block last, `RULE_B24_SAME_WATCH` / `RULE_B24_SLOW_WATCH`; `WATCH_DAYS` for watches
+outside the rules; all default 180 days), and the log is capped. Single bans covered by a block ban stay in
 their lists (temp ones end on their own). A `/24` already covered by a broader
 block in `csf.deny` (a `/22`, `/16`, …) is left alone.
 
@@ -826,8 +827,18 @@ tab. Key options:
   and review records go to Slack at most this often (default 60). `NOTIFY` (`all`, `email`, `slack`)
   is the older master switch and still works; the panel writes `all` and
   uses the per-event keys.
-- `THRESHOLD_24`, `THRESHOLD_24_PERMANENT`, `THRESHOLD_16`, `THRESHOLD_TEMP_24` —
-  sensitivity. `TEMP_BLOCK_H` — how long a temp block ban lasts: `csf` (default; the time lfd temp-bans an IP for, `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours) or hours (1–168). `TEMP_SLOW_H` — spread-out temp bans window in hours (default 72, `0` = off). `TEMP_SLOW_N` — how many different IPs the spread-out way needs (`same` = `THRESHOLD_TEMP_24`, default). `TEMP_SLOW_PERM` — which slow temp block ban while the block is watched makes it permanent (default 5, `0` = never; the chain counts while the block is watched, a manual removal does not reset it, *Stop watching* does). `TEMP_PROMOTE_N` — which temp block ban while watched makes it permanent on the same-time way (default 2, `0` = never; every temp block ban of the watched block counts). `TEMP_PERM_DND` — a block made permanent through the temp ways gets `do not delete` (default `1`; `0` lets old-block removal remove it later).
+- Ban rules: `RULE_<LEVEL>_<PATH>_<FIELD>` — level `B24` (block, /24), `PFX` (announced range), `N16`
+  (network, /16); path `PERM` (permanent single bans), `SAME` (temp bans at the same time), `SLOW`
+  (spread-out temp bans), `ALL` (single bans of any kind). Fields: `ON` (`1` / `0`; a path that is off
+  keeps its settings), `N` threshold in different IPs, `WIN` counted period (`PERM` in days, `SLOW` in
+  hours), `DUR` how long the temp block ban lasts (`csf` = the time lfd temp-bans an IP for,
+  `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours; or hours 1–168), `WATCH` watch period in
+  days, `REP` which temp block ban while the block is watched makes it permanent (`0` = never; a manual
+  removal does not reset the count, *Stop watching* does), `DND` whether a block made permanent through
+  that path gets `do not delete`, `DNDN` at how many permanent singles a permanent block ban is marked
+  `do not delete`. Every path has its own settings; `config.env.example` lists them with their
+  defaults. `RULE_PFX_ALL_N` and `RULE_N16_ALL_N` are the suspicious range / network thresholds.
+  `WATCH_DAYS` is the watch period for watches outside the rules.
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
 ## Uninstall

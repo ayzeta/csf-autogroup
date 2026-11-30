@@ -188,9 +188,9 @@ else echo "GEÇTİ: kart tutarlılığı (ülke adıyla, sahip bir kez, banlı b
 pt=$(grep -cE "SVC_TCP|SVC_UDP" "$J"); pu=$(awk '/^part_ports\(\) \{/ { p = 1 } p { print } p && /^\}/ { exit }' "$SHF" | grep -cE '"(443|53)"|,\}443|,\}53')
 if [ "$pt" != 0 ] || [ "$pu" != 0 ]; then echo "DÜŞTÜ: servis-port haritası tek tanımda değil (panel tablosu $pt satır; part_ports sabit UDP $pu)"; F=$((F + 1))
 else echo "GEÇTİ: servis-port haritası motordan (svc_ports / svc_wudp → svcp / svcpu)"; fi
-# İZLEME SINIRI (M-K, 1.15.143): "blok izleniyor mu" tek ölçüt (watch_cut). Sınırı kendisi hesaplayan yer (SAYAC_RETENTION_DAYS days ago)
+# İZLEME SINIRI (M-K, 1.15.143): "blok izleniyor mu" tek ölçüt (watch_cut). Sınırı kendisi hesaplayan yer (WATCH_DAYS days ago)
 # ya da İzlenenler listesinin eski gün hesabı (ret - age >= 0; yaz saati geçişinde IP kartından bir gün ayrışıyordu) geri gelmez
-wc=$(grep -c 'SAYAC_RETENTION_DAYS days ago' "$SHF"); wa=$(grep -c 'ret - age >= 0' "$SHF")
+wc=$(grep -c 'WATCH_DAYS days ago' "$SHF"); wa=$(grep -c 'ret - age >= 0' "$SHF")
 if [ "$wc" != 1 ] || [ "$wa" != 0 ]; then echo "DÜŞTÜ: izleme sınırı tek yerde değil (sınırı hesaplayan $wc yer, eski gün hesabı $wa)"; F=$((F + 1))
 else echo "GEÇTİ: izleme sınırı tek ölçüt (watch_cut)"; fi
 # SÜRÜM ŞERİDİ (1.15.152): sayfa eski dosyalarla açıkken (yüklenen sürüm BOOT.version ≠ sunucunun S.version) başlığın üstünde "yenile"

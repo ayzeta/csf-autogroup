@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.16.0 — 2026-12-01
+
+First step of the general rule model: the ban-rule settings get one naming
+scheme and every path gets its own settings. The decisions the plugin makes
+with the default settings are the same as in 1.15.187.
+
+- **New setting names.** `RULE_<LEVEL>_<PATH>_<FIELD>`: level `B24` (block,
+  /24), `PFX` (announced range), `N16` (network, /16); path `PERM` (permanent
+  single bans), `SAME` (temp bans at the same time), `SLOW` (spread-out temp
+  bans), `ALL` (single bans of any kind); field `ON`, `N`, `WIN`, `DUR`,
+  `WATCH`, `REP`, `DND`, `DNDN`. The old names (`THRESHOLD_*`, `TEMP_*`,
+  `PERM_WINDOW_DAYS`, `SAYAC_RETENTION_DAYS`) are gone. An existing
+  `config.env` and the setting-change records in the event log are converted
+  once during the update (`tools/migrate-1.16.sh`, backups kept as
+  `<file>.pre-1.16`); see `config.env.example` for the full list.
+- **Every path has its own settings.** Spread-out temp bans no longer share
+  the temp ban duration, the *do not delete* mark and the watch period with
+  temp bans at the same time: each has its own (`RULE_B24_SLOW_DUR`,
+  `RULE_B24_SLOW_DND`, `RULE_B24_SLOW_WATCH`), starting from the same values.
+- **Every path can be turned off** (`RULE_B24_<PATH>_ON`), keeping its
+  settings. Before, only spread-out temp bans could be turned off, and only
+  through the "off" entry of its period list.
+- **One watch per block, as before.** Its period is that of the path that
+  temp-banned the block last; `WATCH_DAYS` is the period for watches outside
+  the rules (a block whose permanent ban was removed outside the plugin, a
+  watch restarted by hand). The list of watched blocks, the IP and range
+  cards, the weekly summary, the promotion count and the clean-up at the end
+  of a run all use this one decision.
+- The email about temp block bans no longer states one duration in its
+  heading; each block's line carries its own.
+- Settings → Ban rules: the table has a state row (On / Off per path) and no
+  "shared with …" cells.
+
 ## 1.15.187 — 2026-11-30
 
 - Ban rules on a phone: the block-ban comparison table becomes one block per

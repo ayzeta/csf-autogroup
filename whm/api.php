@@ -298,7 +298,7 @@ switch ($a) {
         // kaydedilmemiş eşikler --set ile geçer (script yalnız bu anahtarları kabul eder).
         $args = ['--dry-run'];
         // Hangi anahtarın denenebildiğini motorun ayar şeması söyler (t bayrağı; başka anahtar --set'te reddedilir, deneme koşmaz);
-        // burada yalnız biçim. Önce motorun CFG_TRY_KEYS'inin elle kopyası vardı: PERM_WINDOW_DAYS eksik kalmış, deneme kayıtlı değerle koşmuştu
+        // burada yalnız biçim. Önce motorun CFG_TRY_KEYS'inin elle kopyası vardı: RULE_B24_PERM_WIN eksik kalmış, deneme kayıtlı değerle koşmuştu
         foreach ((array) ($_POST['set'] ?? []) as $k => $v) {
             if (preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', (string) $k) && preg_match('/^[0-9]{1,6}$/', (string) $v)) {
                 $args[] = '--set';
