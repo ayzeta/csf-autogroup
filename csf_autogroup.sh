@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.184"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.185"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -109,14 +109,14 @@ CFG_SCHEMA=(
     # geçici blok banının süresi (1.15.179; önce kodda sabit 12 saat): csf = CSF ile aynı (LF_TRIGGER açıkken LF_TRIGGER_PERM saniyesi;
     # CSF'te tek bir geçici süre yoksa 12 saat — temp_block_sec), ya da saat. İzleme süresi (SAYAC_RETENTION_DAYS) buna bağlı değil
     'TEMP_BLOCK_H|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
-    # yavaş yayılan ihlal (1.15.177): bir blokta aynı anda olmasa da bu kadar saatte THRESHOLD_TEMP_24 farklı IP geçici banlanırsa geçici
+    # dağınık geçici banlar (1.15.177): bir blokta aynı anda olmasa da bu kadar saatte THRESHOLD_TEMP_24 farklı IP geçici banlanırsa geçici
     # blok banı (TEMP_BLOCK_H süresince; kalıcıya alma TEMP_SLOW_PERM. kezde, aşağıda); 0 = kapalı. lin'in 38 günlük verisinde 72 sa · 3 IP: 7 yeni blok
     'TEMP_SLOW_H|0-720|72|t'
-    # yavaş yayılan ihlalde kalıcıya alma (1.15.180, kullanıcı kararı 2026-11-29): izlemede bu kadarıncı yavaş geçici banda blok kalıcı +
+    # dağınık geçici banlarde kalıcıya alma (1.15.180, kullanıcı kararı 2026-11-29): izlemede bu kadarıncı yavaş geçici banda blok kalıcı +
     # silinmez (aynı anda yolunda 2. kez). 0 = hiç. lin verisinde ısrarcı 160.79.106.0/24 5. banına ilk bandan 15 gün sonra ulaşırdı
     'TEMP_SLOW_PERM|o:0,2,3,4,5,6,8,10|5|t'
     # 1.15.183 (kullanıcı: "sorun çıkarmayacak şeyleri kullanıcı özelleştirebilmeli, sabit dayatmak doğru değil"); varsayılanlar önceki sabitler:
-    # yavaş yayılan ihlalin eşiği (önce THRESHOLD_TEMP_24'e bağlıydı; same = aynı anda eşiğiyle aynı — slow_thr)
+    # dağınık geçici banlarin eşiği (önce THRESHOLD_TEMP_24'e bağlıydı; same = aynı anda eşiğiyle aynı — slow_thr)
     'TEMP_SLOW_N|o:same,2,3,4,5,6,8,10|same|t'
     # aynı anda yolunda izlemede kaçıncı geçici blok banında kalıcıya alınır (önce sabit 2); 0 = hiç (izlemede de geçici kalır)
     'TEMP_PROMOTE_N|o:0,2,3,4,5,6,8,10|2|t'
@@ -135,7 +135,7 @@ CFG_SCHEMA=(
     'RUN_DAYS|31-365|31|'
     # Kalıcı tekil penceresi (gün): csf.deny'deki tarihinden bu kadar eski kalıcı tekil, blok (/24) ve şüpheli ağ (/16) eşiğine ve
     # sağlayıcı sıralamasına sayılmaz (CSF'te banlı kalır). Tarihsiz satır sayılır (çoğunlukla yöneticinin bilinçli eklediği ban).
-    'PERM_WINDOW_DAYS|30-365|90|t'
+    'PERM_WINDOW_DAYS|30-365|30|t'
     # Ban geçmişi (banlog): lfd'nin ve CSF listelerinin tekil banları, ban bitince de (geçici banın süresi dolsa, CSF eski kalıcıyı
     # silse de) sebebiyle durur. Saklama BANLOG_DAYS, en az PERM_WINDOW_DAYS (sağlayıcı sıralaması o pencereyi buradan okur).
     'BANLOG_DAYS|30-730|90|'
@@ -415,14 +415,14 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_TADD24T_FAIL="HATA geçici blok banı eklenemedi: %s.0/24"
   M_TC24="Auto-grouped temp /24: %s geçici tekil (%s)"
   M_TC24_SLOW="Auto-grouped temp /24: %s farklı IP geçici banlandı, aynı anda değil, %s saat içinde (%s)"
-  M_TB24_SLOW="%s.0/24 -> yavaş yayılan ihlal: %s farklı IP %s saat içinde geçici banlandı (aynı anda değil), geçici blok banı: %s"
+  M_TB24_SLOW="%s.0/24 -> dağınık geçici banlar: %s farklı IP %s saat içinde geçici banlandı (aynı anda değil), geçici blok banı: %s"
   M_T24_DONE="Geçici blok turu bitti. %s yeni geçici blok banı, %s kalıcıya alındı."
   M_MAILT24_BODY="Aşağıdaki bloklar (/24) geçici banlandı (%s):"
   M_MAILT24_SUBJ="%s geçici blok banı"
   M_MAILT24P_BODY="Aşağıdaki bloklar (/24) izleniyordu ve geçici ban eşiğine ayarlardaki kez kadar yeniden ulaştı; kalıcı banlandı:"
-  M_TC24_PERM_SLOW="Auto-grouped from temp /24: yavaş yayılan ihlal, izlemede %s. kez (%s farklı IP %s saat içinde)%s"
-  M_TOK24_PERM_SLOW="KALICIYA ALINDI: %s.0/24 (yavaş yayılan ihlal, izlemede %s. kez)%s"
-  M_TB24_PERM_SLOW="%s.0/24 -> yavaş yayılan ihlal: izlemede %s. kez (%s farklı IP %s saat içinde geçici banlandı), kalıcıya alındı%s"
+  M_TC24_PERM_SLOW="Auto-grouped from temp /24: dağınık geçici banlar, izlemede %s. kez (%s farklı IP %s saat içinde)%s"
+  M_TOK24_PERM_SLOW="KALICIYA ALINDI: %s.0/24 (dağınık geçici banlar, izlemede %s. kez)%s"
+  M_TB24_PERM_SLOW="%s.0/24 -> dağınık geçici banlar: izlemede %s. kez (%s farklı IP %s saat içinde geçici banlandı), kalıcıya alındı%s"
   M_MAILT24P_SUBJ="%s blok kalıcıya alındı"
   M_WL_LOADED="İzin listesi yüklendi: %s IP / aralık, %s rignore alan adı"
   M_WL_SELF="sunucu IP'si"; M_FOREVER="süresiz"
@@ -715,14 +715,14 @@ else
   M_TADD24T_FAIL="ERROR could not add temp block ban: %s.0/24"
   M_TC24="Auto-grouped temp /24: %s temp singles (%s)"
   M_TC24_SLOW="Auto-grouped temp /24: %s different IPs temp-banned, not at the same time, within %s hours (%s)"
-  M_TB24_SLOW="%s.0/24 -> slowly spread violations: %s different IPs temp-banned within %s hours (not at the same time), temp block ban: %s"
+  M_TB24_SLOW="%s.0/24 -> spread-out temp bans: %s different IPs temp-banned within %s hours (not at the same time), temp block ban: %s"
   M_T24_DONE="Temp block pass done. %s new temp block ban(s), %s made permanent."
   M_MAILT24_BODY="The following blocks (/24) were temp-banned (%s):"
   M_MAILT24_SUBJ="%s temp block ban(s)"
   M_MAILT24P_BODY="The following blocks (/24) were being watched and reached the temp ban threshold again as many times as set, so they are now permanently banned:"
-  M_TC24_PERM_SLOW="Auto-grouped from temp /24: slowly spread violations, %s times while watched (%s different IPs within %s hours)%s"
-  M_TOK24_PERM_SLOW="MADE PERMANENT: %s.0/24 (slowly spread violations, %s times while watched)%s"
-  M_TB24_PERM_SLOW="%s.0/24 -> slowly spread violations: %s times while watched (%s different IPs temp-banned within %s hours), made permanent%s"
+  M_TC24_PERM_SLOW="Auto-grouped from temp /24: spread-out temp bans, %s times while watched (%s different IPs within %s hours)%s"
+  M_TOK24_PERM_SLOW="MADE PERMANENT: %s.0/24 (spread-out temp bans, %s times while watched)%s"
+  M_TB24_PERM_SLOW="%s.0/24 -> spread-out temp bans: %s times while watched (%s different IPs temp-banned within %s hours), made permanent%s"
   M_MAILT24P_SUBJ="%s block(s) made permanent"
   M_WL_LOADED="Allow list loaded: %s IPs / ranges, %s rignore domains"
   M_WL_SELF="server IP"; M_FOREVER="indefinitely"
@@ -5244,7 +5244,7 @@ do_lookup() {
         local bold=(${ipsold24[$bp]:-})     # kalıcı tekil penceresinden eski (eşiğe sayılmayan) tekiller
         # "e": eşiğe sayılan tekil (turun sayımı: servisi zaten kapalı olanlar düşülür); tekil yoksa hesaplanmaz
         local bel=${count24[$bp]:-0}; [ "$bel" -gt 0 ] && { open_count SINGLE_NOTE ${ips24[$bp]}; bel=$REPLY; }
-        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"w\":${TSL_N[$bp]:-0},\"wh\":${TEMP_SLOW_H:-0},\"sk\":$(slow_count "$bp"; echo "$REPLY"),\"sp\":${TEMP_SLOW_PERM:-0},\"e\":$bel,\"wt\":$(slow_thr; echo "$REPLY"),\"pn\":${TEMP_PROMOTE_N:-2}}"   # w: yavaş yayılan ihlal sayımı (temp_elig, turla aynı)
+        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$THRESHOLD_24,\"tt\":$THRESHOLD_TEMP_24,\"pw\":$PERM_WINDOW_DAYS,\"w\":${TSL_N[$bp]:-0},\"wh\":${TEMP_SLOW_H:-0},\"sk\":$(slow_count "$bp"; echo "$REPLY"),\"sp\":${TEMP_SLOW_PERM:-0},\"e\":$bel,\"wt\":$(slow_thr; echo "$REPLY"),\"pn\":${TEMP_PROMOTE_N:-2}}"   # w: dağınık geçici banlar sayımı (temp_elig, turla aynı)
         # ağ (/16): turun şüpheli ağ sayımının kendisi (net_count). Eşik THRESHOLD_16 ve en az 2 farklı blok
         # basamaklar turunkiyle aynı (net_count): ağda bu IP'nin sahibinin tekilleri ve alt birimleri (u: duyurulan aralık ya da blok),
         # duyurulan aralıkta (/17–/23) aralığın tekilleri ve blokları; h = bugün basamağı tutuyor mu
@@ -5311,7 +5311,7 @@ slow_count() {   # BLOK_ÖNEKİ (a.b.c) [all] → REPLY = bu bloğun izlemedeki 
         END { if (last && now - last > R) n = 0; print n + 0 }')
     [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0
 }
-slow_thr() {     # → REPLY = yavaş yayılan ihlalin eşiği (farklı IP): TEMP_SLOW_N, "same" ise aynı anda eşiği (THRESHOLD_TEMP_24). TEK KAYNAK (1.15.183)
+slow_thr() {     # → REPLY = dağınık geçici banlarin eşiği (farklı IP): TEMP_SLOW_N, "same" ise aynı anda eşiği (THRESHOLD_TEMP_24). TEK KAYNAK (1.15.183)
     REPLY="${TEMP_SLOW_N:-same}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$THRESHOLD_TEMP_24"
 }
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -9196,7 +9196,7 @@ TPK_OK=1                            # aynı süreçte panel yolu (lookup) yenide
 prof "turn geçici okuma"
 # ── Temp /24 grouping ───────────────────────────────────────────────────────
 temp_added24=0; temp_added24_body=""; temp_perm_added24=0; temp_perm_added24_body=""
-# iki tetik: "aynı anda" (temp_count24, temp_peak) ve yavaş yayılan ihlal (TSL_N: son TEMP_SLOW_H saatte farklı IP, temp_elig). Yavaş tetik
+# iki tetik: "aynı anda" (temp_count24, temp_peak) ve dağınık geçici banlar (TSL_N: son TEMP_SLOW_H saatte farklı IP, temp_elig). Yavaş tetik
 # geçici blok banı verir; izlemede TEMP_SLOW_PERM. yavaş banda kalıcıya alır (1.15.180; 1.15.177–179 hiç almıyordu, kullanıcı: "ısrarcı yavaş saldırgan bir süre sonra kalıcı listeye alınmalı")
 temp_block_sec; TB_S="$REPLY"; TB_TXT=$(dur_text "$TB_S")   # geçici blok banının süresi (TEMP_BLOCK_H, tek işlev; 1.15.179)
 slow_thr; TSN="$REPLY"                                       # yavaş yolun eşiği (TEMP_SLOW_N; 1.15.183)

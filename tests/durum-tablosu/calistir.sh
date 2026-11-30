@@ -1052,13 +1052,15 @@ printf '%s\n' "151.80.9.20 # lfd: (PERMBLOCK) 151.80.9.20 (FR/France/-) has had 
 run --inside 151.80.9.0/24 --json > "$W/out/blpb.in.json" 2>/dev/null
 mcheck "ban geçmişi: PERMBLOCK'un servisi önceki geçici bandan bulunur (SSH)" "grep -q '\"ssh\":1' '$W/out/blpb.in.json'"
 
-# kalıcı tekil penceresi (PERM_WINDOW_DAYS, varsayılan 90): eski kalıcı tekil blok ve ağ eşiğine sayılmaz; tarihsiz sayılır
+# kalıcı tekil penceresi (PERM_WINDOW_DAYS, varsayılan 30; 1.15.185 öncesi 90): eski kalıcı tekil blok ve ağ eşiğine sayılmaz; tarihsiz sayılır
 OLDDT=$(LC_ALL=C date -d '-120 days' '+%a %b %d %H:%M:%S %Y')
 p24() { grep -q '^151.80.7.0/24' "$D"; }
 mk pwold; single 151.80.7.1 sshd; single 151.80.7.2 sshd; single 151.80.7.3 sshd "$OLDDT"; quiet
 mcheck "kalıcı pencere: 2 yeni + 1 eski (120 gün) tekil → blok banlanmaz (eşik 3)" "! p24"
 run --lookup 151.80.7.1 --json > "$W/out/pwold.lookup.json" 2>/dev/null
 mcheck "kalıcı pencere: IP kartı eski tekili ayrıca söyler (o: 1)" "grep -q '\"blk\":{\"s\":2,\"o\":1,' '$W/out/pwold.lookup.json'"
+mk pw45; single 151.80.7.1 sshd; single 151.80.7.2 sshd; single 151.80.7.3 sshd "$(LC_ALL=C date -d '-45 days' '+%a %b %d %H:%M:%S %Y')"; quiet
+mcheck "kalıcı pencere: varsayılan 30 gün, 45 günlük tekil sayılmaz (2 yeni + 1 eski → blok banlanmaz)" "! p24"
 mk pwnew; for x in 1 2 3; do single 151.80.7.$x sshd; done; single 151.80.7.4 sshd "$OLDDT"; quiet
 mcheck "kalıcı pencere: 3 yeni + 1 eski → blok banlanır, tekiller (eski dahil) yerinde" "p24 && grep -q '^151.80.7.4 ' '$D'"
 mk pwnodate; single 151.80.7.1 sshd; single 151.80.7.2 sshd; printf '%s\n' "151.80.7.3 # elle eklendi" >> "$D"; quiet
@@ -1165,7 +1167,7 @@ mcheck "satır = adres: şüpheli ağ satırı varken açık servis de ikinci sa
 mcheck "ban altında ihlal satırı: aralığın başka satırı (şüpheli ağ) varken ikinci satır açılmaz, kayıt o satıra eklenir (ub: kısmi ban, 3 IP)" "rvrow 151.80.0.0/16 | grep -q '\"type\":\"warn16\".*\"ub\":{\"ck\":\"part\",\"cn\":\"151.80.0.0/16\",\"cm\":\"ports\",\"tcp\":\"80,443\",\"udp\":\"443\",\"since\":[0-9]*,\"n\":3,.*\"ips\":\[{\"ip\":\"151.80.7.1\"' && [ \$(run --status --json 2>/dev/null | grep -o '\"review\":\[.*\],\"ignored\"' | grep -o '\"cidr\":\"151.80.0.0/16\"' | wc -l) = 1 ]"
 mk cvp24; for x in 1 2 3; do single 151.80.7.$x sshd "$(pdt '-2 days')"; done; pline 151.80.7.0/24 '-1 day'; quiet
 mcheck "kısmi bandan önceki tekiller blok eşiğine sayılmaz (servisleri açık kalsa da): blok tam banlanmaz" "! grep -q '^151.80.7.0/24' '$D'"
-mcheck "IP kartı: blok sayacı eşiğe sayılan tekili de verir (3 tekil, sayılan 0; önce yalnız '3/3 · banlı değil' görünüyordu)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"blk\":{\"s\":3,[^}]*\"e\":0}'"
+mcheck "IP kartı: blok sayacı eşiğe sayılan tekili de verir (3 tekil, sayılan 0; önce yalnız '3/3 · banlı değil' görünüyordu)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"blk\":{\"s\":3,[^}]*\"e\":0[,}]'"
 for x in 4 5 6; do single 151.80.7.$x sshd "$(pdt now)"; done; quiet
 mcheck "kısmi bandan sonra açık servise gelen 3 tekil blok eşiğini doldurur: blok banlanır" "grep -q '^151.80.7.0/24' '$D'"
 mk cvban; printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800
@@ -1530,7 +1532,7 @@ slp() { tw "$1" 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.
     for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
 slpn() { grep -c "\"type\":\"$2\",\"cidr\":\"151.80.7.0/24\"" "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null; }
 slp slowp5 4; quiet
-mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*yavaş yayılan ihlal, izlemede 5. kez.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slowk\":5' && [ \$(slpn x temp24) = 4 ]"
+mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*dağınık geçici banlar, izlemede 5. kez.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slowk\":5' && [ \$(slpn x temp24) = 4 ]"
 slp slowp3 2; run --lookup 151.80.7.9 --json > "$W/out/slowp3.lookup.json" 2>/dev/null; quiet
 mcheck "yavaş ihlal kalıcıya alma: 3. yavaş ban yalnız geçici; IP kartı zinciri verir (sk 2, sp 5)" "[ \$(slpn x temp24) = 3 ] && ! grep -q '^151.80.7.0/24 ' '$D' && grep -q '\"sk\":2,\"sp\":5' '$W/out/slowp3.lookup.json'"
 slp slowpf 4; printf '{"t":%s,"type":"manual_forget","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.15.185 — 2026-11-30
+
+- "Slowly spread violations" is now called **spread-out temp bans** everywhere
+  (panel, glossary, History, mail, Slack, `csf.deny` comments). "Slow" only
+  meant "not at the same time" next to the same-time column, but beside the
+  permanent singles column (counted over weeks) it read the wrong way round.
+  Setting names (`TEMP_SLOW_*`) are unchanged.
+- The counted period of permanent single bans (`PERM_WINDOW_DAYS`) now
+  defaults to 30 days instead of 90. Each of those IPs is already banned on
+  its own; the block ban only closes the rest of the block in advance, and the
+  longer the period, the likelier it is that unrelated customers of a home or
+  mobile network add up to a permanent block ban. Active attacks are caught by
+  the temp ways. Servers whose `config.env` sets the value keep it.
+
 ## 1.15.184 — 2026-11-30
 
 - *Settings → Ban rules*: a setting shared by both temp ways (temp ban

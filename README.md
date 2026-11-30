@@ -431,16 +431,16 @@ its own:
   a quiet one, adds a summary line to the log and a run record to History.
 - **Ban rules** — the block ban (`/24`) is one comparison table: the three
   ways a block gets banned (permanent single bans, temp bans at the same time,
-  slowly spread violations) are columns, and each row is the same question for
+  spread-out temp bans) are columns, and each row is the same question for
   all three: threshold, counted period (the permanent singles' period, default
-  90 days, see below; the slow window), result, temp block ban duration, what
+  30 days, see below; the spread-out window), result, temp block ban duration, what
   happens if it repeats while watched (same time: `TEMP_PROMOTE_N`, default the
-  2nd time; slow: `TEMP_SLOW_PERM`), the *kept* (`do not delete`) mark
-  (`TEMP_PERM_DND`) and the watch period. The slow way has its own threshold
+  2nd time; spread-out: `TEMP_SLOW_PERM`), the *kept* (`do not delete`) mark
+  (`TEMP_PERM_DND`) and the watch period. The spread-out way has its own threshold
   (`TEMP_SLOW_N`, default the same as the temp threshold).
   Above it, the rules are written out in plain sentences from the current
   values, with unsaved changes highlighted; a setting that only applies to the
-  slow way is greyed out while that way is off. Counts use a − / + box,
+  spread-out way is greyed out while that way is off. Counts use a − / + box,
   durations a list of plain choices. Then suspicious range and network
   (`/16`, permanent and temp single bans counted together); how
   long entries stay in *Needs review*; and the old bans: old-block limit
@@ -532,7 +532,7 @@ block that comes back turns into a permanent one.
 
 **What the thresholds count.** Permanent singles count if their date in
 `csf.deny` (lfd and `csf -d` write it at the end of the line) is within the
-*counted period of permanent singles* (`PERM_WINDOW_DAYS`, default 90 days); older ones stay banned in CSF but
+*counted period of permanent singles* (`PERM_WINDOW_DAYS`, default 30 days); older ones stay banned in CSF but
 do not count toward the block (`/24`) and network (`/16`) thresholds or the
 provider ranking, and when the block is banned they are removed with the
 others. Lines without a date count. Temp singles count for as long as each ban
@@ -827,7 +827,7 @@ tab. Key options:
   is the older master switch and still works; the panel writes `all` and
   uses the per-event keys.
 - `THRESHOLD_24`, `THRESHOLD_24_PERMANENT`, `THRESHOLD_16`, `THRESHOLD_TEMP_24` —
-  sensitivity. `TEMP_BLOCK_H` — how long a temp block ban lasts: `csf` (default; the time lfd temp-bans an IP for, `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours) or hours (1–168). `TEMP_SLOW_H` — slowly spread violations window in hours (default 72, `0` = off). `TEMP_SLOW_N` — how many different IPs the slow way needs (`same` = `THRESHOLD_TEMP_24`, default). `TEMP_SLOW_PERM` — which slow temp block ban while the block is watched makes it permanent (default 5, `0` = never; the chain counts while the block is watched, a manual removal does not reset it, *Stop watching* does). `TEMP_PROMOTE_N` — which temp block ban while watched makes it permanent on the same-time way (default 2, `0` = never; every temp block ban of the watched block counts). `TEMP_PERM_DND` — a block made permanent through the temp ways gets `do not delete` (default `1`; `0` lets old-block removal remove it later).
+  sensitivity. `TEMP_BLOCK_H` — how long a temp block ban lasts: `csf` (default; the time lfd temp-bans an IP for, `LF_TRIGGER_PERM` while `LF_TRIGGER` is on, else 12 hours) or hours (1–168). `TEMP_SLOW_H` — spread-out temp bans window in hours (default 72, `0` = off). `TEMP_SLOW_N` — how many different IPs the spread-out way needs (`same` = `THRESHOLD_TEMP_24`, default). `TEMP_SLOW_PERM` — which slow temp block ban while the block is watched makes it permanent (default 5, `0` = never; the chain counts while the block is watched, a manual removal does not reset it, *Stop watching* does). `TEMP_PROMOTE_N` — which temp block ban while watched makes it permanent on the same-time way (default 2, `0` = never; every temp block ban of the watched block counts). `TEMP_PERM_DND` — a block made permanent through the temp ways gets `do not delete` (default `1`; `0` lets old-block removal remove it later).
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
 ## Uninstall
