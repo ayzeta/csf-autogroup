@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.15.186 — 2026-11-30
+
+- The port-list window (Providers) and the rule window of a rented-server list
+  now warn when the choice closes TCP 25: mail from mail servers at those
+  providers or addresses to the hosted domains is refused too. Before, only
+  the "add to the shared list" suggestion said so. The port-list window also
+  says how many providers the shared list applies to.
+- Pausing or resuming from Settings now shows the same effects as the Resume
+  button in the header, and both say "CSF reloads (csf -r)" only when it
+  really does: when the provider ban is on with providers in it. Before, the
+  save window always warned about a reload and did not say what pausing does.
+- The save window now also warns about the CSF reload when the allowed
+  services are turned on for the first time (the `Include` line is added to
+  `csf.allow`, which CSF only reads on a reload), and on any change to them
+  when `LF_IPSET` is off. Later changes are applied to the allow set live.
+
 ## 1.15.185 — 2026-11-30
 
 - "Slowly spread violations" is now called **spread-out temp bans** everywhere

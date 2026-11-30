@@ -759,6 +759,19 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       check('lfd ağ banı: Devre dışı çipi taslağa yazar; onay penceresi csf.conf ve lfd yeniden başlatmayı söyler', nbBar && /LF_NETBLOCK/.test(nbm) && /lfd/.test(nbm), nbBar + ' ' + nbm.slice(0, 260));
       if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
       await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
+      // 1.15.186: Ayarlar'dan duraklatma, başlıktaki Sürdür ile aynı bilgiyi verir (etkisi yazılır); csf -r notu yalnız sağlayıcı banı
+      // açık ve listesi doluyken (motorun asn_enforce'u yalnız o zaman csf -r yapar). Beklenti ortamın gerçek durumundan: ASN_BAN=auto,
+      // csf.conf'ta AS satırı varsa motor 1 çözer (WSL CSF'te var; ilk sürüm "test ortamında kayıtlı değil" sanıp düştü)
+      const asnOn = await page.evaluate(async () => { const b = new URLSearchParams(); b.set('a', 'status'); b.set('csrf', (window.AG_BOOT || {}).csrf || '');
+        const j = await fetch('api.php', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: b.toString() }).then(r => r.json()).catch(() => null);
+        const a = j && j.prov && j.prov.asn; return a ? !!a.on && /AS\d/i.test((a.list || '') + ',' + (a.all || '')) : null; });
+      if (await tik(page, '.ag-setnav [data-s="general"]')) await page.waitForSelector('.ag-chip[data-k="ENABLED"][data-v="0"]', { timeout: 10000 }).catch(() => {});
+      await page.click('.ag-chip[data-k="ENABLED"][data-v="0"]').catch(() => {}); await page.waitForTimeout(400);
+      await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+      const enm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
+      check('duraklatma: Kaydet penceresi etkisini söyler, csf -r notu yalnız sağlayıcı banı açıkken', asnOn !== null && /Duraklatınca yeni ban konmaz/.test(enm) && /csf -r/.test(enm) === asnOn, 'sağlayıcı banı ' + asnOn + ' · ' + enm.slice(0, 400));
+      if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
+      await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       // kullanıcının kapattığı (eklentinin değil): kart yok
       nbv = { on: 0, cls: 'C', cnt: 4, int: 86400, mine: 0, w: 1 };
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);
@@ -1481,6 +1494,13 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   {
     const ac = async (k) => { await tik(page, `[data-act="cfgchip"][data-k="${k}"][data-v="1"]`); await page.waitForTimeout(400); };
     await ac('CLOUD_BAN'); await ac('SVC_ALLOW');
+    // 1.15.186: izinli servisleri ilk açmak csf.allow'a Include ekler → services-allow.sh csf -r yapar; Kaydet penceresi bunu söyler
+    // (kiralık listeler mangle'da kendi kümesiyle: csf -r yok). Önce yalnız sağlayıcı banı / duraklatmada söylüyordu
+    await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+    const svm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
+    check('izinli servisleri ilk açma: Kaydet penceresi csf -r der', /İzinli servis/.test(svm) && /csf -r/.test(svm), svm.slice(0, 300));
+    if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.ag-modal'), null, { timeout: 5000 }).catch(() => {});
     const G = '#ag-cloud-card .ag-tiles', SG = '#ag-svc-card .ag-tiles';
     const hazir = await page.evaluate(() => ({ add: document.querySelectorAll('#ag-cloud-card .ag-tile-add').length, sadd: document.querySelectorAll('#ag-svc-card .ag-tile-add').length,
       modal: (document.querySelector('.ag-modal') || {}).innerText || '', kart: ((document.querySelector('#ag-cloud-card') || {}).innerText || '').slice(0, 160),
@@ -1508,6 +1528,13 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       return { out: !!m.querySelector('[data-svc="mout"],[data-svc="wout"]'), web: !!m.querySelector('[data-svc="web"]'), sum: (m.querySelector('#ag-sum') || {}).innerText || '',
         ok: (m.querySelector('[data-m="ok"]') || {}).disabled, md: (m.querySelector('#ag-md') || {}).innerText || '' }; });
     check('liste kipi: pencere ortak bileşenle (servis çipleri, özet), giden servis yok, seçimsiz "hariç" uygulanamaz', !!cm0 && cm0.web && !cm0.out && /listeden/.test(cm0.md) && cm0.ok === true, JSON.stringify(cm0));
+    // 1.15.186: kural TCP 25'i kapatıyorsa posta uyarısı (ortak bileşen, o.mail); "hariç" seçimsiz = her şey kapalı → var, svc seçimsiz → yok
+    const w25 = async () => page.evaluate(() => { const h = document.querySelector('.ag-modal #ag-hints'); return !!h && h.style.display !== 'none' && /port 25/.test(h.innerText); });
+    const cmM1 = await w25();
+    await page.click('.ag-modal [data-mode="svc"]').catch(() => {}); await page.waitForTimeout(200);
+    const cmM0 = await w25();
+    await page.click('.ag-modal [data-mode="exc"]').catch(() => {}); await page.waitForTimeout(200);
+    check('liste kipi: kural port 25\'i kapatıyorsa posta sunucusu uyarısı, kapatmıyorsa yok', cmM1 && !cmM0, JSON.stringify([cmM1, cmM0]));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'liste-kipi', w); }
     await page.setViewportSize({ width: 1280, height: 900 });
     // ek portta /udp: özet "UDP 443" yazar (panelin geri kalanıyla aynı; bir kez "port 443, 443/udp" yazıyordu)
@@ -1645,6 +1672,14 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     const ap1 = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); if (!m) return null;
       return { web: !!m.querySelector('[data-svc="web"].on'), modes: m.querySelectorAll('[data-mode]').length, out: !!m.querySelector('[data-svc="mout"],[data-svc="wout"]') }; });
     check('sağlayıcı port listesi: pencere servis çipleriyle, Web seçili, kip ve giden servis yok', !!ap1 && ap1.web && ap1.modes === 0 && !ap1.out, JSON.stringify(ap1));
+    // 1.15.186: pencere listenin kaç sağlayıcıya uygulandığını söyler; Posta gönderme seçilince port 25 uyarısı (Web'de yok)
+    const apW = async () => page.evaluate(() => { const m = document.querySelector('.ag-modal'); const h = m && m.querySelector('#ag-hints');
+      return { n: !!m && /\d+ sağlayıcıya uygulanıyor|sağlayıcı yok/.test(m.innerText), mail: !!h && h.style.display !== 'none' && /port 25/.test(h.innerText) }; });
+    const apM0 = await apW();
+    await page.click('.ag-modal [data-svc="smtp"]').catch(() => {}); await page.waitForTimeout(200);
+    const apM1 = await apW();
+    await page.click('.ag-modal [data-svc="smtp"]').catch(() => {}); await page.waitForTimeout(200);
+    check('sağlayıcı port listesi: sağlayıcı sayısı yazılı, posta uyarısı yalnız port 25 kapanınca', apM0.n && !apM0.mail && apM1.mail, JSON.stringify([apM0, apM1]));
     await page.click('.ag-modal [data-svc="ssh"]').catch(() => {}); await page.waitForTimeout(200);
     const ap2 = await page.evaluate(() => (document.querySelector('.ag-modal #ag-hints') || {}).innerText || '');
     check('sağlayıcı port listesi: SSH seçilince CSF değeri TCP 22,80,443 · UDP 443', /TCP 22,80,443 · UDP 443/.test(ap2), ap2);
