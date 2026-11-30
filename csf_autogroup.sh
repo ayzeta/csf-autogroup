@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.1"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.2"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -452,7 +452,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_RNG_OLD="ATLANDI aralık banı: %s son karardan beri yeni tekil ban yok"
   M_MAILRNG_SUBJ="%s otomatik aralık banı"
   M_MAILRNG_BODY="Aşağıdaki aralıklar Ban kuralları ayarıyla otomatik banlandı; içlerindeki tekil banlar yerinde kalır:"
-  M_MAILPFX_BODY="Aşağıdaki duyurulan aralıklarda birçok bloktan tekil ban (kalıcı ve geçici) birikti. Duyurulan aralık, sahibinin internete tek parça duyurduğu ağdır; bloktan (/24) geniş, ağdan (/16) dar olanlar (/17–/23) bildirilir.\nAralık banlanmadı; elle bakılması önerilir (panelde: Duyurulan aralığı banla):"
+  M_MAILPFX_BODY="Aşağıdaki duyurulan aralıklarda birçok bloktan tekil ban (kalıcı ve geçici) birikti. Duyurulan aralık, sahibinin internete tek parça duyurduğu ağdır; bloktan (/24) geniş, ağdan (/16) dar olanlar bu seviyede ele alınır.\nAralık banlanmadı; elle bakılması önerilir (panelde: Duyurulan aralığı banla):"
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
   M_AVIOL_SUBJ="%s izinli IP'den ihlal"; M_AVIOL_BODY="lfd'nin ban eşiğine ulaşan ama banlanmayan ya da banı işlemeyen IP'ler (izinli, yoksayılan ya da sunucunun kendi adresi); IP başına günde bir kez:"
@@ -767,7 +767,7 @@ else
   M_RNG_OLD="SKIPPED range ban: %s has no new single ban since its last decision"
   M_MAILRNG_SUBJ="%s automatic range ban(s)"
   M_MAILRNG_BODY="The following ranges were banned automatically by the Ban rules settings; the single bans inside them stay:"
-  M_MAILPFX_BODY="Single bans (permanent and temp) have piled up across several blocks of the following announced ranges. An announced range is a network its owner announces on the internet as one piece; those wider than a block (/24) and narrower than a network (/16), that is /17-/23, are reported.\nThe range was not banned; manual review recommended (in the panel: Ban announced range):"
+  M_MAILPFX_BODY="Single bans (permanent and temp) have piled up across several blocks of the following announced ranges. An announced range is a network its owner announces on the internet as one piece; those wider than a block (/24) and narrower than a network (/16) are handled at this level.\nThe range was not banned; manual review recommended (in the panel: Ban announced range):"
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
   M_AVIOL_SUBJ="%s violations from allowed IPs"; M_AVIOL_BODY="IPs that reached lfd's ban threshold but were not banned or whose ban does not work (allowed, ignored or the server's own address); once per IP per day:"
@@ -4433,11 +4433,11 @@ do_status() {
         printf '"review_prev":%s,"review_win":{%s},' "$(num "$rprev")" "$rwin"
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
         printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(num "$REPEAT16_MIN")"
-        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"wr":{"pn":%s,"sh":%s,"sp":%s,"sn":%s}},' \
+        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"wr":{"pn":%s,"sh":%s,"sp":%s,"sn":%s},"spfx":%s,"s16":%s},' \
             "$(num "$RULE_B24_PERM_N")" "$(num "$RULE_B24_PERM_DNDN")" "$(num "$RULE_N16_ALL_N")" "$(num "$RULE_PFX_ALL_N")" "$(num "$RULE_B24_SAME_N")" \
             "$(num "$WATCH_DAYS")" "$(num "$REVIEW_DAYS")" "$([ "$LOOK_INIT" = 1 ] && echo true || echo false)" \
             "$(num "$SVC_FAIL_DAYS")" "$(num "$CLOUD_FAIL_DAYS")" "$(num "$BLOCK_ACTIVE_DAYS")" \
-            "$(num "${RULE_B24_SAME_REP:-2}")" "$(num "${TSH_EFF:-0}")" "$(num "${RULE_B24_SLOW_REP:-0}")" "$(slow_thr; num "$REPLY")"   # wr: izleme kuralı (panel watchRule, 1.15.183)
+            "$(num "${RULE_B24_SAME_REP:-2}")" "$(num "${TSH_EFF:-0}")" "$(num "${RULE_B24_SLOW_REP:-0}")" "$(slow_thr; num "$REPLY")" "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")"   # wr: izleme kuralı (panel watchRule); spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
         jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES"
@@ -5343,9 +5343,9 @@ do_lookup() {
         [[ "$asn" =~ ^[0-9]+$ ]] || owners_load        # sorgu yoksa da turun kullandığı sahip önbelleği (yukarıda yalnız sorgu tutunca yüklenir)
         net_count
         nk="$p16|${OWN_A[$bp]}"
-        o+=",\"net\":{\"n\":${NO_N[$nk]:-0},\"b\":${NO_SUB[$nk]:-0},\"u\":${NO_U[$nk]:-0},\"t\":$RULE_N16_ALL_N,\"h\":$(net_hit16 "$p16" && [ "$NH_K" = "$nk" ] && echo true || echo false)}"
+        o+=",\"net\":{\"n\":${NO_N[$nk]:-0},\"b\":${NO_SUB[$nk]:-0},\"u\":${NO_U[$nk]:-0},\"t\":$RULE_N16_ALL_N,\"h\":$(net_hit16 "$p16" && [ "$NH_K" = "$nk" ] && echo true || echo false),\"su\":$RULE_N16_ALL_SUB}"
         net_unit "$bp"
-        [ -n "$NU_PF" ] && o+=",\"pnet\":{\"p\":\"$NU_PF\",\"n\":${NP_N[$NU_PF]:-0},\"b\":${NP_SUB[$NU_PF]:-0},\"t\":$RULE_PFX_ALL_N,\"h\":$(pfx_hit "$NU_PF" && echo true || echo false)}"
+        [ -n "$NU_PF" ] && o+=",\"pnet\":{\"p\":\"$NU_PF\",\"n\":${NP_N[$NU_PF]:-0},\"b\":${NP_SUB[$NU_PF]:-0},\"t\":$RULE_PFX_ALL_N,\"h\":$(pfx_hit "$NU_PF" && echo true || echo false),\"su\":$RULE_PFX_ALL_SUB}"
         abuse_pub "$ip" && abuse_check "$ip" && o+=",\"abuse\":$REPLY"     # AbuseIPDB (anahtar tanımlıysa; özel adres sorulmaz)
         o+=",\"covers\":[$cvj],\"asn\":\"$asn\",\"fwd\":$fwd,\"lookup\":$([ "$LOOK_INIT" = 1 ] && echo true || echo false)}"
         echo "$o"; return 0

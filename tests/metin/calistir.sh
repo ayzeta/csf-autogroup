@@ -90,6 +90,11 @@ done
 # "N singles" yok. csf.deny'ye yazılan yorumlar (M_C24*, M_TC24*) sunucudaki eski satırlarla aynı kalsın diye dışarıda
 hits=$(texts | grep -vE '^M_T?C24' | grep -E "(%s|\{[0-9]\}) ((kalıcı|geçici) )?tekil($|[^ b]| [^b])|(%s|\{[0-9]\}) ((permanent|temp) )?singles?([^ ]| [^b]|$)")
 if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ sayı + «tekil / single» «ban» olmadan (ban sayısı «N tekil ban», adres sayısı «N IP»):"; printf '%s\n' "$hits" | cut -c1-140 | sed 's/^/      /'; fi
+# AYAR OLAN DEĞER METİNDE SABİT YAZILMAZ (1.16.2): üst seviye kurallarının alt birim eşiği (RULE_*_SUB), duyurulan aralığın genişliği
+# (RULE_PFX_WIDEST) ve otomatik ban (RULE_*_ACT) 1.16.1'de ayar oldu; panel ve mail metinleri "/17–/23", "en az 2 farklı blok",
+# "kendiliğinden banlanmaz" diye sabit söylemeye devam ediyordu (canlıda görüldü). Değer metne ayardan / motorun alanından gelir
+hits=$(texts | grep -E "/17 ?[–-] ?/?23|en az 2 (farklı|ayrı) (blok|alt birim|aralık)|at least 2 (distinct|separate) (blocks|sub-units|ranges)|kendiliğinden banlanmaz|never banned automatically|not banned automatically")
+if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ ayar olan değer metinde sabit (alt birim eşiği, duyurulan aralık genişliği, otomatik ban):"; printf '%s\n' "$hits" | cut -c1-160 | sed 's/^/      /'; fi
 # tek terim "izin listesi" / "allow list" (kullanıcı kararı 2026-11-12; önce aynı pencerede "izin listesinde … IP kartı → Beyaz liste"
 # yazıyordu). "beyaz liste" / "whitelist" yalnız Imunify360'ın kendi listesini anlatan metinde (ürünün adı) kalır.
 hits=$(texts | grep -iE "beyaz list|white-?list" | grep -v "Imunify")

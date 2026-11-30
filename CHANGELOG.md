@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.2 — 2026-12-01
+
+- Texts no longer state values that became settings in 1.16.1. The threshold
+  help texts, the Terms entries for suspicious range / network, the History
+  badge tooltips, the IP card ("in at least N separate blocks") and the
+  suspicious-range email said "/17–/23", "at least 2 blocks" and "never
+  banned automatically" as fixed facts; they now take the number from the
+  settings or describe the choice.
+
 ## 1.16.1 — 2026-12-01
 
 Second step of the general rule model: the two levels above the block
