@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.15.187 — 2026-11-30
+
+- Ban rules on a phone: the block-ban comparison table becomes one block per
+  path (permanent single bans, temp bans at the same time, spread-out temp
+  bans). Each block starts with its own one-sentence summary and lists only
+  that path's settings, with the setting name above each box. Before, the
+  narrow layout went setting by setting with all three paths under each, so
+  one path had to be pieced together from seven groups. The desktop table is
+  unchanged.
+- Other phone fixes of the same kind (values whose column header is hidden on
+  a phone): the watched list says "2 days left" instead of a bare "2 days",
+  and long owner names wrap instead of being cut. In History, "Now" sits on
+  its own line under the badge in every row; before it jumped next to the
+  badge when it fit. The range card header no longer leaves a lone "·" at the
+  end of the line when the owner wraps below.
+- The spread-out threshold (`TEMP_SLOW_N`) is now a plain number box like the
+  other two thresholds (2-50, default 3). Before, it was a list whose default
+  "same as the temp threshold" silently followed the same-time threshold. A
+  saved "same" is read as the same-time threshold's value, so nothing changes
+  on such a server; where it was never saved and the same-time threshold is
+  not 3, set it in Ban rules.
+- The "Inside" box of the ban window shows the owner with the usual clickable
+  AS badge instead of raw text.
+- Sortable column headers (watched list, active range bans) now use the same
+  small caps as every other table header; a general button rule had made
+  them larger and regular weight.
+
 ## 1.15.186 — 2026-11-30
 
 - The port-list window (Providers) and the rule window of a rented-server list

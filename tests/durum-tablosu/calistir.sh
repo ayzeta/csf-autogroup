@@ -1548,6 +1548,12 @@ slp slowsn4 0; echo "TEMP_SLOW_N=4" >> "$R/app/config.env"; run --config get --j
 mcheck "yavaş yolun eşiği: 4 IP seçiliyse 3 farklı IP banlatmaz (aynı anda eşiği 3 kalsa da), durum çıktısı çözülmüş eşiği verir" "[ \$(slpn x temp24) = 0 ] && run --status --json 2>/dev/null | grep -q '\"wr\":{\"pn\":2,\"sh\":72,\"sp\":5,\"sn\":4}'"
 slp slowsn3 0; printf '%s\n' "THRESHOLD_TEMP_24=4" "TEMP_SLOW_N=3" >> "$R/app/config.env"; quiet
 mcheck "yavaş yolun eşiği: aynı anda eşiği 4 iken yavaş yol kendi eşiğiyle (3) banlatır" "[ \$(slpn x temp24) = 1 ] && grep '\"type\":\"temp24\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slow\":72'"
+# 1.15.187: TEMP_SLOW_N düz sayı ("same" seçeneği kalktı; öteki iki eşik gibi sayı kutusu). Eski kayıt "same" yüklemede o anki aynı anda
+# eşiğine çevrilir (davranış aynı, ayar okuması sayı verir); yazılmamışsa 3 — aynı anda eşiğine gizlice bağlı değil
+slp slowsame 0; printf '%s\n' "THRESHOLD_TEMP_24=4" "TEMP_SLOW_N=same" >> "$R/app/config.env"; run --config get --json > "$W/out/slowsame.cfg.json" 2>/dev/null; quiet
+mcheck "yavaş yolun eşiği: eski kayıt \"same\" aynı anda eşiğine (4) çevrilir — 3 IP banlatmaz, ayar okuması 4 verir" "[ \$(slpn x temp24) = 0 ] && grep -q '\"TEMP_SLOW_N\":\"4\"' '$W/out/slowsame.cfg.json'"
+slp slowunset 0; echo "THRESHOLD_TEMP_24=4" >> "$R/app/config.env"; quiet
+mcheck "yavaş yolun eşiği: yazılmamışsa 3 (aynı anda eşiği 4'e gizlice bağlı değil) — 3 farklı IP banlatır" "[ \$(slpn x temp24) = 1 ]"
 # AYNI ANDA YOLUNDA KALICIYA ALMA SAYISI (TEMP_PROMOTE_N, 1.15.183; önce sabit 2) ve SİLİNMEZ İŞARETİ (TEMP_PERM_DND; önce her zaman).
 # spr KÖK K: izlenen blokta K eski geçici blok banı (olay kaydı) + aynı anda 3 çakışan geçici tekil ban
 spr() { tw "$1" 1800 151.80.7.1:1500:600 151.80.7.2:1400:600 151.80.7.3:1300:600; kok_on || return 0

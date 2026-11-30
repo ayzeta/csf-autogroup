@@ -437,7 +437,7 @@ its own:
   happens if it repeats while watched (same time: `TEMP_PROMOTE_N`, default the
   2nd time; spread-out: `TEMP_SLOW_PERM`), the *kept* (`do not delete`) mark
   (`TEMP_PERM_DND`) and the watch period. The spread-out way has its own threshold
-  (`TEMP_SLOW_N`, default the same as the temp threshold).
+  (`TEMP_SLOW_N`, default 3).
   Above it, the rules are written out in plain sentences from the current
   values, with unsaved changes highlighted; a setting that only applies to the
   spread-out way is greyed out while that way is off. Counts use a − / + box,
@@ -523,7 +523,7 @@ block that comes back turns into a permanent one.
 | announced range (`/17`–`/23`, from the owner cache) with **≥4** singles across **≥2** `/24`s (permanent and temp counted together, each IP once) | flag as suspicious range by email, suggest banning that range, no auto-ban; reported again only when a new IP comes in (at most once a day). With a partial ban on the range, only bans after it that hit a service it leaves open count |
 | `/16` with **≥5** singles of the same owner across **≥2** sub-units (announced ranges; a `/24` when the range is unknown, `/24` or `/16` and wider; banned blocks count as sub-units, their singles do not) | flag as suspicious network by email, no auto-ban, same repeat rules. The singles of an announced range that is over its own threshold are reported with that range and not counted again here; bans of different owners in the same `/16` are not added together |
 | `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for `TEMP_BLOCK_H` (default: same as CSF, `LF_TRIGGER_PERM`; 12h when CSF has no single time), watch it |
-| `/24` with **≥3** different IPs (`TEMP_SLOW_N`, default: same as the temp threshold) temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `TEMP_BLOCK_H`, watch it; the `TEMP_SLOW_PERM`th such ban while watched (default 5th) makes it permanent |
+| `/24` with **≥3** different IPs (`TEMP_SLOW_N`, default 3) temp-banned within `TEMP_SLOW_H` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `TEMP_BLOCK_H`, watch it; the `TEMP_SLOW_PERM`th such ban while watched (default 5th) makes it permanent |
 | watched `/24` with **≥3** temp bans at the same time again (the `TEMP_PROMOTE_N`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp ways add `do not delete` unless `TEMP_PERM_DND=0` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
 | deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |

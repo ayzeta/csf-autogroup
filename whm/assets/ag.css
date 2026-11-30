@@ -51,8 +51,9 @@
 .ag-app *, .ag-app *::before, .ag-app *::after { box-sizing: border-box; }
 /* font: inherit yalnız bileşen olmayan <button>'lara (G9, 1.15.90). Önce bütün düğmelere ve bağlantılara işliyordu (özgüllük .ag-btn'den
    yüksek): küçük düğme IP kartında 13,5, listede 12,5; bağlantı kart başlığında 13,5, sayaçta 12 px'ti. Boyutlar bileşenin kuralında */
-.ag-app button:not(.ag-btn):not(.ag-link) { font: inherit; }
-.ag-app .ag-btn, .ag-app .ag-link { font-family: inherit; }
+.ag-app button:not(.ag-btn):not(.ag-link):not(.ag-th) { font: inherit; }
+.ag-app .ag-btn, .ag-app .ag-link, .ag-app .ag-th { font-family: inherit; }   /* .ag-th (1.15.187): sıralanabilir sütun başlığı <button>; font: inherit
+   boyutunu ve kalınlığını eziyordu (İzlenenler başlığı 13,5 px / 400, öteki tablolar 11,5 px / 650) */
 .ag-app a { color: var(--ag-accent); text-decoration: none; }
 .ag-app a:hover { text-decoration: underline; }
 .ag-mono { font-family: var(--ag-mono); font-size: 12.5px; letter-spacing: -.01em; }
@@ -995,6 +996,7 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-ev-tm2::before { content: " · "; }
   .ag-ev-tm2.nosep::before, .ag-ev-o + .ag-ev-tm2::before { content: none; }
   .ag-ev-tm2 .ag-chev { margin-left: 6px; }
+  .ag-ev-t > .ag-now { flex-basis: 100%; }   /* 1.15.187: "Şu an" her satırda kendi yerinde (rozetin altında); önce sığınca rozetin yanına, sığmayınca alta düşüyordu */
   .ag-card-h .ag-tools .ag-chip { height: 24px; padding: 0 8px; font-size: 12px; }
 }
 
@@ -1028,6 +1030,9 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-tr.ag-tr-p .ag-td-now { grid-area: now; }
   .ag-tr.ag-tr-p .ag-td-now .ag-now-l { display: inline; }   /* telefonda başlık satırı yok */
   .ag-tr.ag-tr-p .ag-td-since { display: none; }
+  /* 1.15.187: başlık satırı yok → kalan süre "2 gün kaldı" (masaüstünde sütun başlığı "Kalan izleme" söylüyor); sahip adı kesilmez, sarar */
+  .ag-tr.ag-tr-p .ag-td-left .ag-dsk { display: none; } .ag-tr.ag-tr-p .ag-td-left .ag-mob { display: inline; }
+  .ag-tr.ag-tr-p .ag-td-own .ag-org { white-space: normal; }
   .ag-tr.ag-tr-p .ag-left { flex-direction: row; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
   /* adres tam kalır (max-content), kalan gün çubuğu kalan yere sığar: 340 px'te adres kesiliyordu */
   .ag-tr.ag-tr-p .ag-left .ag-days { width: auto; flex: 1 1 64px; max-width: 64px; min-width: 24px; }
@@ -1516,9 +1521,18 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-ld-c .ag-sel { width: auto; max-width: 100%; height: 32px; } .ag-unit { color: var(--ag-text-2); font-size: 12.5px; } .ag-ld-pm { color: var(--ag-d-ban-t); font-weight: 600; }
 .ag-ld-notes { margin-top: 8px; font-size: 12px; }
 .ag-field .ag-sel { width: auto; min-width: 150px; }
+.ag-ld-bs { display: none; }   /* yolun özet cümlesi: yalnız dar kapta (masaüstünde aynı cümleler tablonun üstünde, ag-ld-sum) */
+.ag-ld-bs b { font-weight: 600; color: var(--ag-text); } .ag-ld-bs b.ag-chg { color: var(--ag-accent); }
+/* dar kap (1.15.187): yol başına blok — başlık, özet cümlesi, yalnız o yolun ayarları (satır adı hücrenin üstünde); hücreler CSS order ile dizilir.
+   Ortak özet, satır başlıkları, boş (—) hücreler ve "Sonuç" satırı gizli (sonuç bloğun özet cümlesinde) */
 @container agwrap (max-width: 700px) {
-  .ag-ladder { grid-template-columns: minmax(0, 1fr); } .ag-ld-h { display: none; } .ag-ld-c.na { display: none; }
-  .ag-ld-r { background: var(--ag-zebra); margin-top: 6px; } .ag-ld-c[data-l]::before { content: attr(data-l); display: block; font-size: 11.5px; color: var(--ag-text-3); margin-bottom: 4px; }
+  .ag-ladder { grid-template-columns: minmax(0, 1fr); border-top: 0; }
+  .ag-ladder > div { order: var(--o, 0); }
+  .ag-ld-sum, .ag-ld-r, .ag-ld-h0, .ag-ld-c.na, .ag-ld-c.act { display: none; }
+  .ag-ladder > .ag-ld-h { font-size: 14px; color: var(--ag-text); margin-top: 14px; padding: 9px 12px; border: 1px solid var(--ag-line-soft); border-bottom: 0; border-radius: var(--ag-radius-sm) var(--ag-radius-sm) 0 0; }
+  .ag-ladder > .ag-ld-bs { display: block; padding: 9px 12px 11px; font-size: 13px; line-height: 1.55; color: var(--ag-text-2); background: var(--ag-accent-soft); border: 1px solid var(--ag-line-soft); border-top: 0; }
+  .ag-ladder > .ag-ld-c { padding: 9px 12px; border-left: 1px solid var(--ag-line-soft); border-right: 1px solid var(--ag-line-soft); }
+  .ag-ld-c[data-r]::before { content: attr(data-r); display: block; font-size: 12px; font-weight: 600; color: var(--ag-text-2); margin-bottom: 5px; }
 }
 
 /* Kaydet çubuğu telefonda (1.15.181): üç düğme (Vazgeç · Kaydetmeden önce dene · Kaydet) tek satıra sığmıyor, sağdan taşıyordu → yazı üstte,

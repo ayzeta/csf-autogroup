@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.15.186"   # sürüm — başlangıç log satırında görünür
+VERSION="1.15.187"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -117,7 +117,9 @@ CFG_SCHEMA=(
     'TEMP_SLOW_PERM|o:0,2,3,4,5,6,8,10|5|t'
     # 1.15.183 (kullanıcı: "sorun çıkarmayacak şeyleri kullanıcı özelleştirebilmeli, sabit dayatmak doğru değil"); varsayılanlar önceki sabitler:
     # dağınık geçici banlarin eşiği (önce THRESHOLD_TEMP_24'e bağlıydı; same = aynı anda eşiğiyle aynı — slow_thr)
-    'TEMP_SLOW_N|o:same,2,3,4,5,6,8,10|same|t'
+    # 1.15.187: öteki iki eşik gibi düz sayı (kullanıcı: "niye diğerleri gibi değil"); "same" seçeneği kalktı — eski kayıt ve yazılmamış değer
+    # yüklemede aynı anda eşiğine çevrilir (aşağıda, şema döngüsünden önce); yazılmamışsa 3 (aynı anda eşiğinin varsayılanı)
+    'TEMP_SLOW_N|2-50|3|t'
     # aynı anda yolunda izlemede kaçıncı geçici blok banında kalıcıya alınır (önce sabit 2); 0 = hiç (izlemede de geçici kalır)
     'TEMP_PROMOTE_N|o:0,2,3,4,5,6,8,10|2|t'
     # kalıcıya alınan blok (iki geçici yol) silinmez işareti alır mı (önce her zaman); 0: eski blok kaldırma (BLOCK_EXPIRE_*) kaldırabilir
@@ -195,6 +197,7 @@ CFG_SCHEMA=(
     'ABUSE_MAX_AGE|1-365|90|'
 )
 SVC_SOURCES_SET="${SVC_SOURCES+x}"      # izinli servis kaynakları hiç kaydedilmiş mi (varsayılan uygulanmadan önce; "auto" kararı)
+[ "${TEMP_SLOW_N:-}" = same ] && TEMP_SLOW_N="${THRESHOLD_TEMP_24:-}"   # eski kayıt "same" → o anki aynı anda eşiği (boşsa şema varsayılanı 3); yazılmamışsa 3 — gizli bağ yok
 CFG_KEYS="" PROV_KEYS="" CFG_TRY_KEYS=""; declare -A CFG_RULE=() CFG_DEF=() CFG_FL=()
 for _l in "${CFG_SCHEMA[@]}"; do
     _k="${_l%%|*}"; _l="${_l#*|}"; _r="${_l%%|*}"; _l="${_l#*|}"; _d="${_l%%|*}"; _f="${_l#*|}"
@@ -5311,8 +5314,8 @@ slow_count() {   # BLOK_ÖNEKİ (a.b.c) [all] → REPLY = bu bloğun izlemedeki 
         END { if (last && now - last > R) n = 0; print n + 0 }')
     [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0
 }
-slow_thr() {     # → REPLY = dağınık geçici banlarin eşiği (farklı IP): TEMP_SLOW_N, "same" ise aynı anda eşiği (THRESHOLD_TEMP_24). TEK KAYNAK (1.15.183)
-    REPLY="${TEMP_SLOW_N:-same}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$THRESHOLD_TEMP_24"
+slow_thr() {     # → REPLY = dağınık geçici banlarin eşiği (farklı IP): TEMP_SLOW_N (1.15.187'den beri düz sayı; eski "same" yüklemede çevrilir). TEK KAYNAK
+    REPLY="${TEMP_SLOW_N:-3}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$THRESHOLD_TEMP_24"
 }
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
 temp_block_sec() {   # → REPLY = geçici blok banının süresi (saniye), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)

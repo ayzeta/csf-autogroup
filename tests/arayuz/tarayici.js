@@ -128,6 +128,7 @@ const ROLES = {
 const ROL_IST = {
   '.ag-td-why .ag-link, .ag-tile .ag-link, .ag-mode-hint .ag-link, .ag-warnbox .ag-link': 'cümle içi bağlantı: çevresindeki metnin boyutunu alır',
   '.ag-lookup .ag-btn': 'IP sorgula: yanındaki büyük arama kutusuyla aynı yükseklik (38 px)',
+  '.ag-th.on': 'seçili sıralama sütununun başlığı koyu (durum; boyutu ve kalınlığı öteki başlıklarla aynı)',
 };
 
 const INV = {};
@@ -209,6 +210,9 @@ async function layoutChecks(page, label, width) {
   const gor = await page.evaluate(() => window.agGorunmez(document.getElementById('ag-app')));
   const bas = await page.evaluate(() => window.agBasliksiz(document.getElementById('ag-app')));
   check(`${label} · ${width} px · tablolar başlıklı`, bas.length === 0, bas.slice(0, 3).join(' | '));
+  // 1.15.187: kart başlığının alt satırında ayraç ("·") satır sonunda tek başına kalmaz (aralık kartı "Blok (/24) · 256 adres ·" + sahip alt satırda)
+  const sep = await page.evaluate(() => { const s = document.querySelector('.ag-drawer #ag-dr-sub'); return s ? { bad: s.innerText.split('\n').filter(x => /[·•]\s*$/.test(x)), txt: s.innerText } : { bad: [], txt: null }; });
+  check(`${label} · ${width} px · kart başlığında satır sonunda ayraç yok`, sep.bad.length === 0, JSON.stringify(sep));
   // rozet okunur: yazı (içindeki adres bağlantısı dahil) ile rozet zemini arasında karşıtlık ≥ 3 (2026-11-28 kullanıcı: Geçmiş'teki
   // dolu kırmızı "şu an banlı" rozetinde yazı griye çekilmişti, okunmuyordu — .ag-ev-st beyaz yazıyı eziyordu)
   const kars = await page.evaluate(() => {
@@ -425,11 +429,13 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   // kartta bitişi ve ⋯ menüsünü kartın dışına itiyordu, sahipsiz test verisinde görünmedi
   await page.route('**/api.php', async route => {
     const pd = route.request().postData() || '';
-    if (!/^a=(lookup|status)(&|$)/.test(pd)) return route.continue();
+    if (!/^a=(lookup|status|inside)(&|$)/.test(pd)) return route.continue();
     // sayfa / bağlam kapanırken yoldaki istek: route.fetch atar, yakalanmazsa bütün test düşüyordu (2026-11-10, son denetimde)
     let r; try { r = await route.fetch(); } catch (e) { return; }
     let j = null;
     try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+    // aralık kartı (1.15.187): test makinesinde aralığın sahibi yok → başlıkta sahip satırı hiç çizilmiyordu (ayraç kuralı boşa çalışıyordu)
+    if (/^a=inside/.test(pd) && j && j.ok && !j.owner) j.owner = 'AS64500 TEST-AS Example Network, US';
     if (/^a=lookup/.test(pd) && j && j.ok && !j.asn) { j.asn = '64500'; j.asname = 'TEST-AS - Example Network, US'; j.cc = j.cc || 'US'; }
     // duyurulan aralık da (canlıda sahip sorgusu açıkken her kartta): "Duyurulan aralığı banla (/17)" düğmesi çizilsin — testte
     // yoktu, telefonda o düğmenin kartı 61 px yatay kaydırdığını göremedi
@@ -440,6 +446,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (!j.owners || Array.isArray(j.owners)) j.owners = {};
       (j.ignored || []).forEach(g => { const p = String(g.cidr).replace(/\/\d+$/, '').split('.').slice(0, 3).join('.');
         if (!j.owners[p] || j.owners[p][0] === '-') j.owners[p] = ['64500', 'TR', 'TEST-AS - Turk Telekomunikasyon Anonim Sirketi Uzun Bir Kurum Adi Ornegi, TR']; });
+      // 1.15.187: test makinesinde izlenen blok yok → bir satır (uzun sahip adıyla: telefonda kalan süre metni ve sahip adının sarması
+      // denetlenir); aralık banlarına ve izlenene sahip (aralık kartı başlığında sahip satırı çizilsin)
+      if (!(j.pending || []).length) j.pending = [{ prefix: '192.0.2', since: new Date((j.now - 5 * 86400) * 1000).toISOString().slice(0, 10), days_left: 2, temp_ttl: 0, s: 1, t: 0 }];
+      const LONG = ['64500', 'CN', 'TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
+      (j.pending || []).forEach(p => { if (!j.owners[p.prefix] || j.owners[p.prefix][0] === '-') j.owners[p.prefix] = LONG; });
+      (j.groups || []).forEach(g => { const p = String(g.cidr || '').split('/')[0].split('.').slice(0, 3).join('.'); if (p && (!j.owners[p] || j.owners[p][0] === '-')) j.owners[p] = LONG; });
       // geçici blok banının olay kaydı (IP'leriyle): Kaldır penceresi geri yükleme kutusunu bu kayıttan kurar. Yalnız sahip dizinine
       // giren evx'e eklenir (Geçmiş ve sayaçlar değişmez). 1.15.92'de geçici blokta da kutu çıkıyordu, motor geçici blokta onu okumuyordu
       j.evx = (j.evx || []).concat([{ t: j.now - 600, type: 'temp24', cidr: '203.0.113.0/24', n: 3,
@@ -554,6 +566,32 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         check(`${width} px · Aktif aralık banları "Şu an" sütunu, Sahip'te kapsama etiketi yok; İzlenenler her satırda Şu an`,
           (!ob.gth || !ob.gth.length || ob.gth.some(x => /^(şu an|now)$/.test(x))) && ob.ownTag === 0 && ob.pnow === ob.prow, JSON.stringify(ob));   // boş listede başlık yok
         check(`${width} px · Kontrol edilecekler: Bulgu ve Şu an sütunu, her satırda Şu an hücresi`, rv === null || (rv.th.some(x => /^(bulgu|finding)$/.test(x)) && rv.th.some(x => /^(şu an|now)$/.test(x)) && rv.rows > 0 && rv.now === rv.rows), JSON.stringify(rv));
+      }
+      // 1.15.187 (kullanıcı: "telefonda neyin ne olduğu anlaşılıyor mu"): telefonda sütun başlığı yok → değer kendi anlamını taşır. İzlenenler'de
+      // kalan süre "… kaldı" (yalnız "2 gün" ne olduğu belirsizdi), sahip adı kesilmez; Geçmiş'te "Şu an" her satırda aynı yerde (rozetin
+      // altında kendi satırı; önce sığınca yanına, sığmayınca alta düşüyordu)
+      if (width === 390 && tab === 'overview') {
+        const pw = await page.evaluate(() => { const out = [], R = Array.from(document.querySelectorAll('.ag-tr.ag-tr-p'));
+          R.forEach(r => { const l = r.querySelector('.ag-td-left'), o = r.querySelector('.ag-td-own .ag-org'), c = (r.querySelector('.ag-td-stack') || {}).innerText || '?';
+            if (l && !/kaldı|left|günden az|under a day/.test(l.innerText)) out.push('kalan:' + c + ':' + l.innerText.trim());
+            if (o && o.scrollWidth > o.clientWidth + 1) out.push('kesik sahip:' + c); });
+          return { n: R.length, out }; });
+        check('390 px · İzlenenler: kalan süre "… kaldı" diye yazılır, sahip adı kesilmez', pw.n > 0 && !pw.out.length, JSON.stringify(pw));
+        // sahibi olan aralık kartı (izlenen bloğa uzun adlı sahip enjekte edilir): başlığın alt satırında ayraç satır sonunda kalmaz
+        const G1 = '.ag-tr.ag-tr-p .ag-cidr[data-ip*="/"]';
+        if (await tik(page, G1)) { await page.waitForSelector('.ag-drawer #ag-dr-sub .ag-own-s', { timeout: 15000 }).catch(() => {});
+          const hs = await page.evaluate(() => { const s = document.querySelector('.ag-drawer #ag-dr-sub'); return s ? { own: !!s.querySelector('.ag-own-s'), bad: s.innerText.split('\n').filter(x => /[·•]\s*$/.test(x)), txt: s.innerText } : null; });
+          check('390 px · aralık kartı başlığı: sahip kendi satırında, satır sonunda ayraç yok', !!hs && hs.own && !hs.bad.length, JSON.stringify(hs));
+          await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer.open, .ag-drawer'), null, { timeout: 5000 }).catch(() => {}); }
+        else check('390 px · aralık kartı başlığı: test verisinde izlenen blok var', false, 'yok');
+      }
+      if (width === 390 && tab === 'history') {
+        const hn = await page.evaluate(() => { const out = [], N = Array.from(document.querySelectorAll('.ag-ev-t > .ag-now'));
+          // kendi satırı = satırın tam genişliği (yanına sığsa da); rozetin üstünde değil
+          N.forEach(n => { const r = n.getBoundingClientRect(), pw = n.parentElement.getBoundingClientRect().width, p = n.previousElementSibling;
+            if (r.width < pw - 2 || (p && r.top < p.getBoundingClientRect().bottom - 1)) out.push((n.parentElement.innerText || '').slice(0, 40)); });
+          return { n: N.length, out }; });
+        check('390 px · Geçmiş: "Şu an" her satırda rozetin altında kendi satırında', hn.n > 0 && !hn.out.length, JSON.stringify(hn));
       }
       if (width === 390 && tab === 'overview') {
         // başlık düğmeleri telefonda tek sırada (sağda alt alta dizilince başlık iki kat yükseliyordu)
@@ -793,6 +831,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         return { h: Array.from(L.querySelectorAll('.ag-ld-h')).map(x => x.innerText.trim()).filter(Boolean), miss: keys.filter(k => !L.querySelector('[data-cfg="' + k + '"]')),
           sel: ['PERM_WINDOW_DAYS', 'TEMP_SLOW_H', 'SAYAC_RETENTION_DAYS'].filter(k => (L.querySelector('[data-cfg="' + k + '"]') || {}).tagName !== 'SELECT'),
           sum: ((document.getElementById('ag-ld-sum') || {}).innerText || '').replace(/\s+/g, ' ') }; });
+      // 1.15.187 (kullanıcı: "dağınık geçici banları niye diğerleri gibi göstermedik"): üç yolun eşiği aynı giriş (sayı kutusu + "IP")
+      const thrIn = await page.evaluate(() => ['THRESHOLD_24', 'THRESHOLD_TEMP_24', 'TEMP_SLOW_N'].map(k => { const c = document.querySelector('.ag-ld-c[data-k="' + k + '"]');
+        return c ? (c.querySelector('.ag-numwrap input[type="number"]') ? 'sayı' : c.querySelector('select') ? 'liste' : '?') + (/\bIP\b/.test(c.innerText) ? '+IP' : '') : 'yok'; }));
+      check('blok banı tablosu: üç yolun eşiği aynı giriş (sayı kutusu + IP)', thrIn.every(x => x === 'sayı+IP'), JSON.stringify(thrIn));
       check('blok banı tablosu: üç yol, sekiz ayar kendi girişiyle, süreler seçim listesi, canlı özet', !!ld && ld.h.length === 3 && !ld.miss.length && !ld.sel.length && /farklı IP/.test(ld.sum), JSON.stringify(ld));
       const ld2 = await page.evaluate(async () => { const s = document.querySelector('select[data-cfg="TEMP_SLOW_H"]'); if (!s) return null; s.value = '0'; s.dispatchEvent(new Event('input', { bubbles: true }));
         await new Promise(r => setTimeout(r, 300)); const c = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_PERM"]'), cn = document.querySelector('.ag-ld-c[data-k="TEMP_SLOW_N"]');
@@ -815,7 +857,26 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
             if (cw && r.width > cw + 2) out.push('geniş:' + (c.getAttribute('data-k') || c.innerText.slice(0, 20)));
             c.querySelectorAll('*').forEach(e => { const q = e.getBoundingClientRect(); if (q.width && (q.right > r.right + 1 || q.left < r.left - 1)) out.push('taşan:' + (c.getAttribute('data-k') || '') + ':' + e.className); }); });
           return out; });
-        check('blok banı tablosu ' + w + ' px: her hücre tek sütun, hücre içeriği hücrede kalır', !!lw && !lw.length, JSON.stringify(lw)); }
+        check('blok banı tablosu ' + w + ' px: her hücre tek sütun, hücre içeriği hücrede kalır', !!lw && !lw.length, JSON.stringify(lw));
+        // 1.15.187 (kullanıcı: "telefonda o 3'lü sütun birbiriyle karışıyor"): dar ekranda yol başına blok — her yolun başlığı, hemen altında
+        // kendi özet cümlesi, sonra yalnız o yolun hücreleri (ekrandaki dikey sırayla); satır başlıkları ve ortak özet görünmez, hücrede satır
+        // adı yazar. Geniş ekranda blok özetleri görünmez (aynı cümle tablonun üstünde bir kez)
+        const lb = await page.evaluate(() => { const L = document.querySelector('.ag-ladder'); if (!L) return null;
+          const vis = e => e && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().height > 0, top = e => e.getBoundingClientRect().top;
+          const H = Array.from(L.querySelectorAll('.ag-ld-h')).filter(vis), S = Array.from(L.querySelectorAll('.ag-ld-bs')).filter(vis), out = [];
+          const col = k => ({ THRESHOLD_24: 0, PERM_WINDOW_DAYS: 0, THRESHOLD_24_PERMANENT: 0, THRESHOLD_TEMP_24: 1, TEMP_BLOCK_H: 1, TEMP_PROMOTE_N: 1, TEMP_PERM_DND: 1, SAYAC_RETENTION_DAYS: 1, TEMP_SLOW_N: 2, TEMP_SLOW_H: 2, TEMP_SLOW_PERM: 2 })[k];
+          if (S.length) {
+            if (H.length !== 3 || S.length !== 3) out.push('başlık/özet ' + H.length + '/' + S.length);
+            S.forEach((s, i) => { if (!H[i] || top(s) < top(H[i]) || (H[i + 1] && top(s) > top(H[i + 1]))) out.push('özet yerinde değil:' + i); if (!/farklı IP|kapalı/.test(s.innerText)) out.push('özet boş:' + i); });
+            L.querySelectorAll('.ag-ld-c[data-k]').forEach(c => { const i = col(c.getAttribute('data-k')); if (i === undefined || !vis(c)) return;
+              if (top(c) < top(S[i] || c) || (H[i + 1] && top(c) > top(H[i + 1]))) out.push('blok dışında:' + c.getAttribute('data-k'));
+              if (!getComputedStyle(c, '::before').content.replace(/["none]/g, '')) out.push('satır adı yok:' + c.getAttribute('data-k')); });
+            if (Array.from(L.querySelectorAll('.ag-ld-r')).some(vis)) out.push('satır başlığı görünüyor');
+            if (vis(document.getElementById('ag-ld-sum'))) out.push('ortak özet de görünüyor');
+          }
+          return { blok: S.length > 0, out }; });
+        check('blok banı tablosu ' + w + ' px: ' + (w < 700 ? 'yol başına blok (başlık, kendi özeti, yalnız kendi ayarları)' : 'blok özetleri yok, tablo'),
+          !!lb && (w < 700 ? lb.blok : !lb.blok) && !lb.out.length, JSON.stringify(lb)); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
       await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       await page.unroute('**/api.php*', nbr);
