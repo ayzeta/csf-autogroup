@@ -1548,7 +1548,7 @@ slp slowsn4 0; echo "RULE_B24_SLOW_N=4" >> "$R/app/config.env"; run --config get
 mcheck "yavaş yolun eşiği: 4 IP seçiliyse 3 farklı IP banlatmaz (aynı anda eşiği 3 kalsa da), durum çıktısı çözülmüş eşiği verir" "[ \$(slpn x temp24) = 0 ] && run --status --json 2>/dev/null | grep -q '\"wr\":{\"pn\":2,\"sh\":72,\"sp\":5,\"sn\":4}'"
 slp slowsn3 0; printf '%s\n' "RULE_B24_SAME_N=4" "RULE_B24_SLOW_N=3" >> "$R/app/config.env"; quiet
 mcheck "yavaş yolun eşiği: aynı anda eşiği 4 iken yavaş yol kendi eşiğiyle (3) banlatır" "[ \$(slpn x temp24) = 1 ] && grep '\"type\":\"temp24\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slow\":72'"
-# RULE_B24_SLOW_N düz sayı (1.15.187); aynı anda eşiğine bağlı değil. Eski "same" kaydının çevrilmesi update.sh adımında (tests/goc)
+# RULE_B24_SLOW_N düz sayı (1.15.187); aynı anda eşiğine bağlı değil.
 slp slowunset 0; echo "RULE_B24_SAME_N=4" >> "$R/app/config.env"; quiet
 mcheck "yavaş yolun eşiği: yazılmamışsa 3 (aynı anda eşiği 4'e gizlice bağlı değil) — 3 farklı IP banlatır" "[ \$(slpn x temp24) = 1 ]"
 # AYNI ANDA YOLUNDA KALICIYA ALMA SAYISI (RULE_B24_SAME_REP, 1.15.183; önce sabit 2) ve SİLİNMEZ İŞARETİ (RULE_B24_SAME_DND; önce her zaman).
@@ -1606,6 +1606,46 @@ mcheck "izleme süresi: uzun süreli blok tur sonunda silinmez (önce genel sür
 izk izgenel 100; printf '%s\n' WATCH_DAYS=90 >> "$R/app/config.env"; run --status --json > "$W/out/izgenel.izst" 2>/dev/null; quiet
 mcheck "izleme süresi: genel süre (90 gün) yalnız kural dışı izlemeye; yolların blokları kendi süreleriyle (180) sürer" \
     "[ -z \"\$(izp 9 izgenel)\" ] && izp 7 izgenel | grep -q '\"days_left\":80,.*\"w\":180' && izp 8 izgenel | grep -q '\"days_left\":80,.*\"w\":180'"
+# ── 1.16.1: ÜST SEVİYELER (duyurulan aralık, ağ) — aç / kapa, alt birim eşiği, aralık genişliği, otomatik ban ───────────────────────
+# rp KÖK: 151.80.0.0/20 duyurulan aralığında 3 blokta 5 kalıcı tekil (varsayılan ayarla: şüpheli aralık bildirimi)
+rp() { mk "$1"; kok_on || return 0; local p x; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 7.1 7.2 8.1 8.2 9.1; do single 151.80.$x sshd "${2:-$DT}"; done; }
+evn() { local n; n=$(grep -c "\"type\":\"$1\",\"cidr\":\"$2\"" "$(EVF)" 2>/dev/null); echo "${n:-0}"; }   # olay dosyası yoksa da 0
+rp ustoff; echo "RULE_PFX_ALL_ON=0" >> "$R/app/config.env"; quiet
+mcheck "üst seviye: duyurulan aralık kuralı devre dışıyken aralık bildirilmez" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rp ustsub4; echo "RULE_PFX_ALL_SUB=4" >> "$R/app/config.env"; quiet
+mcheck "üst seviye: en az 4 ayrı blok isteniyorsa 3 bloktaki 5 tekil bildirilmez (önce kodda sabit 2)" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rp ustsub3; echo "RULE_PFX_ALL_SUB=3" >> "$R/app/config.env"; quiet
+mcheck "üst seviye: en az 3 ayrı blok → 3 bloktaki 5 tekil bildirilir" "[ \$(evn warnpfx 151.80.0.0/20) = 1 ]"
+rp ustwide; echo "RULE_PFX_WIDEST=21" >> "$R/app/config.env"; quiet
+mcheck "üst seviye: en geniş /21 seçiliyse /20 duyurulan aralık bu seviyede ele alınmaz; blokları ağ seviyesinde sayılır (şüpheli ağ)" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ] && [ \$(evn warn16 151.80.0.0/16) = 1 ]"
+# otomatik ban
+rp usttemp; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet
+mcheck "otomatik aralık banı: geçici (varsayılan süre 12 sa); olay temp24, seviye pfx, sayılar; bildirim yerine ban" \
+    "grep -q '|151.80.0.0/20||in|43200|.*Auto-grouped temp /20: 5 tekil ban, 3 bloktan' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"n\":5,\"lv\":\"pfx\",\"perm\":5,\"temp\":0,\"subnets\":3,\"ttl\":43200' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+run --status --json > "$W/out/usttemp.grp" 2>/dev/null
+mcheck "otomatik aralık banı: Aktif aralık banları listesinde (geçici, eklentinin banı)" "grep -q '\"cidr\":\"151.80.0.0/20\",\"kind\":\"temp\"' '$W/out/usttemp.grp'"
+mcheck "otomatik aralık banı: içindeki tekil banlara dokunulmaz" "[ \$(grep -c '^151\\.80\\.[789]\\.[0-9]* ' '$D') = 5 ]"
+quiet
+mcheck "otomatik aralık banı: ikinci tur aynı aralığı yeniden banlamaz, bildirmez" "[ \$(evn temp24 151.80.0.0/20) = 1 ] && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rp ustperm; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_BAN=perm >> "$R/app/config.env"; quiet
+mcheck "otomatik aralık banı: kalıcı seçiliyse csf.deny'ye yazılır (otomatik yorumuyla), olay add24 seviye pfx" \
+    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban, 3 bloktan - kalıcı ban' '$D' && grep '\"type\":\"add24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"lv\":\"pfx\"' && ! grep -q '|151.80.0.0/20|' '$T'"
+rp ustdur; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_DUR=6 >> "$R/app/config.env"; quiet
+mcheck "otomatik aralık banı: seviyenin kendi süresi (6 sa)" "grep -q '|151.80.0.0/20||in|21600|' '$T'"
+rp ustign; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; kok_on && printf '151.80.7.50 # müşteri\n' >> "$R/etc/csf/csf.ignore"; quiet
+mcheck "otomatik aralık banı: ban izinli adresi kesecekse (csf.ignore) aralık BANLANMAZ, bildirilir" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ] && [ \$(evn warnpfx 151.80.0.0/20) = 1 ]"
+# geçici ban bittikten sonra: son karardan (bandan) beri yeni tekil yoksa yeniden banlanmaz; yeni tekil gelince banlanır
+rp ustold "$(LC_ALL=C date -d '-2 days' '+%a %b %d %H:%M:%S %Y')"; kok_on && { echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","ttl":43200}\n' "$(( NOW - 86400 ))" >> "$(EVF)"; }; quiet
+mcheck "otomatik aralık banı: süresi dolan banın ardından yeni tekil ban yoksa aralık yeniden banlanmaz (duran kalıcı tekiller döngü yapmaz)" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 1 ]"
+kok_on && single 151.80.9.2 sshd; quiet
+mcheck "otomatik aralık banı: son karardan sonra yeni bir tekil ban gelince yeniden banlanır" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 2 ]"
+# ağ (/16): aynı sahibin tekilleri 2 duyurulan aralıkta
+mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
+mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
+rp ustdry; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; run --dry-run > "$W/out/ustdry.dry" 2>&1
+mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'GEÇİCİ ARALIK BANI: 151.80.0.0/20 (5 IP, 3 farklı blok)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

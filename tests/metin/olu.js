@@ -35,7 +35,7 @@ const drawn = new Set();
 for (const m of code.matchAll(/(?:field\(|selField\(|data-cfg=\\?["']|var k = )'?([A-Z][A-Z0-9_]+)/g)) drawn.add(m[1]);
 for (const l of code.split('\n')) if (/\.map\(function \(k\) \{ return field\(k/.test(l)) for (const x of l.matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
 // blok banı tablosu (1.15.181): hücrelerin ayarları LD_KEYS dizisinde, açıklamaları hücre ipucunda (t('h_' + k))
-for (const l of code.split('\n')) if (/var LD_KEYS = \[/.test(l)) for (const x of l.matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
+for (const l of code.split('\n')) if (/var (LD_KEYS|LV_KEYS) = \[/.test(l)) for (const x of l.matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
 const used = new Set();
 for (const k of keys) {
   if (/^h_[A-Z]/.test(k)) { if (lit.has(k) || drawn.has(k.slice(2))) used.add(k); continue; }

@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.16.1 — 2026-12-01
+
+Second step of the general rule model: the two levels above the block
+(announced range and network, /16) get their own rule settings. With the
+default settings nothing changes: both still only report.
+
+- **Each level can be turned off** (`RULE_PFX_ALL_ON`, `RULE_N16_ALL_ON`).
+  Before, the suspicious range / network reports could not be turned off.
+- **How many sub-units** the single bans must come from is a setting
+  (`…_SUB`, default 2; was fixed in the code).
+- **Report or ban automatically** (`…_ACT`). With `ban`, a range or network
+  that reaches its threshold is banned by the plugin itself: temp (default,
+  for `…_DUR`) or permanent (`…_BAN`). The same safeguards as a manual range
+  ban apply: a range that contains one of the server's own IPs, or whose ban
+  would cut an allowed address, is never banned and is reported instead; a
+  muted range is left alone; the single bans inside stay. After a temp ban
+  ends, the range is banned again only once a new single ban has arrived, so
+  permanent single bans that are still there do not re-ban it on every expiry.
+  The automatic bans show up under Active range bans and in History ("Range
+  ban" / "Temp range ban"), and the dry run says what would be banned.
+- **Widest announced range** handled as a range is a setting
+  (`RULE_PFX_WIDEST`, /17 … /23, default /17 as before): with automatic bans
+  on, it caps how many addresses one rule can close.
+- Settings → Ban rules: one card per level with these fields; turning on
+  automatic bans shows how many addresses a ban can cover and when a range is
+  not banned.
+- Settings history and the save dialog show the rule values in words for every
+  level and path (the spread-out path's duration and mark were shown raw).
+- The one-time 1.16.0 setting-name conversion has been removed (it is done on
+  the installed server); `config.env.pre-1.16` there is its backup.
+
 ## 1.16.0 — 2026-12-01
 
 First step of the general rule model: the ban-rule settings get one naming

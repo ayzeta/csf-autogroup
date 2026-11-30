@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.0"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.1"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -109,8 +109,8 @@ CFG_SCHEMA=(
     #           REP izlemede kaçıncı geçici blok banında kalıcı (0 = hiç) · DND kalıcıya alınınca silinmez işareti · DNDN kalıcı
     #           banlanırken bu kadar kalıcı tekil varsa silinmez
     # Her yolun her ayarı KENDİ anahtarı (ortak ayar yok); tek ortak şey bir bloğun izlemesinin tek olması: süre, bloğu en son geçici
-    # banlayan yolunki (watch_days). Eski adlar (THRESHOLD_*, TEMP_*, PERM_WINDOW_DAYS, SAYAC_RETENTION_DAYS) kalktı; kurulu config.env'i
-    # update.sh'in tek seferlik adımı çevirir (tools/migrate-1.16.sh). Varsayılanlar 1.15.187'nin davranışı.
+    # banlayan yolunki (watch_days). Eski adlar (THRESHOLD_*, TEMP_*, PERM_WINDOW_DAYS, SAYAC_RETENTION_DAYS) kalktı; 1.16.0'ın tek
+    # seferlik çevirme adımı kurulu sunucuda bittiği için 1.16.1'de silindi. Varsayılanlar 1.15.187'nin davranışı.
     'RULE_B24_PERM_ON|o:1,0|1|t'
     'RULE_B24_PERM_N|2-50|3|t'
     # kalıcı tekil dönemi (gün): csf.deny'deki tarihinden bu kadar eski kalıcı tekil eşiklere ve sağlayıcı sıralamasına sayılmaz (CSF'te
@@ -132,8 +132,25 @@ CFG_SCHEMA=(
     'RULE_B24_SLOW_WATCH|7-730|180|t'
     'RULE_B24_SLOW_REP|o:0,2,3,4,5,6,8,10|5|t'
     'RULE_B24_SLOW_DND|o:1,0|1|t'
-    'RULE_PFX_ALL_N|2-500|4|t'                                                             # şüpheli aralık: duyurulan aralıkta (/17–/23) bu kadar tekil, en az 2 bloktan
-    'RULE_N16_ALL_N|2-500|5|t'                                                             # şüpheli ağ: aynı sahibin bu kadar tekili, en az 2 alt birimden
+    # ÜST SEVİYELER (1.16.1): duyurulan aralık (PFX) ve ağ (N16, /16), yol ALL = kalıcı (dönem içi) + şu an geçici tekiller birlikte.
+    # ON devre dışıysa o seviye ne bildirir ne banlar (tekilleri üst seviyede sayılır) · N eşik · SUB en az kaç ayrı alt birimden (PFX: blok;
+    # N16: duyurulan aralık, yoksa blok) · ACT warn = yalnız bildir, ban = otomatik banla (banlanamıyorsa bildirir) · BAN temp | perm ·
+    # DUR geçici banın süresi. Varsayılan 1.16.0'ın davranışı: bildir. Otomatik ban elle aralık banının korumalarıyla (range_auto)
+    'RULE_PFX_ALL_ON|o:1,0|1|t'
+    'RULE_PFX_ALL_N|2-500|4|t'
+    'RULE_PFX_ALL_SUB|1-50|2|t'
+    'RULE_PFX_ALL_ACT|o:warn,ban|warn|t'
+    'RULE_PFX_ALL_BAN|o:temp,perm|temp|t'
+    'RULE_PFX_ALL_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    # duyurulan aralığın en geniş boyutu (önek uzunluğu, /17 = 32.768 adres … /23 = 512): daha geniş duyurulmuş aralık bu seviyede ele
+    # alınmaz (blokları ağ seviyesinde sayılır). Önce kodda sabit /17
+    'RULE_PFX_WIDEST|17-23|17|t'
+    'RULE_N16_ALL_ON|o:1,0|1|t'
+    'RULE_N16_ALL_N|2-500|5|t'
+    'RULE_N16_ALL_SUB|1-50|2|t'
+    'RULE_N16_ALL_ACT|o:warn,ban|warn|t'
+    'RULE_N16_ALL_BAN|o:temp,perm|temp|t'
+    'RULE_N16_ALL_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
     # genel izleme süresi: kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, "İzlemeyi yeniden başlat"); sayaçtaki öteki
     # günlük işaretlerin saklaması da bu
     'WATCH_DAYS|7-730|180|t'
@@ -422,6 +439,19 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WARNPFX="ŞÜPHELİ ARALIK: %s - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
   M_WARNPFX_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan"
   M_MAILPFX_SUBJ="%s şüpheli aralık"
+  M_RNG_C="Auto-grouped /%s: %s tekil ban, %s bloktan - kalıcı ban"
+  M_RNG_TC="Auto-grouped temp /%s: %s tekil ban, %s bloktan (%s)"
+  M_RNG_OK="ARALIK BANI: %s (%s IP, %s farklı blok) [kalıcı]"
+  M_RNG_TOK="GEÇİCİ ARALIK BANI: %s (%s IP, %s farklı blok) [%s]"
+  M_RNG_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: kalıcı aralık banı"
+  M_RNG_TB="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: geçici aralık banı: %s"
+  M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
+  M_RNG_SELF="ATLANDI aralık banı: %s sunucunun kendi IP'sini (%s) içeriyor; bildirildi"
+  M_RNG_WL="ATLANDI aralık banı: %s izinli adresi kesecekti (%s); bildirildi"
+  M_RNG_RETRY="ATLANDI aralık banı: %s izin denetimi doğrulanamadı; sonraki turda yeniden denenir"
+  M_RNG_OLD="ATLANDI aralık banı: %s son karardan beri yeni tekil ban yok"
+  M_MAILRNG_SUBJ="%s otomatik aralık banı"
+  M_MAILRNG_BODY="Aşağıdaki aralıklar Ban kuralları ayarıyla otomatik banlandı; içlerindeki tekil banlar yerinde kalır:"
   M_MAILPFX_BODY="Aşağıdaki duyurulan aralıklarda birçok bloktan tekil ban (kalıcı ve geçici) birikti. Duyurulan aralık, sahibinin internete tek parça duyurduğu ağdır; bloktan (/24) geniş, ağdan (/16) dar olanlar (/17–/23) bildirilir.\nAralık banlanmadı; elle bakılması önerilir (panelde: Duyurulan aralığı banla):"
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
@@ -724,6 +754,19 @@ else
   M_WARNPFX="SUSPICIOUS RANGE: %s - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
   M_WARNPFX_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks"
   M_MAILPFX_SUBJ="%s suspicious range(s)"
+  M_RNG_C="Auto-grouped /%s: %s single bans across %s blocks -> permanent ban"
+  M_RNG_TC="Auto-grouped temp /%s: %s single bans across %s blocks (%s)"
+  M_RNG_OK="RANGE BAN: %s (%s IPs, %s distinct blocks) [permanent]"
+  M_RNG_TOK="TEMP RANGE BAN: %s (%s IPs, %s distinct blocks) [%s]"
+  M_RNG_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks: permanent range ban"
+  M_RNG_TB="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks: temp range ban: %s"
+  M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
+  M_RNG_SELF="SKIPPED range ban: %s contains the server's own IP (%s); reported instead"
+  M_RNG_WL="SKIPPED range ban: %s would cut an allowed address (%s); reported instead"
+  M_RNG_RETRY="SKIPPED range ban: the allow check for %s could not be verified; tried again next run"
+  M_RNG_OLD="SKIPPED range ban: %s has no new single ban since its last decision"
+  M_MAILRNG_SUBJ="%s automatic range ban(s)"
+  M_MAILRNG_BODY="The following ranges were banned automatically by the Ban rules settings; the single bans inside them stay:"
   M_MAILPFX_BODY="Single bans (permanent and temp) have piled up across several blocks of the following announced ranges. An announced range is a network its owner announces on the internet as one piece; those wider than a block (/24) and narrower than a network (/16), that is /17-/23, are reported.\nThe range was not banned; manual review recommended (in the panel: Ban announced range):"
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
@@ -3591,17 +3634,18 @@ net_count() {    # → NC_N[A.B] tekil sayısı, NC_P / NC_T kalıcı / geçici,
 }
 net_unit() {     # A.B.C → REPLY = alt birim (duyurulan aralık /17–/23 ya da blok A.B.C.0/24), NU_PF = duyurulan aralık ya da ""
     local pf="${OWN_P[$1]}"
-    if [[ "$pf" =~ ^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/(1[7-9]|2[0-3])$ ]] && [ "${BASH_REMATCH[1]}" = "${1%.*}" ]; then NU_PF="$pf"; REPLY="$pf"
+    if [[ "$pf" =~ ^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${1%.*}" ] &&
+       [ "${BASH_REMATCH[2]}" -ge "${RULE_PFX_WIDEST:-17}" ] && [ "${BASH_REMATCH[2]}" -le 23 ]; then NU_PF="$pf"; REPLY="$pf"
     else NU_PF=""; REPLY="$1.0/24"; fi
 }
 pfx_hit() {      # DUYURULAN_ARALIK → 0 = şüpheli aralık: eşik kadar tekil (RULE_PFX_ALL_N), en az 2 farklı blok (net_count'tan sonra)
-    [ "${NP_N[$1]:-0}" -ge "$RULE_PFX_ALL_N" ] && [ "${NP_SUB[$1]:-0}" -ge 2 ]
+    [ "$RULE_PFX_ALL_ON" != 0 ] && [ "${NP_N[$1]:-0}" -ge "$RULE_PFX_ALL_N" ] && [ "${NP_SUB[$1]:-0}" -ge "$RULE_PFX_ALL_SUB" ]
 }
 net_hit16() {    # A.B → 0 = şüpheli ağ: aynı sahibin eşik kadar tekili (RULE_N16_ALL_N), en az 2 farklı alt birimden. NH_K = tutan sahip
     # anahtarı (en çok tekili olan); tutmuyorsa NH_K en çok tekili olan sahip (IP kartı sayacı için)
     local k best="" bn=-1 hit=""
     for k in ${NO_KEYS[$1]}; do
-        if [ "${NO_N[$k]}" -ge "$RULE_N16_ALL_N" ] && [ "${NO_U[$k]:-0}" -ge 2 ]; then
+        if [ "$RULE_N16_ALL_ON" != 0 ] && [ "${NO_N[$k]}" -ge "$RULE_N16_ALL_N" ] && [ "${NO_U[$k]:-0}" -ge "$RULE_N16_ALL_SUB" ]; then
             { [ -z "$hit" ] || [ "${NO_N[$k]}" -gt "${NO_N[$hit]}" ]; } && hit="$k"
         fi
         [ "${NO_N[$k]}" -gt "$bn" ] && { bn="${NO_N[$k]}"; best="$k"; }
@@ -3667,10 +3711,12 @@ read_temp_groups() {
             TG_TTL[$ip]=$(( TB_E[i] - now )); TG_NOTE[$ip]="$note"; TG_T[$ip]=${TB_T[i]}; TG_K[$ip]=manual
             continue
         fi
+        # eklentinin otomatik geçici banı: yorumundan tanınır, her genişlikte (1.16.1: otomatik aralık / ağ banı da; önce yalnız /24)
+        if [[ "$note" == *Auto-grouped* ]]; then TG_TTL[$ip]=$(( TB_E[i] - now )); TG_NOTE[$ip]="$note"; TG_T[$ip]=${TB_T[i]}; continue; fi
         [[ "$ip" == */24 ]] || continue
-        # Yorumdan (v1.2+) ya da sayaç kaydından (daha eski sürümlerin eklediği) tanınır.
+        # yorumsuz /24: sayaç kaydından (v1.2 öncesi sürümlerin eklediği) tanınır
         p="${ip%.0/24}"
-        if [[ "$note" == *Auto-grouped* ]] || grep -qE "^${p//./\\.} " "$SAYAC_FILE" 2>/dev/null; then
+        if grep -qE "^${p//./\\.} " "$SAYAC_FILE" 2>/dev/null; then
             TG_TTL[$ip]=$(( TB_E[i] - now )); TG_NOTE[$ip]="$note"; TG_T[$ip]=${TB_T[i]}
         fi
     done
@@ -5362,10 +5408,10 @@ slow_thr() {     # → REPLY = dağınık geçici banlarin eşiği (farklı IP):
     REPLY="${RULE_B24_SLOW_N:-3}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$RULE_B24_SAME_N"
 }
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
-temp_block_sec() {   # [YOL = SAME|SLOW] → REPLY = o yolun geçici blok banının süresi (saniye; RULE_B24_<YOL>_DUR), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)
+temp_block_sec() {   # [HÜCRE = B24_SAME | B24_SLOW | PFX_ALL | N16_ALL] → REPLY = o hücrenin geçici banının süresi (saniye; RULE_<HÜCRE>_DUR), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)
     # "CSF ile aynı": csf.conf'un açıklaması ve lfd ~1685 (ölçüldü 2026-11-29): LF_TRIGGER > 0 iken LF_TRIGGER_PERM 1 = kalıcı, > 1 = o kadar
     # saniye geçici; LF_TRIGGER 0 iken her servisin LF_*_PERM'i ayrı ve LF_TRIGGER_PERM kullanılmaz → tek süre yok, TEMP_BLOCK_DEF
-    local k="RULE_B24_${1:-SAME}_DUR" v lt lp; v="${!k:-csf}"
+    local k="RULE_${1:-B24_SAME}_DUR" v lt lp; v="${!k:-csf}"
     if [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -gt 0 ]; then REPLY=$(( v * 3600 )); TB_SRC=set; return 0; fi
     lt=$(conf_val LF_TRIGGER); lp=$(conf_val LF_TRIGGER_PERM)
     if [[ "$lt" =~ ^[0-9]+$ && "$lp" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ] && [ "$lp" -gt 1 ]; then REPLY="$lp"; TB_SRC=csf; return 0; fi
@@ -8827,7 +8873,7 @@ do_config() {
                 done < <(bkl_conf)
                 o+=",\"bkl\":[$bj],\"bkl_ipset\":\"$(conf_val LF_IPSET)\",\"bkl_file\":$([ -w "$CSF_DIR/csf.blocklists" ] && echo true || echo false)"
                 # geçici blok banının şu an geçerli süresi ve kaynağı (RULE_B24_SAME_DUR; Ayarlar → Ban kuralları alanının notu)
-                temp_block_sec SAME; o+=",\"tblk\":{\"s\":$REPLY,\"src\":\"$TB_SRC\",\"tp\":\"$(conf_val LF_TRIGGER_PERM)\""; temp_block_sec SLOW; o+=",\"ss\":$REPLY,\"ssrc\":\"$TB_SRC\"}"
+                temp_block_sec B24_SAME; o+=",\"tblk\":{\"s\":$REPLY,\"src\":\"$TB_SRC\",\"tp\":\"$(conf_val LF_TRIGGER_PERM)\""; temp_block_sec B24_SLOW; o+=",\"ss\":$REPLY,\"ssrc\":\"$TB_SRC\"}"
                 # lfd'nin ağ banı (LF_NETBLOCK): Ayarlar → Ban kuralları kartı. mine = eklenti kapattı (geri açılabilir), w = csf.conf yazılabilir
                 local nbc nbi; nbc=$(conf_val LF_NETBLOCK_COUNT); nbi=$(conf_val LF_NETBLOCK_INTERVAL)
                 o+=",\"netblock\":{\"on\":$([ "$(conf_val LF_NETBLOCK)" = 1 ] && echo 1 || echo 0),\"cls\":\"$(conf_val LF_NETBLOCK_CLASS)\",\"cnt\":$(num "$nbc"),\"int\":$(num "$nbi"),\"mine\":$([ -e "$NB_OFF" ] && echo 1 || echo 0),\"w\":$([ -w "$CSF_CONF" ] && echo 1 || echo 0)}"
@@ -9244,8 +9290,8 @@ prof "turn geçici okuma"
 temp_added24=0; temp_added24_body=""; temp_perm_added24=0; temp_perm_added24_body=""
 # iki tetik: "aynı anda" (temp_count24, temp_peak) ve dağınık geçici banlar (TSL_N: son RULE_B24_SLOW_WIN saatte farklı IP, temp_elig). Yavaş tetik
 # geçici blok banı verir; izlemede RULE_B24_SLOW_REP. yavaş banda kalıcıya alır (1.15.180; 1.15.177–179 hiç almıyordu, kullanıcı: "ısrarcı yavaş saldırgan bir süre sonra kalıcı listeye alınmalı")
-temp_block_sec SAME; TB_S_M="$REPLY"; TB_TXT_M=$(dur_text "$REPLY")   # geçici blok banının süresi yol başına (RULE_B24_<YOL>_DUR, tek işlev)
-temp_block_sec SLOW; TB_S_S="$REPLY"; TB_TXT_S=$(dur_text "$REPLY")
+temp_block_sec B24_SAME; TB_S_M="$REPLY"; TB_TXT_M=$(dur_text "$REPLY")   # geçici blok banının süresi yol başına (RULE_B24_<YOL>_DUR, tek işlev)
+temp_block_sec B24_SLOW; TB_S_S="$REPLY"; TB_TXT_S=$(dur_text "$REPLY")
 slow_thr; TSN="$REPLY"                                       # yavaş yolun eşiği (RULE_B24_SLOW_N; 1.15.183)
 PRN="${RULE_B24_SAME_REP:-2}"; [[ "$PRN" =~ ^[0-9]+$ ]] || PRN=2  # aynı anda yolunda izlemede kaçıncı kez kalıcı (0 = hiç)
 # kalıcıya alınanda silinmez işareti yol başına (RULE_B24_<YOL>_DND); dnd_set YOL → DND_C / DND_T / DND_E
@@ -9401,10 +9447,65 @@ level_warn() {
     ev "$ty" "$c" "n=$n" "perm=$np" "temp=$nt" "subnets=$ns" "wl=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "${ex[@]}"
     return 0
 }
-# 1) duyurulan aralık (/17–/23): eşik kadar tekil, en az 2 bloktan → "aralığı banla" önerisi
+# OTOMATİK ARALIK BANI (1.16.1; kullanıcı: "isteyen duyurulan aralığı da banlatabilsin"). Seviyenin ACT'i ban ise eşiği aşan birim
+# banlanır; elle aralık banının korumalarıyla: susturulmuşsa, zaten kapsanıyorsa ya da geçici banlıysa dokunulmaz; sunucunun kendi
+# adresini içeriyorsa ya da izinli adresi kesecekse (wl_range16 → wl_cut) BANLANMAZ, bildirime düşer; izin denetimi doğrulanamadıysa
+# sonraki tura kalır. Ban bitince (geçici) aralık, son karardan (ban, kaldırma, süre dolması) beri YENİ bir tekil ban gelmedikçe yeniden
+# banlanmaz: duran kalıcı tekiller aralığı her bitişte yeniden banlatmasın (bildirimdeki "yeni IP yoksa yinelenmez" kuralının karşılığı).
+# İçindeki tekil banlara dokunulmaz (1.15.175). Olay türü /24 ile aynı (add24 kalıcı, temp24 geçici), seviye "lv" alanında.
+# range_auto SEVİYE(PFX|N16) CIDR "IP'ler" → 0 = banlandı (RA_BODY = mail parçası) · 1 = banlanamadı: bildir · 2 = yapılacak şey yok
+range_auto() {
+    local L="$1" c="$2" ips="$3" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
+    bits="${c#*/}"; if [ "$L" = PFX ]; then word="$M_LV_PFX"; else word="$M_LV_NET"; fi
+    cidr_range "$c" || return 2; lo=$R_LO; hi=$R_HI
+    if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 2; fi
+    perm_covers "$lo" "$hi" && return 2
+    tb_present "$c" && return 2
+    for ip in $ips; do
+        n=$((n + 1)); sx[${ip%.*}]=1
+        if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then np=$((np + 1)); else nt=$((nt + 1)); fi
+    done
+    ns=${#sx[@]}
+    # son karar: bu aralığın en yeni ban / kaldırma / bitiş olayı; ondan sonra banlanmış tekil yoksa yeniden banlanmaz
+    lt=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' | tail -n 1 | grep -oE '^\{"t":[0-9]+' | cut -d: -f2)
+    if [[ "$lt" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ]; then
+        for ip in $ips; do [ "${SGL_T[$ip]:-${TEL_T[$ip]:-0}}" -gt "$lt" ] && { fresh=1; break; }; done
+        [ "$fresh" = 1 ] || { logr "$(m "$M_RNG_OLD" "$c")"; return 2; }
+    fi
+    if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; return 1; fi
+    WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"
+    if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; return 2; fi
+    if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; return 1; fi
+    wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
+    bk="RULE_${L}_ALL_BAN"
+    if [ "${!bk}" = perm ]; then
+        csf_run -d "$c" "$(m "$M_RNG_C" "$bits" "$n" "$ns")"
+        perm_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
+        DC_LO+=("$lo"); DC_HI+=("$hi"); DC_TXT+=("$c")
+        log "$(m "$M_RNG_OK" "$c" "$n" "$ns")"
+        RA_BODY="$(m "$M_RNG_B" "$c" "$n" "$np" "$nt" "$ns")$NL"; RA_KIND=add24
+    else
+        temp_block_sec "${L}_ALL"; secs="$REPLY"; txt=$(dur_text "$secs")
+        csf_run -td "$c" "$secs" "$(m "$M_RNG_TC" "$bits" "$n" "$ns" "$txt")"
+        temp_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
+        TC_LO+=("$lo"); TC_HI+=("$hi")
+        log "$(m "$M_RNG_TOK" "$c" "$n" "$ns" "$txt")"
+        RA_BODY="$(m "$M_RNG_TB" "$c" "$n" "$np" "$nt" "$ns" "$txt")$NL"; RA_KIND=temp24; tkv=("ttl=$secs")
+    fi
+    owner_line "${ips# }"; RA_BODY+="$REPLY"; owner_kv
+    [ -n "$wlp" ] && RA_BODY+="$(m "$M_WLP" "$wlp")$NL"
+    ip_lines "$ips" mix 0; RA_BODY+="$REPLY"
+    ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
+    return 0
+}
+rngban=0; rng_body=""
+# 1) duyurulan aralık: eşik kadar tekil, en az RULE_PFX_ALL_SUB bloktan → bildirim ("aralığı banla" önerisi) ya da otomatik ban
 for c in $(printf '%s\n' "${!NP_N[@]}" | sort -V); do
     pfx_hit "$c" || continue
     pc "t16 eşiği aşan aralık"
+    if [ "$RULE_PFX_ALL_ACT" = ban ]; then
+        range_auto PFX "$c" "${NP_IPS[$c]}"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; continue ;; 2) continue ;; esac
+    fi
     if level_warn warnpfx "$c" "${NP_IPS[$c]}"; then warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY"; fi
 done
 pa "t16 · duyurulan aralık"
@@ -9414,9 +9515,13 @@ for prefix in $(printf '%s\n' "${!NO_KEYS[@]}" | sort -V); do
     pc "t16 /16 öneki"
     net_hit16 "$prefix" || continue
     pc "t16 eşiği aşan /16"
+    if [ "$RULE_N16_ALL_ACT" = ban ]; then
+        range_auto N16 "$prefix.0.0/16" "${NO_IPS[$NH_K]}"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; continue ;; 2) continue ;; esac
+    fi
     if level_warn warn16 "$prefix.0.0/16" "${NO_IPS[$NH_K]}"; then warn16=$((warn16 + 1)); warn_body+="$LW_BODY"; fi
 done
 pa "t16 · /16"
+[ "$rngban" -gt 0 ] && mail_add "$(m "$M_MAILRNG_SUBJ" "$rngban")" "$M_MAILRNG_BODY$NL$NL$rng_body"
 if [ "$warnpfx" -gt 0 ]; then
     mail_add "$(m "$M_MAILPFX_SUBJ" "$warnpfx")" "$(printf '%b' "$(m "$M_MAILPFX_BODY")")$NL$NL$warnp_body"
 fi

@@ -857,6 +857,28 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         set('RULE_B24_SAME_REP', '0'); await new Promise(r => setTimeout(r, 300));
         return { ok, sum, slow, sum0: P() }; });
       check('blok banı tablosu: kalıcıya alma sayısı ve silinmez işareti yolun kendi cümlesinde (aynı anda: 3. kez, silinmez yok; dağınık yolunki değişmez; 0 = kalıcıya alınmaz)', !!ld3 && ld3.ok && /izlemede 3\. kez olursa kalıcı banlanır/.test(ld3.sum) && !/kalıcı ve silinmez/.test(ld3.sum) && /kalıcı ve silinmez/.test(ld3.slow) && /tekrarlansa da kalıcıya alınmaz/.test(ld3.sum0), JSON.stringify(ld3));
+      // 1.16.1 ÜST SEVİYE KURALLARI (kullanıcı: "isteyen duyurulan aralığı da banlatabilsin; kapatabilsin"): duyurulan aralık ve ağ aynı alanlarla —
+      // durum çipi, eşik, alt birim, eşik aşılınca (bildir / otomatik banla). Otomatik ban seçilince uyarı (kaç adres), ban türü ve geçici
+      // seçiliyken süre çıkar; kalıcıda süre alanı yok; kural devre dışıyken öteki alanlar gizli (öbür seviye etkilenmez)
+      const C = (k, v) => `[data-act="cfgchip"][data-k="${k}"][data-v="${v}"]`;
+      const ul = await page.evaluate(() => ({ on: ['RULE_PFX_ALL_ON', 'RULE_N16_ALL_ON'].filter(k => !document.querySelector('[data-act="cfgchip"][data-k="' + k + '"].on')),
+        f: ['RULE_PFX_ALL_N', 'RULE_PFX_ALL_SUB', 'RULE_PFX_WIDEST', 'RULE_N16_ALL_N', 'RULE_N16_ALL_SUB'].filter(k => !document.getElementById('ag-f-' + k)),
+        act: ['RULE_PFX_ALL_ACT', 'RULE_N16_ALL_ACT'].filter(k => !document.querySelector('[data-act="cfgchip"][data-k="' + k + '"][data-v="warn"].on')),
+        ban: !!document.querySelector('[data-k="RULE_PFX_ALL_BAN"], #ag-f-RULE_PFX_ALL_DUR'), wide: (document.getElementById('ag-f-RULE_PFX_WIDEST') || { options: [] }).options.length }));
+      check('üst seviye kuralları: duyurulan aralık ve ağ kartı — durum çipi, eşik, alt birim, genişlik (7 seçenek); varsayılan "Bildir", ban alanları yok',
+        !ul.on.length && !ul.f.length && !ul.act.length && !ul.ban && ul.wide === 7, JSON.stringify(ul));
+      await tik(page, C('RULE_PFX_ALL_ACT', 'ban')); await page.waitForTimeout(400);
+      const ub = await page.evaluate(() => { const c = document.querySelector('[data-act="cfgchip"][data-k="RULE_PFX_ALL_ACT"]').closest('.ag-card');
+        return { warn: /32\.768 adrese kadar/.test(c.innerText) && /banlanmaz, bildirilir/.test(c.innerText), kind: !!c.querySelector('[data-k="RULE_PFX_ALL_BAN"][data-v="temp"].on'),
+          dur: !!document.getElementById('ag-f-RULE_PFX_ALL_DUR'), n16: !!document.querySelector('[data-k="RULE_N16_ALL_BAN"]') }; });
+      check('üst seviye kuralları: "Otomatik banla" seçilince uyarı (en geniş ayarın adres sayısı, banlanmayan durumlar), ban türü (Geçici) ve süre; öbür seviye değişmez',
+        ub.warn && ub.kind && ub.dur && !ub.n16, JSON.stringify(ub));
+      await tik(page, C('RULE_PFX_ALL_BAN', 'perm')); await page.waitForTimeout(400);
+      const up = await page.evaluate(() => !document.getElementById('ag-f-RULE_PFX_ALL_DUR'));
+      await tik(page, C('RULE_PFX_ALL_ON', '0')); await page.waitForTimeout(400);
+      const uo = await page.evaluate(() => ({ pfx: !!document.getElementById('ag-f-RULE_PFX_ALL_N') || !!document.querySelector('[data-k="RULE_PFX_ALL_ACT"]'), n16: !!document.getElementById('ag-f-RULE_N16_ALL_N') }));
+      check('üst seviye kuralları: kalıcıda süre alanı yok; kural devre dışıyken alanları gizli, öbür seviyeninkiler yerinde', up && !uo.pfx && uo.n16, JSON.stringify({ up, uo }));
+      await tik(page, C('RULE_PFX_ALL_ON', '1')); await page.waitForTimeout(300); await tik(page, C('RULE_PFX_ALL_BAN', 'temp')); await page.waitForTimeout(400);   // düzen denetimi ban alanları açıkken
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w);
         // 1.15.183 (kullanıcı ekranı: "sütunlardaki açıklamalar dışarı taşıyor"): her hücre tek sütun (yayılan hücrenin notu öteki sütunun altına
         // düşüyordu), hücrenin hiçbir öğesi hücre kutusunun dışına çıkmaz
