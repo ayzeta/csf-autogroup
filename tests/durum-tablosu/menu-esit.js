@@ -37,7 +37,7 @@ for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort()) {
   }
   if (bad) continue;
   Object.keys(menus).forEach(k => {
-    const kind = k.slice(0, 3), c = kind === 'pm:' ? k.slice(3) + '.0/24' : k.slice(3);
+    const kind = k.slice(0, 3), c = kind === 'pm:' && !k.includes('/') ? k.slice(3) + '.0/24' : k.slice(3);   // izleme anahtarı: blok öneki ya da aralığın CIDR adresi (1.16.5)
     if (!/^(rm|gm|pm):$/.test(kind)) return;
     const ist = AG.itemState(c);
     // öğe birden çok listedeyse de (banı var + Kontrol edilecekler satırı var) her listenin menüsü Geçmiş'inkiyle aynı olmalı: eylemler

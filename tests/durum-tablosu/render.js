@@ -107,7 +107,7 @@ for (const s of scen) {
   // Önce Geçmiş şüpheli aralık satırına "Yine de banla" (ilk /24), duyurulan aralık önerisi yoktu; "Kalıcı yap" ayrı koşuldaydı
   const act2 = a => a.map(i => i.act + '|' + ((/data-[tc]="([^"]*)"/.exec(i.attrs || '') || [])[1] || '')).filter(x => !/^(toggle|ipcard|goto)\|/.test(x)).sort().join(', ');
   Object.keys(menus).forEach(k => {
-    const kind = k.slice(0, 3), c = kind === 'pm:' ? k.slice(3) + '.0/24' : k.slice(3);
+    const kind = k.slice(0, 3), c = kind === 'pm:' && !k.includes('/') ? k.slice(3) + '.0/24' : k.slice(3);   // izleme anahtarı: blok öneki ya da aralığın CIDR adresi (1.16.5)
     if (!/^(rm|gm|pm):$/.test(kind) || !IN(c)) return;
     const ist = AG.itemState(c);
     if (!ist || (kind !== 'rm:' && ist.r) || (kind === 'pm:' && ist.g)) return;
@@ -149,7 +149,7 @@ for (const s of scen) {
   const card = htmlActs(AG.drActs(IP, AG.coverBits(lk), lk.pfx, '', lk)).filter(a => /^ban(24|16|pfx)$/.test(a[0]))
     .map(a => ({ k: a[0], b: a[0] === 'ban24' ? 24 : a[0] === 'ban16' ? 16 : 20 }));
   Object.keys(menus).forEach(k => {
-    const kind = k.slice(0, 3), c = kind === 'pm:' ? k.slice(3) + '.0/24' : k.slice(3);
+    const kind = k.slice(0, 3), c = kind === 'pm:' && !k.includes('/') ? k.slice(3) + '.0/24' : k.slice(3);   // izleme anahtarı: blok öneki ya da aralığın CIDR adresi (1.16.5)
     if (!/^(gm|pm):$/.test(kind) || !IN(c) || !(c === IP + '/32' || c === IP || c === BLK)) return;
     const cb = c === BLK ? 24 : 32;
     const want = card.filter(x => x.b < cb).map(x => x.k).sort().join(','), got = menus[k].map(i => i.act).filter(a => /^ban(24|16|pfx)$/.test(a)).sort().join(',');

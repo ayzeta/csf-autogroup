@@ -15,6 +15,8 @@ require_once __DIR__ . '/lib.php';
 
 const AG_RE_16   = '/^([0-9]{1,3})\.([0-9]{1,3})$/';
 const AG_RE_24   = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/';
+// izleme anahtarı: blok öneki (a.b.c) ya da izlenen aralığın CIDR'i (/8 … /23; motorun forget / rewatch denetimiyle aynı)
+const AG_RE_WATCH = '/^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3}\/([89]|1[0-9]|2[0-3]))?$/';
 const AG_RE_IP   = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/';
 const AG_RE_CIDR = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(\/([0-9]{1,2}))?$/';
 
@@ -226,8 +228,8 @@ switch ($a) {
         $name   = (string) ($_POST['name'] ?? '');
         $target = trim((string) ($_POST['target'] ?? ''));
         $re = [
-            'ban1' => AG_RE_IP, 'allow1' => AG_RE_IP, 'unallow1' => AG_RE_IP, 'ban16' => AG_RE_16, 'ban24' => AG_RE_24, 'banpfx' => '/^([0-9]{1,3}\.){3}[0-9]{1,3}\/([89]|1[0-5]|1[7-9]|2[0-3])$/', 'forget' => AG_RE_24,
-            'rewatch' => AG_RE_24,
+            'ban1' => AG_RE_IP, 'allow1' => AG_RE_IP, 'unallow1' => AG_RE_IP, 'ban16' => AG_RE_16, 'ban24' => AG_RE_24, 'banpfx' => '/^([0-9]{1,3}\.){3}[0-9]{1,3}\/([89]|1[0-5]|1[7-9]|2[0-3])$/', 'forget' => AG_RE_WATCH,
+            'rewatch' => AG_RE_WATCH,
             'unban' => AG_RE_CIDR, 'ignore' => AG_RE_CIDR, 'unignore' => AG_RE_CIDR,
             'expire' => '/^[0-9]{2,4}$/',          // hedef: arayüzün gördüğü "eski" gün sayısı
         ];

@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.4"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.5"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -220,6 +220,44 @@ CFG_SCHEMA=(
     'RULE_WID_SLOW_ACT|o:warn,ban|warn|t'
     'RULE_WID_SLOW_BAN|o:temp,perm|temp|t'
     'RULE_WID_SLOW_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    # 1.16.5: üst seviyelerde de izleme (otomatik GEÇİCİ banlanan birim izlenir), izlemede kaçıncı geçici banda kalıcı (0 = hiç) ve
+    # kalıcı banlanan birime silinmez işareti. Varsayılanlar 1.16.4 davranışını korur (kalıcıya alma yok, işaret yok)
+    'RULE_PFX_ALL_WATCH|7-730|180|t'
+    'RULE_PFX_ALL_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_PFX_ALL_DND|o:1,0|0|t'
+    'RULE_PFX_PERM_WATCH|7-730|180|t'
+    'RULE_PFX_PERM_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_PFX_PERM_DND|o:1,0|0|t'
+    'RULE_PFX_SAME_WATCH|7-730|180|t'
+    'RULE_PFX_SAME_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_PFX_SAME_DND|o:1,0|0|t'
+    'RULE_PFX_SLOW_WATCH|7-730|180|t'
+    'RULE_PFX_SLOW_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_PFX_SLOW_DND|o:1,0|0|t'
+    'RULE_N16_ALL_WATCH|7-730|180|t'
+    'RULE_N16_ALL_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_N16_ALL_DND|o:1,0|0|t'
+    'RULE_N16_PERM_WATCH|7-730|180|t'
+    'RULE_N16_PERM_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_N16_PERM_DND|o:1,0|0|t'
+    'RULE_N16_SAME_WATCH|7-730|180|t'
+    'RULE_N16_SAME_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_N16_SAME_DND|o:1,0|0|t'
+    'RULE_N16_SLOW_WATCH|7-730|180|t'
+    'RULE_N16_SLOW_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_N16_SLOW_DND|o:1,0|0|t'
+    'RULE_WID_ALL_WATCH|7-730|180|t'
+    'RULE_WID_ALL_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_WID_ALL_DND|o:1,0|0|t'
+    'RULE_WID_PERM_WATCH|7-730|180|t'
+    'RULE_WID_PERM_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_WID_PERM_DND|o:1,0|0|t'
+    'RULE_WID_SAME_WATCH|7-730|180|t'
+    'RULE_WID_SAME_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_WID_SAME_DND|o:1,0|0|t'
+    'RULE_WID_SLOW_WATCH|7-730|180|t'
+    'RULE_WID_SLOW_REP|o:0,2,3,4,5,6,8,10|0|t'
+    'RULE_WID_SLOW_DND|o:1,0|0|t'
     # genel izleme süresi: kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, "İzlemeyi yeniden başlat"); sayaçtaki öteki
     # günlük işaretlerin saklaması da bu
     'WATCH_DAYS|7-730|180|t'
@@ -327,37 +365,66 @@ REPEAT16_MIN="${REPEAT16_MIN:-3}"               # şüpheli ağ, kontrol süresi
 # kartı (--inside), tek durum kaydı (obj_state w), özet, tur temizliği ve eylemler aynı sınırı kullanır. Önce İzlenenler listesi
 # saniyeden gün sayıyordu (yaz saati geçişinde bir gün ayrışabiliyordu)
 EVENTS_FILE="${EVENTS_FILE:-$(dirname "$SAYAC_FILE")/events.jsonl}"   # WHM eklentisi / --status okur
-# İZLEME SÜRESİ BLOK BAŞINA, TEK KARAR (1.16.0): her geçici yolun kendi izleme süresi var (RULE_B24_SAME_WATCH, RULE_B24_SLOW_WATCH);
-# kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, elle yeniden başlatma) genel süreyle (WATCH_DAYS). Blok başına yine TEK
-# izleme (sayaç satırı) ve tek kalan süre: bloğu EN SON hangi yol geçici banladıysa onun süresi — olay kaydındaki son temp24 ("slow"
-# alanı varsa dağınık, yoksa aynı anda); hiç temp24'ü yoksa genel. İzlenen blokların olay kaydı süreden bağımsız saklanır (1.15.24).
-# WSL / WSM = son geçici banı dağınık / aynı anda yolundan olan bloklar (" a.b.c d.e.f "); üç süre eşitse kayıt okunmaz.
-# Okuyucular: bash'te watch_cut ÖNEK / watch_days ÖNEK; awk'ta AWK_WV (-v) + AWK_WF (wcutof / wdaysof). Başka yerde süre karşılaştırılmaz
+# İZLEME SÜRESİ BİRİM BAŞINA, TEK KARAR (1.16.0; 1.16.5'te her seviye). İzlenen birim = eklentinin otomatik GEÇİCİ banladığı blok (/24)
+# ya da aralık (duyurulan aralık, ağ, geniş ağ). Sayaç satırı "ANAHTAR tarih": blokta "a.b.c" (eski biçim), aralıkta CIDR'in kendisi
+# ("151.80.0.0/20"). Her hücrenin kendi izleme süresi var (RULE_<SEVİYE>_<YOL>_WATCH); kural dışı izlemeler (kalıcı banı eklenti dışında
+# kalkan blok, elle yeniden başlatma) genel süreyle (WATCH_DAYS). Birim başına TEK izleme ve tek kalan süre: birimi EN SON geçici
+# banlayan hücrenin süresi — olay kaydındaki son temp24 (blokta "slow" alanı varsa dağınık, yoksa aynı anda; aralıkta "lv" + "path");
+# hiç temp24'ü yoksa genel. İzlenen birimlerin olay kaydı süreden bağımsız saklanır (1.15.24).
+# WMAP = " anahtar=gün anahtar=gün " (bütün süreler genel süreye eşitse kayıt okunmaz, harita boş); WCD[gün] = o sürenin sınır tarihi.
+# Okuyucular: bash'te watch_cut ANAHTAR / watch_days ANAHTAR / cnt_watched ANAHTAR; awk'ta AWK_WV (-v) + AWK_WF (wcutof / wdaysof).
+# Başka yerde süre karşılaştırılmaz. Önce yalnız blok için iki liste (WSL / WSM) ve üç sabit tarih vardı
+declare -A WCD=()
+watch_tab() {    # → REPLY = "b24:same=180 b24:slow=180 pfx:all=180 …" (hücre → izleme günü; awk okuyucuları için)
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
+    local L P k o=""
+    for L in $RULE_LV; do for P in $RULE_PT; do k="RULE_${L}_${P}_WATCH"; [ -n "${!k:-}" ] && o+="${L,,}:${P,,}=${!k} "; done; done
+    REPLY="$o"
+}
 watch_init() {   # ayarlar yüklenince ve deneme turu (--set) ayarları değiştirince
-WSL=" "; WSM=" "
-if { [ "$RULE_B24_SLOW_WATCH" != "$WATCH_DAYS" ] || [ "$RULE_B24_SAME_WATCH" != "$WATCH_DAYS" ]; } && [ -r "$EVENTS_FILE" ]; then
-    # çıktı yalnız rakam ve nokta taşır (desen sınırlı): eval güvenli
-    eval "$(grep -aF '"type":"temp24"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk 'match($0, /"cidr":"[0-9]+\.[0-9]+\.[0-9]+\.0\/24"/) {
-        c = substr($0, RSTART + 8, RLENGTH - 9); sub(/\.0\/24$/, "", c); L[c] = ($0 ~ /"slow":/) ? "s" : "m" }
-        END { s = " "; m = " "; for (c in L) { if (L[c] == "s") s = s c " "; else m = m c " " } printf "WSL=\"%s\"; WSM=\"%s\"\n", s, m }')"
-fi
-WCUT=$(date -d "$WATCH_DAYS days ago" +%Y-%m-%d); WCUT_S=$(date -d "$RULE_B24_SLOW_WATCH days ago" +%Y-%m-%d); WCUT_M=$(date -d "$RULE_B24_SAME_WATCH days ago" +%Y-%m-%d)
-TSH_EFF="$RULE_B24_SLOW_WIN"; [ "$RULE_B24_SLOW_ON" = 0 ] && TSH_EFF=0   # dağınık yolun ETKİN dönemi (saat; 0 = devre dışı) — tek okuma
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
+    local L P k d need=0 tab
+    WMAP=" "; WCD=(); WCD[$WATCH_DAYS]=$(date -d "$WATCH_DAYS days ago" +%Y-%m-%d)
+    for L in $RULE_LV; do for P in $RULE_PT; do
+        k="RULE_${L}_${P}_WATCH"; d="${!k:-}"; [[ "$d" =~ ^[0-9]+$ ]] || continue
+        [ -n "${WCD[$d]+x}" ] || WCD[$d]=$(date -d "$d days ago" +%Y-%m-%d)
+        [ "$d" != "$WATCH_DAYS" ] && need=1
+    done; done
+    if [ "$need" = 1 ] && [ -r "$EVENTS_FILE" ]; then
+        watch_tab; tab="$REPLY"
+        # çıktı yalnız rakam, nokta, bölü ve eşittir taşır (desen sınırlı): eval güvenli
+        eval "$(grep -aF '"type":"temp24"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk -v tab="$tab" '
+            BEGIN { n = split(tab, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, "="); W[b[1]] = b[2] } }
+            match($0, /"cidr":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+"/) {
+                c = substr($0, RSTART + 8, RLENGTH - 9); lv = ""; pt = "all"
+                if (match($0, /"lv":"[a-z0-9]+"/)) lv = substr($0, RSTART + 6, RLENGTH - 7)
+                if (match($0, /"path":"[a-z]+"/)) pt = substr($0, RSTART + 8, RLENGTH - 9)
+                if (lv == "") { if (c !~ /\.0\/24$/) next; lv = "b24"; pt = ($0 ~ /"slow":/) ? "slow" : "same"; sub(/\.0\/24$/, "", c) }
+                if ((lv ":" pt) in W) L[c] = W[lv ":" pt]; else delete L[c] }
+            END { s = " "; for (c in L) s = s c "=" L[c] " "; printf "WMAP=\"%s\"\n", s }')"
+    fi
+    TSH_EFF="$RULE_B24_SLOW_WIN"; [ "$RULE_B24_SLOW_ON" = 0 ] && TSH_EFF=0   # dağınık yolun ETKİN dönemi (saat; 0 = devre dışı) — tek okuma
 }
 watch_init
-watch_cut() {    # [ÖNEK] → izleme sınırı (tarih): satırın tarihi bundan eski değilse blok izleniyor
-    if [ -n "${1:-}" ] && [[ "$WSL" == *" $1 "* ]]; then echo "$WCUT_S"; elif [ -n "${1:-}" ] && [[ "$WSM" == *" $1 "* ]]; then echo "$WCUT_M"; else echo "$WCUT"; fi
+watch_days() {   # [ANAHTAR] → REPLY = o birimin izleme süresi (gün)
+    local x="${WMAP#* ${1:-_}=}"
+    if [ -n "${1:-}" ] && [ "$x" != "$WMAP" ]; then REPLY="${x%% *}"; else REPLY="$WATCH_DAYS"; fi
 }
-watch_days() {   # [ÖNEK] → REPLY = o bloğun izleme süresi (gün)
-    if [ -n "${1:-}" ] && [[ "$WSL" == *" $1 "* ]]; then REPLY="$RULE_B24_SLOW_WATCH"; elif [ -n "${1:-}" ] && [[ "$WSM" == *" $1 "* ]]; then REPLY="$RULE_B24_SAME_WATCH"; else REPLY="$WATCH_DAYS"; fi
+watch_cut() {    # [ANAHTAR] → izleme sınırı (tarih): satırın tarihi bundan eski değilse birim izleniyor
+    watch_days "${1:-}"; [ -n "${WCD[$REPLY]+x}" ] || WCD[$REPLY]=$(date -d "$REPLY days ago" +%Y-%m-%d); echo "${WCD[$REPLY]}"
 }
-watch_mark() {   # ÖNEK slow(0|1): bu turda geçici blok banı konan bloğun yolu (son ban kazanır)
-    WSL="${WSL/ $1 / }"; WSM="${WSM/ $1 / }"; if [ "$2" = 1 ]; then WSL+="$1 "; else WSM+="$1 "; fi
+watch_mark() {   # ANAHTAR GÜN: bu turda geçici banlanan birimin izleme süresi (son ban kazanır)
+    local pre post
+    if [[ "$WMAP" == *" $1="* ]]; then pre="${WMAP%% $1=*}"; post="${WMAP#* $1=}"; WMAP="$pre ${post#* }"; fi
+    WMAP+="$1=$2 "; [ -n "${WCD[$2]+x}" ] || WCD[$2]=$(date -d "$2 days ago" +%Y-%m-%d)
 }
-# awk okuyucuları için: değişkenler (her çağrıda güncel WSL / WSM) ve işlevler
-awk_wv() { AWK_WV=(-v "wcut=$WCUT" -v "wsl=$WSL" -v "wcs=$WCUT_S" -v "wsm=$WSM" -v "wcm=$WCUT_M" -v "wd=$WATCH_DAYS" -v "wds=$RULE_B24_SLOW_WATCH" -v "wdm=$RULE_B24_SAME_WATCH"); }
-AWK_WF='function wcutof(p) { return index(wsl, " " p " ") ? wcs : (index(wsm, " " p " ") ? wcm : wcut) }
-function wdaysof(p) { return index(wsl, " " p " ") ? wds : (index(wsm, " " p " ") ? wdm : wd) }
+cnt_watched() {  # ANAHTAR → 0 = birim şu an izleniyor (sayaç satırı süresi içinde)
+    awk -v p="$1" -v d="$(watch_cut "$1")" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null
+}
+# awk okuyucuları için: değişkenler (her çağrıda güncel harita) ve işlevler
+awk_wv() { local d o=" "; for d in "${!WCD[@]}"; do o+="$d=${WCD[$d]} "; done; AWK_WV=(-v "wmap=$WMAP" -v "wcds=$o" -v "wd=$WATCH_DAYS"); }
+AWK_WF='function wdaysof(p,   i, s) { i = index(wmap, " " p "="); if (!i) return wd; s = substr(wmap, i + length(p) + 2); sub(/ .*/, "", s); return s + 0 }
+function wcutof(p,   d, i, s) { d = wdaysof(p); i = index(wcds, " " d "="); if (!i) return ""; s = substr(wcds, i + length(d) + 2); sub(/ .*/, "", s); return s }
 '
 IGNORE_FILE="${IGNORE_FILE:-$(dirname "$SAYAC_FILE")/ignored}"       # "yoksay" denen /16 ve /24'ler
 BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
@@ -505,10 +572,11 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WARN16="ŞÜPHELİ AĞ: %s.0.0/16 - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
   M_WARN16_B="%s.0.0/16 -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan"
   M_SKIP16="ATLANDI şüpheli %s: %s bugün zaten bildirildi"
-  M_16_DONE="Şüpheli aralık / ağ turu bitti. %s aralık, %s ağ bildirimi."
+  M_16_DONE="Üst seviye turu bitti. Bildirim: %s aralık, %s ağ, %s geniş ağ; otomatik ban: %s."
   M_LV_PFX="aralık"
   M_LV_NET="ağ"
   M_LV_WID="geniş ağ"
+  M_LV_BLK="blok"
   M_WARNWID="ŞÜPHELİ GENİŞ AĞ: %s - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
   M_MAILWID_SUBJ="%s şüpheli geniş ağ"
   M_MAILWID_BODY="Aşağıdaki geniş ağlarda (boyutu Ban kuralları'nda seçilir) birçok ağdan tekil ban birikti. Geniş ağ banlanmadı; elle bakılması önerilir:"
@@ -517,17 +585,27 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAILPFX_SUBJ="%s şüpheli aralık"
   M_RNG_C="Auto-grouped /%s: %s tekil ban, %s bloktan - kalıcı ban"
   M_RNG_TC="Auto-grouped temp /%s: %s tekil ban, %s bloktan (%s)"
-  M_RNG_OK="ARALIK BANI: %s (%s IP, %s farklı blok) [kalıcı]"
-  M_RNG_TOK="GEÇİCİ ARALIK BANI: %s (%s IP, %s farklı blok) [%s]"
-  M_RNG_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: kalıcı aralık banı"
-  M_RNG_TB="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: geçici aralık banı: %s"
+  M_RNG_OK="OTOMATİK KALICI BAN (%s): %s (%s IP, %s farklı blok)"
+  M_RNG_TOK="OTOMATİK GEÇİCİ BAN (%s): %s (%s IP, %s farklı blok) [%s]"
+  M_RNG_B="%s (%s) -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: kalıcı ban"
+  M_RNG_TB="%s (%s) -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan: geçici ban: %s; %s gün izlenir"
   M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
   M_RNG_SELF="ATLANDI aralık banı: %s sunucunun kendi IP'sini (%s) içeriyor; bildirildi"
   M_RNG_WL="ATLANDI aralık banı: %s izinli adresi kesecekti (%s); bildirildi"
+  M_NB_SELF="   Otomatik ban konmadı: sunucunun kendi IP'sini (%s) içeriyor (elle ban da reddedilir)."
+  M_NB_WL="   Otomatik ban konmadı: izinli adresi kesecekti (%s)."
+  M_NB_FAIL="   Otomatik ban konmadı: csf komutu başarısız oldu (eklenti günlüğünde ayrıntısı)."
   M_RNG_RETRY="ATLANDI aralık banı: %s izin denetimi doğrulanamadı; sonraki turda yeniden denenir"
   M_RNG_OLD="ATLANDI aralık banı: %s son karardan beri yeni tekil ban yok"
-  M_MAILRNG_SUBJ="%s otomatik aralık banı"
-  M_MAILRNG_BODY="Aşağıdaki aralıklar Ban kuralları ayarıyla otomatik banlandı; içlerindeki tekil banlar yerinde kalır:"
+  M_RNG_PC="Auto-grouped from temp /%s: %s tekil ban, %s bloktan - izlemede %s. geçici ban, kalıcı ban%s"
+  M_RNG_POK="KALICIYA ALINDI (%s): %s (%s IP, %s farklı blok; izlemede %s. kez)%s"
+  M_RNG_PB="%s (%s) -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan, izlemede %s. kez: kalıcıya alındı%s"
+  M_MAILRNG_SUBJ="%s otomatik kalıcı aralık banı"
+  M_MAILRNG_BODY="Aşağıdaki aralıklar (duyurulan aralık, ağ ya da geniş ağ; türü satırında) Ban kuralları ayarıyla kalıcı banlandı; içlerindeki tekil banlar yerinde kalır:"
+  M_MAILRNGT_SUBJ="%s otomatik geçici aralık banı"
+  M_MAILRNGT_BODY="Aşağıdaki aralıklar (duyurulan aralık, ağ ya da geniş ağ; türü satırında) Ban kuralları ayarıyla geçici banlandı ve izlemeye alındı; içlerindeki tekil banlar yerinde kalır:"
+  M_MAILRNGP_SUBJ="%s aralık kalıcıya alındı"
+  M_MAILRNGP_BODY="Aşağıdaki aralıklar (duyurulan aralık, ağ ya da geniş ağ; türü satırında) izleniyordu ve Ban kurallarındaki tekrar sayısına ulaştı; kalıcı banlandı:"
   M_MAILPFX_BODY="Aşağıdaki duyurulan aralıklarda birçok bloktan tekil ban (kalıcı ve geçici) birikti. Duyurulan aralık, sahibinin internete tek parça duyurduğu ağdır; bloktan (/24) geniş, ağdan (/16) dar olanlar bu seviyede ele alınır.\nAralık banlanmadı; elle bakılması önerilir (panelde: Duyurulan aralığı banla):"
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
@@ -646,7 +724,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_UA_FAIL="%s izinden çıkarılamadı: %s"
   M_DUR_D="%s gün"; M_DUR_DH="%s gün %s sa"; M_DUR_H="%s sa"; M_DUR_HM="%s sa %s dk"; M_DUR_M="%s dk"; M_DUR_S="%s sn"
   M_IN_COVER="Zaten kapsanıyor: %s"
-  M_IN_SUM="İçinde: %s blok banı, %s tekil ban (%s do not delete), %s geçici ban, %s izlenen blok, %s başka aralık"
+  M_IN_SUM="İçinde: %s blok / aralık banı, %s tekil ban (%s do not delete), %s geçici ban, %s izlenen blok / aralık, %s başka aralık"
   M_IN_WL="İzin listesi çakışması: %s"
   M_L_PORT="Port sınırlı"; M_L_CC="Ülke"; M_L_ASN="Sağlayıcı"
   M_A_FORGOT="%s izlemeden çıkarıldı"; M_A_REWATCHED="%s izleme süresi yeniden başladı"
@@ -704,9 +782,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_ASN_REFRESH_FAIL="CSF'in ASN verisi eski (%s gün) ama lfd yeniden başlatılamadı; ASN banı eski adreslerle çalışıyor"
   M_ASN_REFRESH_NODL="lfd CSF'in ASN verisini 12 saatte indirmedi; eski veri geri kondu, 12 saat sonra yeniden denenecek"
   M_ORPHANS="Banı CSF ekranından kaldırılmış %s eski kayıt temizlendi (kurtarma kopyası / izin satırı)"
-  M_LIM_GONE="Blok banı eklenti dışında kaldırıldı (CSF liste sınırı ya da elle), izlemeye alındı: %s"
-  M_LIM_SUBJ="%s blok banı eklenti dışında kalktı"
-  M_LIM_BODY="Bu blok banları csf.deny'den eklenti dışında kalktı: CSF'in liste sınırı (DENY_IP_LIMIT = %s; işaretsiz en eski satırlar silinir) ya da elle kaldırma. Bloklar izlemeye alındı; izleme süresinde geçici eşik kadar IP'si aynı anda geçici banlanırsa ya da kalıcı ban eşiği kadar kalıcı tekil birikirse silinmez kalıcı ban konur."
+  M_LIM_GONE="Otomatik ban eklenti dışında kaldırıldı (CSF liste sınırı ya da elle), izlemeye alındı: %s"
+  M_LIM_SUBJ="%s otomatik ban eklenti dışında kalktı"
+  M_LIM_BODY="Bu blok ve aralık banları csf.deny'den eklenti dışında kalktı: CSF'in liste sınırı (DENY_IP_LIMIT = %s; işaretsiz en eski satırlar silinir) ya da elle kaldırma. Birimler izlemeye alındı; izleme süresinde Ban kurallarındaki koşullara yeniden ulaşırlarsa yeniden banlanırlar."
   M_A_TIME="Elle işlem süresi (%s): %s sn"
   M_PART_NOTE="   Not: bu ağda kısmi ban var (%s · %s); diğer portlardan gelenler sürebilir"
   M_SAME16="ATLANDI şüpheli %s: %s son uyarıdan beri yeni IP yok"
@@ -750,14 +828,14 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_TM_FAIL="mail komutu hata verdi: %s"
   M_DG_SUBJ="CSF Auto-Group haftalık özet (%s)"
   M_DG_HEAD="Son 7 gün: %s – %s"
-  M_DG_COUNTS="%s blok banı · %s geçici blok banı · %s kalıcıya alındı · %s şüpheli aralık / ağ · %s atlandı (izin listesi) · %s elle işlem · %s ayar değişikliği"
+  M_DG_COUNTS="%s blok / aralık banı · %s geçici blok / aralık banı · %s kalıcıya alındı · %s şüpheli aralık / ağ · %s atlandı (izin listesi) · %s elle işlem · %s ayar değişikliği"
   M_DG_USAGE="Kalıcı liste: %s / %s satır (%%%s) · 7 gün önce: %s"
   M_DG_TUSAGE="Geçici liste: %s / %s satır"
-  M_DG_NEW="Yeni blok banları:"
+  M_DG_NEW="Yeni blok ve aralık banları:"
   M_DG_TOP="En çok engellenen sağlayıcılar (ASN; blok banları ve tekil banlara göre):"
   M_DG_TOPL="   %-9s %-44s %s"
   M_DG_PG="%s blok"; M_DG_PB="+%s blok CSF Auto-Group dışından"; M_DG_PT="%s tekil ban"
-  M_DG_EXP="14 gün içinde izlemesi bitecek bloklar (o zamana kadar geçici eşik kadar IP'si aynı anda geçici banlanırsa ya da blok eşiği kadar kalıcı tekil ban birikirse kalıcı olurlar):"
+  M_DG_EXP="14 gün içinde izlemesi bitecek bloklar ve aralıklar (o zamana kadar Ban kurallarındaki tekrar koşuluna ulaşırlarsa kalıcı olurlar):"
   M_DG_EXPL="   %-18s %s gün"
   M_DG_RUNS="Tur sağlığı: son 7 günde %s tur çalıştı (%s çalıştığı için beklenen ~%s)"
   M_DG_RUNS0="Tur sağlığı: son 7 günde %s tur çalıştı"; M_IV_MIN="%s dakikada bir"; M_IV_HOUR="saatte bir"; M_IV_HOURS="%s saatte bir"
@@ -774,8 +852,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_PANEL="Paneli aç"; M_H_PANELP="WHM → Eklentiler → CSF Auto-Group"
   M_H_PERM="Kalıcı liste"; M_H_TEMP="Geçici liste"; M_H_LINES="%s / %s satır · %%%s"; M_H_AGO="7 gün önce %s"
   M_H_WEEK="Haftalık özet"; M_H_NONE="Bu hafta yok."
-  M_H_CNT="blok banı|geçici blok banı|kalıcıya alındı|şüpheli aralık / ağ|atlandı|elle işlem|ayar değişikliği"
-  M_H_NEWT="Yeni blok banları"; M_H_BLOCK="Blok"; M_H_OWNER="Sahip"; M_H_STATE="Durum"
+  M_H_CNT="blok / aralık banı|geçici blok / aralık banı|kalıcıya alındı|şüpheli aralık / ağ|atlandı|elle işlem|ayar değişikliği"
+  M_H_NEWT="Yeni blok ve aralık banları"; M_H_BLOCK="Blok / aralık"; M_H_OWNER="Sahip"; M_H_STATE="Durum"
   M_H_K_add24="kalıcı"; M_H_K_promote="tekrar gelen"; M_H_K_manual_ban="elle"
   M_H_TOPT="En çok engellenen sağlayıcılar"; M_H_TOPS="csf.deny'deki blok banlarına ve tekil banlara göre · banlı sağlayıcılar hariç"
   M_H_PBT="Banlı sağlayıcılar"; M_H_PBS="Bu sağlayıcılar CSF'te banlı; sıralamalarda gösterilmez"; M_H_PBK="Kural"; M_H_PBR="Aralık"
@@ -784,9 +862,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DG_PBH="Banlı sağlayıcılar (sıralamalarda gösterilmez):"; M_DG_PBL="   %-9s %-44s %s"
   M_H_PROV="Sağlayıcı"; M_H_BLK="Blok"; M_H_SGL="Tekil"; M_H_OTH="CSF Auto-Group dışı"; M_H_OTHV="+%s blok"
   M_H_IMT="En çok engellenen sağlayıcılar · Imunify360"; M_H_IMS="Sunucunun kendi kara listesi · %s IP"; M_H_IPS="IP"; M_H_RSN="Sebep"
-  M_H_EXPT="İzlemesi bitecek bloklar"; M_H_EXPS="14 gün içinde; o zamana kadar izlemedeki tekrar sayısına ulaşırlarsa ya da blok eşiği kadar kalıcı tekil birikirse kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
+  M_H_EXPT="İzlemesi bitecek bloklar ve aralıklar"; M_H_EXPS="14 gün içinde; o zamana kadar Ban kurallarındaki tekrar koşuluna ulaşırlarsa kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
   M_H_RUNS="Tur sağlığı"; M_H_RUNSS="son 7 gün"; M_H_RUNSV="%s tur · beklenen ~%s"
-  M_H_GLOSS="tekil = tek IP banı · blok = /24 · ağ = /16 · do not delete = CSF liste dolsa da silmez"
+  M_H_GLOSS="tekil = tek IP banı · blok = /24 · aralık = duyurulan aralık, ağ (/16) ya da geniş ağ · do not delete = CSF liste dolsa da silmez"
   M_SQ_SUBJ="%s tur bildirimi (son %s dk)"
   M_H_TMT="Test maili"; M_H_TMS="Mail ayarları çalışıyor"; M_H_RSUM="%s IP · %s"
 else
@@ -824,10 +902,11 @@ else
   M_WARN16="SUSPICIOUS NETWORK: %s.0.0/16 - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
   M_WARN16_B="%s.0.0/16 -> %s IPs (%s permanent, %s temp) across %s distinct blocks"
   M_SKIP16="SKIPPED suspicious %s: %s already reported today"
-  M_16_DONE="Suspicious range / network pass done. %s range, %s network report(s)."
+  M_16_DONE="Upper-level pass done. Reports: %s range, %s network, %s wide network; automatic bans: %s."
   M_LV_PFX="range"
   M_LV_NET="network"
   M_LV_WID="wide network"
+  M_LV_BLK="block"
   M_WARNWID="SUSPICIOUS WIDE NETWORK: %s - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
   M_MAILWID_SUBJ="%s suspicious wide network(s)"
   M_MAILWID_BODY="Single bans have piled up across several networks of the following wide networks (their size is chosen in Ban rules). The wide network was not banned; manual review recommended:"
@@ -836,17 +915,27 @@ else
   M_MAILPFX_SUBJ="%s suspicious range(s)"
   M_RNG_C="Auto-grouped /%s: %s single bans across %s blocks -> permanent ban"
   M_RNG_TC="Auto-grouped temp /%s: %s single bans across %s blocks (%s)"
-  M_RNG_OK="RANGE BAN: %s (%s IPs, %s distinct blocks) [permanent]"
-  M_RNG_TOK="TEMP RANGE BAN: %s (%s IPs, %s distinct blocks) [%s]"
-  M_RNG_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks: permanent range ban"
-  M_RNG_TB="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks: temp range ban: %s"
+  M_RNG_OK="AUTOMATIC PERMANENT BAN (%s): %s (%s IPs, %s distinct blocks)"
+  M_RNG_TOK="AUTOMATIC TEMP BAN (%s): %s (%s IPs, %s distinct blocks) [%s]"
+  M_RNG_B="%s (%s) -> %s IPs (%s permanent, %s temp) across %s distinct blocks: permanent ban"
+  M_RNG_TB="%s (%s) -> %s IPs (%s permanent, %s temp) across %s distinct blocks: temp ban: %s; watched for %s days"
   M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
   M_RNG_SELF="SKIPPED range ban: %s contains the server's own IP (%s); reported instead"
   M_RNG_WL="SKIPPED range ban: %s would cut an allowed address (%s); reported instead"
+  M_NB_SELF="   No automatic ban: it contains the server's own IP (%s) (a manual ban is refused too)."
+  M_NB_WL="   No automatic ban: it would cut an allowed address (%s)."
+  M_NB_FAIL="   No automatic ban: the csf command failed (details in the plugin log)."
   M_RNG_RETRY="SKIPPED range ban: the allow check for %s could not be verified; tried again next run"
   M_RNG_OLD="SKIPPED range ban: %s has no new single ban since its last decision"
-  M_MAILRNG_SUBJ="%s automatic range ban(s)"
-  M_MAILRNG_BODY="The following ranges were banned automatically by the Ban rules settings; the single bans inside them stay:"
+  M_RNG_PC="Auto-grouped from temp /%s: %s single bans across %s blocks, temp ban no. %s while watched -> permanent ban%s"
+  M_RNG_POK="MADE PERMANENT (%s): %s (%s IPs, %s distinct blocks; %s times while watched)%s"
+  M_RNG_PB="%s (%s) -> %s IPs (%s permanent, %s temp) across %s distinct blocks, %s times while watched: made permanent%s"
+  M_MAILRNG_SUBJ="%s automatic permanent range ban(s)"
+  M_MAILRNG_BODY="The following ranges (announced range, network or wide network; the kind is on each line) were banned permanently by the Ban rules settings; the single bans inside them stay:"
+  M_MAILRNGT_SUBJ="%s automatic temp range ban(s)"
+  M_MAILRNGT_BODY="The following ranges (announced range, network or wide network; the kind is on each line) were temp-banned by the Ban rules settings and are now watched; the single bans inside them stay:"
+  M_MAILRNGP_SUBJ="%s range(s) made permanent"
+  M_MAILRNGP_BODY="The following ranges (announced range, network or wide network; the kind is on each line) were being watched and reached the repeat count of the Ban rules, so they are now permanently banned:"
   M_MAILPFX_BODY="Single bans (permanent and temp) have piled up across several blocks of the following announced ranges. An announced range is a network its owner announces on the internet as one piece; those wider than a block (/24) and narrower than a network (/16) are handled at this level.\nThe range was not banned; manual review recommended (in the panel: Ban announced range):"
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
@@ -963,7 +1052,7 @@ else
   M_UA_FAIL="could not remove the allow of %s: %s"
   M_DUR_D="%s d"; M_DUR_DH="%s d %s h"; M_DUR_H="%s h"; M_DUR_HM="%s h %s min"; M_DUR_M="%s min"; M_DUR_S="%s s"
   M_IN_COVER="Already covered: %s"
-  M_IN_SUM="Inside: %s block bans, %s single bans (%s do not delete), %s temp bans, %s watched blocks, %s other ranges"
+  M_IN_SUM="Inside: %s block / range bans, %s single bans (%s do not delete), %s temp bans, %s watched blocks / ranges, %s other ranges"
   M_IN_WL="Allow list overlap: %s"
   M_L_PORT="Port-limited"; M_L_CC="Country"; M_L_ASN="Provider"
   M_A_FORGOT="%s is no longer watched"; M_A_REWATCHED="%s watch period restarted"
@@ -1020,9 +1109,9 @@ else
   M_ASN_REFRESH_FAIL="CSF's ASN data is old (%s days) but lfd couldn't be restarted; the ASN ban uses old addresses"
   M_ASN_REFRESH_NODL="lfd did not download CSF's ASN data within 12 hours; the old data is back in place and it is tried again in 12 hours"
   M_ORPHANS="Cleaned up %s leftover entries of bans removed outside the plugin (restore copies / allow lines)"
-  M_LIM_GONE="Block ban removed outside the plugin (CSF list limit or by hand), now watched: %s"
-  M_LIM_SUBJ="%s block ban(s) removed outside the plugin"
-  M_LIM_BODY="These block bans left csf.deny without the plugin: CSF's list limit (DENY_IP_LIMIT = %s; the oldest unmarked lines are deleted) or a manual removal. The blocks are now watched; if, within the watch period, as many of their IPs as the temp threshold are temp-banned at the same time or permanent singles reach the permanent ban threshold, they get a permanent do-not-delete ban."
+  M_LIM_GONE="Automatic ban removed outside the plugin (CSF list limit or by hand), now watched: %s"
+  M_LIM_SUBJ="%s automatic ban(s) removed outside the plugin"
+  M_LIM_BODY="These block and range bans left csf.deny without the plugin: CSF's list limit (DENY_IP_LIMIT = %s; the oldest unmarked lines are deleted) or a manual removal. The units are now watched; if they meet the conditions of the Ban rules again within the watch period, they are banned again."
   M_A_TIME="Manual action time (%s): %s s"
   M_PART_NOTE="   Note: this network has a partial ban (%s · %s); traffic to other ports can continue"
   M_SAME16="SKIPPED suspicious %s: %s no new IPs since the last warning"
@@ -1066,14 +1155,14 @@ else
   M_TM_FAIL="the mail command failed: %s"
   M_DG_SUBJ="CSF Auto-Group weekly summary (%s)"
   M_DG_HEAD="Last 7 days: %s – %s"
-  M_DG_COUNTS="%s block bans · %s temp block bans · %s made permanent · %s suspicious ranges / networks · %s skipped (allow list) · %s manual actions · %s settings changes"
+  M_DG_COUNTS="%s block / range bans · %s temp block / range bans · %s made permanent · %s suspicious ranges / networks · %s skipped (allow list) · %s manual actions · %s settings changes"
   M_DG_USAGE="Permanent list: %s / %s lines (%s%%) · 7 days ago: %s"
   M_DG_TUSAGE="Temp list: %s / %s lines"
-  M_DG_NEW="New block bans:"
+  M_DG_NEW="New block and range bans:"
   M_DG_TOP="Most blocked providers (ASN; by block bans and single bans):"
   M_DG_TOPL="   %-9s %-44s %s"
   M_DG_PG="%s blocks"; M_DG_PB="+%s blocks not from CSF Auto-Group"; M_DG_PT="%s single bans"
-  M_DG_EXP="Watched blocks expiring within 14 days (become permanent if, before then, as many of their IPs as the temp threshold are temp-banned at the same time or as many permanent single bans as the block threshold pile up):"
+  M_DG_EXP="Watched blocks and ranges expiring within 14 days (they become permanent if they meet the repeat condition of the Ban rules before then):"
   M_DG_EXPL="   %-18s %s days"
   M_DG_RUNS="Run health: %s runs in the last 7 days (about %s expected, running %s)"
   M_DG_RUNS0="Run health: %s runs in the last 7 days"; M_IV_MIN="every %s minutes"; M_IV_HOUR="every hour"; M_IV_HOURS="every %s hours"
@@ -1090,8 +1179,8 @@ else
   M_H_PANEL="Open the panel"; M_H_PANELP="WHM → Plugins → CSF Auto-Group"
   M_H_PERM="Permanent list"; M_H_TEMP="Temp list"; M_H_LINES="%s / %s lines · %s%%"; M_H_AGO="7 days ago %s"
   M_H_WEEK="Weekly summary"; M_H_NONE="None this week."
-  M_H_CNT="block bans|temp block bans|made permanent|suspicious ranges / networks|skipped|manual actions|settings changes"
-  M_H_NEWT="New block bans"; M_H_BLOCK="Block"; M_H_OWNER="Owner"; M_H_STATE="State"
+  M_H_CNT="block / range bans|temp block / range bans|made permanent|suspicious ranges / networks|skipped|manual actions|settings changes"
+  M_H_NEWT="New block and range bans"; M_H_BLOCK="Block / range"; M_H_OWNER="Owner"; M_H_STATE="State"
   M_H_K_add24="permanent"; M_H_K_promote="repeat offender"; M_H_K_manual_ban="manual"
   M_H_TOPT="Most blocked providers"; M_H_TOPS="by block bans and single bans in csf.deny · banned providers left out"
   M_H_PBT="Banned providers"; M_H_PBS="These providers are banned in CSF; the rankings leave them out"; M_H_PBK="Rule"; M_H_PBR="Ranges"
@@ -1100,9 +1189,9 @@ else
   M_DG_PBH="Banned providers (left out of the rankings):"; M_DG_PBL="   %-9s %-44s %s"
   M_H_PROV="Provider"; M_H_BLK="Blocks"; M_H_SGL="Singles"; M_H_OTH="Not from CSF Auto-Group"; M_H_OTHV="+%s blocks"
   M_H_IMT="Most blocked providers · Imunify360"; M_H_IMS="This server's own blacklist · %s IPs"; M_H_IPS="IPs"; M_H_RSN="Reason"
-  M_H_EXPT="Watched blocks expiring"; M_H_EXPS="within 14 days; they become permanent if, before then, they reach the repeat count while watched or permanent singles reach the block threshold"; M_H_DAYS="%s days"; M_H_NONE_S="None"
+  M_H_EXPT="Watched blocks and ranges expiring"; M_H_EXPS="within 14 days; they become permanent if they meet the repeat condition of the Ban rules before then"; M_H_DAYS="%s days"; M_H_NONE_S="None"
   M_H_RUNS="Run health"; M_H_RUNSS="last 7 days"; M_H_RUNSV="%s runs · ~%s expected"
-  M_H_GLOSS="single = one-IP ban · block = /24 · network = /16 · do not delete = CSF keeps it even when the list is full"
+  M_H_GLOSS="single = one-IP ban · block = /24 · range = announced range, network (/16) or wide network · do not delete = CSF keeps it even when the list is full"
   M_SQ_SUBJ="%s run notices (last %s min)"
   M_H_TMT="Test email"; M_H_TMS="Mail settings work"; M_H_RSUM="%s IPs · %s"
 fi
@@ -1392,7 +1481,7 @@ temp_covers() {  # LO HI → aktif bir geçici CIDR ban bu aralığı kapsıyor 
 }
 perm_added()   { [ "$DRY" = 1 ] || deny_has "$1"; }                   # csf -d gerçekten yazdı mı?
 cnt_add()        { [ "$DRY" = 1 ] || echo "$1" >> "$SAYAC_FILE"; }      # sayaç: kuru çalıştırmada yazılmaz
-cnt_del_prefix() { [ "$DRY" = 1 ] || sed -i "/^${1//./\\.} /d" "$SAYAC_FILE"; }
+cnt_del_prefix() { [ "$DRY" = 1 ] || sed -i "\\#^${1//./\\.} #d" "$SAYAC_FILE"; }   # anahtar blok öneki (a.b.c) ya da CIDR
 temp_added() {   # CIDR → csf -td gerçekten tuttu mu? Sayaç kaydı buna bağlı, kaybolmasın diye iki yoldan bakılır.
     [ "$DRY" = 1 ] && return 0
     # Önce kanıt: kayıt CSF'in geçici listesindeyse tuttu. Sonra csf'in kendi ret satırları ("deny failed: …", "failed: …");
@@ -1951,7 +2040,6 @@ guard_remove() { # duraklatma: kural ve csfpost satırı kaldırılır
 blk_old() {      # CIDR EKLENME_EPOCH NOW → 0 = eski (kaldırılabilir), 2 = son BLOCK_ACTIVE_DAYS içinde denendi (HIT), 1 = değil.
     # Yalnız otomatik eklenmiş, "do not delete" olmayan /24 banı için çağrılır. expire_blocks ve durum çıktısının "old" alanı ikisi de
     # bunu kullanır (panel önce aynı kuralı "30 gün" sabitiyle yeniden hesaplıyordu; ayar farklıysa sayı tutmuyordu)
-    [[ "$1" == */24 ]] || return 1
     [ -n "${HIT[$1]}" ] && (( $3 - HIT[$1] < BLOCK_ACTIVE_DAYS * 86400 )) && return 2
     [[ "${2:-0}" =~ ^[0-9]+$ ]] && [ "$2" -gt 86400 ] || return 1
     (( ($3 - $2) / 86400 >= BLOCK_EXPIRE_DAYS ))
@@ -1962,7 +2050,7 @@ expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır
     now=$(date +%s); hits_load
     while IFS= read -r line; do
         tok="${line%%[[:space:]]*}"
-        [[ "$tok" =~ $CIDR4_RE && "$tok" == */24 ]] || continue
+        [[ "$tok" =~ $CIDR4_RE && "$tok" == */* ]] || continue     # otomatik blok ve aralık banları (1.16.5; önce yalnız /24)
         [[ "$line" == *Auto-grouped* ]] || continue          # elle eklenenlere (csf_autogroup:) dokunulmaz
         is_dnd "$line" && continue                           # do not delete (tekrar gelip kalıcıya alınan / elle işaretlenen) korunur
         ep=0; [[ "$line" =~ $RE_DATE ]] && { ds="${BASH_REMATCH[1]}"; ep=$(LC_ALL=C date -d "$ds" +%s 2>/dev/null) || ep=0; }
@@ -3663,12 +3751,36 @@ declare -A TURN_B24=()   # bu turda banlanan bloklar (add24, promote, temp24): a
 #     aralık, yoksa blok) — farklı sahiplerin banları birbirine eklenmez
 #   NW_N / NW_IPS / NW_SUB [etiket + geniş ağ]                     NW_SUB = farklı ağ (/16)
 #   NC_* [A.B] = /16'nın ham sayımı (yalnız ALL; sahip sorgusu ön hazırlığı)
+# BİRİM TÜRÜ — TEK TANIM (1.16.5). Bir birim: b24 blok (/24) · pfx duyurulan aralık (/17 … /23) · n16 ağ (/16) · wid geniş ağ (/8 … /15).
+# Olayda "lv" alanı türü taşır; alan yoksa (elle ban, eski kayıt, sayaç satırı) genişlikten bulunur. Metinlerde birimin adı unit_word'den
+# gelir: "blok" sözcüğü yalnız blok için yazılır. Önce metinler ve okuyucular bloku sabit varsayıyordu (aralık kalıcıya alınınca "izlenen
+# blok", grafikte "blok banı", liste sınırı denetimi yalnız /24 …)
+unit_lv() {      # CIDR [LV] → REPLY = b24 | pfx | n16 | wid
+    case "${2:-}" in b24|pfx|n16|wid) REPLY="$2"; return 0 ;; esac
+    case "${1#*/}" in 24) REPLY=b24 ;; 16) REPLY=n16 ;; 8|9|1[0-5]) REPLY=wid ;; *) REPLY=pfx ;; esac
+}
+unit_word() {    # LV (b24|pfx|n16|wid; büyük harfle de) → REPLY = birimin adı (günlük ve bildirim dilinde)
+    case "${1,,}" in b24) REPLY="$M_LV_BLK" ;; n16) REPLY="$M_LV_NET" ;; wid) REPLY="$M_LV_WID" ;; *) REPLY="$M_LV_PFX" ;; esac
+}
+watch_key() {    # CIDR → REPLY = izleme (sayaç) anahtarı: blokta "a.b.c", öteki birimlerde CIDR'in kendisi
+    if [[ "$1" == *.0/24 ]]; then REPLY="${1%.0/24}"; else REPLY="$1"; fi
+}
+watch_over() {   # IP → stdout "CIDR tarih": IP'yi içine alan, süresi içinde izlenen ARALIKLAR (blok ayrı: a.b.c anahtarı)
+    local k d; ip2int "$1"; local n=$REPLY
+    [ -r "$SAYAC_FILE" ] || return 0
+    while read -r k d; do
+        [[ "$k" == */* && "$d" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+        cidr_range "$k" 2>/dev/null || continue; (( R_LO <= n && R_HI >= n )) || continue
+        [[ "$d" < "$(watch_cut "$k")" ]] || echo "$k $d"
+    done < "$SAYAC_FILE"
+}
 RULE_UP_PT="ALL PERM SAME SLOW"     # üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*)
 nc_on() {        # YOL → 0 = o yol bir üst seviyede etkin (ALL her zaman sayılır: IP kartı ve Kontrol edilecekler sayıları)
     [ "$1" = ALL ] && return 0
     local L k; for L in PFX N16 WID; do k="RULE_${L}_$1_ON"; [ "${!k:-0}" != 0 ] && return 0; done; return 1
 }
 net_count() {
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     [ -n "$NC_DONE" ] && return 0; NC_DONE=1
     pa "nc · öncesi"; sgl_elig; pa "nc · sgl_elig"
     declare -gA NC_N=() NC_P=() NC_T=() NC_IPS=() NC_SUB=(); NC_N=(); NC_P=(); NC_T=(); NC_IPS=(); NC_SUB=()
@@ -3800,6 +3912,7 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
     done
 }
 nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt birim = ağ (/16)
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     local T="$1" p16 ip p24 pf w P T2
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
@@ -3828,6 +3941,7 @@ pfx_hit() {      # DUYURULAN_ARALIK [YOL] → 0 = o yolla eşiği aşıyor
     [ "${!a:-0}" != 0 ] && [ "${NP_N[$T$1]:-0}" -ge "${!b}" ] && [ "${NP_SUB[$T$1]:-0}" -ge "${!c}" ]
 }
 pfx_anyhit() {   # DUYURULAN_ARALIK → 0 = herhangi bir yolla eşiği aşıyor
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     local P; for P in $RULE_UP_PT; do pfx_hit "$1" "$P" && return 0; done; return 1
 }
 net_hit_k() {    # SAHİP_ANAHTARI (etiketli "A.B|ASN") YOL → 0 = o sahibin tekilleri o yolla ağ eşiğini aşıyor
@@ -3843,6 +3957,10 @@ net_hit16() {    # A.B [YOL] → 0 = şüpheli ağ: aynı sahibin eşik kadar te
     done
     NH_K="${hit:-$best}"; [ -n "$hit" ]
 }
+wid_on() {       # → 0 = geniş ağ seviyesinde etkin yol var
+    local P k IFS=$' \t\n'       # çağıran IFS'i değiştirmiş olabilir (durum çıktısı): yol listesi bölünmeden tek ad oluyordu
+    for P in $RULE_UP_PT; do k="RULE_WID_${P}_ON"; [ "${!k:-0}" != 0 ] && return 0; done; return 1
+}
 wid_hit() {      # GENİŞ_AĞ [YOL] → 0 = o yolla eşiği aşıyor
     local P="${2:-ALL}" T="" a b c; [ "$P" = ALL ] || T="$P:"; a="RULE_WID_${P}_ON"; b="RULE_WID_${P}_N"; c="RULE_WID_${P}_SUB"
     [ "${!a:-0}" != 0 ] && [ "${NW_N[$T$1]:-0}" -ge "${!b}" ] && [ "${NW_SUB[$T$1]:-0}" -ge "${!c}" ]
@@ -3851,6 +3969,7 @@ wid_hit() {      # GENİŞ_AĞ [YOL] → 0 = o yolla eşiği aşıyor
 # ban > bildir; eşitse RULE_UP_PT sırası). lv_pick SEVİYE(PFX|N16|WID) BİRİM(aralık | A.B | geniş ağ) → 0 = bir yol tutuyor:
 # LV_P = yol, LV_R = 1 bildir / 2 geçici ban / 3 kalıcı ban, LV_IPS = o yolun saydığı IP'ler
 lv_pick() {
+    local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     local L="$1" u="$2" P T r ak bk ips; LV_P=""; LV_R=0; LV_IPS=""
     for P in $RULE_UP_PT; do
         T=""; [ "$P" = ALL ] || T="$P:"
@@ -3869,6 +3988,26 @@ lv_pick_cidr() { # CIDR → seviyesini genişliğinden bulur (/16 ağ; daha dar 
     if [ "$b" = 16 ]; then LV_L=N16; lv_pick N16 "${1%.0.0/16}"; elif [ "$b" -gt 16 ]; then LV_L=PFX; lv_pick PFX "$1"; else LV_L=WID; lv_pick WID "$1"; fi
 }
 net_reset() { NC_DONE=""; }
+# lv_card SEVİYE(PFX|N16|WID) BİRİM [SAHİP_ANAHTARI] → REPLY = kartın o seviye satırı için JSON parçası (baştaki virgülle): hangi yolun
+# sayımı gösterilir (pt), o yolun sayısı / alt birimi / eşikleri, eşiği aştı mı (h), eşik aşılınca ne olur (act: warn | temp | perm) ve
+# seviyede etkin yol var mı (on). Yol: eşiği aşan (lv_pick; sonucu en ağır olan), aşan yoksa etkin ilk yol (RULE_UP_PT sırası). Önce
+# kart yalnız ALL yolunun eşiğini ve "bildirim" sözünü sabit yazıyordu (ALL devre dışıyken ya da otomatik ban seçiliyken yanlış)
+lv_card() {
+    local L="$1" u="$2" ok="${3:-}" P="" T="" k n=0 b=0 h=false a act=warn x IFS=$' \t\n'
+    if lv_pick "$L" "$u"; then P="$LV_P"; h=true
+    else for x in $RULE_UP_PT; do k="RULE_${L}_${x}_ON"; [ "${!k:-0}" != 0 ] && { P="$x"; break; }; done; fi
+    if [ -z "$P" ]; then REPLY=",\"pt\":\"all\",\"act\":\"warn\",\"on\":false"; LC_N=0; LC_B=0; LC_T=0; LC_SU=0; LC_H=false; return 0; fi
+    [ "$P" = ALL ] || T="$P:"
+    case "$L" in
+        PFX) n=${NP_N[$T$u]:-0}; b=${NP_SUB[$T$u]:-0} ;;
+        N16) k="$T$ok"; n=${NO_N[$k]:-0}; b=${NO_U[$k]:-0}; h=false; net_hit_k "$k" "$P" && h=true ;;
+        WID) n=${NW_N[$T$u]:-0}; b=${NW_SUB[$T$u]:-0} ;;
+    esac
+    a="RULE_${L}_${P}_ACT"; k="RULE_${L}_${P}_BAN"; [ "${!a}" = ban ] && { act=temp; [ "${!k}" = perm ] && act=perm; }
+    a="RULE_${L}_${P}_N"; k="RULE_${L}_${P}_SUB"
+    LC_N=$n; LC_B=$b; LC_T=${!a}; LC_SU=${!k}; LC_H=$h
+    REPLY=",\"pt\":\"${P,,}\",\"act\":\"$act\",\"on\":true"
+}
 
 # ── Geçici liste: TEK OKUYUCU ────────────────────────────────────────────────
 # csf.tempban (zaman|adres|portlar|yön|süre|yorum). "Şu an geçici banlı" = satır dosyada: lfd 16.34 ipunblock() (lfd.pl) her
@@ -4189,21 +4328,41 @@ do_status() {
     # blok × 83 geniş ban ~0,3 sn ölçüldü.
     awk_wv
     tpk_load    # izlenen blokta son turdan bu yana aynı anda geçici banlı en çok tekil (geçici eşikle aynı hesap): "Unut" kararı için
+    local pcid ppx pxr pxl pxa pxk pxb pxo
     while IFS=' ' read -r c u left wd gu; do
         pc "pending blok"
-        ttl="${TG_TTL[$c.0/24]:-0}"; [ "$ttl" -lt 0 ] && ttl=0
+        # anahtar blok öneki (a.b.c) ya da aralığın CIDR'i (1.16.5: otomatik geçici banlanan duyurulan aralık / ağ / geniş ağ da izlenir)
+        if [[ "$c" == */* ]]; then pcid="$c"; ppx=""; else pcid="$c.0/24"; ppx="$c"; fi
+        ttl="${TG_TTL[$pcid]:-0}"; [ "$ttl" -lt 0 ] && ttl=0
         [ "$gu" = "-" ] && gu=""
-        pending+=("{\"prefix\":\"$c\",\"since\":\"$u\",\"days_left\":$left,\"temp_ttl\":$ttl,\"s\":${count24[$c]:-0},\"t\":${TPK_N[$c]:-0}${gu:+,\"under\":\"$gu\"},\"w\":${wd:-$WATCH_DAYS}}")
-        [ "$JSON" = 1 ] || ptext+=("$(printf '%-18s %s · %s' "$c.0/24" "$u" "$(m "$M_S_DAYSLEFT" "$left")")")
+        # aralıkta: onu en son otomatik geçici banlayan hücre (lv, path) ve o hücrenin bugünkü ayarları — rep (izlemede kaçıncı geçici
+        # banda kalıcı; 0 = hiç), dnd (kalıcıda silinmez işareti), auto (hücre hâlâ otomatik geçici banlıyor mu), k (zincirdeki ban
+        # sayısı). Panel izleme kuralının cümlesini bunlardan kurar; olay kaydı yoksa (liste sınırıyla kalkan ban) alanlar yazılmaz
+        pxr=""
+        if [ -z "$ppx" ]; then
+            pxl=$(grep -F "\"type\":\"temp24\",\"cidr\":\"$pcid\"" "$EVENTS_FILE" 2>/dev/null | tail -n 1)
+            if [[ "$pxl" =~ \"lv\":\"([a-z0-9]+)\",\"path\":\"([a-z]+)\" ]]; then
+                pxa="RULE_${BASH_REMATCH[1]^^}_${BASH_REMATCH[2]^^}"; pxr=",\"lv\":\"${BASH_REMATCH[1]}\",\"path\":\"${BASH_REMATCH[2]}\""
+                pxk="${pxa}_REP"; pxr+=",\"rep\":$(num "${!pxk:-0}")"; pxk="${pxa}_DND"; pxr+=",\"dnd\":$([ "${!pxk:-0}" != 0 ] && echo true || echo false)"
+                pxk="${pxa}_ACT"; pxb="${pxa}_BAN"; pxo="${pxa}_ON"
+                pxr+=",\"auto\":$([ "${!pxo:-0}" != 0 ] && [ "${!pxk:-}" = ban ] && [ "${!pxb:-}" != perm ] && echo true || echo false)"
+                rng_chain "$pcid"; pxr+=",\"k\":$REPLY"
+            fi
+        fi
+        pending+=("{\"prefix\":\"$ppx\",\"since\":\"$u\",\"days_left\":$left,\"temp_ttl\":$ttl,\"s\":${count24[$c]:-0},\"t\":${TPK_N[$c]:-0}${gu:+,\"under\":\"$gu\"},\"w\":${wd:-$WATCH_DAYS},\"cidr\":\"$pcid\"$pxr}")
+        [ "$JSON" = 1 ] || ptext+=("$(printf '%-18s %s · %s' "$pcid" "$u" "$(m "$M_S_DAYSLEFT" "$left")")")
     done < <( { for gi in "${!WD_LO[@]}"; do echo "W ${WD_LO[gi]} ${WD_HI[gi]} ${WD_TXT[gi]}"; done; echo "#--"; cat "$SAYAC_FILE" 2>/dev/null; } |
         awk -v now="$now" "${AWK_WV[@]}" "$AWK_WF"'
             !S && $0 == "#--" { S = 1; next }
             !S { n++; WL[n] = $2 + 0; WH[n] = $3 + 0; WT[n] = $4; next }
-            $1 ~ /^[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?$/ && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && NF == 2 {
+            $1 ~ /^[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?\.[0-9][0-9]?[0-9]?(\.[0-9][0-9]?[0-9]?\/[0-9][0-9]?)?$/ && $2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && NF == 2 {
                 split($2, d, "-"); ep = mktime(d[1] " " d[2] " " d[3] " 0 0 0"); if (ep < 0 || strftime("%Y-%m-%d", ep) != $2) ep = 0
-                age = int((now - ep) / 86400); g = "-"; split($1, o, ".")
-                if (o[1] + 0 <= 255 && o[2] + 0 <= 255 && o[3] + 0 <= 255) { lo = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256
-                    for (i = 1; i <= n; i++) if (WL[i] <= lo && WH[i] >= lo + 255) { g = WT[i]; break } }
+                age = int((now - ep) / 86400); g = "-"; k = $1; sz = 256
+                if (k ~ /\//) { split(k, q, "/"); k = q[1]; if (q[2] + 0 < 8 || q[2] + 0 > 23) next; sz = 2 ^ (32 - q[2]) }   # aralık anahtarı: /8 … /23
+                split(k, o, ".")
+                # kapsayan geniş ban: blokta her geniş ban; aralıkta yalnız kendisinden GENİŞ olan (kendi banı "kapsayan" değildir)
+                if (o[1] + 0 <= 255 && o[2] + 0 <= 255 && o[3] + 0 <= 255) { lo = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + (sz > 256 ? o[4] + 0 : 0)
+                    for (i = 1; i <= n; i++) if (WL[i] <= lo && WH[i] >= lo + sz - 1 && (sz == 256 || WH[i] - WL[i] + 1 > sz)) { g = WT[i]; break } }
                 r = wdaysof($1)                                            # blok başına izleme süresi (watch_days ile aynı karar)
                 if ($2 >= wcutof($1)) print $1, $2, (r - age > 0 ? r - age : 0), r, g }')
 
@@ -4648,11 +4807,11 @@ do_status() {
         printf '"review_prev":%s,"review_win":{%s},' "$(num "$rprev")" "$rwin"
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
         printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(num "$REPEAT16_MIN")"
-        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"wr":{"pn":%s,"sh":%s,"sp":%s,"sn":%s},"spfx":%s,"s16":%s},' \
+        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"wr":{"pn":%s,"sh":%s,"sp":%s,"sn":%s},"spfx":%s,"s16":%s,"widb":%s},' \
             "$(num "$RULE_B24_PERM_N")" "$(num "$RULE_B24_PERM_DNDN")" "$(num "$RULE_N16_ALL_N")" "$(num "$RULE_PFX_ALL_N")" "$(num "$RULE_B24_SAME_N")" \
             "$(num "$WATCH_DAYS")" "$(num "$REVIEW_DAYS")" "$([ "$LOOK_INIT" = 1 ] && echo true || echo false)" \
             "$(num "$SVC_FAIL_DAYS")" "$(num "$CLOUD_FAIL_DAYS")" "$(num "$BLOCK_ACTIVE_DAYS")" \
-            "$(num "${RULE_B24_SAME_REP:-2}")" "$(num "${TSH_EFF:-0}")" "$(num "${RULE_B24_SLOW_REP:-0}")" "$(slow_thr; num "$REPLY")" "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")"   # wr: izleme kuralı (panel watchRule); spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
+            "$(num "${RULE_B24_SAME_REP:-2}")" "$(num "${TSH_EFF:-0}")" "$(num "${RULE_B24_SLOW_REP:-0}")" "$(slow_thr; num "$REPLY")" "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)"   # wr: izleme kuralı (panel watchRule); spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
         jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES"
@@ -4683,7 +4842,7 @@ do_status() {
         local gq=() gx
         # öğenin kendisi ve menülerinin önerdiği üstleri (blok /24, ağ /16): panel bir IP'nin kapsamasını içindeki bloktan da okur
         local gpend=""
-        for gx in "${pending[@]}"; do [[ "$gx" =~ \"prefix\":\"([0-9.]+)\" ]] && gpend+="${BASH_REMATCH[1]}.0/24"$'\n'; done
+        for gx in "${pending[@]}"; do [[ "$gx" =~ \"cidr\":\"([0-9./]+)\" ]] && gpend+="${BASH_REMATCH[1]}"$'\n'; done
         while read -r gx; do [ -n "$gx" ] && gq+=("$gx"); done < <( {
             printf '%s\n' "${groups[@]}" "${review[@]}" "${ignored[@]}" "${recent[@]}" 2>/dev/null | grep -oE '"(cidr|ip)":"[0-9./]+"' | cut -d'"' -f4
             printf '%s' "$gpend"
@@ -4708,7 +4867,7 @@ do_status() {
         # Aktif ve izlenen blokların banı koyduran son kayıt (IP'ler + sebepler): son 300 olaya girmeyen eski
         # bloklarda da panel IP'leri ve sebebi gösterebilsin. Yalnız bu bloklar → çıktı şişmez.
         local evx=() want
-        want=$( { printf '%s\n' "${g_tok[@]}" "${!TG_TTL[@]}" "${!PB_P[@]}"; printf '%s\n' "${pending[@]}" | sed -n 's/.*"prefix":"\([0-9.]*\)".*/\1.0\/24/p'; } | sort -u | paste -sd' ' -)
+        want=$( { printf '%s\n' "${g_tok[@]}" "${!TG_TTL[@]}" "${!PB_P[@]}"; printf '%s\n' "${pending[@]}" | sed -n 's/.*"cidr":"\([0-9.\/]*\)".*/\1/p'; } | sort -u | paste -sd' ' -)
         [ -r "$EVENTS_FILE" ] && [ -n "$want" ] && mapfile -t evx < <(awk -v want="$want" -v bt="\"type\":\"($EV_BAN_TYPES)\"" '
             BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) W[w[i]] = 1 }
             /"ips":\[\{/ && $0 ~ bt && match($0, /"cidr":"[0-9.\/]+"/) {
@@ -4867,10 +5026,14 @@ inside_scan() {  # CIDR
     # der; turun ölçütü, süresi dolan satır turun sonunda silinir)
     IN_WATCHA=()
     while read -r x xd _; do
-        [[ "$x" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] && [ -z "${seen[w$x]}" ] || continue
-        ip2int "$x.0"; (( REPLY >= lo && REPLY <= hi )) || continue
-        seen[w$x]=1; IN_WATCH+=("$x"); pf[$x]=1
-        [[ "$xd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$xd" < "$(watch_cut "$x")" ]] && IN_WATCHA+=("$x")
+        # izleme anahtarı: blok "a.b.c" ya da aralığın CIDR'i (1.16.5); listeler CIDR tutar. Sorgulanan aralığın KENDİ izlemesi içerik
+        # değildir (kartın izleme satırı)
+        local xc
+        if [[ "$x" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then xc="$x.0/24"; elif [[ "$x" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}$ ]]; then xc="$x"; else continue; fi
+        [ -z "${seen[w$x]}" ] && cidr_range "$xc" 2>/dev/null || continue
+        (( R_LO >= lo && R_HI <= hi )) || continue; [ "$R_LO" = "$lo" ] && [ "$R_HI" = "$hi" ] && [[ "$x" == */* ]] && continue
+        seen[w$x]=1; IN_WATCH+=("$xc"); [[ "$x" == */* ]] || pf[$x]=1
+        [[ "$xd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$xd" < "$(watch_cut "$x")" ]] && IN_WATCHA+=("$xc")
     done < <(cat "$SAYAC_FILE" 2>/dev/null)
     # port sınırlı satırlar (tcp|in|d=22|s=…): tam ban değil, dokunulmaz; pencere bilgi olarak gösterir
     while IFS= read -r line; do
@@ -4958,7 +5121,7 @@ inside_attacks() { # CIDR → REPLY = {"ssh":12,"web":3,…}: aralıktaki IP'ler
     cidr_range "$c" || { REPLY="{}"; return; }
     lo=$R_LO; hi=$R_HI
     for x in "${IN_BLK[@]}" "${IN_OTH[@]}" "${IN_OWNP[@]}" "$c"; do want+=" $x"; done
-    for x in "${IN_WATCH[@]}"; do want+=" $x.0/24"; done
+    for x in "${IN_WATCH[@]}"; do want+=" $x"; done
     local -a AL=() rp=()
     mapfile -t AL < <(awk -F'|' -v lo="$lo" -v hi="$hi" -v ex="$INEFF_S" "$AWK_CLS"'
         function ipn(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
@@ -5108,7 +5271,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         fi
         o+=",\"own_full\":$ownf,\"open\":\"${opn%%|*}\",\"open_extra\":\"$([ -n "$opn" ] && echo "${opn#*|}")\",\"restore\":$rcn"
         o+=",\"singles\":${#IN_SGL[@]},\"singles_dnd\":${#IN_SGLD[@]},\"temps\":${#IN_TMP[@]}"
-        jarr "${IN_WATCHA[@]/%/.0/24}"; o+=",\"watched\":$REPLY"
+        jarr "${IN_WATCHA[@]}"; o+=",\"watched\":$REPLY"
         # tek durum (obj_state): aralığın kendisi ve kartta görünen her IP (tekiller, geçiciler, ihlal edenler, panelin gönderdiği
         # Kontrol edilecekler / ban / izleme IP'leri: --states). Kartın hükmü ve IP tablosu yalnız bunu okur (önce kart kendisi hesaplıyordu:
         # geçici aralık banını ve kiralık listenin her şey kipini görmüyordu)
@@ -5310,7 +5473,7 @@ BEGIN { now = now + 0; AP2[1] = 4; AP2[2] = 3; AP2[3] = 2; AP2[0] = 1
         GX[gn] = (gn > 1 && GX[gn - 1] > GH[gn]) ? GX[gn - 1] : GH[gn] }
     while ((getline l < cpf) > 0) { split(l, x, " "); CK[x[1]] = x[2]; CT[x[1]] = (x[3] == "-" ? "" : x[3]); CU[x[1]] = (x[4] == "-" ? "" : x[4]) }
     while ((getline l < af) > 0) { split(l, x, " "); an++; AL[an] = x[1] + 0; AH[an] = x[2] + 0; AF[an] = x[3] + 0; t = l; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", t); AT[an] = t }
-    while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+ [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) WT[x[1]] = x[2] }
+    while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+\/[0-9]+)? [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) WT[x[1]] = x[2] }   # anahtar: blok a.b.c ya da aralığın CIDR adresi
     while ((getline l < igf) > 0) { split(l, x, " "); if (x[2] >= today) { ign++; IGC[ign] = x[1]; IGU[ign] = x[2] } }
     while ((getline l < imrf) > 0) { split(l, x, " "); ch = x[2]; CN[ch]++; CR[ch, CN[ch]] = l " " }
     while ((getline l < imsf) > 0) { split(l, x, " "); s = x[2]; SN[s]++; rng(x[3]); SL[s, SN[s]] = RL; SH[s, SN[s]] = RH; SX[s, SN[s]] = (l ~ / nomatch/) }
@@ -5364,7 +5527,7 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
   o = "{\"e\":\"" e "\",\"k\":[" KS "]"
   if (aff >= 0) o = o ",\"al\":{\"ff\":" aff ",\"src\":" js(al) "}"
   if (self) o = o ",\"self\":1"
-  p24 = key; sub(/\.[0-9]+(\/[0-9]+)?$/, "", p24); if (isip || key ~ /\/24$/) if (p24 in WT) o = o ",\"w\":\"" WT[p24] "\""
+  p24 = key; sub(/\.[0-9]+(\/[0-9]+)?$/, "", p24); if (isip || key ~ /\/24$/) { if (p24 in WT) o = o ",\"w\":\"" WT[p24] "\"" } else if (key in WT) o = o ",\"w\":\"" WT[key] "\""
   for (i = 1; i <= ign; i++) { c = IGC[i]; if (c == key) { o = o ",\"ig\":\"" IGU[i] "\""; break }
       if (c ~ /\//) { rng(c); if (RL <= lo && RH >= hi) { o = o ",\"ig\":\"" IGU[i] "\""; break } } }
   print key "\t" e "\t" o "}" }'
@@ -5518,6 +5681,7 @@ do_lookup() {
         # /8–/23 duyurulan aralık (blok ya da ağa eşit değilse)
         local lvk="${ip%.*}.0/24"$'\n'"${ip%.*.*}.0.0/16" lvj
         if [[ "$pfx" =~ ^[0-9.]+/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 8 ] && [ "${BASH_REMATCH[1]}" -lt 24 ] && [ "${BASH_REMATCH[1]}" != 16 ]; then lvk+=$'\n'"$pfx"; fi
+        if wid_on; then wid_unit "$ip"; [[ $'\n'"$lvk"$'\n' == *$'\n'"$REPLY"$'\n'* ]] || lvk+=$'\n'"$REPLY"; fi
         lvj=$(printf '%s\n' "$lvk" | obj_state | awk -F'\t' 'NF >= 3 { printf "%s\"%s\":%s", (n++ ? "," : ""), $1, $3 }')
         o+=",\"lvs\":{$lvj}"
         # IP'nin kendi izni (panelden kaldırılabilen): csf.allow'daki kendi satırı ve geçici izin (kalan saniye)
@@ -5558,9 +5722,23 @@ do_lookup() {
         [[ "$asn" =~ ^[0-9]+$ ]] || owners_load        # sorgu yoksa da turun kullandığı sahip önbelleği (yukarıda yalnız sorgu tutunca yüklenir)
         net_count
         nk="$p16|${OWN_A[$bp]}"
-        o+=",\"net\":{\"n\":${NO_N[$nk]:-0},\"b\":${NO_SUB[$nk]:-0},\"u\":${NO_U[$nk]:-0},\"t\":$RULE_N16_ALL_N,\"h\":$(net_hit16 "$p16" && [ "$NH_K" = "$nk" ] && echo true || echo false),\"su\":$RULE_N16_ALL_SUB}"
+        # her seviyenin satırı gösterilen yolun sayımıyla (lv_card: eşiği aşan yol, yoksa etkin ilk yol); "b" o IP'nin sahibinin farklı
+        # blokları, "u" farklı alt birimi (eşik "su" alt birimle karşılaştırılır)
+        local lcx
+        lv_card N16 "$p16" "$nk"; lcx="$REPLY"; [ "$LC_T" = 0 ] && { LC_T=$RULE_N16_ALL_N; LC_SU=$RULE_N16_ALL_SUB; }
+        o+=",\"net\":{\"n\":$LC_N,\"b\":${NO_SUB[$nk]:-0},\"u\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$lcx}"
         net_unit "$bp"
-        [ -n "$NU_PF" ] && o+=",\"pnet\":{\"p\":\"$NU_PF\",\"n\":${NP_N[$NU_PF]:-0},\"b\":${NP_SUB[$NU_PF]:-0},\"t\":$RULE_PFX_ALL_N,\"h\":$(pfx_hit "$NU_PF" && echo true || echo false),\"su\":$RULE_PFX_ALL_SUB}"
+        if [ -n "$NU_PF" ]; then
+            lv_card PFX "$NU_PF"; lcx="$REPLY"; [ "$LC_T" = 0 ] && { LC_T=$RULE_PFX_ALL_N; LC_SU=$RULE_PFX_ALL_SUB; }
+            o+=",\"pnet\":{\"p\":\"$NU_PF\",\"n\":$LC_N,\"b\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$lcx}"
+        fi
+        # geniş ağ: yalnız seviyede etkin yol varken (varsayılan devre dışı: satır çizilmez)
+        wid_unit "$ip"; local wu="$REPLY"; lv_card WID "$wu"
+        [[ "$REPLY" == *'"on":true'* ]] && o+=",\"wnet\":{\"p\":\"$wu\",\"n\":$LC_N,\"b\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$REPLY}"
+        # IP'yi içine alan izlenen aralıklar (otomatik geçici banlanmış duyurulan aralık / ağ / geniş ağ): kartın o seviye satırı "izleniyor" der
+        local prj="" prc prd
+        while read -r prc prd; do [ -n "$prc" ] && prj+="${prj:+,}{\"cidr\":\"$prc\",\"since\":\"$prd\"}"; done < <(watch_over "$ip")
+        [ -n "$prj" ] && o+=",\"pendr\":[$prj]"
         abuse_pub "$ip" && abuse_check "$ip" && o+=",\"abuse\":$REPLY"     # AbuseIPDB (anahtar tanımlıysa; özel adres sorulmaz)
         o+=",\"covers\":[$cvj],\"asn\":\"$asn\",\"fwd\":$fwd,\"lookup\":$([ "$LOOK_INIT" = 1 ] && echo true || echo false)}"
         echo "$o"; return 0
@@ -5595,6 +5773,7 @@ do_lookup() {
     [ -n "$wl" ]    && lk_row "$M_L_WL" "$wl"
     [ -n "$rig" ]   && lk_row "$M_L_WL" "csf.rignore: $rig"
     [ -n "$pend" ]  && lk_row "$M_L_PENDING" "${ip%.*}.0/24 · $pend"
+    local lkc lkd; while read -r lkc lkd; do [ -n "$lkc" ] && lk_row "$M_L_PENDING" "$lkc · $lkd"; done < <(watch_over "$ip")   # izlenen aralıklar (1.16.5)
     [ -n "$ign" ]   && lk_row "$M_L_IGN" "$ign"
     acct_text "$ip"; [ -n "$REPLY" ] && lk_row "$M_L_ACCT" "$REPLY"
     return 0
@@ -5604,6 +5783,25 @@ do_lookup() {
 # Çıkış kodu: 0 tamam · 1 başarısız · 2 geçersiz girdi · 3 meşgul · 4 ek onay gerekiyor (beyaz liste)
 declare -A CSF_TN=() CSF_TMS=()   # csf çağrı sayısı ve süresi (ms), komut başına
 ms_s() { printf '%d,%d' $(( $1 / 1000 )) $(( $1 % 1000 / 100 )); }   # 14230 → "14,2"
+# (durum çıktısı da çağırır: İzlenenler satırının "k" alanı — tur bölümünde tanımlıyken durum kipinde yoktu)
+rng_chain() {    # CIDR → REPLY = aralığın izlemedeki otomatik geçici ban zinciri (temp24 olayları; hangi yoldan olursa olsun). Zincir en
+    # yeniden geriye: ardışık iki ban arası, öncekinin hücresinin izleme süresini aşmadıkça sürer. Sıfırlayanlar: kalıcı ban (add24,
+    # promote), "İzlemeden çıkar" (manual_forget). Elle kaldırma sıfırlamaz (slow_count ile aynı kurallar; TEK KAYNAK olay kaydı)
+    local tab; REPLY=0; [ -r "$EVENTS_FILE" ] || return 0
+    watch_tab; tab="$REPLY"
+    REPLY=$(grep -F "\"cidr\":\"$1\"" "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk -v tab="$tab" -v wd="$WATCH_DAYS" -v now="$(date +%s)" '
+        BEGIN { k = split(tab, a, " "); for (i = 1; i <= k; i++) { split(a[i], b, "="); W[b[1]] = b[2] } }
+        match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0
+            if ($0 ~ /"type":"(promote|add24|manual_forget)"/) { n = 0; last = 0; next }
+            if ($0 ~ /"type":"temp24"/) { lv = ""; pt = "all"
+                if (match($0, /"lv":"[a-z0-9]+"/)) lv = substr($0, RSTART + 6, RLENGTH - 7)
+                if (match($0, /"path":"[a-z]+"/)) pt = substr($0, RSTART + 8, RLENGTH - 9)
+                R = (((lv ":" pt) in W) ? W[lv ":" pt] : wd) * 86400
+                if (last && t - last > lr) n = 0
+                lr = R; n++; last = t } }
+        END { if (last && now - last > lr) n = 0; print n + 0 }')
+    [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0
+}
 slow_count() {   # BLOK_ÖNEKİ (a.b.c) [all] → REPLY = bu bloğun izlemedeki yavaş geçici ban zinciri (temp24 "slow" olayları; "all" ile bütün geçici
     # blok banları — aynı anda yolunun RULE_B24_SAME_REP sayımı, 1.15.183). TEK KAYNAK olay kaydı (1.15.180)
     # Zincir en yeniden geriye: ardışık iki ban arası izleme süresini (WATCH_DAYS) aşmadıkça sürer — her ban izlemeyi yeniden
@@ -6115,7 +6313,9 @@ orphans_clean() { # banı CSF ekranından (eklenti dışından) kaldırılmış 
 # zaten silinmiştir. Her tur bir önceki turun listesiyle karşılaştırılır: eklentinin kendi işlemi olmadan kaybolan blok
 # izlemeye alınır (yeniden saldırırsa silinmez işaretli kalıcı ban) ve bildirilir.
 OWN_SNAP="$(dirname "$SAYAC_FILE")/own_blocks"
-own_blocks_now() { awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.0\/24$/ && index($0, "# Auto-grouped /24:") && tolower($0) !~ /do not delete/ { print $1 }' "$DENY_FILE" 2>/dev/null | sort -u; }
+# eklentinin işaretsiz otomatik banları: blok, kalıcıya alınmış blok ("Auto-grouped from temp") ve aralık (1.16.5; önce yalnız
+# "# Auto-grouped /24:" satırları — kalıcıya alınmış işaretsiz blok ve otomatik aralık banı liste sınırıyla silinince fark edilmiyordu)
+own_blocks_now() { awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ && index($0, "# Auto-grouped") && tolower($0) !~ /do not delete/ { print $1 }' "$DENY_FILE" 2>/dev/null | sort -u; }
 own_blocks_save() { [ "$DRY" = 1 ] || { own_blocks_now > "$OWN_SNAP.tmp" && mv -f "$OWN_SNAP.tmp" "$OWN_SNAP"; }; }
 limit_watch() {  # [BU TURDA KONAN BLOKLAR…] — önceki görüntüde (ve bu turda konup) artık csf.deny'de olmayan işaretsiz blok banları
     # Turun başında ve sonunda (görüntü kaydedilmeden hemen önce, ana kilit altında) çağrılır: turun kendi csf -d'leri DENY_IP_LIMIT
@@ -6142,8 +6342,8 @@ limit_watch() {  # [BU TURDA KONAN BLOKLAR…] — önceki görüntüde (ve bu t
     [ ${#gone[@]} -gt 0 ] || return 0
     lim=$(conf_val DENY_IP_LIMIT)
     for c in "${gone[@]}"; do
-        p="${c%.0/24}"
-        grep -qE "^${p//./\\.} " "$SAYAC_FILE" 2>/dev/null || cnt_add "$p $TODAY"
+        watch_key "$c"; p="$REPLY"
+        cut -d' ' -f1 "$SAYAC_FILE" 2>/dev/null | grep -qxF -e "$p" || cnt_add "$p $TODAY"
         log "$(m "$M_LIM_GONE" "$c")"; ev_ips_of "$c"; ev limit_gone "$c" "limit=$(num "$lim")" ${REPLY:+"ips=$REPLY"}
         body+="  $c$NL"
     done
@@ -7874,20 +8074,24 @@ do_action() {    # NAME TARGET [DAYS]
             [ "$xn" -gt 0 ] && msg="$(m "$M_A_EXC" "$msg" "$xn")"
             [ "$wlpn" -gt 0 ] && msg="$(m "$M_A_WLP" "$msg" "$wlpn")"
             act_out 0 "$msg" ;;
-        forget)
-            [[ "$t" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
-            grep -qE "^${t//./\\.} " "$SAYAC_FILE" || { act_out 1 "$(m "$M_A_NOREC" "$t.0/24")"; return; }
+        forget|rewatch)   # hedef = izleme anahtarı: blok öneki (a.b.c) ya da izlenen aralığın CIDR'i (/8 … /23; 1.16.5). rewatch: izleme süresi
+            # baştan — sayaç satırının tarihi bugün olur (kalan süre = birimin izleme süresi)
+            local wn
+            if [[ "$t" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then wn="$t.0/24"
+            elif [[ "$t" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/([89]|1[0-9]|2[0-3])$ ]]; then wn="$t"
+            else act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; fi
+            grep -qF -x -e "$t" <(cut -d' ' -f1 "$SAYAC_FILE" 2>/dev/null) || { act_out 1 "$(m "$M_A_NOREC" "$wn")"; return; }
             cnt_del_prefix "$t"
-            log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_FORGOT" "$t.0/24")")"
-            ev manual_forget "$t.0/24" "by=\"$AG_BY\""
-            act_out 0 "$(m "$M_A_FORGOT" "$t.0/24")" ;;
-        rewatch)   # izleme süresi baştan: sayaç satırının tarihi bugün olur (kalan süre = WATCH_DAYS)
-            [[ "$t" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
-            grep -qE "^${t//./\\.} " "$SAYAC_FILE" || { act_out 1 "$(m "$M_A_NOREC" "$t.0/24")"; return; }
-            cnt_del_prefix "$t"; cnt_add "$t $TODAY"
-            log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_REWATCHED" "$t.0/24")")"
-            ev manual_rewatch "$t.0/24" "by=\"$AG_BY\""
-            act_out 0 "$(m "$M_A_REWATCHED" "$t.0/24")" ;;
+            if [ "$name" = forget ]; then
+                log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_FORGOT" "$wn")")"
+                ev manual_forget "$wn" "by=\"$AG_BY\""
+                act_out 0 "$(m "$M_A_FORGOT" "$wn")"
+            else
+                cnt_add "$t $TODAY"
+                log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_REWATCHED" "$wn")")"
+                ev manual_rewatch "$wn" "by=\"$AG_BY\""
+                act_out 0 "$(m "$M_A_REWATCHED" "$wn")"
+            fi ;;
         unban)
             { [[ "$t" =~ $CIDR4_RE ]] && cidr_range "$t"; } || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
             case "$BLAYER" in ""|temp|perm) ;; *) act_out 2 "$(m "$M_BAD_TARGET" "$BLAYER")"; return ;; esac
@@ -8962,13 +9166,14 @@ digest_build() { # → DG_SUBJ, DG_BODY
     # süresi dolacak terfi kayıtları
     DG_BODY+="$NL$M_DG_EXP$NL"; local wcx
     while read -r p u; do
-        [[ "$p" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ && "$u" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue; wcx=$(watch_cut "$p"); [[ "$u" < "$wcx" ]] && continue   # izleme sınırı (watch_cut): süresi dolan blok listelenmez
+        [[ "$p" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3}/[0-9]{1,2})?$ && "$u" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue; wcx=$(watch_cut "$p"); [[ "$u" < "$wcx" ]] && continue   # izleme sınırı (watch_cut): süresi dolan blok listelenmez
         age=$(( (now - $(date -d "$u" +%s)) / 86400 )); watch_days "$p"; left=$(( REPLY - age )); [ "$left" -lt 0 ] && left=0
         [ "$left" -le 14 ] || continue
-        ev_reason "$p.0/24"; local xr="$REPLY" xo="${OWN_L[$p]}"
-        DG_BODY+="$(m "$M_DG_EXPL" "$p.0/24" "$left")${xo:+ · $xo}${xr:+ · $xr}$NL"; exp=$((exp + 1))
+        local xc="$p.0/24" xp="$p"; [[ "$p" == */* ]] && { xc="$p"; xp="${p%.*}"; }     # aralık anahtarı: CIDR; sahibi ilk bloğununki
+        ev_reason "$xc"; local xr="$REPLY" xo="${OWN_L[$xp]}"
+        DG_BODY+="$(m "$M_DG_EXPL" "$xc" "$left")${xo:+ · $xo}${xr:+ · $xr}$NL"; exp=$((exp + 1))
         h_esc "${xo}${xo:+${xr:+ · }}${xr}"
-        hr+="${hr:+<br>}<span style=\"font-family:$H_MONO;\">$p.0/24</span> <span style=\"color:#5f6776;\">· $(m "$M_H_DAYS" "$left")</span>${REPLY:+<br><span style=\"font-size:12px;color:#5f6776;\">$REPLY</span>}"
+        hr+="${hr:+<br>}<span style=\"font-family:$H_MONO;\">$xc</span> <span style=\"color:#5f6776;\">· $(m "$M_H_DAYS" "$left")</span>${REPLY:+<br><span style=\"font-size:12px;color:#5f6776;\">$REPLY</span>}"
     done < "$SAYAC_FILE"
     [ "$exp" -eq 0 ] && DG_BODY+="$M_DG_NONE$NL"
     # Beklenen tur sayısı, olay kaydının başladığı andan itibaren hesaplanır: kayıt yeni başladıysa
@@ -9576,7 +9781,7 @@ for prefix in $(printf '%s\n' "${!temp_count24[@]}" "${!TSL_N[@]}" | sort -uV); 
                 [ -n "$wlp" ] && temp_added24_body+="$(m "$M_WLP" "$wlp")$NL"
                 ip_lines "$tips" temp 0; temp_added24_body+="$REPLY"
                 cnt_del_prefix "$prefix"       # süresi dolmuş eski satır tur sonuna kadar duruyordu: IP kartı o arada eskisini okuyup "izlenmiyor" diyordu
-                cnt_add "$prefix $(date '+%Y-%m-%d')"; watch_mark "$prefix" "$slow"   # izleme süresi bu banın yolununki
+                cnt_add "$prefix $(date '+%Y-%m-%d')"; if [ "$slow" = 1 ]; then watch_mark "$prefix" "$RULE_B24_SLOW_WATCH"; else watch_mark "$prefix" "$RULE_B24_SAME_WATCH"; fi   # izleme süresi bu banın yolununki
                 TURN_B24[$prefix]=1; ev temp24 "${prefix}.0/24" "n=$n" "ttl=$TB_S" "${OKV[@]}" "${wlpkv[@]}" "${slkv[@]}" "ips=$IPS_J"
             else
                 log "$(m "$M_TADD24T_FAIL" "$prefix")"
@@ -9620,8 +9825,8 @@ pa "t16 · asn_banned"
 level_warn() {
     local L="$1" c="$2" ips="$3" P="${4:-ALL}" ty lo hi n=0 np=0 nt=0 ns pe=0 i ip lwl lips lcnt ltot ln fresh lt key word
     local -A sx=()
-    case "$L" in PFX) ty=warnpfx; key="WARNPFX_$c"; word="$M_LV_PFX" ;; WID) ty=warnpfx; key="WARNPFX_$c"; word="$M_LV_WID" ;;
-                 *)   ty=warn16; key="WARN16_${c%.0.0/16}"; word="$M_LV_NET" ;; esac
+    case "$L" in PFX|WID) ty=warnpfx; key="WARNPFX_$c" ;; *) ty=warn16; key="WARN16_${c%.0.0/16}" ;; esac
+    unit_word "$L"; word="$REPLY"
     cidr_range "$c" || return 1; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 1; fi
     for ip in $ips; do
@@ -9657,13 +9862,16 @@ level_warn() {
         log "$(m "$M_WARN16" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")"
         b+="$(m "$M_WARN16_B" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")$NL"
     fi
+    # otomatik ban seçiliydi ama konamadı (lv_unit → range_auto): neden bildirimde ve olayda ("nb" / "nbw"; panel aynı sözü yazar)
+    case "${LW_NOBAN:-}" in self) b+="$(m "$M_NB_SELF" "$LW_NOBANW")$NL" ;; wl) b+="$(m "$M_NB_WL" "$LW_NOBANW")$NL" ;; fail) b+="$M_NB_FAIL$NL" ;; esac
     WL_HIT=""; wl_overlap "$lo" "$hi" && b+="$(m "$M_WL_NOTE" "$WL_HIT")$NL"
     if part_note "$lo" "$hi"; then local pnc="${REPLY%%|*}"; svc_names "${REPLY#*|}"; rule_text svc "$REPLY"; b+="$(m "$M_PART_NOTE" "$pnc" "$REPLY")$NL"; fi
     ip_lines "$ips" mix 1; b+="$REPLY"
     LW_BODY="$b"; cnt_add "$key $TODAY"
     jstr "$WL_HIT"
     [ "${pe:-0}" -gt 0 ] && ex+=("after=$pe")
-    ev "$ty" "$c" "n=$n" "perm=$np" "temp=$nt" "subnets=$ns" "wl=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "${ex[@]}" "lv=\"${L,,}\"" "path=\"${P,,}\""
+    local nbx=(); if [ -n "${LW_NOBAN:-}" ]; then local nbj; nbj="$REPLY"; jstr "${LW_NOBANW:-}"; nbx=("nb=\"$LW_NOBAN\"" "nbw=$REPLY"); REPLY="$nbj"; fi
+    ev "$ty" "$c" "n=$n" "perm=$np" "temp=$nt" "subnets=$ns" "wl=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "${ex[@]}" "lv=\"${L,,}\"" "path=\"${P,,}\"" "${nbx[@]}"
     return 0
 }
 # OTOMATİK ARALIK BANI (1.16.1; kullanıcı: "isteyen duyurulan aralığı da banlatabilsin"). Seviyenin ACT'i ban ise eşiği aşan birim
@@ -9675,7 +9883,7 @@ level_warn() {
 # range_auto SEVİYE(PFX|N16|WID) YOL CIDR "IP'ler" → 0 = banlandı (RA_BODY = mail parçası) · 1 = banlanamadı: bildir · 2 = yapılacak şey yok
 range_auto() {
     local L="$1" P="$2" c="$3" ips="$4" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 need=1 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
-    bits="${c#*/}"; case "$L" in PFX) word="$M_LV_PFX" ;; WID) word="$M_LV_WID" ;; *) word="$M_LV_NET" ;; esac
+    bits="${c#*/}"; unit_word "$L"; word="$REPLY"
     cidr_range "$c" || return 2; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 2; fi
     perm_covers "$lo" "$hi" && return 2
@@ -9694,25 +9902,41 @@ range_auto() {
         for ip in $ips; do [ "${SGL_T[$ip]:-${TEL_T[$ip]:-0}}" -gt "$lt" ] && { fresh=$((fresh + 1)); [ "$fresh" -ge "$need" ] && break; }; done
         [ "$fresh" -ge "$need" ] || { logr "$(m "$M_RNG_OLD" "$c")"; return 2; }
     fi
-    if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; return 1; fi
+    if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; RA_NOBAN="self"; RA_NOBANW="$SELF_HIT"; return 1; fi
     WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"
     if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; return 2; fi
-    if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; return 1; fi
+    if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; RA_NOBAN="wl"; RA_NOBANW="$WL_HIT"; return 1; fi
     wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
-    bk="RULE_${L}_${P}_BAN"
-    if [ "${!bk}" = perm ]; then
-        csf_run -d "$c" "$(m "$M_RNG_C" "$bits" "$n" "$ns")"
-        perm_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
-        DC_LO+=("$lo"); DC_HI+=("$hi"); DC_TXT+=("$c")
-        log "$(m "$M_RNG_OK" "$c" "$n" "$ns")"
-        RA_BODY="$(m "$M_RNG_B" "$c" "$n" "$np" "$nt" "$ns")$NL"; RA_KIND=add24
+    # sonuç: kalıcı ban (seçilmişse) · izlenen birimde RULE_.._REP. geçici banda kalıcıya alma · geçici ban (birim izlemeye girer; süre
+    # hücrenin RULE_.._WATCH'ı). Tekrar sayısı olay kaydındaki zincirden (rng_chain; "İzlemeden çıkar" ve kalıcı ban sıfırlar); izleme
+    # elle yeniden başlatıldıysa (sayaç satırı var, zincir kopmuş) en az 2. ban sayılır — blok /24'ün kuralıyla aynı
+    local kind rk=0 rep dc="" dt="" de=false xk
+    bk="RULE_${L}_${P}_BAN"; kind="${!bk}"; xk="RULE_${L}_${P}_REP"; rep="${!xk:-0}"; [[ "$rep" =~ ^[0-9]+$ ]] || rep=0
+    if [ "$kind" != perm ] && [ "$rep" -gt 0 ] && cnt_watched "$c"; then
+        rng_chain "$c"; rk=$(( (REPLY > 0 ? REPLY : 1) + 1 )); [ "$rk" -ge "$rep" ] && kind=promo
+    fi
+    xk="RULE_${L}_${P}_DND"; [ "${!xk:-0}" != 0 ] && { dc=" - do not delete"; dt=" [do not delete]"; de=true; }
+    if [ "$kind" = perm ] || [ "$kind" = promo ]; then
+        if [ "$kind" = promo ]; then csf_run -d "$c" "$(m "$M_RNG_PC" "$bits" "$n" "$ns" "$rk" "$dc")"
+        else csf_run -d "$c" "$(m "$M_RNG_C" "$bits" "$n" "$ns")$dc"; fi
+        perm_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; RA_NOBAN="fail"; return 1; }
+        DC_LO+=("$lo"); DC_HI+=("$hi"); DC_TXT+=("$c"); cnt_del_prefix "$c"      # kalıcı ban: izleme bitti
+        if [ "$kind" = promo ]; then
+            log "$(m "$M_RNG_POK" "$word" "$c" "$n" "$ns" "$rk" "$dt")"
+            RA_BODY="$(m "$M_RNG_PB" "$c" "$word" "$n" "$np" "$nt" "$ns" "$rk" "$dt")$NL"; RA_KIND=promote; tkv=("rk=$rk" "dnd=$de")
+        else
+            log "$(m "$M_RNG_OK" "$word" "$c" "$n" "$ns")$dt"
+            RA_BODY="$(m "$M_RNG_B" "$c" "$word" "$n" "$np" "$nt" "$ns")$dt$NL"; RA_KIND=add24; tkv=("dnd=$de")
+        fi
+        [ "$de" = true ] || TURN_ADDED+=("$c")      # turun sonundaki liste sınırı denetimi (CSF bu turda silerse); blok banıyla aynı
     else
         temp_block_sec "${L}_${P}"; secs="$REPLY"; txt=$(dur_text "$secs")
         csf_run -td "$c" "$secs" "$(m "$M_RNG_TC" "$bits" "$n" "$ns" "$txt")"
-        temp_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
+        temp_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; RA_NOBAN="fail"; return 1; }
         TC_LO+=("$lo"); TC_HI+=("$hi")
-        log "$(m "$M_RNG_TOK" "$c" "$n" "$ns" "$txt")"
-        RA_BODY="$(m "$M_RNG_TB" "$c" "$n" "$np" "$nt" "$ns" "$txt")$NL"; RA_KIND=temp24; tkv=("ttl=$secs")
+        xk="RULE_${L}_${P}_WATCH"; cnt_del_prefix "$c"; cnt_add "$c $TODAY"; watch_mark "$c" "${!xk:-$WATCH_DAYS}"   # birim izlemede
+        log "$(m "$M_RNG_TOK" "$word" "$c" "$n" "$ns" "$txt")"
+        RA_BODY="$(m "$M_RNG_TB" "$c" "$word" "$n" "$np" "$nt" "$ns" "$txt" "${!xk:-$WATCH_DAYS}")$NL"; RA_KIND=temp24; tkv=("ttl=$secs")
     fi
     owner_line "${ips# }"; RA_BODY+="$REPLY"; owner_kv
     [ -n "$wlp" ] && RA_BODY+="$(m "$M_WLP" "$wlp")$NL"
@@ -9720,16 +9944,21 @@ range_auto() {
     ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "path=\"${P,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
     return 0
 }
-rngban=0; rng_body=""
+rngban=0; rng_body=""; rngtemp=0; rngt_body=""; rngprom=0; rngp_body=""   # kalıcı / geçici / kalıcıya alma: blok banlarındaki gibi üç ayrı bölüm
 # Birimin kararı (lv_pick: tutan yollardan sonucu en ağır olan) uygulanır: otomatik ban (range_auto; banlanamıyorsa bildirim) ya da bildirim.
 # Seviyeler aşağıdan yukarı; alt seviyede eşiği aşan birimin tekilleri üstte sayılmadı (net_count)
 warnwid=0; warnw_body=""
 lv_unit() {      # SEVİYE(PFX|N16|WID) BİRİM CIDR
     local L="$1" c="$3"
     lv_pick "$L" "$2" || return 0
+    RA_NOBAN=""; RA_NOBANW=""; LW_NOBAN=""; LW_NOBANW=""
     pc "t16 eşiği aşan birim"
     if [ "$LV_R" -ge 2 ]; then
-        range_auto "$L" "$LV_P" "$c" "$LV_IPS"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; return 0 ;; 2) return 0 ;; esac
+        range_auto "$L" "$LV_P" "$c" "$LV_IPS"
+        case $? in 0) case "$RA_KIND" in temp24) rngtemp=$((rngtemp + 1)); rngt_body+="$RA_BODY" ;; promote) rngprom=$((rngprom + 1)); rngp_body+="$RA_BODY" ;;
+                          *) rngban=$((rngban + 1)); rng_body+="$RA_BODY" ;; esac; return 0 ;;
+                   2) return 0 ;; esac
+        LW_NOBAN="$RA_NOBAN"; LW_NOBANW="$RA_NOBANW"     # banlanamadı: bildirim nedeni söyler
     fi
     level_warn "$L" "$c" "$LV_IPS" "$LV_P" || return 0
     case "$L" in PFX) warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY" ;; N16) warn16=$((warn16 + 1)); warn_body+="$LW_BODY" ;; WID) warnwid=$((warnwid + 1)); warnw_body+="$LW_BODY" ;; esac
@@ -9741,6 +9970,8 @@ pa "t16 · /16"
 for c in $(printf '%s\n' "${!NW_N[@]}" | sed 's/^[A-Z]*://' | sort -uV); do lv_unit WID "$c" "$c"; done
 pa "t16 · geniş ağ"
 [ "$rngban" -gt 0 ] && mail_add "$(m "$M_MAILRNG_SUBJ" "$rngban")" "$M_MAILRNG_BODY$NL$NL$rng_body"
+[ "$rngtemp" -gt 0 ] && mail_add "$(m "$M_MAILRNGT_SUBJ" "$rngtemp")" "$M_MAILRNGT_BODY$NL$NL$rngt_body"
+[ "$rngprom" -gt 0 ] && mail_add "$(m "$M_MAILRNGP_SUBJ" "$rngprom")" "$M_MAILRNGP_BODY$NL$NL$rngp_body"
 if [ "$warnpfx" -gt 0 ]; then
     mail_add "$(m "$M_MAILPFX_SUBJ" "$warnpfx")" "$(printf '%b' "$(m "$M_MAILPFX_BODY")")$NL$NL$warnp_body"
 fi
@@ -9748,7 +9979,7 @@ if [ "$warn16" -gt 0 ]; then
     mail_add "$(m "$M_MAIL16_SUBJ" "$warn16")" "$(printf '%b' "$(m "$M_MAIL16_BODY")")$NL$NL$warn_body"
 fi
 [ "$warnwid" -gt 0 ] && mail_add "$(m "$M_MAILWID_SUBJ" "$warnwid")" "$M_MAILWID_BODY$NL$NL$warnw_body"
-logr "$(m "$M_16_DONE" "$warnpfx" "$warn16")"
+logr "$(m "$M_16_DONE" "$warnpfx" "$warn16" "$warnwid" "$(( rngban + rngtemp + rngprom ))")"
 
 prof "turn /16 şüpheli ağ"
 # ── Kontrol edilecekler'in kalıcı kaydı: izinli IP'den ihlal (IP başına günde bir), açık servis (aralık başına günde bir) ──
@@ -9829,7 +10060,7 @@ if [ "$DRY" != 1 ] && [ -f "$EVENTS_FILE" ]; then
     ev_keep=$(mktemp) || ev_keep=/dev/null
     { awk '{ l = $0; sub(/[ \t]*#.*/, "", l); n = split(l, f, "|"); for (i = 1; i <= n; i++) { x = f[i]; sub(/^[sd]=/, "", x); if (x ~ /^[0-9.]+\/[0-9]+$/) print x } }' "$DENY_FILE" 2>/dev/null
       tb_reset; tb_load; for x in "${TB_RI[@]}"; do echo "${TB_A[x]}"; done      # turda konan geçici blok banları dahil
-      awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 ".0/24" }' "$SAYAC_FILE" 2>/dev/null; } > "$ev_keep"
+      awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 ".0/24" } $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { print $1 }' "$SAYAC_FILE" 2>/dev/null; } > "$ev_keep"
     EV_TRIM='FILENAME == ARGV[1] { K[$0] = 1; next }
         { old = 0 }
         match($0, /^\{"t":[0-9]+/) { t = substr($0, 6, RLENGTH - 5) + 0; old = t < (index($0, "\"type\":\"run\"") ? cr : co)
@@ -9870,7 +10101,8 @@ ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "w
     "temp_added=$temp_added24" "promoted=$temp_perm_added24" "temp_warn16=$temp_warn16" "wl_skipped=$wl_skipped" \
     "perm_used=$(num "$current_count")" "perm_limit=$(num "$limit")" "temp_used=$(num "$temp_current")" "temp_limit=$(num "$temp_limit")" \
     "jobs=\"$RF_JOBS\"" "steps=\"$RF_STEPS\"" "csfr=$(num "${CSF_TN[-r]:-0}")" "csfr_ms=$(num "${CSF_TMS[-r]:-0}")" "lfdr=$(num "$LFD_RN")" \
-    "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -c 'services-allow: csf -r çalıştı')")"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
+    "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -c 'services-allow: csf -r çalıştı')")" \
+    "warnwid=${warnwid:-0}" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
 RUN_DUR=$(( $(date +%s) - RUN_T0 ))
 if [ "$EVENTFUL" = 0 ] && [ "$DRY" != 1 ] && [ "$LOG_MODE" = tee ]; then
     printf '[%(%Y-%m-%d %H:%M:%S)T] %s\n' -1 "$(m "$M_END_T" "$RUN_DUR")"          # ekrana her zamanki gibi

@@ -508,7 +508,7 @@ for x in 7.1 7.2 8.1 8.2 9.1; do single 151.80.$x sshd; done; quiet
 mcheck "hiyerarşi: tekiller tek duyurulan aralıkta (/20, 3 blok, 5 tekil) → şüpheli aralık uyarısı" "grep -q '\"type\":\"warnpfx\",\"cidr\":\"151.80.0.0/20\",\"n\":5,' \"\$(EVF)\""
 mcheck "hiyerarşi: tek aralıktaki tekiller /16 uyarısı vermez (öneri o aralık)" "! grep -q '\"type\":\"warn16\"' \"\$(EVF)\""
 mcheck "hiyerarşi: Kontrol edilecekler'de şüpheli aralık satırı, /16 satırı yok" "rvrow 151.80.0.0/20 | grep -q '\"type\":\"warnpfx\"' && [ -z \"\$(rvrow 151.80.0.0/16)\" ]"
-mcheck "hiyerarşi: IP kartı aralık basamağı turla aynı (5 tekil, 3 blok, tutuyor), ağ basamağı aralığın tekillerini yeniden saymaz (0)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"net\":{\"n\":0,\"b\":0,\"u\":0,\"t\":5,\"h\":false,\"su\":2},\"pnet\":{\"p\":\"151.80.0.0/20\",\"n\":5,\"b\":3,\"t\":4,\"h\":true,\"su\":2}'"
+mcheck "hiyerarşi: IP kartı aralık basamağı turla aynı (5 tekil, 3 blok, tutuyor), ağ basamağı aralığın tekillerini yeniden saymaz (0)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"net\":{\"n\":0,\"b\":0,\"u\":0,\"t\":5,\"h\":false,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true},\"pnet\":{\"p\":\"151.80.0.0/20\",\"n\":5,\"b\":3,\"t\":4,\"h\":true,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true}'"
 printf '{"t":%s,"type":"warn16","cidr":"151.80.0.0/16","n":5,"perm":5,"temp":0,"subnets":3,"total":5,"ips":[{"ip":"151.80.7.1","why":"x"},{"ip":"151.80.8.1","why":"x"}]}\n' "$NOW" >> "$(EVF)"
 mcheck "hiyerarşi: eski sürümün /16 olay satırı bugünkü ölçütle yeniden sınanır (tekiller tek aralıkta → satır yok, aralık satırı var)" "[ -z \"\$(rvrow 151.80.0.0/16)\" ] && rvrow 151.80.0.0/20 | grep -q warnpfx"
 mk hpfx2;for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
@@ -939,7 +939,7 @@ printf '{"t":%s,"type":"manual_ban","cidr":"151.80.9.0/24","by":"root"}\n{"t":%s
 printf '{"t":%s,"type":"under_ban","cidr":"151.80.9.0/24","ck":"ban","n":1,"ips":[{"ip":"151.80.9.9","why":"(sshd) Failed SSH login"}]}\n' $(( NOW - 10 )) >> "$EV"
 run --digest > "$W/out/dgsay.txt" 2>&1; run --status --json > "$W/out/dgsay.json" 2>/dev/null
 mcheck "haftalık özet listesi: elle banın satırında başka kaydın IP'leri yok; elle tek IP banı listede yok" "grep -q '151.80.9.0/24' '$W/out/dgsay.txt' && ! grep '151.80.9.0/24' '$W/out/dgsay.txt' | grep -q 'Failed SSH' && ! grep -q '151.80.10.5' '$W/out/dgsay.txt'"
-mcheck "haftalık özet: blok banı sayısı grafikle aynı kuralla (2 blok banı, 1 geçici blok banı, 2 elle işlem)" "grep -q '2 blok banı · 1 geçici blok banı' '$W/out/dgsay.txt' && grep -q ' 2 elle işlem' '$W/out/dgsay.txt'"
+mcheck "haftalık özet: blok banı sayısı grafikle aynı kuralla (2 blok banı, 1 geçici blok banı, 2 elle işlem)" "grep -q '2 blok / aralık banı · 1 geçici blok / aralık banı' '$W/out/dgsay.txt' && grep -q ' 2 elle işlem' '$W/out/dgsay.txt'"
 mcheck "Etkinlik grafiği: aynı veride bugünün blok banı 2 (elle tek IP banı sayılmaz), geçici 1" "grep -qE '\"A\":\[[0-9,]*,2\],\"T\":\[[0-9,]*,1\]' '$W/out/dgsay.json'"
 # haftalık özetin sağlayıcı banı satırı panelin kural metniyle (1.15.162; önce ham "TCP 80, 443", sütun başlığı "Kapalı")
 mk dgpb; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' 'CC_DENY = "AS64501"' >> "$R/etc/csf/csf.conf"
@@ -1645,7 +1645,7 @@ mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; do
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
 rp ustdry; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; run --dry-run > "$W/out/ustdry.dry" 2>&1
-mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'GEÇİCİ ARALIK BANI: 151.80.0.0/20 (5 IP, 3 farklı blok)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
+mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'OTOMATİK GEÇİCİ BAN (aralık): 151.80.0.0/20 (5 IP, 3 farklı blok)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
 # ── 1.16.3: ÜST SEVİYELERDE YOL (PERM) ve GENİŞ AĞ (WID) — sayım tek işlevde (net_count), karar tek yerde (lv_pick) ────────────────
 # rpm KÖK: 151.80.0.0/20'de 3 blokta 3 kalıcı + 2 geçici tekil
 rpm() { mk "$1"; kok_on || return 0; local p x; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 7.1 8.1 9.1; do single 151.80.$x sshd; done
@@ -1712,6 +1712,82 @@ mcheck "üst seviye aynı anda geçici yolu: 3 kalıcı + 2 geçici tekilden yal
     "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":2,\"perm\":0,\"temp\":2,.*\"path\":\"same\"'"
 rpm usame3; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=3 >> "$R/app/config.env"; quiet
 mcheck "üst seviye aynı anda geçici yolu: eşik 3 iken 2 geçici tekil yetmez (kalıcılar bu yolda sayılmaz)" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+# ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
+TD=$(date +%F)
+uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı
+rp uwatch; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet; run --status --json > "$W/out/uwatch.izst" 2>/dev/null
+mcheck "aralık izlemesi: otomatik geçici banlanan aralık izlemeye girer (sayaç satırı CIDR + bugün)" "grep -q '^151.80.0.0/20 $TD\$' '$C'"
+mcheck "aralık izlemesi: İzlenenler'de aralık satırı (önek boş, cidr alanı, kalan 180 / süre 180, geçici banın kalan süresi)" \
+    "uwp uwatch | grep -q '\"days_left\":180,\"temp_ttl\":[1-9][0-9]*,.*\"w\":180,\"cidr\"' && ! uwp uwatch | grep -q '\"under\"'"
+rp uwatchw; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_WATCH=400 >> "$R/app/config.env"; quiet; run --status --json > "$W/out/uwatchw.izst" 2>/dev/null
+mcheck "aralık izlemesi: süre hücrenin kendi ayarı (400 gün)" "uwp uwatchw | grep -q '\"days_left\":400,.*\"w\":400'"
+# süresi içinde / dışında: 200 gün önce geçici banlanmış aralık — genel süreyle (180) düşer, hücrenin süresi 400 iken izlenir
+uwk() { rp "$1"; kok_on || return 0; printf '151.80.0.0/20 %s\n' "$(date -d '-200 days' +%F)" >> "$C"
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"all","ttl":43200}\n' "$(( NOW - 200 * 86400 ))" >> "$(EVF)"; }
+uwk uwold; echo "RULE_PFX_ALL_ON=0" >> "$R/app/config.env"; quiet
+mcheck "aralık izlemesi: süresi (180 gün) dolan aralığın sayaç satırı tur sonunda silinir" "! grep -q '^151.80.0.0/20 ' '$C'"
+uwk uwlong; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_ALL_WATCH=400 >> "$R/app/config.env"; quiet; run --status --json > "$W/out/uwlong.izst" 2>/dev/null
+mcheck "aralık izlemesi: hücrenin süresi 400 günse 200 günlük izleme sürer (kalan 200), olay kaydı da saklanır" \
+    "grep -q '^151.80.0.0/20 ' '$C' && uwp uwlong | grep -q '\"days_left\":200,.*\"w\":400' && grep -q '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\""
+# izlemede tekrar: dün geçici banlanmış (ban bitmiş), izlenen aralık + yeni tekiller
+urp() { rp "$1"; kok_on || return 0; printf '151.80.0.0/20 %s\n' "$(date -d '-1 day' +%F)" >> "$C"
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"all","ttl":43200}\n' "$(( NOW - 86400 ))" >> "$(EVF)"; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; }
+urp urep0; quiet
+mcheck "aralıkta tekrar: varsayılan (hiç) — izlenen aralık yeniden GEÇİCİ banlanır, kalıcıya alınmaz" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 2 ] && [ \$(evn promote 151.80.0.0/20) = 0 ]"
+urp urep2; echo "RULE_PFX_ALL_REP=2" >> "$R/app/config.env"; quiet
+mcheck "aralıkta tekrar: izlemede 2. geçici banda kalıcıya alınır (csf.deny yorumu, olay promote seviye pfx / tekrar 2 / işaretsiz), izleme biter" \
+    "grep -q '^151.80.0.0/20 # Auto-grouped from temp /20: 5 tekil ban, 3 bloktan - izlemede 2. geçici ban, kalıcı ban' '$D' && ! grep -q 'do not delete' '$D' && ! grep -q '|151.80.0.0/20|' '$T' && evl promote 151.80.0.0/20 | grep -q '\"lv\":\"pfx\",\"path\":\"all\",.*\"rk\":2,\"dnd\":false' && ! grep -q '^151.80.0.0/20 ' '$C'"
+urp urep3; echo "RULE_PFX_ALL_REP=3" >> "$R/app/config.env"; quiet
+mcheck "aralıkta tekrar: eşik 3 iken 2. ban geçici kalır" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn promote 151.80.0.0/20) = 0 ]"
+urp urepd; printf '%s\n' RULE_PFX_ALL_REP=2 RULE_PFX_ALL_DND=1 >> "$R/app/config.env"; quiet
+mcheck "aralıkta tekrar: silinmez işareti etkinse kalıcıya alınan aralık \"do not delete\" alır (olay dnd true)" \
+    "grep -q '^151.80.0.0/20 # Auto-grouped from temp /20: .*kalıcı ban - do not delete' '$D' && evl promote 151.80.0.0/20 | grep -q '\"dnd\":true'"
+urp urepf; kok_on && { echo "RULE_PFX_ALL_REP=2" >> "$R/app/config.env"; sed -i '\#^151.80.0.0/20 #d' "$C"
+    printf '{"t":%s,"type":"manual_forget","cidr":"151.80.0.0/20","by":"root"}\n' "$(( NOW - 3600 ))" >> "$(EVF)"; }; quiet
+mcheck "aralıkta tekrar: İzlemeden çıkar sayımı sıfırlar — sonraki ban yine geçici (ilk ban sayılır)" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn promote 151.80.0.0/20) = 0 ]"
+rp udnd; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_BAN=perm RULE_PFX_ALL_DND=1 >> "$R/app/config.env"; quiet
+mcheck "aralıkta silinmez işareti: doğrudan kalıcı banda da (csf.deny yorumu, olay add24 dnd true); varsayılan işaretsiz (ustperm kuralı)" \
+    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban, 3 bloktan - kalıcı ban - do not delete' '$D' && evl add24 151.80.0.0/20 | grep -q '\"dnd\":true'"
+# eylemler: hedef aralığın CIDR'i
+rp uact; kok_on && printf '151.80.0.0/20 %s\n151.80.7 %s\n' "$(date -d '-3 days' +%F)" "$(date -d '-3 days' +%F)" >> "$C"
+mcheck "aralık eylemi: izlemeyi yeniden başlat — aralığın tarihi bugün, blok satırı dokunulmaz, olay kaydı aralığın adresiyle" \
+    "run --action rewatch 151.80.0.0/20 2>&1 | grep -q '151.80.0.0/20 izleme süresi yeniden başladı' && grep -q '^151.80.0.0/20 $TD\$' '$C' && grep -q \"^151.80.7 \$(date -d '-3 days' +%F)\$\" '$C' && grep -q '\"type\":\"manual_rewatch\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\""
+mcheck "aralık eylemi: izlemeden çıkar — satır silinir, olay kaydı; izlenmeyen aralık için 'izlenmiyor'; geçersiz genişlik reddedilir" \
+    "run --action forget 151.80.0.0/20 2>&1 | grep -q 'izlemeden çıkarıldı' && ! grep -q '^151.80.0.0/20 ' '$C' && grep -q '^151.80.7 ' '$C' && grep -q '\"type\":\"manual_forget\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" && run --action forget 151.80.0.0/20 2>&1 | grep -q 'izlenmiyor' && ! run --action forget 151.80.0.0/28 >/dev/null 2>&1"
+# ── 1.16.5: BİRİM TÜRÜ KAPSAMI — aralık, ağ ve geniş ağ blokla aynı yüzeylerde (devir-1.16.5-kapsam.md) ───────────────────────────
+urp utur; echo "RULE_PFX_ALL_REP=2" >> "$R/app/config.env"; quiet; run --status --json > "$W/out/utur.izst" 2>/dev/null
+mcheck "birim türü: kalıcıya alınan aralık Aktif banlar'da \"kalıcıya alındı\" türüyle (önce \"kalıcı\": grafikte iki kez sayılıyordu)" "grep -q '\"cidr\":\"151.80.0.0/20\",\"kind\":\"promoted\"' '$W/out/utur.izst'"
+mcheck "birim türü: uwatch — İzlenenler satırı son geçici banın hücresini taşır (seviye, yol, tekrar ayarı, işaret, otomatik mi, zincirdeki ban sayısı)" \
+    "uwp uwatch >/dev/null && grep -o '\"cidr\":\"151.80.0.0/20\"[^}]*' '$W/out/uwatch.izst' | grep -q '\"lv\":\"pfx\",\"path\":\"all\",\"rep\":0,\"dnd\":false,\"auto\":true,\"k\":1'"
+rp ulk; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet; run --lookup 151.80.7.1 --json > "$W/out/ulk.lk" 2>/dev/null; run --lookup 151.80.7.1 > "$W/out/ulk.txt" 2>/dev/null
+run --inside 151.80.0.0/16 --json > "$W/out/ulk.in" 2>/dev/null
+mcheck "birim türü: IP kartı — IP'yi içine alan izlenen aralık (pendr) ve aralık satırının yolu / sonucu (otomatik geçici ban)" \
+    "grep -q '\"pendr\":\\[{\"cidr\":\"151.80.0.0/20\",\"since\":\"$TD\"}\\]' '$W/out/ulk.lk' && grep -o '\"pnet\":{[^}]*' '$W/out/ulk.lk' | grep -q '\"pt\":\"all\",\"act\":\"temp\",\"on\":true'"
+mcheck "birim türü: düz metin sorgu izlenen aralığı da yazar" "grep -q 'İzleniyor.*151.80.0.0/20 · $TD' '$W/out/ulk.txt'"
+mcheck "birim türü: geniş aralığın içeriğinde izlenen aralık da listelenir (watched; kendi adresiyle)" "grep -o '\"watched\":\\[[^]]*' '$W/out/ulk.in' | grep -q '\"151.80.0.0/20\"'"
+rp ulkoff; printf '%s\n' RULE_PFX_ALL_ON=0 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkoff.lk" 2>/dev/null
+mcheck "birim türü: seviyede etkin yol yoksa kart satırı bunu taşır (on false; sayım gösterilmez)" "grep -o '\"pnet\":{[^}]*' '$W/out/ulkoff.lk' | grep -q '\"on\":false'"
+rp ulkperm; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_PERM_ON=1 RULE_PFX_PERM_N=3 RULE_PFX_PERM_ACT=ban RULE_PFX_PERM_BAN=perm >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkperm.lk" 2>/dev/null
+mcheck "birim türü: kart satırı etkin yolun sayımı ve eşiğiyle (yalnız kalıcı tekil yolu: eşik 3, sonuç kalıcı ban)" "grep -o '\"pnet\":{[^}]*' '$W/out/ulkperm.lk' | grep -q '\"n\":5,\"b\":3,\"t\":3,\"h\":true,\"su\":2,\"pt\":\"perm\",\"act\":\"perm\",\"on\":true'"
+wd uwid; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/uwid.lk" 2>/dev/null
+mcheck "birim türü: IP kartında geniş ağ satırı (yalnız seviye etkinken; sayım, alt birim = ağ)" "grep -q '\"wnet\":{\"p\":\"151.80.0.0/12\",\"n\":4,\"b\":3,\"t\":4,\"h\":true,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true}' '$W/out/uwid.lk'"
+wd uwidoff; run --lookup 151.80.7.1 --json > "$W/out/uwidoff.lk" 2>/dev/null
+mcheck "birim türü: geniş ağ devre dışıyken kartta satırı yok" "! grep -q '\"wnet\"' '$W/out/uwidoff.lk'"
+# günlük / bildirim satırı birimin adını taşır (aralık, ağ, geniş ağ)
+mk uad16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; run --dry-run > "$W/out/uad16.dry" 2>&1
+wd uadw; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 RULE_WID_ALL_ACT=ban RULE_WID_ALL_BAN=perm >> "$R/app/config.env"; run --dry-run > "$W/out/uadw.dry" 2>&1
+mcheck "birim türü: otomatik banın satırı birimin adıyla — ağ, geniş ağ (önce hepsi \"aralık banı\")" \
+    "grep -q 'OTOMATİK GEÇİCİ BAN (ağ): 151.80.0.0/16' '$W/out/uad16.dry' && grep -q 'OTOMATİK KALICI BAN (geniş ağ): 151.80.0.0/12' '$W/out/uadw.dry' && grep -q 'Bildirim: 0 aralık, 0 ağ, 0 geniş ağ; otomatik ban: 1' '$W/out/uadw.dry'"
+# liste sınırı: işaretsiz otomatik kalıcı aralık banı csf.deny'den eklenti dışında silinirse fark edilir (olay, izleme)
+rp ulim; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_BAN=perm >> "$R/app/config.env"; quiet; kok_on && sed -i '\#^151.80.0.0/20 #d' "$D"; quiet
+mcheck "birim türü: liste sınırı denetimi otomatik aralık banını da görür (olay limit_gone, aralık izlemeye alınır)" "[ \$(evn limit_gone 151.80.0.0/20) = 1 ] && grep -q '^151.80.0.0/20 $TD\$' '$C'"
+# eski ban temizliği: işaretsiz otomatik aralık banı da yaşı gelince kalkar; silinmez işaretli kalmaz
+uex() { mk "$1"; kok_on || return 0; printf '151.80.0.0/20 # Auto-grouped /20: 5 tekil ban, 3 bloktan - kalıcı ban%s - %s\n' "$2" "$(LC_ALL=C date -d '-400 days' '+%a %b %d %H:%M:%S %Y')" >> "$D"; echo BLOCK_EXPIRE_AUTO=1 >> "$R/app/config.env"; }
+uex uexp ""; quiet
+mcheck "birim türü: eski ban temizliği işaretsiz otomatik aralık banını da kaldırır (olay expire)" "! grep -q '^151.80.0.0/20 ' '$D' && [ \$(evn expire 151.80.0.0/20) = 1 ]"
+uex uexpd " - do not delete"; quiet
+mcheck "birim türü: silinmez işaretli otomatik aralık banı eski ban temizliğinde kalır" "grep -q '^151.80.0.0/20 ' '$D'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

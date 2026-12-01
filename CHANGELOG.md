@@ -1,5 +1,53 @@
 # Changelog
 
+## 1.16.5 — 2026-12-01
+
+- **Watching at the upper levels.** An announced range, network or wide
+  network that the plugin temp-banned automatically is now watched, like a
+  block: it is listed under *Watched* with its remaining time, and the watch
+  can be restarted or stopped from its menu. Every path of every level has
+  its own watch period (`RULE_<level>_<path>_WATCH`), a repeat setting
+  (`_REP`: which automatic temp ban while watched makes the unit permanent;
+  `0` = never, the default) and a *do not delete* mark for units banned
+  permanently through that path (`_DND`; off by default). With the defaults
+  nothing the plugin decides changes; the only visible difference is that
+  automatically temp-banned ranges appear under *Watched*.
+- In the rules table these three fields are greyed out unless they apply
+  (watch and repeat with an automatic temp ban, the mark when a permanent
+  ban is possible), and the sentence above the table says how long the unit
+  is watched and what a repeat does.
+- **Every kind of unit is named and shown as what it is.** Announced range,
+  network (/16) and wide network no longer borrow the block's texts: the
+  History badge and its tooltip, the tooltip of the ban kind in *Active
+  bans* and on the range card, the menu label ("Ban wide network"), the
+  log, the emails and Slack messages name the unit. A range made permanent
+  while watched is listed as *Made permanent* (it used to show as a plain
+  permanent ban and was counted twice in the activity chart). Automatic
+  range bans get three notification sections like block bans do (temp,
+  permanent, made permanent), and a temp ban says for how long the range is
+  watched. When an automatic ban could not be placed (the range contains
+  one of the server's own IPs, would cut an allowed address, or csf failed),
+  the notice and the History entry say why.
+- **IP card.** The announced-range and network rows show the path that is
+  counted and what reaching the threshold does (a notice, an automatic temp
+  or permanent ban) instead of always saying "notice" with the *any kind*
+  threshold; a level with no path on shows no count. A row says when its
+  range is watched and offers *Restart watching* / *Stop watching*. A
+  *Wide network* row appears while that level is on. The plain-text lookup
+  lists watched ranges too.
+- The list-limit check and the removal of old bans now cover automatic
+  range bans and blocks made permanent, not only plain block bans: an
+  unmarked automatic range ban that CSF deletes when its list is full is
+  noticed, reported and watched; old-ban removal (when on) removes old
+  unmarked automatic range bans as well.
+- Chart series, the "since your last visit" bar and the weekly summary
+  count block and range bans together under that name. The Terms list has
+  entries for *Wide network* and *Suspicious wide network*, and its entries
+  on watching, made permanent, do not delete and the network level describe
+  the settings instead of stating one fixed behaviour.
+- The weekly summary lists watched ranges that are about to expire along
+  with the blocks.
+
 ## 1.16.4 — 2026-12-01
 
 - **Temp-ban paths at the upper levels.** Announced range, network and wide

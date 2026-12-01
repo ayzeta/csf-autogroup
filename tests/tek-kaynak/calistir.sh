@@ -31,6 +31,7 @@ kural "AS rozeti yalnız asnB'de (sağlayıcı kartını açar; 1.15.131'de Kaps
 kural "kapsayan ban etiketi yalnız coverTag'de" "class=\"ag-ctag" "^  function coverTag"
 kural "kart sayı rozeti yalnız countBadge'de (sayı num() ile)" "class=\"ag-count" "^  function countBadge"
 kural "sağlayıcı satırı yalnız asnRow'da (1.15.87: Banlı sağlayıcılar kendi kopyasıydı)" "class=\"ag-asn-r\"" "^    return '<div class=\"ag-asn-r\">"
+kural "izlenen birimin adresi yalnız pCidr'de (birim blok ya da aralık olabilir; 1.16.5'ten önce on yer öneke '.0/24' ekliyordu: aralık satırı çizilemezdi)" "\.prefix \+ '\.0/24'" "^  function pCidr"
 kural "sayfa çubuğu yalnız pagerHtml'de (sayılar num() ile)" "class=\"ag-pager" "^    return '<div class=\"ag-pager\">"
 # liste düzeni tek bileşen (1.15.164, kullanıcı kararı 2026-11-28): her liste ltPage'in sayfa çubuğuyla ('lpage'; Geçmiş 'evpage',
 # eski kayıtları sunucudan yükler), arama kutusu ltSearch, sıralama başlığı ltTh. Önce "Daha fazla / Hepsini göster / Daralt" (lim,
@@ -169,7 +170,7 @@ if [ "$el" != 1 ] || [ "$eh" != 1 ] || [ "$ej" != 0 ]; then echo "DÜŞTÜ: veri
 # değil "Bloğu kalıcı banla"; (6) elle ban ihlal sayılmaz ("yukarıdaki ihlallerin hepsi kesiliyor" demez)
 k1=$(grep -c "ownerHtml(ho, null, false, false, true)\|ownerHtml(so, null, false, false, true)" "$J"); k1b=$(grep -c "t('lv_cc'), ccTag(" "$J")
 k2=$(grep -c "fact(t('l_owner'), d.asn || ownerOf(ip + '/32').asn ? '' : owner)" "$J"); k2b=$(grep -c "var o = ownerOf(cidr); if (oa) return '';" "$J")
-k3=$(grep -c "if (watchHeld(p.prefix)) return \[MI.forget(p.prefix)\];" "$J")
+k3=$(grep -c "if (watchHeld(k)) return \[MI.forget(k)\];" "$J")   # k = izleme anahtarı (blok öneki ya da aralığın CIDR adresi; 1.16.5)
 k4=$(grep -c "t('ab_rep'\|t('ab_rep_w'" "$J"); k4b=$(grep -c "abRep(a)" "$J")
 k5=$(grep -c "label: tempAt(pfx3 + '.0/24') ? t('promote') : t('ban24_perm')" "$J")
 k6=$(grep -c "Object.keys(A).filter(function (k) { return !manualOnly(k); })" "$J"); grep -q "return /^csf_autogroup:/.test(x.why || ''); }));" "$J" || k6=x
@@ -222,7 +223,15 @@ if command -v node >/dev/null 2>&1; then
   da=$(node "$D/tests/tek-kaynak/durum-adi.js" "$J" 2>&1); [ $? = 0 ] && echo "$da" | tail -n 1 || { echo "$da" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
   # AYNI ARALIKTA İKİ BAN (1.15.174): Şu an kalıcı satırı seçer, aralık kartı iki banı da yazar (iki-ban.js)
   ib=$(node "$D/tests/tek-kaynak/iki-ban.js" "$J" 2>&1); [ $? = 0 ] && echo "$ib" | tail -n 1 || { echo "$ib" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
+  # BİRİM TÜRÜ (1.16.5): blok / duyurulan aralık / ağ / geniş ağ × rozet adı, ipucu, ban türü ipucu, menü etiketi, izleme kuralı (birim-turu.js)
+  bt=$(node "$D/tests/tek-kaynak/birim-turu.js" "$J" 2>&1); [ $? = 0 ] && echo "$bt" | tail -n 1 || { echo "$bt" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
 fi
+# motor: otomatik aralık banının günlük / bildirim satırları birimin adını parametre alır ("(%s)": aralık, ağ, geniş ağ — unit_word); birim
+# adı yalnız unit_word'den (M_LV_* başka yerde okunmaz). Önce hepsi "aralık banı" yazıyordu
+E=${ENGINE:-$D/csf_autogroup.sh}
+bu=$(grep -cE '^  M_RNG_(OK|TOK|POK|B|TB|PB)="[^"]*\(%s\)' "$E"); bw=$(grep -E 'M_LV_(BLK|PFX|NET|WID)' "$E" | grep -vE '^  M_LV_|^unit_word\(\)|REPLY="\$M_LV_' | grep -c .)
+if [ "$bu" = 12 ] && [ "$bw" = 0 ]; then echo "GEÇTİ: motor birim adı — otomatik ban satırları birimin adıyla, ad yalnız unit_word'den"
+else echo "DÜŞTÜ: motor birim adı — birim adlı satır $bu / 12, unit_word dışında M_LV_ okuyan $bw satır"; grep -nE 'M_LV_(BLK|PFX|NET|WID)' "$E" | grep -vE ':  M_LV_|unit_word\(\)|REPLY="\$M_LV_' | head -n 5 | cut -c1-160; F=$((F + 1)); fi
 # csf.deny SATIR TARİHİ tek tanım (P2 M-A, 1.15.173): " - Sat Sep 26 12:00:00 2026" kalıbı motorda yalnız RE_DATE (bash) ve AWK_DEP'te
 # (deny_t / deny_cut). Önce altı kopya vardı (parse_deny ld, ban geçmişi, datekey, iki de(), bash'te dört re_d / sed / glob); satır
 # sonunda boşluk ya da CR olunca ya da haftanın günü yazılmamışsa biri tarih görüyor öteki görmüyordu. Apache error_log'un

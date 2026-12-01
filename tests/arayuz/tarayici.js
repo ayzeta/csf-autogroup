@@ -449,8 +449,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       // 1.15.187: test makinesinde izlenen blok yok → bir satır (uzun sahip adıyla: telefonda kalan süre metni ve sahip adının sarması
       // denetlenir); aralık banlarına ve izlenene sahip (aralık kartı başlığında sahip satırı çizilsin)
       if (!(j.pending || []).length) j.pending = [{ prefix: '192.0.2', since: new Date((j.now - 5 * 86400) * 1000).toISOString().slice(0, 10), days_left: 2, temp_ttl: 0, s: 1, t: 0 }];
+      // 1.16.5: izlenen ARALIK satırı (otomatik geçici banlanmış duyurulan aralık; anahtar CIDR, önek boş) — belgeleme ağı 198.18.16.0/20
+      if (!(j.pending || []).some(p => p.cidr === '198.18.16.0/20')) j.pending.push({ prefix: '', since: new Date((j.now - 80 * 86400) * 1000).toISOString().slice(0, 10), days_left: 100, temp_ttl: 0, s: 0, t: 0, w: 180, cidr: '198.18.16.0/20' });
       const LONG = ['64500', 'CN', 'TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
-      (j.pending || []).forEach(p => { if (!j.owners[p.prefix] || j.owners[p.prefix][0] === '-') j.owners[p.prefix] = LONG; });
+      (j.pending || []).forEach(p => { const k = p.prefix || String(p.cidr).split('.').slice(0, 3).join('.'); if (!j.owners[k] || j.owners[k][0] === '-') j.owners[k] = LONG; });
       (j.groups || []).forEach(g => { const p = String(g.cidr || '').split('/')[0].split('.').slice(0, 3).join('.'); if (p && (!j.owners[p] || j.owners[p][0] === '-')) j.owners[p] = LONG; });
       // geçici blok banının olay kaydı (IP'leriyle): Kaldır penceresi geri yükleme kutusunu bu kayıttan kurar. Yalnız sahip dizinine
       // giren evx'e eklenir (Geçmiş ve sayaçlar değişmez). 1.15.92'de geçici blokta da kutu çıkıyordu, motor geçici blokta onu okumuyordu
@@ -1490,6 +1492,22 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   // İzlenenler: satır menüsünde "İzlemeyi yeniden başlat" ve kalan süre yenilenir (izlenen blok yoksa atlanır)
   const wrow = await page.$('.ag-item [data-act="menu"][data-key^="pm:"], .ag-item [data-act="menu"][data-key^="wm:"]');
   const wmenu = await page.evaluate(() => { const b = Array.from(document.querySelectorAll('[data-act="menu"]')).filter(b => /^(pm|wm|w):/.test(b.getAttribute('data-key') || ''))[0]; return b ? b.getAttribute('data-key') : ''; });
+  // 1.16.5: izlenen ARALIK satırı — adresi CIDR'in kendisi (".0/24" eklenmez), menüde aralığın ban eylemi + izlemeyi yeniden başlat +
+  // izlemeden çıkar (hedef CIDR); pencere başlığı aralığın adresi, metni aralığın kuralı
+  const RNG = '198.18.16.0/20';
+  const rrow = await page.evaluate(c => { const r = Array.from(document.querySelectorAll('#ag-lb-p .ag-item[data-row]')).filter(x => x.getAttribute('data-row') === c)[0];
+    return r ? { txt: r.innerText.replace(/\n/g, ' '), key: (r.querySelector('[data-act="menu"]') || { getAttribute() { return ''; } }).getAttribute('data-key') } : null; }, RNG);
+  check('İzlenenler: aralık satırı kendi adresiyle (CIDR), kalan süresiyle', !!rrow && rrow.txt.includes(RNG) && !/\.0\/24/.test(rrow.txt) && /100/.test(rrow.txt) && rrow.key === 'pm:' + RNG, JSON.stringify(rrow));
+  if (rrow) {
+    await page.click(`[data-act="menu"][data-key="pm:${RNG}"]`); await page.waitForTimeout(400);
+    const ra = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-menu [data-act]')).map(b => b.getAttribute('data-act') + ':' + (b.getAttribute('data-t') || b.getAttribute('data-c') || '')));
+    check('İzlenenler: aralık satırı menüsü — aralığı banla, izlemeyi yeniden başlat, izlemeden çıkar (hedef CIDR)',
+      ra.includes('rewatch:' + RNG) && ra.includes('forget:' + RNG) && ra.some(x => /^banpfx:/.test(x)) && !ra.some(x => /^promote:/.test(x)), ra.join(','));
+    await tik(page, '.ag-menu [data-act="forget"]'); await page.waitForTimeout(500);
+    const fm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\n/g, ' ') : ''; });
+    check('İzlemeden çıkar penceresi (aralık): başlıkta aralığın adresi, metin aralığın kuralı (blok eşikleri yok)', fm.includes(RNG) && !fm.includes(RNG + '.0/24') && /ilk ban sayılır/.test(fm) && !/kalıcı tekil ban birikirse/.test(fm), fm.slice(0, 200));
+    await tik(page, '.ag-modal [data-m="no"]'); await page.waitForTimeout(400);   // vazgeç: izleme kaydı test verisinde kalır
+  }
   if (wmenu) {
     await page.click(`[data-act="menu"][data-key="${wmenu}"]`); await page.waitForTimeout(400);
     const acts = await page.evaluate(k => Array.from(document.querySelectorAll(`[data-key="${k}"] ~ .ag-menu [data-act], .ag-menu-wrap .ag-menu [data-act]`)).map(b => b.getAttribute('data-act')), wmenu);

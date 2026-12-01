@@ -853,7 +853,13 @@ tab. Key options:
   the wide network (`RULE_WID_<path>_*`, size `RULE_WID_BITS` = 8–15, default 12; off by default): a
   fixed-size address space wider than a /16, counted regardless of owner, with the same paths. When several
   paths of one unit reach their threshold the heaviest result applies; a unit that reached its
-  threshold at a lower level is not counted again above.
+  threshold at a lower level is not counted again above. The upper levels also have `WATCH`, `REP`
+  and `DND`: a range the plugin temp-banned automatically is watched for `WATCH` days (listed under
+  *Watched*, where the watch can be restarted or stopped), `REP` is which automatic temp ban while
+  it is watched makes it permanent (`0` = never, the default) and `DND` marks a range banned
+  permanently through that path as `do not delete` (off by default). Automatic range bans are
+  treated like block bans everywhere else too: the list-limit check notices one that CSF deleted,
+  and old-ban removal (`BLOCK_EXPIRE_*`) removes old unmarked ones.
   `WATCH_DAYS` is the watch period for watches outside the rules.
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
