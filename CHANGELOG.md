@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.10 — 2026-12-01
+
+- Measure impact and the IP tables: an address inside a watched range
+  (announced range, network or wide network) now shows "… watched" with the
+  kind of that range, as the IP card already did. Before, only a watched /24
+  was shown.
+
 ## 1.16.9 — 2026-12-01
 
 - Block rules can be set to **report only**: each block path has "When

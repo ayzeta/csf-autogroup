@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.9"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.10"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -5526,7 +5526,7 @@ BEGIN { now = now + 0; AP2[1] = 4; AP2[2] = 3; AP2[3] = 2; AP2[0] = 1
         GX[gn] = (gn > 1 && GX[gn - 1] > GH[gn]) ? GX[gn - 1] : GH[gn] }
     while ((getline l < cpf) > 0) { split(l, x, " "); CK[x[1]] = x[2]; CT[x[1]] = (x[3] == "-" ? "" : x[3]); CU[x[1]] = (x[4] == "-" ? "" : x[4]) }
     while ((getline l < af) > 0) { split(l, x, " "); an++; AL[an] = x[1] + 0; AH[an] = x[2] + 0; AF[an] = x[3] + 0; t = l; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", t); AT[an] = t }
-    while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+\/[0-9]+)? [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) WT[x[1]] = x[2] }   # anahtar: blok a.b.c ya da aralığın CIDR adresi
+    while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+\/[0-9]+)? [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) { WT[x[1]] = x[2]; if (x[1] ~ /\//) { wn++; rng(x[1]); WRL[wn] = RL; WRH[wn] = RH; WRK[wn] = x[1] } } }   # anahtar: blok a.b.c ya da aralığın CIDR adresi
     while ((getline l < igf) > 0) { split(l, x, " "); if (x[2] >= today) { ign++; IGC[ign] = x[1]; IGU[ign] = x[2] } }
     while ((getline l < imrf) > 0) { split(l, x, " "); ch = x[2]; CN[ch]++; CR[ch, CN[ch]] = l " " }
     while ((getline l < imsf) > 0) { split(l, x, " "); s = x[2]; SN[s]++; rng(x[3]); SL[s, SN[s]] = RL; SH[s, SN[s]] = RH; SX[s, SN[s]] = (l ~ / nomatch/) }
@@ -5580,7 +5580,13 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
   o = "{\"e\":\"" e "\",\"k\":[" KS "]"
   if (aff >= 0) o = o ",\"al\":{\"ff\":" aff ",\"src\":" js(al) "}"
   if (self) o = o ",\"self\":1"
-  p24 = key; sub(/\.[0-9]+(\/[0-9]+)?$/, "", p24); if (isip || key ~ /\/24$/) { if (p24 in WT) o = o ",\"w\":\"" WT[p24] "\"" } else if (key in WT) o = o ",\"w\":\"" WT[key] "\""
+  # izleme: adresin bloğu (a.b.c) ya da onu içine alan izlenen ARALIK (1.16.10: "wc" = o aralık; önce aralık izlenirken içindeki adresin
+  # satırı bunu söylemiyordu, kart söylüyordu). Aralık nesnesinde kendi kaydı
+  p24 = key; sub(/\.[0-9]+(\/[0-9]+)?$/, "", p24); wq = 0
+  if (isip || key ~ /\/24$/) {
+      if (p24 in WT) { o = o ",\"w\":\"" WT[p24] "\""; wq = 1 }
+      else for (i = 1; i <= wn; i++) if (WRL[i] <= lo && WRH[i] >= hi) { o = o ",\"w\":\"" WT[WRK[i]] "\",\"wc\":\"" WRK[i] "\""; wq = 1; break }
+  } else if (key in WT) o = o ",\"w\":\"" WT[key] "\",\"wc\":\"" key "\""
   for (i = 1; i <= ign; i++) { c = IGC[i]; if (c == key) { o = o ",\"ig\":\"" IGU[i] "\""; break }
       if (c ~ /\//) { rng(c); if (RL <= lo && RH >= hi) { o = o ",\"ig\":\"" IGU[i] "\""; break } } }
   print key "\t" e "\t" o "}" }'

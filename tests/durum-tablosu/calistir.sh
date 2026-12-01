@@ -1842,6 +1842,13 @@ kok_on && sed -i '/^151\.80\.7\.3 /d' "$D"
 mcheck "blokta bildir: tekil düşüp eşik tutmayınca Kontrol edilecekler satırı kendiliğinden kalkar" "[ -z \"\$(rvrow 151.80.7.0/24)\" ]"
 mk b9wb; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; quiet
 mcheck "blokta bildir: varsayılan (Otomatik banla) değişmedi — blok banlanır, şüpheli blok olayı yazılmaz" "grep -q '^151.80.7.0/24 ' '$D' && [ \$(evn warnpfx 151.80.7.0/24) = 0 ]"
+# ── 1.16.10: satır durumunda izlenen ARALIK — adresi içine alan izlenen aralık (duyurulan aralık / ağ / geniş ağ) "w" + "wc" ile ──
+mk b10w; kok_on && printf '151.80.0.0/20 %s\n' "$(date -d '-3 days' +%F)" >> "$C"
+mcheck "satır durumu: izlenen aralığın içindeki IP'nin kaydı izlemeyi ve aralığı taşır (w tarih, wc aralık); aralığın dışındaki IP taşımaz" \
+    "run --inside 151.80.7.0/24 --states 151.80.7.9,151.80.99.9 --json 2>/dev/null | grep -q '\"151.80.7.9\":{[^}]*\"w\":\"$(date -d '-3 days' +%F)\",\"wc\":\"151.80.0.0/20\"' && ! run --inside 151.80.7.0/24 --states 151.80.7.9,151.80.99.9 --json 2>/dev/null | grep -q '\"151.80.99.9\":{[^}]*\"w\":'"
+kok_on && printf '151.80.7 %s\n' "$(date -d '-1 day' +%F)" >> "$C"
+mcheck "satır durumu: IP'nin kendi bloğu da izleniyorsa bloğun kaydı önce gelir (wc yok)" \
+    "run --inside 151.80.7.0/24 --states 151.80.7.9 --json 2>/dev/null | grep -q '\"151.80.7.9\":{[^}]*\"w\":\"$(date -d '-1 day' +%F)\"' && ! run --inside 151.80.7.0/24 --states 151.80.7.9 --json 2>/dev/null | grep -q '\"151.80.7.9\":{[^}]*\"wc\":'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }
