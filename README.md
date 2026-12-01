@@ -432,9 +432,9 @@ its own:
 - **Ban rules** — one component for every level. A selector at the top picks
   the level (Block `/24` · Announced range · Network `/16` · Wide network);
   below it the same table for each: the paths a unit can be counted by are
-  columns (block: permanent single bans, temp bans at the same time,
-  spread-out temp bans; upper levels: permanent single bans, single bans of
-  any kind) and each row is the same question for all of them — state
+  columns (permanent single bans, temp bans at the same time, spread-out
+  temp bans; at the upper levels also single bans of any kind) and each row
+  is the same question for all of them — state
   (on / off; an off path keeps its settings), threshold, from at least how
   many sub-units, counted period, what happens when the threshold is reached
   (upper levels: report, the default, or ban automatically, temp or
@@ -846,9 +846,12 @@ tab. Key options:
   never cuts an allowed address (such a range is reported instead); the single bans inside stay; after
   a temp ban ends the range is banned again only once a new single ban has arrived.
   `RULE_PFX_WIDEST` (17–23, default 17) is the widest announced range handled as a range. Both levels
-  also have a `PERM` path (permanent single bans only; off by default), and there is a third level,
-  the wide network (`RULE_WID_ALL_*`, `RULE_WID_PERM_*`, size `RULE_WID_BITS` = 8–15, default 12; off
-  by default): a fixed-size address space wider than a /16, counted regardless of owner. When several
+  also have the paths of the block, off by default: `PERM` (permanent single bans only), `SAME`
+  (single bans temp-banned right now) and `SLOW` (different IPs temp-banned within `WIN` hours, even
+  if never at the same time; each level counts with its own `WIN`, and after a temp ban of the unit
+  has ended it is banned again only once `N` new IPs have been temp-banned). There is a third level,
+  the wide network (`RULE_WID_<path>_*`, size `RULE_WID_BITS` = 8–15, default 12; off by default): a
+  fixed-size address space wider than a /16, counted regardless of owner, with the same paths. When several
   paths of one unit reach their threshold the heaviest result applies; a unit that reached its
   threshold at a lower level is not counted again above.
   `WATCH_DAYS` is the watch period for watches outside the rules.

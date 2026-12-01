@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.3"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.4"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -179,6 +179,47 @@ CFG_SCHEMA=(
     'RULE_WID_PERM_BAN|o:temp,perm|temp|t'
     'RULE_WID_PERM_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
     'RULE_WID_BITS|8-15|12|t'
+    # 1.16.4: üst seviyelerde geçici yollar — SAME (şu an geçici banlı tekiller: ALL yolunun geçici kısmı) ve SLOW (aynı anda olmasa da
+    # WIN saat içinde geçici banlanmış farklı IP'ler); varsayılan devre dışı
+    'RULE_PFX_SAME_ON|o:1,0|0|t'
+    'RULE_PFX_SAME_N|2-500|4|t'
+    'RULE_PFX_SAME_SUB|1-50|2|t'
+    'RULE_PFX_SAME_ACT|o:warn,ban|warn|t'
+    'RULE_PFX_SAME_BAN|o:temp,perm|temp|t'
+    'RULE_PFX_SAME_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_PFX_SLOW_ON|o:1,0|0|t'
+    'RULE_PFX_SLOW_N|2-500|4|t'
+    'RULE_PFX_SLOW_SUB|1-50|2|t'
+    'RULE_PFX_SLOW_WIN|1-720|72|t'
+    'RULE_PFX_SLOW_ACT|o:warn,ban|warn|t'
+    'RULE_PFX_SLOW_BAN|o:temp,perm|temp|t'
+    'RULE_PFX_SLOW_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_N16_SAME_ON|o:1,0|0|t'
+    'RULE_N16_SAME_N|2-500|5|t'
+    'RULE_N16_SAME_SUB|1-50|2|t'
+    'RULE_N16_SAME_ACT|o:warn,ban|warn|t'
+    'RULE_N16_SAME_BAN|o:temp,perm|temp|t'
+    'RULE_N16_SAME_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_N16_SLOW_ON|o:1,0|0|t'
+    'RULE_N16_SLOW_N|2-500|5|t'
+    'RULE_N16_SLOW_SUB|1-50|2|t'
+    'RULE_N16_SLOW_WIN|1-720|72|t'
+    'RULE_N16_SLOW_ACT|o:warn,ban|warn|t'
+    'RULE_N16_SLOW_BAN|o:temp,perm|temp|t'
+    'RULE_N16_SLOW_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_WID_SAME_ON|o:1,0|0|t'
+    'RULE_WID_SAME_N|2-500|20|t'
+    'RULE_WID_SAME_SUB|1-50|2|t'
+    'RULE_WID_SAME_ACT|o:warn,ban|warn|t'
+    'RULE_WID_SAME_BAN|o:temp,perm|temp|t'
+    'RULE_WID_SAME_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_WID_SLOW_ON|o:1,0|0|t'
+    'RULE_WID_SLOW_N|2-500|20|t'
+    'RULE_WID_SLOW_SUB|1-50|2|t'
+    'RULE_WID_SLOW_WIN|1-720|72|t'
+    'RULE_WID_SLOW_ACT|o:warn,ban|warn|t'
+    'RULE_WID_SLOW_BAN|o:temp,perm|temp|t'
+    'RULE_WID_SLOW_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
     # genel izleme süresi: kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, "İzlemeyi yeniden başlat"); sayaçtaki öteki
     # günlük işaretlerin saklaması da bu
     'WATCH_DAYS|7-730|180|t'
@@ -2360,7 +2401,7 @@ ip_lines() {     # "IP IP ..." KIND(perm|temp|mix) WITH_OWNER → REPLY; tekrars
     total=$(printf '%s\n' "$all" | grep -c .)
     for ip in $all; do
         [ "$n" -ge 256 ] && break; n=$((n + 1))
-        case "$2" in temp) note="${TNOTE[$ip]}" ;; mix) note="${SINGLE_NOTE[$ip]:-${TNOTE[$ip]}}" ;; *) note="${SINGLE_NOTE[$ip]}" ;; esac
+        case "$2" in temp) note="${TNOTE[$ip]:-${TEL_NOTE[$ip]}}" ;; mix) note="${SINGLE_NOTE[$ip]:-${TNOTE[$ip]:-${TEL_NOTE[$ip]}}}" ;; *) note="${SINGLE_NOTE[$ip]}" ;; esac
         if [ "$n" -le 40 ]; then ip_line "$ip" "$note" "$3"; out+="$REPLY$NL"; js+="${js:+,}$IPJ"
         else short_reason "$note" "$ip"; jstr "$REPLY"; jw="$REPLY"; js+="${js:+,}{\"ip\":\"$ip\",\"why\":$jw}"; fi
     done
@@ -3230,14 +3271,15 @@ TEL_IPS=()
 temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar dosya sırasıyla, sonra pencereden gelenler), TEL_OK[ip]=1|0,
     # TEL_NOTE[ip] (ban sebebi), TEL_T[ip] (ban anı), TPK_N[önek] / TPK_I[önek] (blok başına en çok aynı anda banlı ve o IP'ler).
     # parse_deny'den sonra.
-    local t0="$1" now="$2" twl ip n x tr ts cur=() lo=() hi=()
+    local t0="$1" now="$2" twl ip n x tr ts cur=()
+    TEL_RLO=(); TEL_RHI=()
     TEL_IPS=(); TEL_OK=(); TEL_NOTE=(); TEL_T=(); TPK_N=(); TPK_I=()
     tb_load
-    for x in "${TB_RI[@]}"; do cidr_range "${TB_A[x]}" && { lo+=("$R_LO"); hi+=("$R_HI"); }; done
-    tel_ok() {   # IP → 0 = sayılır
+    for x in "${TB_RI[@]}"; do cidr_range "${TB_A[x]}" && { TEL_RLO+=("$R_LO"); TEL_RHI+=("$R_HI"); }; done
+    tel_ok() {   # IP → 0 = sayılır (geçici aralık banı sınırları TEL_RLO / TEL_RHI: genel — nc_slow_list de çağırır; önce yerel dizilerdi)
         [ -n "${DENY_IP[$1]+x}" ] || [ -n "${INEFF[$1]+x}" ] && return 1
         ip2int "$1"; perm_covers "$REPLY" "$REPLY" && return 1
-        local k; for k in "${!lo[@]}"; do (( REPLY >= lo[k] && REPLY <= hi[k] )) && return 1; done
+        local k; for k in "${!TEL_RLO[@]}"; do (( REPLY >= TEL_RLO[k] && REPLY <= TEL_RHI[k] )) && return 1; done
         return 0
     }
     for x in "${!TB_A[@]}"; do
@@ -3611,6 +3653,8 @@ declare -A TURN_B24=()   # bu turda banlanan bloklar (add24, promote, temp24): a
 # ÜST SEVİYE SAYIMI — TEK HESAP (tur, Kontrol edilecekler, IP kartı). 1.16.3: yol başına (RULE_UP_PT). Her yol kendi tekil listesiyle
 # AYNI geçişlerden geçer; diziler yol etiketiyle anahtarlanır (ALL etiketsiz: "151.80.0.0/20", öteki yollar "PERM:151.80.0.0/20").
 #   ALL  = eşiklerin saydığı bütün tekiller (kalıcı, dönem içi + şu an geçici): SGL_ORD        PERM = onların kalıcı olanları
+#   SAME = onların geçici olanları (şu an geçici banlı; son turdan beri açılıp kapananlar dahil)   PERM + SAME = ALL
+#   SLOW = aynı anda olmasa da hücrenin WIN saati içinde geçici banlanmış farklı IP'ler (nc_slow_list; her seviye kendi dönemiyle)
 # Seviyeler aşağıdan yukarı: duyurulan aralık (NP_*), ağ /16 sahip başına (NO_*), geniş ağ (NW_*; boyut RULE_WID_BITS). Alt seviyede
 # HERHANGİ bir yolla eşiği aşmış birimin tekilleri üst seviyede yeniden sayılmaz (o birim kendi seviyesinde ele alınır; kural 5'in genel
 # hâli). Banlı bloklar (kalıcı / geçici /24, bu turda banlananlar) alt birim sayılır, tekilleri sayılmaz: dağılımı gösterirler.
@@ -3619,7 +3663,7 @@ declare -A TURN_B24=()   # bu turda banlanan bloklar (add24, promote, temp24): a
 #     aralık, yoksa blok) — farklı sahiplerin banları birbirine eklenmez
 #   NW_N / NW_IPS / NW_SUB [etiket + geniş ağ]                     NW_SUB = farklı ağ (/16)
 #   NC_* [A.B] = /16'nın ham sayımı (yalnız ALL; sahip sorgusu ön hazırlığı)
-RULE_UP_PT="ALL PERM"     # üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*)
+RULE_UP_PT="ALL PERM SAME SLOW"     # üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*)
 nc_on() {        # YOL → 0 = o yol bir üst seviyede etkin (ALL her zaman sayılır: IP kartı ve Kontrol edilecekler sayıları)
     [ "$1" = ALL ] && return 0
     local L k; for L in PFX N16 WID; do k="RULE_${L}_$1_ON"; [ "${!k:-0}" != 0 ] && return 0; done; return 1
@@ -3631,26 +3675,74 @@ net_count() {
     declare -gA NP_N=() NP_P=() NP_T=() NP_IPS=() NP_SUB=() NO_N=() NO_P=() NO_T=() NO_IPS=() NO_U=() NO_SUB=() NO_KEYS=() NW_N=() NW_IPS=() NW_SUB=()
     NP_N=(); NP_P=(); NP_T=(); NP_IPS=(); NP_SUB=(); NO_N=(); NO_P=(); NO_T=(); NO_IPS=(); NO_U=(); NO_SUB=(); NO_KEYS=(); NW_N=(); NW_IPS=(); NW_SUB=()
     declare -gA NCX=() NCXK=() NCPB=() NCOU=() NCOS=() NCWS=(); NCX=(); NCXK=(); NCPB=(); NCOU=(); NCOS=(); NCWS=(); NCBB=()
-    local P T ip b i; local -a lst
+    local P T ip b i; local -a lst=()
     # banlı bloklar: kalıcı /24, geçici /24, bu turda banlananlar
     for b in $( { for i in "${!DC_TXT[@]}"; do [[ "${DC_TXT[i]}" == */24 ]] && echo "${DC_TXT[i]%.0/24}"; done
                   tb_load; for i in "${TB_RI[@]}"; do [[ "${TB_A[i]}" == */24 ]] && echo "${TB_A[i]%.0/24}"; done
                   for i in "${!TURN_B24[@]}"; do echo "$i"; done; } | awk '!s[$0]++'); do NCBB+=("$b"); done
+    # yolun tekil listesi: ALL / PERM / SAME sayılan tekillerden (her seviyede aynı liste); SLOW her seviyenin kendi dönemiyle
+    nc_list() {      # YOL [SEVİYE] → lst
+        local ip k; lst=()
+        case "$1" in
+            ALL)  lst=("${SGL_ORD[@]}") ;;
+            PERM) for ip in "${SGL_ORD[@]}"; do [ -n "${SINGLE_NOTE[$ip]+x}" ] && lst+=("$ip"); done ;;
+            SAME) for ip in "${SGL_ORD[@]}"; do [ -n "${SINGLE_NOTE[$ip]+x}" ] || lst+=("$ip"); done ;;
+            SLOW) k="RULE_$2_SLOW_WIN"; nc_slow_list "${!k}"; lst=("${NSL[@]}") ;;
+        esac
+    }
+    lvl_on() { local k="RULE_$1_$2_ON"; [ "${!k:-0}" != 0 ]; }      # SEVİYE YOL → hücre etkin mi
     # 1. geçiş (her yol): /16'nın ham listesi ve duyurulan aralık basamağı; ardından banlı blokların alt birim sayımı
     for P in $RULE_UP_PT; do
         nc_on "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"
-        lst=(); for ip in "${SGL_ORD[@]}"; do { [ "$P" = ALL ] || [ -n "${SINGLE_NOTE[$ip]+x}" ]; } && lst+=("$ip"); done
-        nc_p1 "$T" "${lst[@]}"; nc_bb1 "$T"
+        if [ "$P" = SLOW ]; then lvl_on PFX SLOW || continue; fi
+        nc_list "$P" PFX; nc_p1 "$T" "${lst[@]}"; nc_bb1 "$T"
     done
     pa "nc · 1. geçiş"
     # 2. geçiş (her yol): /16 basamağı, sahip başına; herhangi bir yolla eşiği aşan duyurulan aralığın tekilleri ve banlı blokları sayılmaz
-    for P in $RULE_UP_PT; do nc_on "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"; nc_p2 "$T"; done
+    for P in $RULE_UP_PT; do
+        nc_on "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"
+        if [ "$P" = SLOW ]; then lvl_on N16 SLOW || continue; nc_list SLOW N16; nc_fill "$T" "${lst[@]}"; fi
+        nc_p2 "$T"
+    done
     pa "nc · 2. geçiş"
     # 3. geçiş: geniş ağ (yalnız hücresi etkin yollar); alt seviyelerde eşiği aşan birimlerin tekilleri sayılmaz
     for P in $RULE_UP_PT; do
-        i="RULE_WID_${P}_ON"; [ "${!i:-0}" != 0 ] || continue; T=""; [ "$P" = ALL ] || T="$P:"; nc_p3 "$T"
+        lvl_on WID "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"
+        if [ "$P" = SLOW ]; then nc_list SLOW WID; nc_fill "$T" "${lst[@]}"; fi
+        nc_p3 "$T"
     done
     pa "nc · 3. geçiş"
+}
+nc_slow_list() { # SAAT → NSL = o süre içinde geçici banlanmış, eşiklerin sayabileceği farklı IP'ler (aynı anda olmasalar da). Süzgeçler geçici
+    # eşiğinkilerle aynı: tel_ok (kalıcı listede, kalıcı / geçici aralık banının içinde, ban işlemeyen değil), bütün portlara izinli değil,
+    # kapsama kararı (cov_decide: kapsamadan önce banlanmış ya da kapalı servise gelmiş tekil sayılmaz). TEL_NOTE / TEL_T eksikse doldurur
+    local sw ip ts tr; local -A S=() sn=() mine=(); local -a c=() k=()
+    NSL=(); [[ "${1:-0}" =~ ^[0-9]+$ ]] && [ "${1:-0}" -gt 0 ] || return 0
+    sw=$(temp_window $(( $(date +%s) - $1 * 3600 )))
+    while IFS='|' read -r ip ts _ tr; do
+        [ -n "$ip" ] || continue
+        if [ -z "${TEL_T[$ip]+x}" ]; then TEL_T[$ip]="${ts:-0}"; mine[$ip]=1
+        elif [ -n "${mine[$ip]+x}" ] && [ "${ts:-0}" -gt "${TEL_T[$ip]}" ]; then TEL_T[$ip]="$ts"; fi   # aynı IP'nin birden çok banı: en yenisi
+        [ -z "${S[$ip]+x}" ] || continue
+        [ -n "${TEL_NOTE[$ip]+x}" ] || TEL_NOTE[$ip]="$tr"
+        if [ -n "${TEL_OK[$ip]+x}" ]; then S[$ip]=${TEL_OK[$ip]}; elif tel_ok "$ip"; then S[$ip]=1; else S[$ip]=0; fi
+        [ "${S[$ip]}" = 1 ] && [ -z "${INEFF[$ip]+x}" ] && { c+=("$ip"); sn[$ip]="${TEL_NOTE[$ip]}"; }
+    done <<< "$sw"
+    [ "${#c[@]}" -gt 0 ] || return 0
+    while read -r ip; do [ -n "$ip" ] && S[$ip]=0; done < <(printf '%s\n' "${c[@]}" | wl_ff_ips)
+    for ip in "${c[@]}"; do [ "${S[$ip]}" = 1 ] && k+=("$ip"); done
+    [ "${#k[@]}" -gt 0 ] || return 0
+    cov_prep sn "${k[@]}"
+    for ip in "${k[@]}"; do cov_decide "$ip" "${sn[$ip]}"; case "$REPLY" in once|under) continue ;; esac; NSL+=("$ip"); done
+}
+nc_fill() {      # ETİKET IP… → yolun /16 başına listesini (NCX) baştan kurar: dağınık yolda her seviye kendi dönemiyle sayar
+    local T="$1" ip p24 p16; shift
+    for p16 in ${NCXK[k$T]}; do unset "NCX[$T$p16]"; done; NCXK[k$T]=""
+    for ip in "$@"; do
+        p24="${ip%.*}"; p16="${p24%.*}"; [ -n "${TURN_B24[$p24]+x}" ] && continue
+        [ -n "${NCX[$T$p16]+x}" ] || NCXK[k$T]+=" $p16"
+        NCX[$T$p16]+=" $ip"
+    done
 }
 nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duyurulan aralık); etiketsiz (ALL) ayrıca NC_*
     local T="$1" ip p24 p16 pf pr; shift
@@ -9582,7 +9674,7 @@ level_warn() {
 # İçindeki tekil banlara dokunulmaz (1.15.175). Olay türü /24 ile aynı (add24 kalıcı, temp24 geçici), seviye "lv" alanında.
 # range_auto SEVİYE(PFX|N16|WID) YOL CIDR "IP'ler" → 0 = banlandı (RA_BODY = mail parçası) · 1 = banlanamadı: bildir · 2 = yapılacak şey yok
 range_auto() {
-    local L="$1" P="$2" c="$3" ips="$4" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
+    local L="$1" P="$2" c="$3" ips="$4" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 need=1 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
     bits="${c#*/}"; case "$L" in PFX) word="$M_LV_PFX" ;; WID) word="$M_LV_WID" ;; *) word="$M_LV_NET" ;; esac
     cidr_range "$c" || return 2; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 2; fi
@@ -9596,8 +9688,11 @@ range_auto() {
     # son karar: bu aralığın en yeni ban / kaldırma / bitiş olayı; ondan sonra banlanmış tekil yoksa yeniden banlanmaz
     lt=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' | tail -n 1 | grep -oE '^\{"t":[0-9]+' | cut -d: -f2)
     if [[ "$lt" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ]; then
-        for ip in $ips; do [ "${SGL_T[$ip]:-${TEL_T[$ip]:-0}}" -gt "$lt" ] && { fresh=1; break; }; done
-        [ "$fresh" = 1 ] || { logr "$(m "$M_RNG_OLD" "$c")"; return 2; }
+        # dağınık yol dönem içindeki eski banları da sayar: ban bitince aynı eski banlar tek bir yeni IP'yle birimi yeniden banlatmasın —
+        # son karardan sonra eşik kadar yeni IP gerekir (blok /24'ün dağınık yolundaki ölçüt: temp_elig LB)
+        if [ "$P" = SLOW ]; then bk="RULE_${L}_SLOW_N"; need="${!bk}"; fi
+        for ip in $ips; do [ "${SGL_T[$ip]:-${TEL_T[$ip]:-0}}" -gt "$lt" ] && { fresh=$((fresh + 1)); [ "$fresh" -ge "$need" ] && break; }; done
+        [ "$fresh" -ge "$need" ] || { logr "$(m "$M_RNG_OLD" "$c")"; return 2; }
     fi
     if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; return 1; fi
     WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"

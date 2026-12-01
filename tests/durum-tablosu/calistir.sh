@@ -1679,6 +1679,39 @@ mk widexc; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20;
     printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; }; quiet
 mcheck "geniş ağ: duyurulan aralık kendi eşiğini aştıysa tekilleri geniş ağda yeniden sayılmaz (aralık bildirilir; geniş ağda kalan 2 tekil eşiğin altında)" \
     "[ \$(evn warnpfx 151.80.0.0/20) = 1 ] && [ \$(evn warnpfx 151.80.0.0/12) = 0 ]"
+# ── 1.16.4: ÜST SEVİYELERDE GEÇİCİ YOLLAR (SAME: şu an geçici banlı tekiller; SLOW: dönem içinde, aynı anda olmasa da) ─────────────────
+# rps KÖK: 151.80.0.0/20'de 3 blokta 5 IP, 60 / 50 / 40 / 30 / 20 saat önce birer saatlik geçici ban (hiçbiri şu an banlı değil)
+rps() { tw "$1" 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((50*HS)):$HS 151.80.8.1:$((40*HS)):$HS 151.80.8.2:$((30*HS)):$HS 151.80.9.1:$((20*HS)):$HS; kok_on || return 0
+    local p; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; }
+rps uslowoff; quiet
+mcheck "üst seviye dağınık yol: varsayılan devre dışı — süresi bitmiş geçici banlar aralığı bildirtmez" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rps uslow; echo "RULE_PFX_SLOW_ON=1" >> "$R/app/config.env"; quiet
+mcheck "üst seviye dağınık yol: etkinken 72 saatte 3 blokta geçici banlanmış 5 farklı IP aralığı bildirir (olay yol slow; IP'lerin sebebi yazılı)" \
+    "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":5,.*\"lv\":\"pfx\",\"path\":\"slow\"' && evl warnpfx 151.80.0.0/20 | grep -q '\"ip\":\"151.80.9.1\",[^}]*\"why\":\"[^\"]'"
+rps uslowwin; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_WIN=24 >> "$R/app/config.env"; quiet
+mcheck "üst seviye dağınık yol: dönem 24 saatse yalnız 1 IP sayılır → bildirim yok" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rps uslowban; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban RULE_PFX_SLOW_DUR=6 >> "$R/app/config.env"; quiet
+mcheck "üst seviye dağınık yol: otomatik ban aralığı hücrenin süresiyle (6 sa) geçici banlar, olay yol slow" \
+    "grep -q '|151.80.0.0/20||in|21600|' '$T' && evl temp24 151.80.0.0/20 | grep -q '\"n\":5,\"lv\":\"pfx\",\"path\":\"slow\",\"perm\":0,\"temp\":5,\"subnets\":3'"
+# biten banın ardından: son karardan sonra eşik (4) kadar YENİ IP yoksa dönemdeki eski banlar aralığı yeniden banlatmaz
+rps uslowold; kok_on && { printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban >> "$R/app/config.env"
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"slow","ttl":43200}\n' "$(( NOW - 45 * HS ))" >> "$(EVF)"; }; quiet
+mcheck "üst seviye dağınık yol: son karardan (45 sa önce) sonra 3 yeni IP < eşik 4 → yeniden banlanmaz" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 1 ]"
+rps uslownew; kok_on && { printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban >> "$R/app/config.env"
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"slow","ttl":43200}\n' "$(( NOW - 55 * HS ))" >> "$(EVF)"; }; quiet
+mcheck "üst seviye dağınık yol: son karardan (55 sa önce) sonra 4 yeni IP = eşik → yeniden banlanır" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 2 ]"
+# ağ (/16) kendi dönemiyle sayar: aralık seviyesi 24 saatle tutmaz, ağ 72 saatle iki duyurulan aralıktaki 5 IP'yi sayar
+tw uslow16 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((50*HS)):$HS 151.80.8.1:$((40*HS)):$HS 151.80.200.1:$((30*HS)):$HS 151.80.201.1:$((20*HS)):$HS
+kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_N=2 RULE_PFX_SLOW_WIN=24 RULE_N16_SLOW_ON=1 >> "$R/app/config.env"; }; quiet
+mcheck "üst seviye dağınık yol: her seviye kendi dönemiyle sayar — aralık (24 sa) tutmaz, ağ (72 sa) 5 IP'yle bildirilir (olay yol slow)" \
+    "[ \$(evn warnpfx 151.80.0.0/20) = 0 ] && [ \$(evn warnpfx 151.80.192.0/20) = 0 ] && evl warn16 151.80.0.0/16 | grep -q '\"n\":5,.*\"path\":\"slow\"'"
+# aynı anda geçici yolu: şu an geçici banlı tekiller (kalıcılar sayılmaz)
+rpm usame; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=2 >> "$R/app/config.env"; quiet
+mcheck "üst seviye aynı anda geçici yolu: 3 kalıcı + 2 geçici tekilden yalnız geçiciler sayılır (eşik 2, 2 blok) → bildirim, olay yol same, 2 tekil" \
+    "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":2,\"perm\":0,\"temp\":2,.*\"path\":\"same\"'"
+rpm usame3; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=3 >> "$R/app/config.env"; quiet
+mcheck "üst seviye aynı anda geçici yolu: eşik 3 iken 2 geçici tekil yetmez (kalıcılar bu yolda sayılmaz)" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

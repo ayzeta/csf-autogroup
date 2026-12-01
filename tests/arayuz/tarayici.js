@@ -899,6 +899,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       // dar kap: şu anki seçimle kullanılmayan alan (devre dışı yol, "Bildir" seçiliyken ban türü / süresi) gizli — blok kısa kalır
       const gz = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c.off')).filter(c => getComputedStyle(c).display !== 'none').length);
       check('ban kuralları 390 px: kullanılmayan alanlar gizli (devre dışı yolun bloğunda yalnız durum)', gz === 0, String(gz));
+      // ayarsız bilgi hücresi ("şu an banlı olanlar") de yolun durumunu izler: devre dışı yolun bloğunda görünmez (1.16.4; önce görünür kalıyordu)
+      const gb = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c:not([data-k])')).filter(c => getComputedStyle(c).display !== 'none' &&
+        !(c.getAttribute('data-on') && !c.classList.contains('off'))).map(c => c.innerText.trim()).join(' | '));
+      check('ban kuralları 390 px: devre dışı yolun bloğunda ayarsız bilgi hücresi de görünmez', gb === '', gb);
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
       await tik(page, LVB('B24')); await page.waitForTimeout(350);
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.4 — 2026-12-01
+
+- **Temp-ban paths at the upper levels.** Announced range, network and wide
+  network now have the two temp-ban paths the block has, with the same
+  fields as their other paths and off by default: *temp bans at the same
+  time* (`RULE_<level>_SAME_*`: the single bans temp-banned right now) and
+  *spread-out temp bans* (`RULE_<level>_SLOW_*`: different IPs temp-banned
+  within the counted period, even if never at the same time). Each level
+  counts spread-out bans with its own period. After an automatic temp ban
+  through the spread-out path has ended, the unit is banned again only once
+  as many new IPs as the threshold have been temp-banned since — the old
+  bans still inside the period do not bring the ban back on their own.
+- Notifications list the reason of an IP that is no longer in the temp list
+  (counted by a spread-out path) instead of leaving it empty.
+
 ## 1.16.3 — 2026-12-01
 
 Third step of the general rule model. With the default settings nothing the
