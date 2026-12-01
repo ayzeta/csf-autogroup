@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.6 — 2026-12-01
+
+- The rules card under Settings → Ban rules is titled "Automatic ban rules"
+  (it was still called "Block ban (/24)" although it holds the table of
+  every level).
+
 ## 1.16.5 — 2026-12-01
 
 - **Watching at the upper levels.** An announced range, network or wide
