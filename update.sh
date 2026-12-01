@@ -8,7 +8,9 @@
 set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 CHECK=0
-case "${1:-}" in --check) CHECK=1;; esac
+# An unknown argument does nothing and prints the supported ones (it used to be ignored: the update ran)
+case "${1:-}" in --check) CHECK=1;; "") ;;
+    *) echo "unknown argument: $1" >&2; echo "Usage: bash update.sh [--check]   (no argument: update if GitHub is ahead; --check: only tell)" >&2; exit 2 ;; esac
 
 [ "$(id -u)" -eq 0 ] || { echo "ERROR: run as root (install step needs cron)."; exit 1; }
 [ -d .git ] || { echo "ERROR: not a git checkout — 'git clone' the repo and run from it."; exit 1; }

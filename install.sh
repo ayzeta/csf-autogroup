@@ -10,7 +10,9 @@ SCRIPT="$SRC/csf_autogroup.sh"
 CONF="$SRC/.install.conf"
 # -y / --yes : non-interactive re-deploy using saved answers (for update.sh).
 AUTO=0
-case "${1:-}" in -y|--yes) AUTO=1;; esac
+# An unknown argument does nothing and prints the supported ones (it used to be ignored: the interactive install started)
+case "${1:-}" in -y|--yes) AUTO=1;; "") ;;
+    *) echo "unknown argument: $1" >&2; echo "Usage: bash install.sh [-y|--yes]   (no argument: ask the questions; --yes: reinstall with the saved answers)" >&2; exit 2 ;; esac
 
 [ "$(id -u)" -eq 0 ] || { echo "ERROR: run as root (needs cron + CSF)."; exit 1; }
 [ -f "$SCRIPT" ] || { echo "ERROR: csf_autogroup.sh not found next to install.sh."; exit 1; }

@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.12"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.13"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -487,6 +487,7 @@ cloud_on_calc   # tur, liste uygulandıktan sonra yeniden hesaplar (ilk açılı
 TODAY=$(date '+%Y-%m-%d')
 NL=$'\n'
 
+usage_list() { sed -n '/^# Usage:/,/^# =====/p' "$0" | sed '$d; s/^# \{0,1\}//'; }   # dosya başındaki "Usage:" bölümü (--help'in argüman listesi)
 # ── Command line ────────────────────────────────────────────────────────────
 MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""
 while [ $# -gt 0 ]; do
@@ -525,11 +526,22 @@ while [ $# -gt 0 ]; do
         --force)   FORCE=1 ;;
         --version) echo "$VERSION"; exit 0 ;;
         -h|--help) sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        -*)        echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
+        -*)        echo "unknown option: $1" >&2; usage_list >&2; exit 2 ;;
         *)         ARGS+=("$1") ;;
     esac
     shift
 done
+# Tur argüman almaz: seçeneksiz bir sözcük ("lookup 1.2.3.4", "dry-run", "status" — kısa komutun alt komutları motora yazılınca) eskiden
+# sessizce yok sayılıyor, GERÇEK TUR çalışıyordu. Tanınmayan argümanda tur çalışmaz; desteklenen argümanların listesi basılır
+if [ "$MODE" = run ] && [ "${#ARGS[@]}" -gt 0 ]; then
+    echo "unknown argument: ${ARGS[0]}" >&2
+    # kısa komutun sözcüğü motora yazıldıysa doğru yazımı da söyle ("lookup 1.2.3.4" → "--lookup 1.2.3.4")
+    case "${ARGS[0]}" in
+        dry-run|status|lookup|events|inside|config|digest|version|help|action) _dm="--${ARGS[*]}"; echo "did you mean: $0 $_dm" >&2 ;;
+        run) echo "a normal run takes no argument: $0" >&2 ;;
+    esac
+    usage_list >&2; exit 2
+fi
 # İşlemi kimin yaptığı: WHM eklentisi AG_BY ile WHM kullanıcısını geçirir.
 AG_BY="${AG_BY:-root}"; [[ "$AG_BY" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || AG_BY="root"
 
@@ -3344,7 +3356,7 @@ temp_peak() {    # stdin "ip|başlangıç|bitiş|…" → stdout "önek|en çok|
 # Blok sayısı: pencerede aynı anda geçici banlı en çok tekil (temp_peak); şu an duranlar "şimdi" anında da sayılır.
 # Önce tur bunu kendi döngüsünde, panel tpk_load'da (şu an duranları "şimdi"de saymadan), IP kartının ağ satırı da anlık sayıyla
 # (izinlileri de sayarak) ayrı ayrı yapıyordu.
-declare -A TPK_N=() TPK_I=() TEL_OK=() TEL_NOTE=() TEL_T=() TSL_N=() TSL_I=()
+declare -A TPK_N=() TPK_I=() TEL_OK=() TEL_NOTE=() TEL_T=() TSL_N=() TSL_I=() TEL_IV=()
 TEL_IPS=()
 temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar dosya sırasıyla, sonra pencereden gelenler), TEL_OK[ip]=1|0,
     # TEL_NOTE[ip] (ban sebebi), TEL_T[ip] (ban anı), TPK_N[önek] / TPK_I[önek] (blok başına en çok aynı anda banlı ve o IP'ler).
@@ -3411,9 +3423,31 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
         done <<< "$sw"
     fi
     local ok=" "; for ip in "${TEL_IPS[@]}"; do ok+="$ip "; done
-    while IFS='|' read -r x n ip; do TPK_N[$x]=$n; TPK_I[$x]="$ip"; done < <(
-        { printf '%s\n' "$twl"; for ip in "${cur[@]}"; do printf '%s|%s|%s|\n' "$ip" "$now" "$((now + 1))"; done; } |
-            awk -F'|' -v ok="$ok" 'NF >= 3 && index(ok, " " $1 " ")' | temp_peak "$t0")
+    # tepe sayımının girdisi (sayılan tekillerin ban aralıkları) saklanır: üst seviyelerin "aynı anda" yolu aynı tanımla sayar (peak_set)
+    local pkin; pkin=$({ printf '%s\n' "$twl"; for ip in "${cur[@]}"; do printf '%s|%s|%s|\n' "$ip" "$now" "$((now + 1))"; done; } |
+        awk -F'|' -v ok="$ok" 'NF >= 3 && index(ok, " " $1 " ")')
+    TEL_IV=(); TEL_T0="$t0"; TEL_NOW="$now"
+    while IFS='|' read -r ip ts x _; do [ -n "$ip" ] && TEL_IV[$ip]+=" ${ts:-0}:${x:-0}"; done <<< "$pkin"
+    while IFS='|' read -r x n ip; do TPK_N[$x]=$n; TPK_I[$x]="$ip"; done < <(printf '%s\n' "$pkin" | temp_peak "$t0")
+}
+# AYNI ANDA GEÇİCİ BANLI EN ÇOK TEKİL — her birim için tek tanım (temp_peak'in bloğa yaptığı hesap, verilen IP kümesine):
+# peak_set IP… → REPLY = " ip ip " (o andaki IP'ler), PK_N = sayı. Aday anlar her ban aralığının başı (pencereden önce başladıysa
+# pencerenin başı); o an başlamış ve bitmemiş banlar sayılır. Hepsi şu an banlıysa (olağan durum) tepe hepsidir: döngüye girilmez
+peak_set() {
+    local IFS=$' \t\n' ip iv m c l best=0 bl=" " jp jv hit t0="${TEL_T0:-0}" now="${TEL_NOW:-0}"
+    c=0; for ip in "$@"; do hit=0; for iv in ${TEL_IV[$ip]:-0:9999999999}; do [ "${iv%%:*}" -le "$now" ] && [ "$now" -lt "${iv##*:}" ] && { hit=1; break; }; done
+        [ "$hit" = 1 ] && c=$((c + 1)); done
+    if [ "$c" = "$#" ]; then PK_N=$#; REPLY=" $* "; return 0; fi
+    for ip in "$@"; do for iv in ${TEL_IV[$ip]:-0:9999999999}; do
+        m=${iv%%:*}; [ "$m" -lt "$t0" ] && m=$t0; c=0; l=" "
+        for jp in "$@"; do
+            [[ "$l" == *" $jp "* ]] && continue; hit=0
+            for jv in ${TEL_IV[$jp]:-0:9999999999}; do [ "${jv%%:*}" -le "$m" ] && [ "$m" -lt "${jv##*:}" ] && { hit=1; break; }; done
+            [ "$hit" = 1 ] && { c=$((c + 1)); l+="$jp "; }
+        done
+        [ "$c" -gt "$best" ] && { best=$c; bl="$l"; }
+    done; done
+    PK_N=$best; REPLY="$bl"
 }
 tpk_load() {     # panel için: temp_elig son turun başından (turla aynı pencere) bir kez
     [ -n "${TPK_OK:-}" ] && return 0; TPK_OK=1
@@ -3848,6 +3882,14 @@ nc_fill() {      # ETİKET IP… → yolun /16 başına listesini (NCX) baştan 
 }
 nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duyurulan aralık); etiketsiz (ALL) ayrıca NC_*
     local T="$1" ip p24 p16 pf pr; shift
+    # "aynı anda" yolu: birimin sayısı o birimde AYNI ANDA geçici banlı en çok tekil (peak_set; bloktaki temp_peak ile aynı tanım). Ham
+    # liste (NCX) bütün geçici tekilleri taşır: her üst birim kendi tepesini kendi kümesinden hesaplar. Önce üst seviyeler son turdan
+    # beri geçici banlı olmuş bütün tekilleri sayıyordu (iki tur arasında art arda açılıp kapanan banlar "aynı anda" sayılıyordu)
+    local -A PKG=() PK=()
+    if [ "$T" = "SAME:" ]; then
+        for ip in "$@"; do p24="${ip%.*}"; [ -n "${TURN_B24[$p24]+x}" ] && continue; net_unit "$p24"; [ -n "$NU_PF" ] && PKG[$NU_PF]+=" $ip"; done
+        for pf in "${!PKG[@]}"; do peak_set ${PKG[$pf]}; for ip in $REPLY; do PK[$ip]=1; done; done
+    fi
     for ip in "$@"; do
         p24="${ip%.*}"; p16="${p24%.*}"
         # blokla ele alınan tekiller sayılmaz: bu turda banlanan blok (IP'yi zaten kapatan aralık banının tekilleri sgl_elig'de düştü:
@@ -3863,6 +3905,7 @@ nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duy
             [ -n "${NCPB[sb $p24]}" ] || { NCPB[sb $p24]=1; NC_SUB[$p16]=$(( ${NC_SUB[$p16]:-0} + 1 )); }
         fi
         net_unit "$p24"; pf="$NU_PF"
+        [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && pf=""
         if [ -n "$pf" ]; then
             NP_N[$T$pf]=$(( ${NP_N[$T$pf]:-0} + 1 )); NP_IPS[$T$pf]+=" $ip"
             if [ "$pr" = P ]; then NP_P[$T$pf]=$(( ${NP_P[$T$pf]:-0} + 1 )); else NP_T[$T$pf]=$(( ${NP_T[$T$pf]:-0} + 1 )); fi
@@ -3880,10 +3923,19 @@ nc_bb1() {       # ETİKET → banlı bloklar duyurulan aralıkta alt birim say�
 nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar aralıktaki tekiller başka aralıktaki tek bir blokla birlikte /16
     # uyarısını da doğuruyordu (aynı IP'ler iki bildirimde): eşiği aşan aralığın tekilleri burada sayılmaz
     local T="$1" p16 ip p24 u pf k b
+    local -A PKG=() PK=()        # "aynı anda" yolu: sahibin ağdaki tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
+    if [ "$T" = "SAME:" ]; then
+        for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            PKG[$T$p16|${OWN_A[$p24]}]+=" $ip"
+        done; done
+        for k in "${!PKG[@]}"; do peak_set ${PKG[$k]}; for ip in $REPLY; do PK[$ip]=1; done; done
+    fi
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; u="$REPLY"; pf="$NU_PF"
             [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             k="$T$p16|${OWN_A[$p24]}"
             [ -n "${NO_N[$k]+x}" ] || NO_KEYS[$T$p16]+=" $k"
             NO_N[$k]=$(( ${NO_N[$k]:-0} + 1 )); NO_IPS[$k]+=" $ip"
@@ -3904,11 +3956,21 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
 nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt birim = ağ (/16)
     local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     local T="$1" p16 ip p24 pf w P T2
+    local -A PKG=() PK=()        # "aynı anda" yolu: geniş ağın tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
+    if [ "$T" = "SAME:" ]; then
+        for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && continue 2; done
+            wid_unit "$ip"; PKG[$REPLY]+=" $ip"
+        done; done
+        for w in "${!PKG[@]}"; do peak_set ${PKG[$w]}; for ip in $REPLY; do PK[$ip]=1; done; done
+    fi
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"
             [ -n "$pf" ] && pfx_anyhit "$pf" && continue
             for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && continue 2; done
+            [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             wid_unit "$ip"; w="$REPLY"
             NW_N[$T$w]=$(( ${NW_N[$T$w]:-0} + 1 )); NW_IPS[$T$w]+=" $ip"
             [ -n "${NCWS[$T$w $p16]}" ] || { NCWS[$T$w $p16]=1; NW_SUB[$T$w]=$(( ${NW_SUB[$T$w]:-0} + 1 )); }

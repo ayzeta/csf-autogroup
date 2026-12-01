@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.13 — 2026-12-02
+
+- "Temp bans at the same time" on the upper levels (announced range, network,
+  wide network) now counts the largest number of singles in the unit that were
+  temp-banned at the same moment, exactly as the block rule does. Before, every
+  single temp-banned since the previous run was counted, so two short bans that
+  never overlapped could reach a threshold of two.
+- An unknown argument no longer starts a run: `csf_autogroup.sh lookup 1.2.3.4`
+  or `csf_autogroup.sh dry-run` (the short command's words, typed to the engine)
+  used to be ignored and a real run followed. Now the argument is named, the
+  list of supported arguments is printed and nothing runs. An unknown option
+  prints the same list.
+
 ## 1.16.12 — 2026-12-02
 
 - IP card: every level row (block, announced range, network, wide network)

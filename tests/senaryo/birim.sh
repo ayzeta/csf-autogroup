@@ -260,4 +260,15 @@ if command -v node >/dev/null 2>&1; then
     if [ "$nb" = 0 ] && [ "$i" -gt 0 ]; then echo "  ✓ sahip adı: motor ve panel aynı kural ($i ham ad)"; else F=$((F + 1)); echo "  ✗ sahip adı: motor ile panel farklı ($nb / $i)"; fi
 fi
 rm -f "$NS_IN" "$NS_JS"
+# TANINMAYAN ARGÜMAN (1.16.13): hiçbir komut tanımadığı argümanı yok sayıp asıl işini yapmaz — çıkış 2, argümanın adı ve desteklenenler.
+# Araçlar zararsız ortamla çağrılır (geçici dizinler, NOAPPLY): kural eski kodla koşulursa da sunucuya dokunmaz
+UD=$(mktemp -d)
+ua() { N=$((N + 1)); local o rc; o=$(env CACHE="$UD/c" OUT="$UD/o" ALLOW="$UD/a" LOG_FILE=/dev/null NOAPPLY=1 SRC="" DOMLOGS="$UD/yok" SIM_ROOT="$UD" "$@" 2>&1 </dev/null); rc=$?
+    if [ "$rc" = 2 ] && grep -qE "(bilinmeyen argüman|unknown argument): olmayan" <<< "$o" && grep -qiE "^(kullanım|usage):" <<< "$o"; then echo "  ✓ tanınmayan argüman: $1 … çalışmaz, desteklenenleri yazar"
+    else F=$((F + 1)); echo "  ✗ tanınmayan argüman: $* → çıkış $rc: $(head -n 2 <<< "$o" | tr "\n" " " | cut -c1-160)"; fi; }
+for x in tools/cloud-ban.sh tools/services-allow.sh tools/cdn-sites.sh update.sh install.sh csf_autogroup.sh; do ua bash "$REPO/$x" olmayan; done
+N=$((N + 1)); o=$(env SIM_ROOT="$UD" bash "$REPO/csf_autogroup.sh" lookup 1.2.3.4 2>&1 </dev/null)
+if grep -q "did you mean: .* --lookup 1.2.3.4" <<< "$o"; then echo "  ✓ tanınmayan argüman: kısa komutun sözcüğü motora yazılınca doğru yazım önerilir (--lookup 1.2.3.4)"
+else F=$((F + 1)); echo "  ✗ tanınmayan argüman: doğru yazım önerilmedi: $(head -n 2 <<< "$o" | tr "\n" " ")"; fi
+rm -rf "$UD"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

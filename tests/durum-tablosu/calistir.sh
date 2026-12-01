@@ -1717,6 +1717,31 @@ mcheck "üst seviye aynı anda geçici yolu: 3 kalıcı + 2 geçici tekilden yal
     "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":2,\"perm\":0,\"temp\":2,.*\"path\":\"same\"'"
 rpm usame3; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=3 >> "$R/app/config.env"; quiet
 mcheck "üst seviye aynı anda geçici yolu: eşik 3 iken 2 geçici tekil yetmez (kalıcılar bu yolda sayılmaz)" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+# 1.16.13: üst seviyede "aynı anda" GERÇEK TEPE SAYIMI (bloktaki temp_peak ile aynı tanım): iki tur arasında art arda açılıp kapanan
+# (çakışmayan) geçici banlar aynı anda sayılmaz; çakışanlar sayılır. Önce son turdan beri geçici banlı olmuş bütün tekiller sayılıyordu
+tw upeak0 1800 151.80.7.1:1500:300 151.80.8.1:600:300
+kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=2 >> "$R/app/config.env"
+    run --lookup 151.80.7.9 --json > "$W/out/upeak0.lk" 2>/dev/null; }; quiet
+mcheck "üst seviye aynı anda yolu tepe sayımı: çakışmayan iki geçici ban (biri bitince öteki başlamış) aynı anda 1 sayılır → eşik 2 tutmaz, bildirim yok" \
+    "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+mcheck "üst seviye aynı anda yolu tepe sayımı: IP kartının aralık satırı da tepeyi yazar (same 1/2, eşik aşılmıyor)" \
+    "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"same\",\"n\":1,\"t\":2,\"r\":1,\"u\":1,\"su\":2}\]}' '$W/out/upeak0.lk'"
+tw upeak1 1800 151.80.7.1:1500:600 151.80.8.1:1400:600
+kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_SAME_ON=1 RULE_PFX_SAME_N=2 >> "$R/app/config.env"; }; quiet
+mcheck "üst seviye aynı anda yolu tepe sayımı: çakışan iki geçici ban (ikisi de bitmiş olsa da aynı anda banlıydı) 2 sayılır → bildirim, olay yol same" \
+    "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":2,\"perm\":0,\"temp\":2,.*\"path\":\"same\"'"
+tw upeak16 1800 151.80.7.1:1500:300 151.80.200.1:600:300 151.80.201.1:500:300
+kok_on && { own 151.80.7 16276 OVH 151.80.0.0/20; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    printf '%s\n' RULE_N16_ALL_ON=0 RULE_N16_SAME_ON=1 RULE_N16_SAME_N=3 >> "$R/app/config.env"; }; quiet
+mcheck "üst seviye aynı anda yolu tepe sayımı: ağda (/16) üç geçici bandan aynı anda en çok ikisi banlıydı → eşik 3 tutmaz" "[ \$(evn warn16 151.80.0.0/16) = 0 ]"
+# 1.16.13: tanınmayan argümanda tur ÇALIŞMAZ, desteklenen argümanların listesi basılır (önce "lookup 1.2.3.4" ya da "dry-run" gibi
+# seçeneksiz bir sözcük yok sayılıp gerçek tur çalışıyordu)
+mk argbad; for x in 1 2 3; do single 151.80.7.$x sshd; done
+kok_on && { run lookup 151.80.7.1 > "$W/out/argbad.o" 2> "$W/out/argbad.e"; echo $? > "$W/out/argbad.rc"; run --olmayan > /dev/null 2> "$W/out/argbad.e2"; echo $? > "$W/out/argbad.rc2"; }
+mcheck "tanınmayan argüman: tur çalışmaz (çıkış 2, ban yok, tur olayı yok)" "[ \"\$(cat '$W/out/argbad.rc')\" = 2 ] && ! grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '\"type\":\"run\"' \"\$(EVF)\" 2>/dev/null"
+mcheck "tanınmayan argüman: hangi argüman olduğu ve desteklenen argümanların listesi basılır (Usage, --lookup, --dry-run)" \
+    "grep -q 'unknown argument: lookup' '$W/out/argbad.e' && grep -q '^Usage:' '$W/out/argbad.e' && grep -q -- '--lookup IP' '$W/out/argbad.e' && grep -q -- '--dry-run' '$W/out/argbad.e'"
+mcheck "tanınmayan seçenek: aynı liste (çıkış 2)" "[ \"\$(cat '$W/out/argbad.rc2')\" = 2 ] && grep -q 'unknown option: --olmayan' '$W/out/argbad.e2' && grep -q '^Usage:' '$W/out/argbad.e2'"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı
