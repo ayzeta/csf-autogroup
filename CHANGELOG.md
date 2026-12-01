@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.16.3 — 2026-12-01
+
+Third step of the general rule model. With the default settings nothing the
+plugin decides changes.
+
+- **Ban rules is one component.** A level selector (Block · Announced range ·
+  Network · Wide network) and, for each level, the same table: paths as
+  columns, the same rows with the same kind of input everywhere; on a phone
+  one card per path, and fields that are not used with the current choice (a
+  path that is off, the kind of ban while "Report" is chosen) are hidden.
+  Which fields a cell has comes from the engine's schema, and names and help
+  texts are built from the level, the path and the field instead of being
+  written per setting. The save dialog and the settings history use the same
+  names ("Announced range · Single bans of any kind · Threshold").
+- **Paths at the upper levels.** Announced range and network can also count
+  permanent single bans only (`RULE_PFX_PERM_*`, `RULE_N16_PERM_*`; off by
+  default), next to the existing "any kind" path. When several paths of one
+  unit reach their threshold, the heaviest result applies (permanent ban,
+  then temp ban, then report).
+- **Wide network** (`RULE_WID_*`, size `RULE_WID_BITS` = /8 … /15, default
+  /12; off by default): a fixed-size address space wider than a /16, counted
+  regardless of owner — for one region of a provider, or several providers
+  sharing a region. It can report or ban like the other levels.
+- A unit that reached its threshold at a lower level, by any path, is not
+  counted again at the levels above.
+- The summary above the table lists only the paths that are on.
+
 ## 1.16.2 — 2026-12-01
 
 - Texts no longer state values that became settings in 1.16.1. The threshold

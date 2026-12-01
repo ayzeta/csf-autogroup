@@ -1571,7 +1571,7 @@ mcheck "kalıcıya alma: silinmez işareti kapalıysa csf satırında do not del
 slp yoldurs 0; echo "RULE_B24_SLOW_DUR=6" >> "$R/app/config.env"; quiet
 mcheck "yol başına süre: dağınık yolun kendi süresi (6 sa) geçici blok banına ve olaya yazılır" "grep -q '|151.80.7.0/24||in|21600|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | tail -n 1 | grep -q '\"ttl\":21600'"
 tbk yoldurm; echo "RULE_B24_SLOW_DUR=6" >> "$R/app/config.env"; run --config get --json > "$W/out/yoldurm.cfg.json" 2>/dev/null; quiet
-mcheck "yol başına süre: dağınık yolun süresi aynı anda yolunu değiştirmez (12 sa); ayar okuması iki süreyi ayrı verir" "grep -q '|151.80.7.0/24||in|43200|' '$T' && grep -q '\"tblk\":{\"s\":43200,\"src\":\"def\",\"tp\":\"[^\"]*\",\"ss\":21600,\"ssrc\":\"set\"}' '$W/out/yoldurm.cfg.json'"
+mcheck "yol başına süre: dağınık yolun süresi aynı anda yolunu değiştirmez (12 sa); ayar okuması iki süreyi ayrı verir" "grep -q '|151.80.7.0/24||in|43200|' '$T' && grep -q '\"tblk\":{\"s\":43200,\"src\":\"def\",\"tp\":\"[^\"]*\",\"ss\":21600,\"ssrc\":\"set\",\"csf\":43200,\"csrc\":\"def\"}' '$W/out/yoldurm.cfg.json'"
 # Silinmez işareti yol başına (RULE_B24_<YOL>_DND)
 slp yoldnds 4; echo "RULE_B24_SLOW_DND=0" >> "$R/app/config.env"; quiet
 mcheck "yol başına silinmez: dağınık yolda kapalıysa o yoldan kalıcıya alınan blok işaret almaz (aynı anda yolunun ayarı açık kalsa da)" "grep -q '^151.80.7.0/24 ' '$D' && ! grep '^151.80.7.0/24 ' '$D' | grep -q 'do not delete' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":false'"
@@ -1621,7 +1621,7 @@ mcheck "üst seviye: en geniş /21 seçiliyse /20 duyurulan aralık bu seviyede 
 # otomatik ban
 rp usttemp; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet
 mcheck "otomatik aralık banı: geçici (varsayılan süre 12 sa); olay temp24, seviye pfx, sayılar; bildirim yerine ban" \
-    "grep -q '|151.80.0.0/20||in|43200|.*Auto-grouped temp /20: 5 tekil ban, 3 bloktan' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"n\":5,\"lv\":\"pfx\",\"perm\":5,\"temp\":0,\"subnets\":3,\"ttl\":43200' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+    "grep -q '|151.80.0.0/20||in|43200|.*Auto-grouped temp /20: 5 tekil ban, 3 bloktan' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"n\":5,\"lv\":\"pfx\",\"path\":\"all\",\"perm\":5,\"temp\":0,\"subnets\":3,\"ttl\":43200' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 run --status --json > "$W/out/usttemp.grp" 2>/dev/null
 mcheck "otomatik aralık banı: Aktif aralık banları listesinde (geçici, eklentinin banı)" "grep -q '\"cidr\":\"151.80.0.0/20\",\"kind\":\"temp\"' '$W/out/usttemp.grp'"
 mcheck "otomatik aralık banı: içindeki tekil banlara dokunulmaz" "[ \$(grep -c '^151\\.80\\.[789]\\.[0-9]* ' '$D') = 5 ]"
@@ -1646,6 +1646,39 @@ mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; do
 mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
 rp ustdry; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; run --dry-run > "$W/out/ustdry.dry" 2>&1
 mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'GEÇİCİ ARALIK BANI: 151.80.0.0/20 (5 IP, 3 farklı blok)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
+# ── 1.16.3: ÜST SEVİYELERDE YOL (PERM) ve GENİŞ AĞ (WID) — sayım tek işlevde (net_count), karar tek yerde (lv_pick) ────────────────
+# rpm KÖK: 151.80.0.0/20'de 3 blokta 3 kalıcı + 2 geçici tekil
+rpm() { mk "$1"; kok_on || return 0; local p x; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 7.1 8.1 9.1; do single 151.80.$x sshd; done
+    for x in 7.2 8.2; do printf '%s|151.80.%s||in|3600|lfd: (sshd) Failed SSH login from 151.80.%s\n' "$NOW" "$x" "$x" >> "$T"; done; }
+evl() { grep "\"type\":\"$1\",\"cidr\":\"$2\"" "$(EVF)" 2>/dev/null | tail -n 1; }
+rp yolperm; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_PERM_ON=1 >> "$R/app/config.env"; quiet
+mcheck "üst seviye yolu: yalnız kalıcı tekil yolu etkinken aralık o yolla bildirilir (olay yol perm)" "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":5,.*\"lv\":\"pfx\",\"path\":\"perm\"'"
+rpm yolmix1; quiet
+mcheck "üst seviye yolu: 3 kalıcı + 2 geçici — varsayılan (türü fark etmeden, eşik 4) 5 tekille bildirir, olay yol all" "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":5,\"perm\":3,\"temp\":2,.*\"path\":\"all\"'"
+rpm yolmix2; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_PERM_ON=1 >> "$R/app/config.env"; quiet
+mcheck "üst seviye yolu: kalıcı tekil yolu yalnız kalıcıları sayar (3 < eşik 4) → bildirim yok" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+rpm yolmix3; printf '%s\n' RULE_PFX_PERM_ON=1 RULE_PFX_PERM_N=3 RULE_PFX_PERM_ACT=ban >> "$R/app/config.env"; quiet
+mcheck "üst seviye yolu: iki yol da tutuyorsa sonucu ağır olan uygulanır (kalıcı tekil yolu banlar, öteki bildirirdi): ban, olay yol perm, 3 tekil" \
+    "grep -q '|151.80.0.0/20|' '$T' && evl temp24 151.80.0.0/20 | grep -q '\"n\":3,\"lv\":\"pfx\",\"path\":\"perm\"' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+# geniş ağ: sahipten bağımsız sabit boyutlu birim; 3 ağda (/16) 4 tekil, hiçbir ağ kendi eşiğini (5) aşmıyor
+wd() { mk "$1"; kok_on || return 0; local x; for x in 80.7.1 80.7.2 81.9.1 82.3.1; do single 151.$x sshd; done; }
+wd widoff; quiet
+mcheck "geniş ağ: varsayılan devre dışı — bildirim yok" "! grep -q '/12\"' \"\$(EVF)\" 2>/dev/null"
+wd widwarn; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; quiet
+mcheck "geniş ağ: etkinken 3 ağdaki 4 tekil /12 olarak bildirilir (olay seviye wid)" "evl warnpfx 151.80.0.0/12 | grep -q '\"n\":4,.*\"lv\":\"wid\",\"path\":\"all\"'"
+run --status --json > "$W/out/widwarn.rv" 2>/dev/null
+mcheck "geniş ağ: Kontrol edilecekler'de satırı durur (aynı karardan yeniden sınanır)" "grep -o '\"review\":\\[.*' '$W/out/widwarn.rv' | grep -q '\"cidr\":\"151.80.0.0/12\"'"
+wd widsub; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 RULE_WID_ALL_SUB=4 >> "$R/app/config.env"; quiet
+mcheck "geniş ağ: en az 4 ayrı ağ isteniyorsa 3 ağdaki tekiller bildirilmez" "! grep -q '/12\"' \"\$(EVF)\" 2>/dev/null"
+wd widbits; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 RULE_WID_BITS=10 >> "$R/app/config.env"; quiet
+mcheck "geniş ağ: boyut ayarı (/10) birimi belirler" "[ \$(evn warnpfx 151.64.0.0/10) = 1 ]"
+wd widban; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 RULE_WID_ALL_ACT=ban >> "$R/app/config.env"; quiet
+mcheck "geniş ağ: otomatik ban /12'yi geçici banlar (olay seviye wid)" "grep -q '|151.80.0.0/12||in|43200|' '$T' && evl temp24 151.80.0.0/12 | grep -q '\"lv\":\"wid\"'"
+# alt seviyede eşiği aşan birimin tekilleri geniş ağda yeniden sayılmaz
+mk widexc; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 80.7.1 80.7.2 80.8.1 80.8.2 80.9.1 81.9.1 82.3.1; do single 151.$x sshd; done
+    printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; }; quiet
+mcheck "geniş ağ: duyurulan aralık kendi eşiğini aştıysa tekilleri geniş ağda yeniden sayılmaz (aralık bildirilir; geniş ağda kalan 2 tekil eşiğin altında)" \
+    "[ \$(evn warnpfx 151.80.0.0/20) = 1 ] && [ \$(evn warnpfx 151.80.0.0/12) = 0 ]"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0

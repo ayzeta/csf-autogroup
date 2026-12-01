@@ -845,9 +845,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await tik(page, '[data-act="numstep"][data-k="RULE_B24_SAME_N"][data-d="1"]'); await page.waitForTimeout(400);
       const ld2 = await page.evaluate(() => { const off = k => { const c = document.querySelector('.ag-ld-c[data-k="' + k + '"]'); return !!c && c.classList.contains('off'); };
         return { off: ['RULE_B24_SLOW_N', 'RULE_B24_SLOW_WIN', 'RULE_B24_SLOW_DUR', 'RULE_B24_SLOW_REP', 'RULE_B24_SLOW_DND', 'RULE_B24_SLOW_WATCH'].filter(k => !off(k)), chipOff: off('RULE_B24_SLOW_ON'), same: off('RULE_B24_SAME_N'),
-          sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
-      check('blok banı tablosu: üç yolda Etkin / Devre dışı çipi; devre dışı yolun ayarları soluk (çipi ve öteki yollar değil), özet devre dışı der, değişen eşik vurgulu',
-        chipN === 'RULE_B24_PERM_ON,RULE_B24_SAME_ON,RULE_B24_SLOW_ON' && !!ld2 && !ld2.off.length && !ld2.chipOff && !ld2.same && /Dağınık geçici banlar devre dışı/.test(ld2.sum) && ld2.chg.length >= 1, chipN + ' ' + JSON.stringify(ld2));
+          sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', np: document.querySelectorAll('#ag-ld-sum p').length, bs: (document.querySelector('.ag-ld-bs[data-p="SLOW"]') || {}).textContent || '',
+          chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
+      check('blok banı tablosu: üç yolda Etkin / Devre dışı çipi; devre dışı yolun ayarları soluk (çipi ve öteki yollar değil); özet yalnız etkin yolları yazar, yolun kendi cümlesi devre dışı der; değişen eşik vurgulu',
+        chipN === 'RULE_B24_PERM_ON,RULE_B24_SAME_ON,RULE_B24_SLOW_ON' && !!ld2 && !ld2.off.length && !ld2.chipOff && !ld2.same && ld2.np === 2 && !/Dağınık/.test(ld2.sum) && /Dağınık geçici banlar devre dışı/.test(ld2.bs) && ld2.chg.length >= 1, chipN + ' ' + JSON.stringify(ld2));
       await tik(page, '.ag-ladder [data-act="cfgchip"][data-k="RULE_B24_SLOW_ON"][data-v="1"]'); await page.waitForTimeout(400);
       // 1.15.183: kalıcıya alma sayısı ve silinmez işareti özette (önce "yine olursa kalıcı ve silinmez" sabit cümleydi)
       const ld3 = await page.evaluate(async () => { const set = (k, v) => { const s = document.querySelector('select[data-cfg="' + k + '"]'); if (s) { s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); } return !!s; };
@@ -857,28 +858,49 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         set('RULE_B24_SAME_REP', '0'); await new Promise(r => setTimeout(r, 300));
         return { ok, sum, slow, sum0: P() }; });
       check('blok banı tablosu: kalıcıya alma sayısı ve silinmez işareti yolun kendi cümlesinde (aynı anda: 3. kez, silinmez yok; dağınık yolunki değişmez; 0 = kalıcıya alınmaz)', !!ld3 && ld3.ok && /izlemede 3\. kez olursa kalıcı banlanır/.test(ld3.sum) && !/kalıcı ve silinmez/.test(ld3.sum) && /kalıcı ve silinmez/.test(ld3.slow) && /tekrarlansa da kalıcıya alınmaz/.test(ld3.sum0), JSON.stringify(ld3));
-      // 1.16.1 ÜST SEVİYE KURALLARI (kullanıcı: "isteyen duyurulan aralığı da banlatabilsin; kapatabilsin"): duyurulan aralık ve ağ aynı alanlarla —
-      // durum çipi, eşik, alt birim, eşik aşılınca (bildir / otomatik banla). Otomatik ban seçilince uyarı (kaç adres), ban türü ve geçici
-      // seçiliyken süre çıkar; kalıcıda süre alanı yok; kural devre dışıyken öteki alanlar gizli (öbür seviye etkilenmez)
-      const C = (k, v) => `[data-act="cfgchip"][data-k="${k}"][data-v="${v}"]`;
-      const ul = await page.evaluate(() => ({ on: ['RULE_PFX_ALL_ON', 'RULE_N16_ALL_ON'].filter(k => !document.querySelector('[data-act="cfgchip"][data-k="' + k + '"].on')),
-        f: ['RULE_PFX_ALL_N', 'RULE_PFX_ALL_SUB', 'RULE_PFX_WIDEST', 'RULE_N16_ALL_N', 'RULE_N16_ALL_SUB'].filter(k => !document.getElementById('ag-f-' + k)),
-        act: ['RULE_PFX_ALL_ACT', 'RULE_N16_ALL_ACT'].filter(k => !document.querySelector('[data-act="cfgchip"][data-k="' + k + '"][data-v="warn"].on')),
-        ban: !!document.querySelector('[data-k="RULE_PFX_ALL_BAN"], #ag-f-RULE_PFX_ALL_DUR'), wide: (document.getElementById('ag-f-RULE_PFX_WIDEST') || { options: [] }).options.length }));
-      check('üst seviye kuralları: duyurulan aralık ve ağ kartı — durum çipi, eşik, alt birim, genişlik (7 seçenek); varsayılan "Bildir", ban alanları yok',
-        !ul.on.length && !ul.f.length && !ul.act.length && !ul.ban && ul.wide === 7, JSON.stringify(ul));
-      await tik(page, C('RULE_PFX_ALL_ACT', 'ban')); await page.waitForTimeout(400);
-      const ub = await page.evaluate(() => { const c = document.querySelector('[data-act="cfgchip"][data-k="RULE_PFX_ALL_ACT"]').closest('.ag-card');
-        return { warn: /32\.768 adrese kadar/.test(c.innerText) && /banlanmaz, bildirilir/.test(c.innerText), kind: !!c.querySelector('[data-k="RULE_PFX_ALL_BAN"][data-v="temp"].on'),
-          dur: !!document.getElementById('ag-f-RULE_PFX_ALL_DUR'), n16: !!document.querySelector('[data-k="RULE_N16_ALL_BAN"]') }; });
-      check('üst seviye kuralları: "Otomatik banla" seçilince uyarı (en geniş ayarın adres sayısı, banlanmayan durumlar), ban türü (Geçici) ve süre; öbür seviye değişmez',
-        ub.warn && ub.kind && ub.dur && !ub.n16, JSON.stringify(ub));
-      await tik(page, C('RULE_PFX_ALL_BAN', 'perm')); await page.waitForTimeout(400);
-      const up = await page.evaluate(() => !document.getElementById('ag-f-RULE_PFX_ALL_DUR'));
-      await tik(page, C('RULE_PFX_ALL_ON', '0')); await page.waitForTimeout(400);
-      const uo = await page.evaluate(() => ({ pfx: !!document.getElementById('ag-f-RULE_PFX_ALL_N') || !!document.querySelector('[data-k="RULE_PFX_ALL_ACT"]'), n16: !!document.getElementById('ag-f-RULE_N16_ALL_N') }));
-      check('üst seviye kuralları: kalıcıda süre alanı yok; kural devre dışıyken alanları gizli, öbür seviyeninkiler yerinde', up && !uo.pfx && uo.n16, JSON.stringify({ up, uo }));
-      await tik(page, C('RULE_PFX_ALL_ON', '1')); await page.waitForTimeout(300); await tik(page, C('RULE_PFX_ALL_BAN', 'temp')); await page.waitForTimeout(400);   // düzen denetimi ban alanları açıkken
+      // BAN KURALLARI TEK BİLEŞEN (1.16.3; kullanıcı: "/24 için olan her ayar üst seviyelerde de olacak; ortak tasarım; standart"): seviye seçici
+      // (Blok · Duyurulan aralık · Ağ · Geniş ağ), her seviye AYNI tabloyla — aynı satır adları, aynı giriş türleri; hücrede hangi alanın
+      // olduğu şemadan. Otomatik ban seçilince uyarı (kaç adres, banlanmayan durumlar); ban türü ve süre yalnız o seçimde kullanılır
+      // (öbürlerinde soluk); devre dışı yolun ayarları soluk; değişikliği olan seviye seçicide işaretli
+      const C = (k, v) => `[data-act="cfgchip"][data-k="${k}"][data-v="${v}"]`, LVB = v => `[data-act="rulelv"][data-v="${v}"]`;
+      const lvs = await page.$$eval('[data-act="rulelv"]', L => L.map(b => b.getAttribute('data-v') + (b.classList.contains('on') ? '*' : '')).join(','));
+      const shape = async () => page.evaluate(() => { const L = document.querySelector('.ag-ladder'); if (!L) return null;
+        const kind = c => c.querySelector('.ag-chips') ? 'çip' : c.querySelector('.ag-numwrap') ? 'sayı' : c.querySelector('select') ? 'liste' : c.classList.contains('na') ? '—' : 'yazı';
+        const rows = {}; L.querySelectorAll('.ag-ld-c').forEach(c => { const r = c.getAttribute('data-r'); (rows[r] = rows[r] || []).push(kind(c)); });
+        return { lv: L.getAttribute('data-lv'), cols: Array.from(L.querySelectorAll('.ag-ld-h')).map(x => x.innerText.trim()).filter(Boolean), rows }; });
+      const sh = {}; for (const lv of ['B24', 'PFX', 'N16', 'WID']) { await tik(page, LVB(lv)); await page.waitForTimeout(350); sh[lv] = await shape(); }
+      // aynı adlı satır her seviyede aynı giriş türü ("—" hücre dışında)
+      const tipler = {}; Object.values(sh).forEach(x => x && Object.keys(x.rows).forEach(r => x.rows[r].forEach(k => { if (k !== '—' && k !== 'yazı') (tipler[r] = tipler[r] || new Set()).add(k); })));
+      const karisik = Object.keys(tipler).filter(r => tipler[r].size > 1);
+      check('ban kuralları: seviye seçici (dört seviye, ilki seçili); her seviye kendi tablosuyla — sütunlar yollar; aynı satır her seviyede aynı giriş türü',
+        lvs === 'B24*,PFX,N16,WID' && ['B24', 'PFX', 'N16', 'WID'].every(l => sh[l] && sh[l].lv === l && sh[l].cols.length >= 2) && sh.B24.cols.length === 3 && !karisik.length &&
+        ['Durum', 'Eşik'].every(r => ['B24', 'PFX', 'N16', 'WID'].every(l => sh[l].rows[r])) && ['PFX', 'N16', 'WID'].every(l => sh[l].rows['En az alt birim'] && sh[l].rows['Eşik aşılınca'] && sh[l].rows['Ban türü']),
+        lvs + ' ' + JSON.stringify(karisik) + ' ' + JSON.stringify(Object.fromEntries(Object.entries(sh).map(([k, v]) => [k, v && v.cols]))));
+      await tik(page, LVB('PFX')); await page.waitForTimeout(350);
+      const u0 = await page.evaluate(() => { const off = k => { const c = document.querySelector('.ag-ld-c[data-k="' + k + '"]'); return !!c && c.classList.contains('off'); };
+        return { act: (document.getElementById('ag-f-RULE_PFX_ALL_ACT') || {}).value, banOff: off('RULE_PFX_ALL_BAN') && off('RULE_PFX_ALL_DUR'), nOn: !off('RULE_PFX_ALL_N'), permOff: off('RULE_PFX_PERM_N'),
+          wide: (document.getElementById('ag-f-RULE_PFX_WIDEST') || { options: [] }).options.length, sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', warn: /adrese kadar/.test((document.getElementById('ag-ld-notes') || {}).innerText || '') }; });
+      check('ban kuralları · duyurulan aralık: varsayılan "Bildir" — ban türü ve süresi soluk, uyarı yok; devre dışı yolun (kalıcı tekil) ayarları soluk; genişlik seçimi (7 seçenek); özet yalnız etkin yolu yazar',
+        u0.act === 'warn' && u0.banOff && u0.nOn && u0.permOff && u0.wide === 7 && !u0.warn && /bildirilir/.test(u0.sum) && !/devre dışı/.test(u0.sum), JSON.stringify(u0));
+      await page.selectOption('#ag-f-RULE_PFX_ALL_ACT', 'ban'); await page.waitForTimeout(400);
+      const u1 = await page.evaluate(() => { const off = k => { const c = document.querySelector('.ag-ld-c[data-k="' + k + '"]'); return !!c && c.classList.contains('off'); };
+        return { banOn: !off('RULE_PFX_ALL_BAN') && !off('RULE_PFX_ALL_DUR'), note: (document.getElementById('ag-ld-notes') || {}).innerText || '', sum: (document.getElementById('ag-ld-sum') || {}).innerText || '',
+          dot: Array.from(document.querySelectorAll('[data-act="rulelv"]')).filter(b => b.querySelector('.ag-rl-dot')).map(b => b.getAttribute('data-v')).join(',') }; });
+      check('ban kuralları · duyurulan aralık: "Otomatik banla" seçilince ban türü ve süresi kullanılır, uyarı (32.768 adrese kadar; banlanmayan durumlar), özet "geçici banlanır" der',
+        u1.banOn && /32\.768 adrese kadar/.test(u1.note) && /banlanmaz, bildirilir/.test(u1.note) && /geçici banlanır/.test(u1.sum), JSON.stringify(u1));
+      await page.selectOption('#ag-f-RULE_PFX_ALL_BAN', 'perm'); await page.waitForTimeout(400);
+      const u2 = await page.evaluate(() => ({ durOff: document.querySelector('.ag-ld-c[data-k="RULE_PFX_ALL_DUR"]').classList.contains('off'), sum: (document.getElementById('ag-ld-sum') || {}).innerText || '' }));
+      await tik(page, LVB('B24')); await page.waitForTimeout(350);
+      const dot = await page.$$eval('[data-act="rulelv"]', L => L.filter(b => b.querySelector('.ag-rl-dot')).map(b => b.getAttribute('data-v')).join(','));
+      check('ban kuralları: kalıcı banda süre soluk, özet "kalıcı banlanır"; başka seviyeye geçince değişikliği olan seviye seçicide işaretli', u2.durOff && /kalıcı banlanır/.test(u2.sum) && /PFX/.test(dot), JSON.stringify(u2) + ' ' + dot);
+      await tik(page, LVB('PFX')); await page.waitForTimeout(300); await page.selectOption('#ag-f-RULE_PFX_ALL_BAN', 'temp'); await page.waitForTimeout(300);   // düzen denetimi ban alanları kullanılırken
+      for (const lv of ['PFX', 'WID']) { await tik(page, LVB(lv)); await page.waitForTimeout(350);
+        for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari-' + lv, w); await shot('ban-kurallari-' + lv + '-' + w); } }
+      // dar kap: şu anki seçimle kullanılmayan alan (devre dışı yol, "Bildir" seçiliyken ban türü / süresi) gizli — blok kısa kalır
+      const gz = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c.off')).filter(c => getComputedStyle(c).display !== 'none').length);
+      check('ban kuralları 390 px: kullanılmayan alanlar gizli (devre dışı yolun bloğunda yalnız durum)', gz === 0, String(gz));
+      await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+      await tik(page, LVB('B24')); await page.waitForTimeout(350);
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari', w); await shot('ban-kurallari-' + w);
         // 1.15.183 (kullanıcı ekranı: "sütunlardaki açıklamalar dışarı taşıyor"): her hücre tek sütun (yayılan hücrenin notu öteki sütunun altına
         // düşüyordu), hücrenin hiçbir öğesi hücre kutusunun dışına çıkmaz

@@ -67,7 +67,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.2"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.3"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -151,6 +151,34 @@ CFG_SCHEMA=(
     'RULE_N16_ALL_ACT|o:warn,ban|warn|t'
     'RULE_N16_ALL_BAN|o:temp,perm|temp|t'
     'RULE_N16_ALL_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    # 1.16.3: üst seviyelerde yol başına hücre — PERM (yalnız kalıcı tekil banlar) ALL ile aynı alanlarla; varsayılan devre dışı.
+    # Geniş ağ (WID): /16'dan geniş, sahipten bağımsız sabit boyutlu birim (RULE_WID_BITS; alt birim = ağ /16); bütün hücreleri
+    # varsayılan devre dışı. Senaryo: sağlayıcının tek bölgesi; aynı bölgeyi paylaşan birden çok AS (sağlayıcı banı yerine)
+    'RULE_PFX_PERM_ON|o:1,0|0|t'
+    'RULE_PFX_PERM_N|2-500|4|t'
+    'RULE_PFX_PERM_SUB|1-50|2|t'
+    'RULE_PFX_PERM_ACT|o:warn,ban|warn|t'
+    'RULE_PFX_PERM_BAN|o:temp,perm|temp|t'
+    'RULE_PFX_PERM_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_N16_PERM_ON|o:1,0|0|t'
+    'RULE_N16_PERM_N|2-500|5|t'
+    'RULE_N16_PERM_SUB|1-50|2|t'
+    'RULE_N16_PERM_ACT|o:warn,ban|warn|t'
+    'RULE_N16_PERM_BAN|o:temp,perm|temp|t'
+    'RULE_N16_PERM_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_WID_ALL_ON|o:1,0|0|t'
+    'RULE_WID_ALL_N|2-500|20|t'
+    'RULE_WID_ALL_SUB|1-50|2|t'
+    'RULE_WID_ALL_ACT|o:warn,ban|warn|t'
+    'RULE_WID_ALL_BAN|o:temp,perm|temp|t'
+    'RULE_WID_ALL_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_WID_PERM_ON|o:1,0|0|t'
+    'RULE_WID_PERM_N|2-500|20|t'
+    'RULE_WID_PERM_SUB|1-50|2|t'
+    'RULE_WID_PERM_ACT|o:warn,ban|warn|t'
+    'RULE_WID_PERM_BAN|o:temp,perm|temp|t'
+    'RULE_WID_PERM_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE_WID_BITS|8-15|12|t'
     # genel izleme süresi: kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, "İzlemeyi yeniden başlat"); sayaçtaki öteki
     # günlük işaretlerin saklaması da bu
     'WATCH_DAYS|7-730|180|t'
@@ -222,6 +250,9 @@ CFG_SCHEMA=(
     'ABUSE_BLK_MAX|1-10000|100|'
     'ABUSE_MAX_AGE|1-365|90|'
 )
+# Kural modelinin sırası — TEK TANIM (panel --config get "rule" alanından okur; bir hücrede hangi alanın olduğu şemadaki anahtarlardan):
+# seviyeler aşağıdan yukarı, yollar, alanlar (Ban kuralları tablosunun satır sırası)
+RULE_LV="B24 PFX N16 WID"; RULE_PT="PERM SAME SLOW ALL"; RULE_FD="ON N SUB WIN ACT BAN DUR WATCH REP DND DNDN"
 SVC_SOURCES_SET="${SVC_SOURCES+x}"      # izinli servis kaynakları hiç kaydedilmiş mi (varsayılan uygulanmadan önce; "auto" kararı)
 CFG_KEYS="" PROV_KEYS="" CFG_TRY_KEYS=""; declare -A CFG_RULE=() CFG_DEF=() CFG_FL=()
 for _l in "${CFG_SCHEMA[@]}"; do
@@ -436,6 +467,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_16_DONE="Şüpheli aralık / ağ turu bitti. %s aralık, %s ağ bildirimi."
   M_LV_PFX="aralık"
   M_LV_NET="ağ"
+  M_LV_WID="geniş ağ"
+  M_WARNWID="ŞÜPHELİ GENİŞ AĞ: %s - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
+  M_MAILWID_SUBJ="%s şüpheli geniş ağ"
+  M_MAILWID_BODY="Aşağıdaki geniş ağlarda (boyutu Ban kuralları'nda seçilir) birçok ağdan tekil ban birikti. Geniş ağ banlanmadı; elle bakılması önerilir:"
   M_WARNPFX="ŞÜPHELİ ARALIK: %s - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
   M_WARNPFX_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan"
   M_MAILPFX_SUBJ="%s şüpheli aralık"
@@ -751,6 +786,10 @@ else
   M_16_DONE="Suspicious range / network pass done. %s range, %s network report(s)."
   M_LV_PFX="range"
   M_LV_NET="network"
+  M_LV_WID="wide network"
+  M_WARNWID="SUSPICIOUS WIDE NETWORK: %s - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
+  M_MAILWID_SUBJ="%s suspicious wide network(s)"
+  M_MAILWID_BODY="Single bans have piled up across several networks of the following wide networks (their size is chosen in Ban rules). The wide network was not banned; manual review recommended:"
   M_WARNPFX="SUSPICIOUS RANGE: %s - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
   M_WARNPFX_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks"
   M_MAILPFX_SUBJ="%s suspicious range(s)"
@@ -3569,88 +3608,173 @@ sgl_elig() {     # → SGL_E[ip] = sebep, SGL_ORD (sıra: kalıcılar, sonra ge�
 }
 NC_DONE=""
 declare -A TURN_B24=()   # bu turda banlanan bloklar (add24, promote, temp24): ağ sayımı onların tekillerini saymaz
-net_count() {    # → NC_N[A.B] tekil sayısı, NC_P / NC_T kalıcı / geçici, NC_IPS[A.B] (" ip ip …", sayım sırasıyla), NC_SUB[A.B] farklı /24
+# ÜST SEVİYE SAYIMI — TEK HESAP (tur, Kontrol edilecekler, IP kartı). 1.16.3: yol başına (RULE_UP_PT). Her yol kendi tekil listesiyle
+# AYNI geçişlerden geçer; diziler yol etiketiyle anahtarlanır (ALL etiketsiz: "151.80.0.0/20", öteki yollar "PERM:151.80.0.0/20").
+#   ALL  = eşiklerin saydığı bütün tekiller (kalıcı, dönem içi + şu an geçici): SGL_ORD        PERM = onların kalıcı olanları
+# Seviyeler aşağıdan yukarı: duyurulan aralık (NP_*), ağ /16 sahip başına (NO_*), geniş ağ (NW_*; boyut RULE_WID_BITS). Alt seviyede
+# HERHANGİ bir yolla eşiği aşmış birimin tekilleri üst seviyede yeniden sayılmaz (o birim kendi seviyesinde ele alınır; kural 5'in genel
+# hâli). Banlı bloklar (kalıcı / geçici /24, bu turda banlananlar) alt birim sayılır, tekilleri sayılmaz: dağılımı gösterirler.
+#   NP_N / NP_P / NP_T / NP_IPS / NP_SUB [etiket + aralık]        NP_SUB = farklı blok
+#   NO_N / … / NO_U / NO_SUB [etiket + "A.B|ASN"], NO_KEYS[etiket + A.B] = o ağın sahip anahtarları; NO_U = farklı alt birim (duyurulan
+#     aralık, yoksa blok) — farklı sahiplerin banları birbirine eklenmez
+#   NW_N / NW_IPS / NW_SUB [etiket + geniş ağ]                     NW_SUB = farklı ağ (/16)
+#   NC_* [A.B] = /16'nın ham sayımı (yalnız ALL; sahip sorgusu ön hazırlığı)
+RULE_UP_PT="ALL PERM"     # üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*)
+nc_on() {        # YOL → 0 = o yol bir üst seviyede etkin (ALL her zaman sayılır: IP kartı ve Kontrol edilecekler sayıları)
+    [ "$1" = ALL ] && return 0
+    local L k; for L in PFX N16 WID; do k="RULE_${L}_$1_ON"; [ "${!k:-0}" != 0 ] && return 0; done; return 1
+}
+net_count() {
     [ -n "$NC_DONE" ] && return 0; NC_DONE=1
     pa "nc · öncesi"; sgl_elig; pa "nc · sgl_elig"
     declare -gA NC_N=() NC_P=() NC_T=() NC_IPS=() NC_SUB=(); NC_N=(); NC_P=(); NC_T=(); NC_IPS=(); NC_SUB=()
-    # basamaklar (şüpheli aralık hiyerarşisi): duyurulan aralık (/17–/23, sahip önbelleğinden OWN_P) ve /16'da sahip başına.
-    # NP_*[aralık]: N tekil, P/T kalıcı/geçici, IPS, SUB farklı /24 (banlı bloklar dahil). NO_*["A.B|ASN"]: aynı /16'da aynı sahibin
-    # tekilleri, U farklı alt birim (duyurulan aralık; aralık bilinmiyorsa ya da /24, /16 veya daha genişse blok) — farklı sahiplerin
-    # banları birbirine eklenmez. NO_KEYS[A.B] = o /16'nın sahip anahtarları
-    declare -gA NP_N=() NP_P=() NP_T=() NP_IPS=() NP_SUB=() NO_N=() NO_P=() NO_T=() NO_IPS=() NO_U=() NO_SUB=() NO_KEYS=()
-    NP_N=(); NP_P=(); NP_T=(); NP_IPS=(); NP_SUB=(); NO_N=(); NO_P=(); NO_T=(); NO_IPS=(); NO_U=(); NO_SUB=(); NO_KEYS=()
-    local ip p24 p16 k u pf pr; local -A sb=() pb=() ou=() os=()
-    # 1. geçiş: /16'nın ham sayımı (NC_*) ve duyurulan aralık basamağı (NP_*)
-    for ip in "${SGL_ORD[@]}"; do
-        p24="${ip%.*}"; p16="${p24%.*}"
-        # blokla ele alınan tekiller sayılmaz: bu turda banlanan blok (IP'yi zaten kapatan aralık banının tekilleri sgl_elig'de düştü:
-        # cov_decide). Önce blok eşiğini aşmış her bloğun tekilleri düşülüyordu — ban konmasa da (beyaz liste atlaması, servisi kapalı
-        # tekiller, csf -d başarısız): o IP'ler ne blok banına ne ağ uyarısına giriyordu
-        [ -n "${TURN_B24[$p24]+x}" ] && continue
-        NC_N[$p16]=$(( ${NC_N[$p16]:-0} + 1 )); NC_IPS[$p16]+=" $ip"
-        if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then pr=P; NC_P[$p16]=$(( ${NC_P[$p16]:-0} + 1 )); else pr=T; NC_T[$p16]=$(( ${NC_T[$p16]:-0} + 1 )); fi
-        [ -n "${sb[$p24]}" ] || { sb[$p24]=1; NC_SUB[$p16]=$(( ${NC_SUB[$p16]:-0} + 1 )); }
-        net_unit "$p24"; pf="$NU_PF"
-        if [ -n "$pf" ]; then
-            NP_N[$pf]=$(( ${NP_N[$pf]:-0} + 1 )); NP_IPS[$pf]+=" $ip"
-            if [ "$pr" = P ]; then NP_P[$pf]=$(( ${NP_P[$pf]:-0} + 1 )); else NP_T[$pf]=$(( ${NP_T[$pf]:-0} + 1 )); fi
-            [ -n "${pb[$pf $p24]}" ] || { pb[$pf $p24]=1; NP_SUB[$pf]=$(( ${NP_SUB[$pf]:-0} + 1 )); }
-        fi
-    done
-    pa "nc · 1. geçiş"
-    # banlı bloklar (kalıcı /24, geçici /24, bu turda banlananlar) alt birim sayılır, tekilleri sayılmaz: dağılımı gösterirler
-    local b i; local -a bb=()
+    declare -gA NP_N=() NP_P=() NP_T=() NP_IPS=() NP_SUB=() NO_N=() NO_P=() NO_T=() NO_IPS=() NO_U=() NO_SUB=() NO_KEYS=() NW_N=() NW_IPS=() NW_SUB=()
+    NP_N=(); NP_P=(); NP_T=(); NP_IPS=(); NP_SUB=(); NO_N=(); NO_P=(); NO_T=(); NO_IPS=(); NO_U=(); NO_SUB=(); NO_KEYS=(); NW_N=(); NW_IPS=(); NW_SUB=()
+    declare -gA NCX=() NCXK=() NCPB=() NCOU=() NCOS=() NCWS=(); NCX=(); NCXK=(); NCPB=(); NCOU=(); NCOS=(); NCWS=(); NCBB=()
+    local P T ip b i; local -a lst
+    # banlı bloklar: kalıcı /24, geçici /24, bu turda banlananlar
     for b in $( { for i in "${!DC_TXT[@]}"; do [[ "${DC_TXT[i]}" == */24 ]] && echo "${DC_TXT[i]%.0/24}"; done
                   tb_load; for i in "${TB_RI[@]}"; do [[ "${TB_A[i]}" == */24 ]] && echo "${TB_A[i]%.0/24}"; done
-                  for i in "${!TURN_B24[@]}"; do echo "$i"; done; } | awk '!s[$0]++'); do
-        bb+=("$b"); net_unit "$b"; pf="$NU_PF"
-        [ -n "$pf" ] && [ -n "${NP_N[$pf]+x}" ] && { [ -n "${pb[$pf $b]}" ] || { pb[$pf $b]=1; NP_SUB[$pf]=$(( ${NP_SUB[$pf]:-0} + 1 )); }; }
+                  for i in "${!TURN_B24[@]}"; do echo "$i"; done; } | awk '!s[$0]++'); do NCBB+=("$b"); done
+    # 1. geçiş (her yol): /16'nın ham listesi ve duyurulan aralık basamağı; ardından banlı blokların alt birim sayımı
+    for P in $RULE_UP_PT; do
+        nc_on "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"
+        lst=(); for ip in "${SGL_ORD[@]}"; do { [ "$P" = ALL ] || [ -n "${SINGLE_NOTE[$ip]+x}" ]; } && lst+=("$ip"); done
+        nc_p1 "$T" "${lst[@]}"; nc_bb1 "$T"
     done
-    pa "nc · banlı bloklar"
-    # 2. geçiş: /16 basamağı (NO_*), sahip başına. Eşiği aşan duyurulan aralığın (pfx_hit) tekilleri ve banlı blokları burada sayılmaz:
-    # o aralık kendi basamağında bildirilir, aynı IP'ler /16'da yeniden sayılmaz. Önce tek bir dar aralıktaki tekiller başka aralıktaki
-    # tek bir blokla birlikte /16 uyarısını da doğuruyordu (aynı IP'ler iki bildirimde)
-    for p16 in "${!NC_IPS[@]}"; do
-        for ip in ${NC_IPS[$p16]}; do
+    pa "nc · 1. geçiş"
+    # 2. geçiş (her yol): /16 basamağı, sahip başına; herhangi bir yolla eşiği aşan duyurulan aralığın tekilleri ve banlı blokları sayılmaz
+    for P in $RULE_UP_PT; do nc_on "$P" || continue; T=""; [ "$P" = ALL ] || T="$P:"; nc_p2 "$T"; done
+    pa "nc · 2. geçiş"
+    # 3. geçiş: geniş ağ (yalnız hücresi etkin yollar); alt seviyelerde eşiği aşan birimlerin tekilleri sayılmaz
+    for P in $RULE_UP_PT; do
+        i="RULE_WID_${P}_ON"; [ "${!i:-0}" != 0 ] || continue; T=""; [ "$P" = ALL ] || T="$P:"; nc_p3 "$T"
+    done
+    pa "nc · 3. geçiş"
+}
+nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duyurulan aralık); etiketsiz (ALL) ayrıca NC_*
+    local T="$1" ip p24 p16 pf pr; shift
+    for ip in "$@"; do
+        p24="${ip%.*}"; p16="${p24%.*}"
+        # blokla ele alınan tekiller sayılmaz: bu turda banlanan blok (IP'yi zaten kapatan aralık banının tekilleri sgl_elig'de düştü:
+        # cov_decide). Önce blok eşiğini aşmış her bloğun tekilleri düşülüyordu — ban konmasa da (izin listesi atlaması, servisi kapalı
+        # tekiller, csf -d başarısız): o IP'ler ne blok banına ne ağ uyarısına giriyordu
+        [ -n "${TURN_B24[$p24]+x}" ] && continue
+        [ -n "${NCX[$T$p16]+x}" ] || NCXK[k$T]+=" $p16"
+        NCX[$T$p16]+=" $ip"
+        if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then pr=P; else pr=T; fi
+        if [ -z "$T" ]; then
+            NC_N[$p16]=$(( ${NC_N[$p16]:-0} + 1 )); NC_IPS[$p16]+=" $ip"
+            if [ "$pr" = P ]; then NC_P[$p16]=$(( ${NC_P[$p16]:-0} + 1 )); else NC_T[$p16]=$(( ${NC_T[$p16]:-0} + 1 )); fi
+            [ -n "${NCPB[sb $p24]}" ] || { NCPB[sb $p24]=1; NC_SUB[$p16]=$(( ${NC_SUB[$p16]:-0} + 1 )); }
+        fi
+        net_unit "$p24"; pf="$NU_PF"
+        if [ -n "$pf" ]; then
+            NP_N[$T$pf]=$(( ${NP_N[$T$pf]:-0} + 1 )); NP_IPS[$T$pf]+=" $ip"
+            if [ "$pr" = P ]; then NP_P[$T$pf]=$(( ${NP_P[$T$pf]:-0} + 1 )); else NP_T[$T$pf]=$(( ${NP_T[$T$pf]:-0} + 1 )); fi
+            [ -n "${NCPB[$T$pf $p24]}" ] || { NCPB[$T$pf $p24]=1; NP_SUB[$T$pf]=$(( ${NP_SUB[$T$pf]:-0} + 1 )); }
+        fi
+    done
+}
+nc_bb1() {       # ETİKET → banlı bloklar duyurulan aralıkta alt birim sayılır (o aralıkta sayılan tekil varsa)
+    local T="$1" b pf
+    for b in "${NCBB[@]}"; do
+        net_unit "$b"; pf="$NU_PF"
+        [ -n "$pf" ] && [ -n "${NP_N[$T$pf]+x}" ] && { [ -n "${NCPB[$T$pf $b]}" ] || { NCPB[$T$pf $b]=1; NP_SUB[$T$pf]=$(( ${NP_SUB[$T$pf]:-0} + 1 )); }; }
+    done
+}
+nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar aralıktaki tekiller başka aralıktaki tek bir blokla birlikte /16
+    # uyarısını da doğuruyordu (aynı IP'ler iki bildirimde): eşiği aşan aralığın tekilleri burada sayılmaz
+    local T="$1" p16 ip p24 u pf k b
+    for p16 in ${NCXK[k$T]}; do
+        for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; u="$REPLY"; pf="$NU_PF"
-            [ -n "$pf" ] && pfx_hit "$pf" && continue
-            k="$p16|${OWN_A[$p24]}"
-            [ -n "${NO_N[$k]+x}" ] || NO_KEYS[$p16]+=" $k"
+            [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            k="$T$p16|${OWN_A[$p24]}"
+            [ -n "${NO_N[$k]+x}" ] || NO_KEYS[$T$p16]+=" $k"
             NO_N[$k]=$(( ${NO_N[$k]:-0} + 1 )); NO_IPS[$k]+=" $ip"
             if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then NO_P[$k]=$(( ${NO_P[$k]:-0} + 1 )); else NO_T[$k]=$(( ${NO_T[$k]:-0} + 1 )); fi
-            [ -n "${ou[$k $u]}" ] || { ou[$k $u]=1; NO_U[$k]=$(( ${NO_U[$k]:-0} + 1 )); }
-            [ -n "${os[$k $p24]}" ] || { os[$k $p24]=1; NO_SUB[$k]=$(( ${NO_SUB[$k]:-0} + 1 )); }
+            [ -n "${NCOU[$k $u]}" ] || { NCOU[$k $u]=1; NO_U[$k]=$(( ${NO_U[$k]:-0} + 1 )); }
+            [ -n "${NCOS[$k $p24]}" ] || { NCOS[$k $p24]=1; NO_SUB[$k]=$(( ${NO_SUB[$k]:-0} + 1 )); }
         done
     done
-    for b in "${bb[@]}"; do
-        p16="${b%.*}"; k="$p16|${OWN_A[$b]}"
+    for b in "${NCBB[@]}"; do
+        p16="${b%.*}"; k="$T$p16|${OWN_A[$b]}"
         [ -n "${NO_N[$k]+x}" ] || continue                 # o sahibin bu /16'da (sayılan) tekili yok: basamak yok
         net_unit "$b"; u="$REPLY"; pf="$NU_PF"
-        [ -n "$pf" ] && pfx_hit "$pf" && continue
-        [ -n "${ou[$k $u]}" ] || { ou[$k $u]=1; NO_U[$k]=$(( ${NO_U[$k]:-0} + 1 )); }
-        [ -n "${os[$k $b]}" ] || { os[$k $b]=1; NO_SUB[$k]=$(( ${NO_SUB[$k]:-0} + 1 )); }
+        [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+        [ -n "${NCOU[$k $u]}" ] || { NCOU[$k $u]=1; NO_U[$k]=$(( ${NO_U[$k]:-0} + 1 )); }
+        [ -n "${NCOS[$k $b]}" ] || { NCOS[$k $b]=1; NO_SUB[$k]=$(( ${NO_SUB[$k]:-0} + 1 )); }
     done
-    pa "nc · 2. geçiş"
 }
-net_unit() {     # A.B.C → REPLY = alt birim (duyurulan aralık /17–/23 ya da blok A.B.C.0/24), NU_PF = duyurulan aralık ya da ""
+nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt birim = ağ (/16)
+    local T="$1" p16 ip p24 pf w P T2
+    for p16 in ${NCXK[k$T]}; do
+        for ip in ${NCX[$T$p16]}; do
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"
+            [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && continue 2; done
+            wid_unit "$ip"; w="$REPLY"
+            NW_N[$T$w]=$(( ${NW_N[$T$w]:-0} + 1 )); NW_IPS[$T$w]+=" $ip"
+            [ -n "${NCWS[$T$w $p16]}" ] || { NCWS[$T$w $p16]=1; NW_SUB[$T$w]=$(( ${NW_SUB[$T$w]:-0} + 1 )); }
+        done
+    done
+}
+net_unit() {     # A.B.C → REPLY = alt birim (duyurulan aralık, en geniş RULE_PFX_WIDEST … /23, ya da blok A.B.C.0/24), NU_PF = duyurulan aralık ya da ""
     local pf="${OWN_P[$1]}"
     if [[ "$pf" =~ ^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${1%.*}" ] &&
        [ "${BASH_REMATCH[2]}" -ge "${RULE_PFX_WIDEST:-17}" ] && [ "${BASH_REMATCH[2]}" -le 23 ]; then NU_PF="$pf"; REPLY="$pf"
     else NU_PF=""; REPLY="$1.0/24"; fi
 }
-pfx_hit() {      # DUYURULAN_ARALIK → 0 = şüpheli aralık: eşik kadar tekil (RULE_PFX_ALL_N), en az 2 farklı blok (net_count'tan sonra)
-    [ "$RULE_PFX_ALL_ON" != 0 ] && [ "${NP_N[$1]:-0}" -ge "$RULE_PFX_ALL_N" ] && [ "${NP_SUB[$1]:-0}" -ge "$RULE_PFX_ALL_SUB" ]
+wid_unit() {     # IP → REPLY = içinde olduğu geniş ağ (RULE_WID_BITS, ağ adresiyle: "45.128.0.0/12")
+    local n b="${RULE_WID_BITS:-12}"; ip2int "$1"; n=$(( REPLY & ( (0xFFFFFFFF << (32 - b)) & 0xFFFFFFFF ) ))
+    REPLY="$(( n >> 24 & 255 )).$(( n >> 16 & 255 )).$(( n >> 8 & 255 )).$(( n & 255 ))/$b"
 }
-net_hit16() {    # A.B → 0 = şüpheli ağ: aynı sahibin eşik kadar tekili (RULE_N16_ALL_N), en az 2 farklı alt birimden. NH_K = tutan sahip
-    # anahtarı (en çok tekili olan); tutmuyorsa NH_K en çok tekili olan sahip (IP kartı sayacı için)
-    local k best="" bn=-1 hit=""
-    for k in ${NO_KEYS[$1]}; do
-        if [ "$RULE_N16_ALL_ON" != 0 ] && [ "${NO_N[$k]}" -ge "$RULE_N16_ALL_N" ] && [ "${NO_U[$k]:-0}" -ge "$RULE_N16_ALL_SUB" ]; then
-            { [ -z "$hit" ] || [ "${NO_N[$k]}" -gt "${NO_N[$hit]}" ]; } && hit="$k"
-        fi
+# Eşik kararları (net_count'tan sonra). Hücre = RULE_<SEVİYE>_<YOL>_ON / _N / _SUB. YOL verilmezse ALL
+pfx_hit() {      # DUYURULAN_ARALIK [YOL] → 0 = o yolla eşiği aşıyor
+    local P="${2:-ALL}" T="" a b c; [ "$P" = ALL ] || T="$P:"; a="RULE_PFX_${P}_ON"; b="RULE_PFX_${P}_N"; c="RULE_PFX_${P}_SUB"
+    [ "${!a:-0}" != 0 ] && [ "${NP_N[$T$1]:-0}" -ge "${!b}" ] && [ "${NP_SUB[$T$1]:-0}" -ge "${!c}" ]
+}
+pfx_anyhit() {   # DUYURULAN_ARALIK → 0 = herhangi bir yolla eşiği aşıyor
+    local P; for P in $RULE_UP_PT; do pfx_hit "$1" "$P" && return 0; done; return 1
+}
+net_hit_k() {    # SAHİP_ANAHTARI (etiketli "A.B|ASN") YOL → 0 = o sahibin tekilleri o yolla ağ eşiğini aşıyor
+    local a="RULE_N16_$2_ON" b="RULE_N16_$2_N" c="RULE_N16_$2_SUB"
+    [ "${!a:-0}" != 0 ] && [ "${NO_N[$1]:-0}" -ge "${!b}" ] && [ "${NO_U[$1]:-0}" -ge "${!c}" ]
+}
+net_hit16() {    # A.B [YOL] → 0 = şüpheli ağ: aynı sahibin eşik kadar tekili, yeterli alt birimden. NH_K = tutan sahip anahtarı (en çok
+    # tekili olan); tutmuyorsa NH_K en çok tekili olan sahip (IP kartı sayacı için)
+    local P="${2:-ALL}" T="" k best="" bn=-1 hit=""; [ "$P" = ALL ] || T="$P:"
+    for k in ${NO_KEYS[$T$1]}; do
+        if net_hit_k "$k" "$P"; then { [ -z "$hit" ] || [ "${NO_N[$k]}" -gt "${NO_N[$hit]}" ]; } && hit="$k"; fi
         [ "${NO_N[$k]}" -gt "$bn" ] && { bn="${NO_N[$k]}"; best="$k"; }
     done
     NH_K="${hit:-$best}"; [ -n "$hit" ]
+}
+wid_hit() {      # GENİŞ_AĞ [YOL] → 0 = o yolla eşiği aşıyor
+    local P="${2:-ALL}" T="" a b c; [ "$P" = ALL ] || T="$P:"; a="RULE_WID_${P}_ON"; b="RULE_WID_${P}_N"; c="RULE_WID_${P}_SUB"
+    [ "${!a:-0}" != 0 ] && [ "${NW_N[$T$1]:-0}" -ge "${!b}" ] && [ "${NW_SUB[$T$1]:-0}" -ge "${!c}" ]
+}
+# Bir birimin kararı — TEK YER (tur ve Kontrol edilecekler): eşiği aşan yollar içinden sonucu en ağır olan seçilir (kalıcı ban > geçici
+# ban > bildir; eşitse RULE_UP_PT sırası). lv_pick SEVİYE(PFX|N16|WID) BİRİM(aralık | A.B | geniş ağ) → 0 = bir yol tutuyor:
+# LV_P = yol, LV_R = 1 bildir / 2 geçici ban / 3 kalıcı ban, LV_IPS = o yolun saydığı IP'ler
+lv_pick() {
+    local L="$1" u="$2" P T r ak bk ips; LV_P=""; LV_R=0; LV_IPS=""
+    for P in $RULE_UP_PT; do
+        T=""; [ "$P" = ALL ] || T="$P:"
+        case "$L" in
+            PFX) pfx_hit "$u" "$P" || continue; ips="${NP_IPS[$T$u]}" ;;
+            N16) net_hit16 "$u" "$P" || continue; ips="${NO_IPS[$NH_K]}" ;;
+            WID) wid_hit "$u" "$P" || continue; ips="${NW_IPS[$T$u]}" ;;
+        esac
+        ak="RULE_${L}_${P}_ACT"; bk="RULE_${L}_${P}_BAN"; r=1; [ "${!ak}" = ban ] && { r=2; [ "${!bk}" = perm ] && r=3; }
+        [ "$r" -gt "$LV_R" ] && { LV_R=$r; LV_P="$P"; LV_IPS="$ips"; }
+    done
+    [ -n "$LV_P" ]
+}
+lv_pick_cidr() { # CIDR → seviyesini genişliğinden bulur (/16 ağ; daha dar duyurulan aralık; daha geniş geniş ağ) ve lv_pick çağırır; LV_L = seviye
+    local b="${1#*/}"
+    if [ "$b" = 16 ]; then LV_L=N16; lv_pick N16 "${1%.0.0/16}"; elif [ "$b" -gt 16 ]; then LV_L=PFX; lv_pick PFX "$1"; else LV_L=WID; lv_pick WID "$1"; fi
 }
 net_reset() { NC_DONE=""; }
 
@@ -4021,7 +4145,7 @@ do_status() {
             # kiralık liste kapattı → o tekiller sayılmaz, satır kendiliğinden düşer (önce burada üç ayrı "zaten kapalı" dalı vardı)
             if [[ "$ty" =~ ^warn(16|16t|pfx)$ ]]; then
                 net_count; pa "rv_ev net_count"
-                if [ "$ty" = warnpfx ]; then pfx_hit "$c" || { pa "rv_ev pfx/net hit"; continue; }; else net_hit16 "${c%.0.0/16}" || { pa "rv_ev pfx/net hit"; continue; }; fi
+                lv_pick_cidr "$c" || { pa "rv_ev pfx/net hit"; continue; }
                 pa "rv_ev pfx/net hit"
             fi
             pc "rv_ev benzersiz"
@@ -4090,8 +4214,7 @@ do_status() {
             if [[ "$ty" == warn* ]]; then
                 # bugünkü ölçüt turunkiyle aynı: aralıkta pfx_hit, ağda net_hit16 (aynı sahip, en az 2 alt birim); tutmuyorsa (tekiller blok
                 # banıyla temizlenmiş, süresi dolmuş, kaldırılmış) bakılacak bir şey yok. Satırlar "ip|not|k" (k = p kalıcı, t geçici)
-                if [ "$ty" = warnpfx ]; then pfx_hit "$c" || continue; hips="${NP_IPS[$c]}"
-                else net_hit16 "${c%.0.0/16}" || continue; hips="${NO_IPS[$NH_K]}"; fi
+                lv_pick_cidr "$c" || continue; hips="$LV_IPS"
                 hl=""
                 for hx in $hips; do
                     if [ -n "${SINGLE_NOTE[$hx]+x}" ]; then hl+="$hx|${SINGLE_NOTE[$hx]//|/ }|p"$'\n'; else hl+="$hx|${TEL_NOTE[$hx]//|/ }|t"$'\n'; fi
@@ -8873,7 +8996,10 @@ do_config() {
                 done < <(bkl_conf)
                 o+=",\"bkl\":[$bj],\"bkl_ipset\":\"$(conf_val LF_IPSET)\",\"bkl_file\":$([ -w "$CSF_DIR/csf.blocklists" ] && echo true || echo false)"
                 # geçici blok banının şu an geçerli süresi ve kaynağı (RULE_B24_SAME_DUR; Ayarlar → Ban kuralları alanının notu)
-                temp_block_sec B24_SAME; o+=",\"tblk\":{\"s\":$REPLY,\"src\":\"$TB_SRC\",\"tp\":\"$(conf_val LF_TRIGGER_PERM)\""; temp_block_sec B24_SLOW; o+=",\"ss\":$REPLY,\"ssrc\":\"$TB_SRC\"}"
+                temp_block_sec B24_SAME; o+=",\"tblk\":{\"s\":$REPLY,\"src\":\"$TB_SRC\",\"tp\":\"$(conf_val LF_TRIGGER_PERM)\""; temp_block_sec B24_SLOW; o+=",\"ss\":$REPLY,\"ssrc\":\"$TB_SRC\""
+                # "CSF ile aynı" seçeneğinin şu anki karşılığı (hücreden bağımsız: her hücrenin DUR alanı aynı kaynağı okur) ve kural modelinin sırası
+                local RULE_NONE_DUR=csf; temp_block_sec NONE; o+=",\"csf\":$REPLY,\"csrc\":\"$TB_SRC\"}"
+                o+=",\"rule\":{\"lv\":[\"${RULE_LV// /\",\"}\"],\"pt\":[\"${RULE_PT// /\",\"}\"],\"fd\":[\"${RULE_FD// /\",\"}\"]}"
                 # lfd'nin ağ banı (LF_NETBLOCK): Ayarlar → Ban kuralları kartı. mine = eklenti kapattı (geri açılabilir), w = csf.conf yazılabilir
                 local nbc nbi; nbc=$(conf_val LF_NETBLOCK_COUNT); nbi=$(conf_val LF_NETBLOCK_INTERVAL)
                 o+=",\"netblock\":{\"on\":$([ "$(conf_val LF_NETBLOCK)" = 1 ] && echo 1 || echo 0),\"cls\":\"$(conf_val LF_NETBLOCK_CLASS)\",\"cnt\":$(num "$nbc"),\"int\":$(num "$nbi"),\"mine\":$([ -e "$NB_OFF" ] && echo 1 || echo 0),\"w\":$([ -w "$CSF_CONF" ] && echo 1 || echo 0)}"
@@ -9398,11 +9524,12 @@ pa "t16 · asn_banned"
 # Bir basamağın (duyurulan aralık ya da /16) bildirim kararı: susturma, son uyarıdan beri yeni IP, günde bir. Hangi tekilin sayıldığı
 # burada değil sayımda belli olur (sgl_elig → cov_decide: kapsamadan önce banlanmış ya da kapalı servise gelmiş tekil IP listesine hiç
 # girmez; önce bu işlevde dört ayrı "zaten kapalı" dalı vardı). Bildirilecekse LW_BODY'ye mail parçası, olay ve sayaç işareti yazılır.
-# level_warn TÜR(warnpfx|warn16) CIDR "IP'ler" → 0 = bildirildi
+# level_warn SEVİYE(PFX|N16|WID) CIDR "IP'ler" [YOL] → 0 = bildirildi (olay türü: PFX ve WID warnpfx, N16 warn16; seviye "lv" alanında)
 level_warn() {
-    local ty="$1" c="$2" ips="$3" lo hi n=0 np=0 nt=0 ns pe=0 i ip lwl lips lcnt ltot ln fresh lt key word
+    local L="$1" c="$2" ips="$3" P="${4:-ALL}" ty lo hi n=0 np=0 nt=0 ns pe=0 i ip lwl lips lcnt ltot ln fresh lt key word
     local -A sx=()
-    if [ "$ty" = warnpfx ]; then key="WARNPFX_$c"; word="$M_LV_PFX"; else key="WARN16_${c%.0.0/16}"; word="$M_LV_NET"; fi
+    case "$L" in PFX) ty=warnpfx; key="WARNPFX_$c"; word="$M_LV_PFX" ;; WID) ty=warnpfx; key="WARNPFX_$c"; word="$M_LV_WID" ;;
+                 *)   ty=warn16; key="WARN16_${c%.0.0/16}"; word="$M_LV_NET" ;; esac
     cidr_range "$c" || return 1; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 1; fi
     for ip in $ips; do
@@ -9432,7 +9559,7 @@ level_warn() {
     fi
     local ex=() b=""
     if [ "$ty" = warnpfx ]; then
-        log "$(m "$M_WARNPFX" "$c" "$n" "$np" "$nt" "$ns")"
+        if [ "$L" = WID ]; then log "$(m "$M_WARNWID" "$c" "$n" "$np" "$nt" "$ns")"; else log "$(m "$M_WARNPFX" "$c" "$n" "$np" "$nt" "$ns")"; fi
         b+="$(m "$M_WARNPFX_B" "$c" "$n" "$np" "$nt" "$ns")$NL"
     else
         log "$(m "$M_WARN16" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")"
@@ -9444,7 +9571,7 @@ level_warn() {
     LW_BODY="$b"; cnt_add "$key $TODAY"
     jstr "$WL_HIT"
     [ "${pe:-0}" -gt 0 ] && ex+=("after=$pe")
-    ev "$ty" "$c" "n=$n" "perm=$np" "temp=$nt" "subnets=$ns" "wl=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "${ex[@]}"
+    ev "$ty" "$c" "n=$n" "perm=$np" "temp=$nt" "subnets=$ns" "wl=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "${ex[@]}" "lv=\"${L,,}\"" "path=\"${P,,}\""
     return 0
 }
 # OTOMATİK ARALIK BANI (1.16.1; kullanıcı: "isteyen duyurulan aralığı da banlatabilsin"). Seviyenin ACT'i ban ise eşiği aşan birim
@@ -9453,10 +9580,10 @@ level_warn() {
 # sonraki tura kalır. Ban bitince (geçici) aralık, son karardan (ban, kaldırma, süre dolması) beri YENİ bir tekil ban gelmedikçe yeniden
 # banlanmaz: duran kalıcı tekiller aralığı her bitişte yeniden banlatmasın (bildirimdeki "yeni IP yoksa yinelenmez" kuralının karşılığı).
 # İçindeki tekil banlara dokunulmaz (1.15.175). Olay türü /24 ile aynı (add24 kalıcı, temp24 geçici), seviye "lv" alanında.
-# range_auto SEVİYE(PFX|N16) CIDR "IP'ler" → 0 = banlandı (RA_BODY = mail parçası) · 1 = banlanamadı: bildir · 2 = yapılacak şey yok
+# range_auto SEVİYE(PFX|N16|WID) YOL CIDR "IP'ler" → 0 = banlandı (RA_BODY = mail parçası) · 1 = banlanamadı: bildir · 2 = yapılacak şey yok
 range_auto() {
-    local L="$1" c="$2" ips="$3" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
-    bits="${c#*/}"; if [ "$L" = PFX ]; then word="$M_LV_PFX"; else word="$M_LV_NET"; fi
+    local L="$1" P="$2" c="$3" ips="$4" lo hi n=0 np=0 nt=0 ns ip bk word bits lt=0 fresh=0 secs txt wlp; local -A sx=(); local wlpkv=() tkv=()
+    bits="${c#*/}"; case "$L" in PFX) word="$M_LV_PFX" ;; WID) word="$M_LV_WID" ;; *) word="$M_LV_NET" ;; esac
     cidr_range "$c" || return 2; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 2; fi
     perm_covers "$lo" "$hi" && return 2
@@ -9477,7 +9604,7 @@ range_auto() {
     if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; return 2; fi
     if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; return 1; fi
     wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
-    bk="RULE_${L}_ALL_BAN"
+    bk="RULE_${L}_${P}_BAN"
     if [ "${!bk}" = perm ]; then
         csf_run -d "$c" "$(m "$M_RNG_C" "$bits" "$n" "$ns")"
         perm_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
@@ -9485,7 +9612,7 @@ range_auto() {
         log "$(m "$M_RNG_OK" "$c" "$n" "$ns")"
         RA_BODY="$(m "$M_RNG_B" "$c" "$n" "$np" "$nt" "$ns")$NL"; RA_KIND=add24
     else
-        temp_block_sec "${L}_ALL"; secs="$REPLY"; txt=$(dur_text "$secs")
+        temp_block_sec "${L}_${P}"; secs="$REPLY"; txt=$(dur_text "$secs")
         csf_run -td "$c" "$secs" "$(m "$M_RNG_TC" "$bits" "$n" "$ns" "$txt")"
         temp_added "$c" || { log "$(m "$M_RNG_FAIL" "$c")"; return 1; }
         TC_LO+=("$lo"); TC_HI+=("$hi")
@@ -9495,32 +9622,29 @@ range_auto() {
     owner_line "${ips# }"; RA_BODY+="$REPLY"; owner_kv
     [ -n "$wlp" ] && RA_BODY+="$(m "$M_WLP" "$wlp")$NL"
     ip_lines "$ips" mix 0; RA_BODY+="$REPLY"
-    ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
+    ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "path=\"${P,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
     return 0
 }
 rngban=0; rng_body=""
-# 1) duyurulan aralık: eşik kadar tekil, en az RULE_PFX_ALL_SUB bloktan → bildirim ("aralığı banla" önerisi) ya da otomatik ban
-for c in $(printf '%s\n' "${!NP_N[@]}" | sort -V); do
-    pfx_hit "$c" || continue
-    pc "t16 eşiği aşan aralık"
-    if [ "$RULE_PFX_ALL_ACT" = ban ]; then
-        range_auto PFX "$c" "${NP_IPS[$c]}"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; continue ;; 2) continue ;; esac
+# Birimin kararı (lv_pick: tutan yollardan sonucu en ağır olan) uygulanır: otomatik ban (range_auto; banlanamıyorsa bildirim) ya da bildirim.
+# Seviyeler aşağıdan yukarı; alt seviyede eşiği aşan birimin tekilleri üstte sayılmadı (net_count)
+warnwid=0; warnw_body=""
+lv_unit() {      # SEVİYE(PFX|N16|WID) BİRİM CIDR
+    local L="$1" c="$3"
+    lv_pick "$L" "$2" || return 0
+    pc "t16 eşiği aşan birim"
+    if [ "$LV_R" -ge 2 ]; then
+        range_auto "$L" "$LV_P" "$c" "$LV_IPS"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; return 0 ;; 2) return 0 ;; esac
     fi
-    if level_warn warnpfx "$c" "${NP_IPS[$c]}"; then warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY"; fi
-done
+    level_warn "$L" "$c" "$LV_IPS" "$LV_P" || return 0
+    case "$L" in PFX) warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY" ;; N16) warn16=$((warn16 + 1)); warn_body+="$LW_BODY" ;; WID) warnwid=$((warnwid + 1)); warnw_body+="$LW_BODY" ;; esac
+}
+for c in $(printf '%s\n' "${!NP_N[@]}" | sed 's/^[A-Z]*://' | sort -uV); do lv_unit PFX "$c" "$c"; done
 pa "t16 · duyurulan aralık"
-# 2) /16: aynı sahibin eşik kadar tekili, en az 2 farklı alt birimden (duyurulan aralık ya da blok). Eşiği aşan duyurulan aralığın
-# tekilleri burada yeniden sayılmaz (net_count): o aralık 1. basamakta bildirildi
-for prefix in $(printf '%s\n' "${!NO_KEYS[@]}" | sort -V); do
-    pc "t16 /16 öneki"
-    net_hit16 "$prefix" || continue
-    pc "t16 eşiği aşan /16"
-    if [ "$RULE_N16_ALL_ACT" = ban ]; then
-        range_auto N16 "$prefix.0.0/16" "${NO_IPS[$NH_K]}"; case $? in 0) rngban=$((rngban + 1)); rng_body+="$RA_BODY"; continue ;; 2) continue ;; esac
-    fi
-    if level_warn warn16 "$prefix.0.0/16" "${NO_IPS[$NH_K]}"; then warn16=$((warn16 + 1)); warn_body+="$LW_BODY"; fi
-done
+for prefix in $(printf '%s\n' "${!NO_KEYS[@]}" | sed 's/^[A-Z]*://' | sort -uV); do lv_unit N16 "$prefix" "$prefix.0.0/16"; done
 pa "t16 · /16"
+for c in $(printf '%s\n' "${!NW_N[@]}" | sed 's/^[A-Z]*://' | sort -uV); do lv_unit WID "$c" "$c"; done
+pa "t16 · geniş ağ"
 [ "$rngban" -gt 0 ] && mail_add "$(m "$M_MAILRNG_SUBJ" "$rngban")" "$M_MAILRNG_BODY$NL$NL$rng_body"
 if [ "$warnpfx" -gt 0 ]; then
     mail_add "$(m "$M_MAILPFX_SUBJ" "$warnpfx")" "$(printf '%b' "$(m "$M_MAILPFX_BODY")")$NL$NL$warnp_body"
@@ -9528,6 +9652,7 @@ fi
 if [ "$warn16" -gt 0 ]; then
     mail_add "$(m "$M_MAIL16_SUBJ" "$warn16")" "$(printf '%b' "$(m "$M_MAIL16_BODY")")$NL$NL$warn_body"
 fi
+[ "$warnwid" -gt 0 ] && mail_add "$(m "$M_MAILWID_SUBJ" "$warnwid")" "$M_MAILWID_BODY$NL$NL$warnw_body"
 logr "$(m "$M_16_DONE" "$warnpfx" "$warn16")"
 
 prof "turn /16 şüpheli ağ"

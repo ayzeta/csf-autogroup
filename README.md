@@ -429,23 +429,22 @@ its own:
   (at most one run later); they do not change what is counted (temp bans that
   start and end between two runs are counted on the next run). Every run, even
   a quiet one, adds a summary line to the log and a run record to History.
-- **Ban rules** — the block ban (`/24`) is one comparison table: the three
-  ways a block gets banned (permanent single bans, temp bans at the same time,
-  spread-out temp bans) are columns, and each row is the same question for
-  all three: threshold, counted period (the permanent singles' period, default
-  30 days, see below; the spread-out window), result, temp block ban duration, what
-  happens if it repeats while watched (same time: `RULE_B24_SAME_REP`, default the
-  2nd time; spread-out: `RULE_B24_SLOW_REP`), the *kept* (`do not delete`) mark
-  and the watch period. Every path has its own settings and a state row turns
-  a path on or off (its settings are kept while it is off).
-  Above it, the rules are written out in plain sentences from the current
-  values, with unsaved changes highlighted; a setting that only applies to the
-  spread-out way is greyed out while that way is off. Counts use a − / + box,
-  durations a list of plain choices. Then one card each for the announced
-  range and the network (`/16`; permanent and temp single bans counted
-  together): on / off, threshold, from at least how many sub-units, and what
-  happens when the threshold is reached — report (default) or ban
-  automatically, temp or permanent; how
+- **Ban rules** — one component for every level. A selector at the top picks
+  the level (Block `/24` · Announced range · Network `/16` · Wide network);
+  below it the same table for each: the paths a unit can be counted by are
+  columns (block: permanent single bans, temp bans at the same time,
+  spread-out temp bans; upper levels: permanent single bans, single bans of
+  any kind) and each row is the same question for all of them — state
+  (on / off; an off path keeps its settings), threshold, from at least how
+  many sub-units, counted period, what happens when the threshold is reached
+  (upper levels: report, the default, or ban automatically, temp or
+  permanent), temp ban duration, watch period, what happens if it repeats
+  while watched, the *kept* (`do not delete`) mark. Above the table the rules
+  that are on are written out in plain sentences from the current values,
+  with unsaved changes highlighted; a level with unsaved changes is marked in
+  the selector; fields not used with the current choice are greyed out (on a
+  phone the table becomes one card per path and those fields are hidden).
+  Counts use a − / + box, durations a list of plain choices. Then how
   long entries stay in *Needs review*; and the old bans: old-block limit
   (default 365 days), how recent an attempt keeps a block from being old
   (default 30 days), and whether old block bans are removed automatically
@@ -846,7 +845,12 @@ tab. Key options:
   `BAN` (`temp` / `perm`) and `DUR`. An automatic ban never covers one of the server's own IPs and
   never cuts an allowed address (such a range is reported instead); the single bans inside stay; after
   a temp ban ends the range is banned again only once a new single ban has arrived.
-  `RULE_PFX_WIDEST` (17–23, default 17) is the widest announced range handled as a range.
+  `RULE_PFX_WIDEST` (17–23, default 17) is the widest announced range handled as a range. Both levels
+  also have a `PERM` path (permanent single bans only; off by default), and there is a third level,
+  the wide network (`RULE_WID_ALL_*`, `RULE_WID_PERM_*`, size `RULE_WID_BITS` = 8–15, default 12; off
+  by default): a fixed-size address space wider than a /16, counted regardless of owner. When several
+  paths of one unit reach their threshold the heaviest result applies; a unit that reached its
+  threshold at a lower level is not counted again above.
   `WATCH_DAYS` is the watch period for watches outside the rules.
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
 
