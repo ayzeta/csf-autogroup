@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.11 — 2026-12-01
+
+Found by producing every new case on a real CSF and reading the emails, the
+Slack messages and the panel with that data:
+
+- IP card: a watched range that contains the address is shown even when the
+  block's announced range is not in the owner cache (lookups off or not asked
+  yet). Before, the card did not mention that watch at all.
+- Suspicious block notification: the owner is on one line, as in the block ban
+  sections, instead of being repeated on every IP line.
+- Needs review: the note about when a line leaves the list no longer says
+  "range" on a block line.
+
 ## 1.16.10 — 2026-12-01
 
 - Measure impact and the IP tables: an address inside a watched range

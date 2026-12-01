@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.10"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.11"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -836,7 +836,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_TM_FAIL="mail komutu hata verdi: %s"
   M_DG_SUBJ="CSF Auto-Group haftalık özet (%s)"
   M_DG_HEAD="Son 7 gün: %s – %s"
-  M_DG_COUNTS="%s blok / aralık banı · %s geçici blok / aralık banı · %s kalıcıya alındı · %s şüpheli aralık / ağ · %s atlandı (izin listesi) · %s elle işlem · %s ayar değişikliği"
+  M_DG_COUNTS="%s blok / aralık banı · %s geçici blok / aralık banı · %s kalıcıya alındı · %s şüpheli birim · %s atlandı (izin listesi) · %s elle işlem · %s ayar değişikliği"
   M_DG_USAGE="Kalıcı liste: %s / %s satır (%%%s) · 7 gün önce: %s"
   M_DG_TUSAGE="Geçici liste: %s / %s satır"
   M_DG_NEW="Yeni blok ve aralık banları:"
@@ -860,7 +860,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_PANEL="Paneli aç"; M_H_PANELP="WHM → Eklentiler → CSF Auto-Group"
   M_H_PERM="Kalıcı liste"; M_H_TEMP="Geçici liste"; M_H_LINES="%s / %s satır · %%%s"; M_H_AGO="7 gün önce %s"
   M_H_WEEK="Haftalık özet"; M_H_NONE="Bu hafta yok."
-  M_H_CNT="blok / aralık banı|geçici blok / aralık banı|kalıcıya alındı|şüpheli aralık / ağ|atlandı|elle işlem|ayar değişikliği"
+  M_H_CNT="blok / aralık banı|geçici blok / aralık banı|kalıcıya alındı|şüpheli birim|atlandı|elle işlem|ayar değişikliği"
   M_H_NEWT="Yeni blok ve aralık banları"; M_H_BLOCK="Blok / aralık"; M_H_OWNER="Sahip"; M_H_STATE="Durum"
   M_H_K_add24="kalıcı"; M_H_K_promote="tekrar gelen"; M_H_K_manual_ban="elle"
   M_H_TOPT="En çok engellenen sağlayıcılar"; M_H_TOPS="csf.deny'deki blok banlarına ve tekil banlara göre · banlı sağlayıcılar hariç"
@@ -1145,7 +1145,7 @@ else
   M_TM_FAIL="the mail command failed: %s"
   M_DG_SUBJ="CSF Auto-Group weekly summary (%s)"
   M_DG_HEAD="Last 7 days: %s – %s"
-  M_DG_COUNTS="%s block / range bans · %s temp block / range bans · %s made permanent · %s suspicious ranges / networks · %s skipped (allow list) · %s manual actions · %s settings changes"
+  M_DG_COUNTS="%s block / range bans · %s temp block / range bans · %s made permanent · %s suspicious units · %s skipped (allow list) · %s manual actions · %s settings changes"
   M_DG_USAGE="Permanent list: %s / %s lines (%s%%) · 7 days ago: %s"
   M_DG_TUSAGE="Temp list: %s / %s lines"
   M_DG_NEW="New block and range bans:"
@@ -1169,7 +1169,7 @@ else
   M_H_PANEL="Open the panel"; M_H_PANELP="WHM → Plugins → CSF Auto-Group"
   M_H_PERM="Permanent list"; M_H_TEMP="Temp list"; M_H_LINES="%s / %s lines · %s%%"; M_H_AGO="7 days ago %s"
   M_H_WEEK="Weekly summary"; M_H_NONE="None this week."
-  M_H_CNT="block / range bans|temp block / range bans|made permanent|suspicious ranges / networks|skipped|manual actions|settings changes"
+  M_H_CNT="block / range bans|temp block / range bans|made permanent|suspicious units|skipped|manual actions|settings changes"
   M_H_NEWT="New block and range bans"; M_H_BLOCK="Block / range"; M_H_OWNER="Owner"; M_H_STATE="State"
   M_H_K_add24="permanent"; M_H_K_promote="repeat offender"; M_H_K_manual_ban="manual"
   M_H_TOPT="Most blocked providers"; M_H_TOPS="by block bans and single bans in csf.deny · banned providers left out"
@@ -9754,7 +9754,8 @@ level_warn() {
     case "${LW_NOBAN:-}" in self) b+="$(m "$M_NB_SELF" "$LW_NOBANW")$NL" ;; wl) b+="$(m "$M_NB_WL" "$LW_NOBANW")$NL" ;; fail) b+="$M_NB_FAIL$NL" ;; esac
     WL_HIT=""; wl_overlap "$lo" "$hi" && b+="$(m "$M_WL_NOTE" "$WL_HIT")$NL"
     if part_note "$lo" "$hi"; then local pnc="${REPLY%%|*}"; svc_names "${REPLY#*|}"; rule_text svc "$REPLY"; b+="$(m "$M_PART_NOTE" "$pnc" "$REPLY")$NL"; fi
-    ip_lines "$ips" mix 1; b+="$REPLY"
+    if [ "$L" = B24 ]; then owner_line "${ips# }"; b+="$REPLY"; ip_lines "$ips" mix 0; else ip_lines "$ips" mix 1; fi
+    b+="$REPLY"
     LW_BODY="$b"; cnt_add "$key $TODAY"
     jstr "$WL_HIT"
     [ "${pe:-0}" -gt 0 ] && ex+=("after=$pe")
