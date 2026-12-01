@@ -502,7 +502,7 @@ for x in 7.1 7.2 8.1; do single 151.80.$x sshd; done; for x in 9.1 9.2 10.1; do 
 mcheck "ağ sayımı: sayaçtaki eski uyarı satırı pencereden eski tekilleri saymaz (3 yeni + 3 eski, eşik 5 → satır yok)" "[ -z \"\$(rvrow 151.80.0.0/16)\" ]"
 R="$W/roots/review16"
 ncsame() { local n; n=$(grep -o '"type":"warn16","cidr":"151.80.0.0/16","n":[0-9]*' "$R/var/lib/csf_autogroup/events.jsonl" | tail -n 1 | grep -o '[0-9]*$')
-    [ -n "$n" ] && run --lookup 151.80.7.1 --json 2>/dev/null | grep -q "\"net\":{\"n\":$n,"; }
+    [ -n "$n" ] && run --lookup 151.80.7.1 --json 2>/dev/null | grep -q "\"net\":{\"pp\":\[{\"p\":\"all\",\"n\":$n,"; }
 mcheck "ağ sayımı: IP kartının ağ sayısı turun uyarısındaki sayıyla aynı" "ncsame"
 # Şüpheli aralık hiyerarşisi (1.15.75): duyurulan aralık /17–/23 (sahip önbelleğinin 6. alanı) → "şüpheli aralık"; /16 yalnız aynı
 # sahibin tekilleri en az 2 farklı alt birimden (aralık ya da blok; banlı blok da) geliyorsa; farklı sahiplerin banları birbirine eklenmez
@@ -513,7 +513,7 @@ for x in 7.1 7.2 8.1 8.2 9.1; do single 151.80.$x sshd; done; quiet
 mcheck "hiyerarşi: tekiller tek duyurulan aralıkta (/20, 3 blok, 5 tekil) → şüpheli aralık uyarısı" "grep -q '\"type\":\"warnpfx\",\"cidr\":\"151.80.0.0/20\",\"n\":5,' \"\$(EVF)\""
 mcheck "hiyerarşi: tek aralıktaki tekiller /16 uyarısı vermez (öneri o aralık)" "! grep -q '\"type\":\"warn16\"' \"\$(EVF)\""
 mcheck "hiyerarşi: Kontrol edilecekler'de şüpheli aralık satırı, /16 satırı yok" "rvrow 151.80.0.0/20 | grep -q '\"type\":\"warnpfx\"' && [ -z \"\$(rvrow 151.80.0.0/16)\" ]"
-mcheck "hiyerarşi: IP kartı aralık basamağı turla aynı (5 tekil, 3 blok, tutuyor), ağ basamağı aralığın tekillerini yeniden saymaz (0)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"net\":{\"n\":0,\"b\":0,\"u\":0,\"t\":5,\"h\":false,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true},\"pnet\":{\"p\":\"151.80.0.0/20\",\"n\":5,\"b\":3,\"t\":4,\"h\":true,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true}'"
+mcheck "hiyerarşi: IP kartı aralık basamağı turla aynı (5 tekil, 3 blok, tutuyor), ağ basamağı aralığın tekillerini yeniden saymaz (0)" "run --lookup 151.80.7.1 --json 2>/dev/null | grep -q '\"net\":{\"pp\":\[{\"p\":\"all\",\"n\":0,\"t\":5,\"r\":1,\"u\":0,\"su\":2}\]},\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"all\",\"n\":5,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1}\]}'"
 printf '{"t":%s,"type":"warn16","cidr":"151.80.0.0/16","n":5,"perm":5,"temp":0,"subnets":3,"total":5,"ips":[{"ip":"151.80.7.1","why":"x"},{"ip":"151.80.8.1","why":"x"}]}\n' "$NOW" >> "$(EVF)"
 mcheck "hiyerarşi: eski sürümün /16 olay satırı bugünkü ölçütle yeniden sınanır (tekiller tek aralıkta → satır yok, aralık satırı var)" "[ -z \"\$(rvrow 151.80.0.0/16)\" ] && rvrow 151.80.0.0/20 | grep -q warnpfx"
 mk hpfx2;for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
@@ -1767,15 +1767,28 @@ mcheck "birim türü: uwatch — İzlenenler satırı son geçici banın hücres
 rp ulk; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet; run --lookup 151.80.7.1 --json > "$W/out/ulk.lk" 2>/dev/null; run --lookup 151.80.7.1 > "$W/out/ulk.txt" 2>/dev/null
 run --inside 151.80.0.0/16 --json > "$W/out/ulk.in" 2>/dev/null
 mcheck "birim türü: IP kartı — IP'yi içine alan izlenen aralık (pendr) ve aralık satırının yolu / sonucu (otomatik geçici ban)" \
-    "grep -q '\"pendr\":\\[{\"cidr\":\"151.80.0.0/20\",\"since\":\"$TD\"}\\]' '$W/out/ulk.lk' && grep -o '\"pnet\":{[^}]*' '$W/out/ulk.lk' | grep -q '\"pt\":\"all\",\"act\":\"temp\",\"on\":true'"
+    "grep -q '\"pendr\":\\[{\"cidr\":\"151.80.0.0/20\",\"since\":\"$TD\"}\\]' '$W/out/ulk.lk' && grep -o '\"pnet\":{[^]]*' '$W/out/ulk.lk' | grep -q '{\"p\":\"all\",\"n\":[0-9]*,\"t\":4,\"r\":2,'"
 mcheck "birim türü: düz metin sorgu izlenen aralığı da yazar" "grep -q 'İzleniyor.*151.80.0.0/20 · $TD' '$W/out/ulk.txt'"
 mcheck "birim türü: geniş aralığın içeriğinde izlenen aralık da listelenir (watched; kendi adresiyle)" "grep -o '\"watched\":\\[[^]]*' '$W/out/ulk.in' | grep -q '\"151.80.0.0/20\"'"
 rp ulkoff; printf '%s\n' RULE_PFX_ALL_ON=0 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkoff.lk" 2>/dev/null
-mcheck "birim türü: seviyede etkin yol yoksa kart satırı bunu taşır (on false; sayım gösterilmez)" "grep -o '\"pnet\":{[^}]*' '$W/out/ulkoff.lk' | grep -q '\"on\":false'"
+mcheck "birim türü: seviyede etkin yol yoksa kart satırı bunu taşır (on false; sayım gösterilmez)" "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[\]}' '$W/out/ulkoff.lk'"
 rp ulkperm; printf '%s\n' RULE_PFX_ALL_ON=0 RULE_PFX_PERM_ON=1 RULE_PFX_PERM_N=3 RULE_PFX_PERM_ACT=ban RULE_PFX_PERM_BAN=perm >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkperm.lk" 2>/dev/null
-mcheck "birim türü: kart satırı etkin yolun sayımı ve eşiğiyle (yalnız kalıcı tekil yolu: eşik 3, sonuç kalıcı ban)" "grep -o '\"pnet\":{[^}]*' '$W/out/ulkperm.lk' | grep -q '\"n\":5,\"b\":3,\"t\":3,\"h\":true,\"su\":2,\"pt\":\"perm\",\"act\":\"perm\",\"on\":true'"
+mcheck "birim türü: kart satırı etkin yolun sayımı ve eşiğiyle (yalnız kalıcı tekil yolu: eşik 3, sonuç kalıcı ban)" "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"perm\",\"n\":5,\"t\":3,\"r\":3,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/ulkperm.lk'"
+# TEK KAYNAK (1.16.12): kartın seviye satırı her seviyede aynı liste (lv_pp); aralık kartı aynı listeyi verir
+lvpp() { grep -o "\"$2\":{[^]]*\]" "$W/out/$1" | grep -o '\"pp\":.*'; }
+kok_on && { run --inside 151.80.0.0/20 --json > "$W/out/ulkperm.in" 2>/dev/null; run --inside 151.80.7.0/24 --json > "$W/out/ulkperm.in24" 2>/dev/null
+    printf '%s\n' RULE_PFX_ALL_ON=1 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkperm2.lk" 2>/dev/null
+    printf '%s\n' LOOKUP=0 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkperm3.lk" 2>/dev/null; }
+mcheck "seviye satırı tek kaynak: aralık kartı (duyurulan aralık) IP kartının o seviye satırıyla aynı listeyi verir (lvp = pnet)" \
+    "[ -n \"\$(lvpp ulkperm.lk pnet)\" ] && grep -q '\"lvp\":{\"lv\":\"pfx\",' '$W/out/ulkperm.in' && [ \"\$(lvpp ulkperm.in lvp)\" = \"\$(lvpp ulkperm.lk pnet)\" ]"
+mcheck "seviye satırı tek kaynak: sorgu kapalıyken de kart duyurulan aralığı turun kullandığı sahip önbelleğinden verir (pfx; yoksa satır hiç çizilmez)" \
+    "grep -q '\"pfx\":\"151.80.0.0/20\"' '$W/out/ulkperm3.lk' && grep -q '\"asn\":\"16276\"' '$W/out/ulkperm3.lk' && grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\"' '$W/out/ulkperm3.lk'"
+mcheck "seviye satırı tek kaynak: aralık kartı (blok) IP kartının blok satırıyla aynı listeyi verir (lvp = blk)" \
+    "grep -q '\"lvp\":{\"lv\":\"b24\",\"pp\":\[{\"p\":\"perm\",\"n\":2,' '$W/out/ulkperm.in24' && [ \"\$(lvpp ulkperm.in24 lvp)\" = \"\$(grep -o '\"blk\":{[^]]*\]' '$W/out/ulkperm.lk' | grep -o '\"pp\":.*')\" ]"
+mcheck "seviye satırı tek kaynak: üst seviyede birden çok etkin yol ayrı ayrı listelenir (türü fark etmeden + kalıcı tekil; her biri kendi eşiği ve sonucuyla)" \
+    "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"all\",\"n\":5,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1},{\"p\":\"perm\",\"n\":5,\"t\":3,\"r\":3,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/ulkperm2.lk'"
 wd uwid; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/uwid.lk" 2>/dev/null
-mcheck "birim türü: IP kartında geniş ağ satırı (yalnız seviye etkinken; sayım, alt birim = ağ)" "grep -q '\"wnet\":{\"p\":\"151.80.0.0/12\",\"n\":4,\"b\":3,\"t\":4,\"h\":true,\"su\":2,\"pt\":\"all\",\"act\":\"warn\",\"on\":true}' '$W/out/uwid.lk'"
+mcheck "birim türü: IP kartında geniş ağ satırı (yalnız seviye etkinken; sayım, alt birim = ağ)" "grep -q '\"wnet\":{\"p\":\"151.80.0.0/12\",\"pp\":\[{\"p\":\"all\",\"n\":4,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/uwid.lk'"
 wd uwidoff; run --lookup 151.80.7.1 --json > "$W/out/uwidoff.lk" 2>/dev/null
 mcheck "birim türü: geniş ağ devre dışıyken kartta satırı yok" "! grep -q '\"wnet\"' '$W/out/uwidoff.lk'"
 # günlük / bildirim satırı birimin adını taşır (aralık, ağ, geniş ağ)
@@ -1837,7 +1850,7 @@ mcheck "blokta bildir: bildirim maili \"şüpheli blok\" bölümüyle gider (blo
 mcheck "blokta bildir: Kontrol edilecekler satırı bloğun adresiyle (tür warnpfx, seviye b24, 3 IP)" "rvrow 151.80.7.0/24 | grep -q '\"type\":\"warnpfx\"' && rvrow 151.80.7.0/24 | grep -q '\"n\":3'"
 quiet
 mcheck "blokta bildir: yeni IP gelmeden yinelenmez (ikinci turda olay hâlâ bir tane)" "[ \$(evn warnpfx 151.80.7.0/24) = 1 ]"
-mcheck "blokta bildir: IP kartının blok satırı o yolun sonucunu bildirim diye verir (r 1)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pp\":\[{\"p\":\"perm\",\"n\":3,\"t\":3,\"r\":1}'"
+mcheck "blokta bildir: IP kartının blok satırı o yolun sonucunu bildirim diye verir (r 1)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pp\":\[{\"p\":\"perm\",\"n\":3,\"t\":3,\"r\":1,\"hit\":1}'"
 kok_on && sed -i '/^151\.80\.7\.3 /d' "$D"
 mcheck "blokta bildir: tekil düşüp eşik tutmayınca Kontrol edilecekler satırı kendiliğinden kalkar" "[ -z \"\$(rvrow 151.80.7.0/24)\" ]"
 mk b9wb; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; quiet

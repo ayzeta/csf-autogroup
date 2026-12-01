@@ -226,7 +226,8 @@ settings, with no prompts. `config.env` is left untouched.
   events of the addresses inside it. Work from before the event log existed is
   filled in from the log. Click an address to open its IP card, or a range
   (/16, /24) to open its range card: whether the range itself is banned, which
-  services hit are still open for it, and every IP in it with its state now.
+  services hit are still open for it, and every IP in it with its state now; a
+  range that is not banned also shows its count against each enabled rule path.
   Settings changes are listed under Settings → Settings history.
 - **Suggestions where decisions are made** — the ban window suggests a partial
   ban when violations hit only one or two services; the remove window shows when

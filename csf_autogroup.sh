@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.11"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.12"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -3989,20 +3989,40 @@ cell_res() {
 # banlar (TSL_N / TSL_I: temp_elig). Eşik iki kez aranır: sayıda ve açık bir servise gelmiş olanlarda (open_count → cov_decide: kapsamadan
 # önce banlanmış ya da servisi zaten kapalı tekil sayılmaz). Zaten kalıcı banlı blok hiç tutmaz.
 # b24_hit ÖNEK(a.b.c) YOL → 0 = hücre etkin ve eşik aşılıyor; BH_N = sayı, BH_IPS = IP'ler
-# b24_card ÖNEK AYNI_ANDA_SAYISI → REPLY = "[{p,n,t,r[,h]}…]": bloğun etkin yolları — p yol, n sayı, t eşik, r sonuç (2 geçici / 3 kalıcı ban;
-# cell_res), h dağınık yolun dönemi (saat). Sayılar turun okuduğu hesaplardan (count24, temp_peak, dağınık dönem, geçici eşiğin tekilleri)
-b24_card() {
-    local IFS=$' \t\n' P k n t ip na=0 o="" x
-    for ip in "${TEL_IPS[@]}"; do [ "${ip%.*}" = "$1" ] && [ -z "${SINGLE_NOTE[$ip]+x}" ] && na=$((na + 1)); done
-    for P in $RULE_B24_PT; do
-        k="RULE_B24_${P}_ON"; [ "${!k:-0}" != 0 ] || continue; x=""
-        case "$P" in
-            PERM) n=${count24[$1]:-0}; t=$RULE_B24_PERM_N ;;
-            SAME) n=${2:-0}; t=$RULE_B24_SAME_N ;;
-            SLOW) n=${TSL_N[$1]:-0}; slow_thr; t=$REPLY; x=",\"h\":$RULE_B24_SLOW_WIN" ;;
-            *)    n=$(( ${count24[$1]:-0} + na )); t=$RULE_B24_ALL_N ;;
+# KARTIN SEVİYE SATIRI — TEK KAYNAK (IP kartının her seviye satırı ve aralık kartı): lv_pp SEVİYE BİRİM [SAHİP_ANAHTARI] → REPLY =
+# "[{p,n,t,r[,u,su][,h][,hit]}…]": birimin ETKİN yolları — p yol, n sayı, t eşik, r eşik aşılınca sonuç (1 bildir / 2 geçici / 3 kalıcı
+# ban; cell_res), u / su farklı alt birim sayısı ve eşiği (yalnız üst seviyeler), h dağınık yolun dönemi (saat), hit eşik şu an aşılıyor
+# (turun kararıyla aynı işlevler: b24_hit, pfx_hit, net_hit_k, wid_hit). BİRİM: blokta a.b.c, aralıkta CIDR, ağda A.B (SAHİP_ANAHTARI
+# "A.B|ASN" verilmezse en çok tekili olan sahip: net_hit16), geniş ağda CIDR. Üst seviyelerden önce net_count çağrılmış olmalı.
+# Önce blok kendi listesini (b24_card), üst seviyeler tek yolun özetini (lv_card) veriyordu: kart iki ayrı çiziciyle yazıyordu
+lv_pp() {
+    local IFS=$' \t\n' L="$1" u="$2" ok="${3:-}" P T k n t b su x o="" pts="$RULE_UP_PT" na=0 ip
+    if [ "$L" = B24 ]; then
+        pts="$RULE_B24_PT"; tpk_load
+        for ip in "${TEL_IPS[@]}"; do [ "${ip%.*}" = "$u" ] && [ -z "${SINGLE_NOTE[$ip]+x}" ] && na=$((na + 1)); done
+    fi
+    for P in $pts; do
+        k="RULE_${L}_${P}_ON"; [ "${!k:-0}" != 0 ] || continue; x=""; T=""; [ "$P" = ALL ] || T="$P:"
+        case "$L" in
+            B24) case "$P" in
+                     PERM) n=${count24[$u]:-0}; t=$RULE_B24_PERM_N ;;
+                     SAME) n=${TPK_N[$u]:-0}; t=$RULE_B24_SAME_N ;;
+                     SLOW) n=${TSL_N[$u]:-0}; slow_thr; t=$REPLY ;;
+                     *)    n=$(( ${count24[$u]:-0} + na )); t=$RULE_B24_ALL_N ;;
+                 esac
+                 [ "$P" = SLOW ] && x+=",\"h\":$RULE_B24_SLOW_WIN"
+                 b24_hit "$u" "$P" && x+=",\"hit\":1" ;;
+            *)   case "$L" in
+                     PFX) n=${NP_N[$T$u]:-0}; b=${NP_SUB[$T$u]:-0}; pfx_hit "$u" "$P" && x=",\"hit\":1" ;;
+                     N16) k="$T$ok"; [ -n "$ok" ] || { net_hit16 "$u" "$P"; k="$NH_K"; }
+                          n=0; b=0; [ -n "$k" ] && { n=${NO_N[$k]:-0}; b=${NO_U[$k]:-0}; net_hit_k "$k" "$P" && x=",\"hit\":1"; } ;;
+                     WID) n=${NW_N[$T$u]:-0}; b=${NW_SUB[$T$u]:-0}; wid_hit "$u" "$P" && x=",\"hit\":1" ;;
+                 esac
+                 k="RULE_${L}_${P}_N"; t=${!k}; k="RULE_${L}_${P}_SUB"; su=${!k}
+                 [ "$P" = SLOW ] && { k="RULE_${L}_SLOW_WIN"; x=",\"h\":${!k}$x"; }
+                 x=",\"u\":$b,\"su\":$su$x" ;;
         esac
-        cell_res B24 "$P"; o+="${o:+,}{\"p\":\"${P,,}\",\"n\":$n,\"t\":$t,\"r\":$REPLY$x}"
+        cell_res "$L" "$P"; o+="${o:+,}{\"p\":\"${P,,}\",\"n\":$n,\"t\":$t,\"r\":$REPLY$x}"
     done
     REPLY="[$o]"
 }
@@ -4040,26 +4060,6 @@ lv_pick_cidr() { # CIDR → seviyesini genişliğinden bulur (/24 blok; /16 ağ;
     elif [ "$b" = 16 ]; then LV_L=N16; lv_pick N16 "${1%.0.0/16}"; elif [ "$b" -gt 16 ]; then LV_L=PFX; lv_pick PFX "$1"; else LV_L=WID; lv_pick WID "$1"; fi
 }
 net_reset() { NC_DONE=""; }
-# lv_card SEVİYE(PFX|N16|WID) BİRİM [SAHİP_ANAHTARI] → REPLY = kartın o seviye satırı için JSON parçası (baştaki virgülle): hangi yolun
-# sayımı gösterilir (pt), o yolun sayısı / alt birimi / eşikleri, eşiği aştı mı (h), eşik aşılınca ne olur (act: warn | temp | perm) ve
-# seviyede etkin yol var mı (on). Yol: eşiği aşan (lv_pick; sonucu en ağır olan), aşan yoksa etkin ilk yol (RULE_UP_PT sırası). Önce
-# kart yalnız ALL yolunun eşiğini ve "bildirim" sözünü sabit yazıyordu (ALL devre dışıyken ya da otomatik ban seçiliyken yanlış)
-lv_card() {
-    local L="$1" u="$2" ok="${3:-}" P="" T="" k n=0 b=0 h=false a act=warn x IFS=$' \t\n'
-    if lv_pick "$L" "$u"; then P="$LV_P"; h=true
-    else for x in $RULE_UP_PT; do k="RULE_${L}_${x}_ON"; [ "${!k:-0}" != 0 ] && { P="$x"; break; }; done; fi
-    if [ -z "$P" ]; then REPLY=",\"pt\":\"all\",\"act\":\"warn\",\"on\":false"; LC_N=0; LC_B=0; LC_T=0; LC_SU=0; LC_H=false; return 0; fi
-    [ "$P" = ALL ] || T="$P:"
-    case "$L" in
-        PFX) n=${NP_N[$T$u]:-0}; b=${NP_SUB[$T$u]:-0} ;;
-        N16) k="$T$ok"; n=${NO_N[$k]:-0}; b=${NO_U[$k]:-0}; h=false; net_hit_k "$k" "$P" && h=true ;;
-        WID) n=${NW_N[$T$u]:-0}; b=${NW_SUB[$T$u]:-0} ;;
-    esac
-    a="RULE_${L}_${P}_ACT"; k="RULE_${L}_${P}_BAN"; [ "${!a}" = ban ] && { act=temp; [ "${!k}" = perm ] && act=perm; }
-    a="RULE_${L}_${P}_N"; k="RULE_${L}_${P}_SUB"
-    LC_N=$n; LC_B=$b; LC_T=${!a}; LC_SU=${!k}; LC_H=$h
-    REPLY=",\"pt\":\"${P,,}\",\"act\":\"$act\",\"on\":true"
-}
 
 # ── Geçici liste: TEK OKUYUCU ────────────────────────────────────────────────
 # csf.tempban (zaman|adres|portlar|yön|süre|yorum). "Şu an geçici banlı" = satır dosyada: lfd 16.34 ipunblock() (lfd.pl) her
@@ -5325,6 +5325,16 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         o+=",\"own_full\":$ownf,\"open\":\"${opn%%|*}\",\"open_extra\":\"$([ -n "$opn" ] && echo "${opn#*|}")\",\"restore\":$rcn"
         o+=",\"singles\":${#IN_SGL[@]},\"singles_dnd\":${#IN_SGLD[@]},\"temps\":${#IN_TMP[@]}"
         jarr "${IN_WATCHA[@]}"; o+=",\"watched\":$REPLY"
+        # birimin seviye satırı (IP kartının o seviye satırıyla aynı kaynak: lv_pp). Seviye adresin genişliğinden (unit_lv); sayılmayan
+        # bir aralıkta (duyurulan aralık olmayan /20 gibi) sayılar 0 gelir, kart satır yazmaz
+        local ulv upp; unit_lv "$c"; ulv="$REPLY"; net_count
+        case "$ulv" in
+            b24) lv_pp B24 "$pfx24" ;;
+            n16) lv_pp N16 "${c%.0.0/16}" ;;
+            pfx) lv_pp PFX "$c" ;;
+            *)   lv_pp WID "$c" ;;
+        esac
+        upp="$REPLY"; o+=",\"lvp\":{\"lv\":\"$ulv\",\"pp\":$upp}"
         # tek durum (obj_state): aralığın kendisi ve kartta görünen her IP (tekiller, geçiciler, ihlal edenler, panelin gönderdiği
         # Kontrol edilecekler / ban / izleme IP'leri: --states). Kartın hükmü ve IP tablosu yalnız bunu okur (önce kart kendisi hesaplıyordu:
         # geçici aralık banını ve kiralık listenin her şey kipini görmüyordu)
@@ -5627,7 +5637,9 @@ do_lookup() {
     asrc="$RES_ASRC"; csrc="$RES_CSRC"      # sağlayıcının ve ülkenin kaynağı (csf | cymru | cache): kartın Kim bölümü yazar
     # Team Cymru sorulamadıysa (SERVFAIL, REFUSED, zaman aşımı) bilinmeyen alanlar sahip önbelleğinden (son başarılı sorgu); kaynak
     # "cache" / pfxc. CSF verisi olmayan sunucuda sahip, verisi olan sunucuda duyurulan aralık böyle gelir; önbellek silinmez
-    if [ -n "$cyerr" ]; then
+    # Sorgu kapalıyken ya da cevap eksikken de (LOOKUP=0): tur kararlarını sahip önbelleğinden verir (duyurulan aralık sayımı, otomatik
+    # aralık banı); kart aynı aralığı göstermezse "Duyurulan aralık" satırı ve sayımı hiç çizilmiyordu (gerçek CSF'te görüldü, 1.16.12)
+    if [ -n "$cyerr" ] || [ -z "$asn" ] || [ -z "$pfx" ]; then
         owners_load
         local q="$a.$b.$c"
         [ -z "$asn" ] && [ -n "${OWN_A[$q]}" ] && { asn="${OWN_A[$q]}"; asname="${OWN_N[$q]}"; asrc=cache; }
@@ -5773,7 +5785,7 @@ do_lookup() {
         local bold=(${ipsold24[$bp]:-})     # kalıcı tekil penceresinden eski (eşiğe sayılmayan) tekiller
         # "e": eşiğe sayılan tekil (turun sayımı: servisi zaten kapalı olanlar düşülür); tekil yoksa hesaplanmaz
         local bel=${count24[$bp]:-0}; [ "$bel" -gt 0 ] && { open_count SINGLE_NOTE ${ips24[$bp]}; bel=$REPLY; }
-        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$RULE_B24_PERM_N,\"tt\":$RULE_B24_SAME_N,\"pw\":$RULE_B24_PERM_WIN,\"w\":${TSL_N[$bp]:-0},\"wh\":${TSH_EFF:-0},\"e\":$bel,\"pp\":$(b24_card "$bp" "$btc"; echo "$REPLY")}"   # w: dağınık geçici banlar sayımı (temp_elig, turla aynı)
+        o+=",\"blk\":{\"s\":${count24[$bp]:-0},\"o\":${#bold[@]},\"t\":$btc,\"ts\":$RULE_B24_PERM_N,\"tt\":$RULE_B24_SAME_N,\"pw\":$RULE_B24_PERM_WIN,\"w\":${TSL_N[$bp]:-0},\"wh\":${TSH_EFF:-0},\"e\":$bel,\"pp\":$(lv_pp B24 "$bp"; echo "$REPLY")}"   # w: dağınık geçici banlar sayımı (temp_elig, turla aynı)
         # ağ (/16): turun şüpheli ağ sayımının kendisi (net_count). Eşik RULE_N16_ALL_N ve en az 2 farklı blok
         # basamaklar turunkiyle aynı (net_count): ağda bu IP'nin sahibinin tekilleri ve alt birimleri (u: duyurulan aralık ya da blok),
         # duyurulan aralıkta (/17–/23) aralığın tekilleri ve blokları; h = bugün basamağı tutuyor mu
@@ -5781,19 +5793,13 @@ do_lookup() {
         [[ "$asn" =~ ^[0-9]+$ ]] || owners_load        # sorgu yoksa da turun kullandığı sahip önbelleği (yukarıda yalnız sorgu tutunca yüklenir)
         net_count
         nk="$p16|${OWN_A[$bp]}"
-        # her seviyenin satırı gösterilen yolun sayımıyla (lv_card: eşiği aşan yol, yoksa etkin ilk yol); "b" o IP'nin sahibinin farklı
-        # blokları, "u" farklı alt birimi (eşik "su" alt birimle karşılaştırılır)
-        local lcx
-        lv_card N16 "$p16" "$nk"; lcx="$REPLY"; [ "$LC_T" = 0 ] && { LC_T=$RULE_N16_ALL_N; LC_SU=$RULE_N16_ALL_SUB; }
-        o+=",\"net\":{\"n\":$LC_N,\"b\":${NO_SUB[$nk]:-0},\"u\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$lcx}"
+        # her seviyenin satırı etkin yolların listesiyle (lv_pp; blok satırındaki "pp" ile aynı biçim). Ağda sayım o IP'nin sahibinin
+        # tekilleri ve farklı alt birimleri; geniş ağ yalnız seviyede etkin yol varken (liste boş değilse)
+        lv_pp N16 "$p16" "$nk"; o+=",\"net\":{\"pp\":$REPLY}"
         net_unit "$bp"
-        if [ -n "$NU_PF" ]; then
-            lv_card PFX "$NU_PF"; lcx="$REPLY"; [ "$LC_T" = 0 ] && { LC_T=$RULE_PFX_ALL_N; LC_SU=$RULE_PFX_ALL_SUB; }
-            o+=",\"pnet\":{\"p\":\"$NU_PF\",\"n\":$LC_N,\"b\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$lcx}"
-        fi
-        # geniş ağ: yalnız seviyede etkin yol varken (varsayılan devre dışı: satır çizilmez)
-        wid_unit "$ip"; local wu="$REPLY"; lv_card WID "$wu"
-        [[ "$REPLY" == *'"on":true'* ]] && o+=",\"wnet\":{\"p\":\"$wu\",\"n\":$LC_N,\"b\":$LC_B,\"t\":$LC_T,\"h\":$LC_H,\"su\":$LC_SU$REPLY}"
+        [ -n "$NU_PF" ] && { lv_pp PFX "$NU_PF"; o+=",\"pnet\":{\"p\":\"$NU_PF\",\"pp\":$REPLY}"; }
+        wid_unit "$ip"; local wu="$REPLY"; lv_pp WID "$wu"
+        [ "$REPLY" != "[]" ] && o+=",\"wnet\":{\"p\":\"$wu\",\"pp\":$REPLY}"
         # IP'yi içine alan izlenen aralıklar (otomatik geçici banlanmış duyurulan aralık / ağ / geniş ağ): kartın o seviye satırı "izleniyor" der
         local prj="" prc prd
         while read -r prc prd; do [ -n "$prc" ] && prj+="${prj:+,}{\"cidr\":\"$prc\",\"since\":\"$prd\"}"; done < <(watch_over "$ip")

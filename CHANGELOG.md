@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.12 — 2026-12-02
+
+- IP card: every level row (block, announced range, network, wide network)
+  lists each enabled rule path with its own count and threshold, grouped by
+  what happens when the threshold is reached (notice, automatic temp ban,
+  automatic permanent ban). Before, only the block row listed its paths; the
+  upper levels showed a single path.
+- Range card: a range that is not banned shows the same rule count for its own
+  level ("Rule count"), from the same source as the IP card row.
+- IP card with owner lookups turned off: the announced range, provider and
+  country come from the owner cache the runs already use, so the "Announced
+  range" row and its count are shown. Before, that row was missing.
+- A wide network is called a wide network everywhere: its ban button said
+  "Ban announced range" and its range card was titled "Announced range".
+
 ## 1.16.11 — 2026-12-01
 
 Found by producing every new case on a real CSF and reading the emails, the

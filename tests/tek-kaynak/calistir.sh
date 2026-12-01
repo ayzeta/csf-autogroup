@@ -260,6 +260,22 @@ bo=$(grep -cE 'csf_run -t?d "\$c"' "$SHF")
 if [ "$bd" = 0 ] && [ "$bl" = 1 ] && [ "$br" -ge 3 ] && [ "$br" = "$bo" ]; then echo "GEÇTİ: otomatik ban tek işlevden — blok dahil her seviye lv_unit → range_auto ($br ban komutu, hepsi orada)"
 else echo "DÜŞTÜ: otomatik ban tek işlevden — tur bölümünde bloğa doğrudan ban $bd satır, blok adımı $bl (1 olmalı), range_auto içindeki ban komutu $br / dosyadaki $bo"
     grep -nE 'csf_run -t?d "\$\{prefix\}\.0/24"' "$SHF" | head -n 4 | cut -c1-150; F=$((F + 1)); fi
+# KARTIN SEVİYE SATIRI — TEK KAYNAK (1.16.12). Motor: birimin yol listesi yalnız lv_pp'den (bloğun ayrı b24_card'ı, üst seviyelerin tek
+# yollu lv_card özeti yok); IP kartı ve aralık kartı aynı işlevi çağırır. Panel: sayım cümlesi yalnız lvPaths'te (yol sözleri lv_c_* başka
+# yerde okunmaz; tek yollu lv_pnet / lv_net / lv_wnet cümleleri ve lvCnt yok)
+kd=$(grep -cE '^lv_pp\(\) \{' "$SHF"); ke=$(grep -cE '(^| )(b24_card|lv_card)( |\(\))' "$SHF"); kc=$(grep -cE '(^|[ ;{(])lv_pp (B24|N16|PFX|WID) ' "$SHF")
+ki=$(awk '/^do_inside\(\) \{/ { f = 1 } f && /lv_pp (B24|N16|PFX|WID) / { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
+kp=$(grep -cE "t\('lv_c_(perm|temp|slow|all)'|: 'lv_c_(perm|temp|slow|all)'" "$J"); kl=$(grep -cE "perm: 'lv_c_perm', same: 'lv_c_temp', slow: 'lv_c_slow', all: 'lv_c_all'" "$J")
+ko=$(grep -cE "lvCnt\(|(^|[ ,{])lv_(pnet|net|wnet): '|lv_for_" "$J"); ku=$(grep -cE 'lvPaths\(' "$J")
+if [ "$kd" = 1 ] && [ "$ke" = 0 ] && [ "$kc" -ge 7 ] && [ "$ki" = 4 ] && [ "$kl" = 1 ] && [ "$kp" = 1 ] && [ "$ko" = 0 ] && [ "$ku" -ge 4 ]; then
+    echo "GEÇTİ: kartın seviye satırı tek kaynak — motor lv_pp ($kc çağrı, $ki'ü aralık kartında), panel lvPaths ($ku kullanım)"
+else echo "DÜŞTÜ: kartın seviye satırı tek kaynak — lv_pp tanımı $kd (1), eski işlev $ke (0), çağrı $kc (≥7), aralık kartında $ki (4), yol sözü tablosu $kl (1) / okuma $kp (1), eski cümle $ko (0), lvPaths $ku (≥4)"
+    F=$((F + 1)); fi
+# GENİŞ AĞIN ADI (1.16.12): aralık ban eyleminin adı birimin türünden — MI.banpfx her çağrıda seviyeyi alır (tek parametreli çağrı
+# geniş ağa "Duyurulan aralığı banla" diyordu) ve aralık kartının başlığı geniş ağ birimini ayırır (widLv)
+gw=$(grep -cE 'MI\.banpfx\([^,()]*\)' "$J"); gk=$(grep -cE "var kindT = .*widLv\(cidr\)" "$J")
+if [ "$gw" = 0 ] && [ "$gk" = 1 ]; then echo "GEÇTİ: geniş ağın adı birim türünden (ban eylemi ve kart başlığı)"
+else echo "DÜŞTÜ: geniş ağın adı — seviyesiz MI.banpfx çağrısı $gw (0 olmalı), kart başlığında widLv $gk (1 olmalı)"; F=$((F + 1)); fi
 # OTOMATİK BANIN METNİ, ZİNCİR SAYIMI VE İZLEME KURALI — HER SEVİYEDE TEK (1.16.8). Motor: bloğun ayrı mesaj aileleri (M_C24_PERM / DND,
 # M_TC24*, M_OK24*, M_B24*, M_TOK24*, M_TB24*) ve ayrı zincir sayımı (slow_count) yok; ban metni sayım sözünden (M_CNT_*) kurulur ve o
 # sözler yalnız range_auto'da okunur. Panel: bloğa özel izleme kuralı işlevi (watchRule) ve sabit blok cümleleri (sm_perm / sm_temp /

@@ -2,6 +2,7 @@
 // Playwright ile başsız Chromium: sekmeler, genişlikler, IP kartları, menüler, Yoksay akışı. Her denetim bir satır.
 const { chromium } = require('playwright');
 const [URL, OUT = ''] = process.argv.slice(2);
+const KB = 'otomatik kalıcı ban için: kalıcı tekil 2/3 · otomatik geçici ban için: 72 sa içinde farklı IP 1/3';
 let N = 0, F = 0;
 function check(name, ok, info) { N++; if (!ok) F++; console.log(`  ${ok ? '✓' : '✗'} ${name}${info ? ' → ' + info : ''}`); }
 async function ready(page) {
@@ -441,6 +442,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // yoktu, telefonda o düğmenin kartı 61 px yatay kaydırdığını göremedi
     // IP sorgula testinin IP'si (198.51.100.77) /16'dan geniş aralıkta: 1.15.88'den beri o satırda da ban düğmesi var
     if (/^a=lookup/.test(pd) && j && j.ok && !j.pfx && /^\d+\.\d+\.\d+\.\d+$/.test(j.ip || '')) { const o = j.ip.split('.'); j.pfx = j.ip === '198.51.100.77' ? '198.48.0.0/12' : o[0] + '.' + o[1] + '.' + (o[2] & 128) + '.0/17'; }
+    // SEVİYE SATIRI TEK ÇİZİCİ (1.16.12): test verisinde sayım yok → kartın sayım cümlesi hiç çizilmiyordu. Blokta iki yol (kalıcı tekil +
+    // dağınık), ağda iki yol (türü fark etmeden bildirir + kalıcı tekil kalıcı banlar); aralık kartı bloğun aynı listesini alır
+    const PPB = [{ p: 'perm', n: 2, t: 3, r: 3 }, { p: 'same', n: 0, t: 3, r: 2 }, { p: 'slow', n: 1, t: 3, r: 2, h: 72 }];
+    const PPN = [{ p: 'all', n: 3, t: 5, r: 1, u: 2, su: 2 }, { p: 'perm', n: 3, t: 4, r: 3, u: 2, su: 2 }];
+    if (/^a=lookup/.test(pd) && j && j.ok && j.ip === '198.51.100.77') { if (j.blk) j.blk.pp = PPB; j.net = { pp: PPN }; }
+    if (/^a=inside/.test(pd) && j && j.ok && j.cidr === '198.51.100.0/24') j.lvp = { lv: 'b24', pp: PPB };
     if (/^a=status/.test(pd) && j && j.ok) {
       // boş harita PHP'den [] gelir (json_encode boş diziyi nesne yapmaz); diziye eklenen anahtar JSON'a yazılmaz
       if (!j.owners || Array.isArray(j.owners)) j.owners = {};
@@ -1207,6 +1214,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         let r; try { r = await route.fetch(); } catch (e) { return; }
         let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
         if (j && j.ok) { j.abk = true; j.abt = 3; }
+        // bu işleyici cevabı kendisi çektiği için genel işleyicinin eklediği yol listesi buraya gelmez: bloğun aynı listesi
+        if (j && j.ok && j.cidr === '198.51.100.0/24') j.lvp = { lv: 'b24', pp: [{ p: 'perm', n: 2, t: 3, r: 3 }, { p: 'same', n: 0, t: 3, r: 2 }, { p: 'slow', n: 1, t: 3, r: 2, h: 72 }] };
         return route.fulfill({ status: r.status(), contentType: 'application/json', body: JSON.stringify(j) });
       }
       return route.fallback();
@@ -1214,6 +1223,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.route('**/api.php', abr);
     await page.fill('#ag-lk-ip', '198.51.100.0/24'); await page.press('#ag-lk-ip', 'Enter');
     await page.waitForSelector('.ag-drawer .ag-verdict', { timeout: 30000 }).catch(() => {});
+    // aralık kartı bloğun kural sayımını IP kartının blok satırıyla aynı sözle yazar (aynı çizici, aynı liste)
+    const rgCnt = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); return d ? d.innerText : ''; });
+    check('aralık kartı: banlı olmayan birimin kural sayımı IP kartının o seviye satırıyla aynı sözle ("Kural sayımı")',
+      /Kural sayımı|KURAL SAYIMI/.test(rgCnt) && rgCnt.indexOf(KB) >= 0, rgCnt.slice(0, 400));
     // aralık kartında da IP kartıyla aynı Etkisini ölç bölümü (anahtar aralığın kendisi)
     check('aralık kartı: Etkisini ölç bölümü (anahtar net:aralık, IP kartıyla aynı bileşen)', !!(await page.$('.ag-drawer [data-impbox="net:198.51.100.0/24"] [data-act="asnimpact"]')));
     // 1.15.170 (kullanıcı: "fazladan bir adım"): kart açılınca kendiliğinden tek istek, düğme yok (önce "AbuseIPDB'de sor" düğmesiyle)
@@ -1256,7 +1269,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // eski "Bloğun durumu" paragrafı ve kapsayan banların karışık listesi yok
     const kd = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); if (!d) return null;
       const sec = Array.from(d.querySelectorAll('.ag-dr-sec')).map(x => x.textContent.trim());
-      const rows = Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).map(tr => ({ l: tr.cells[0].textContent.trim(), c: !!tr.cells[1].querySelector('[data-ip]'), b: Array.from(tr.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act')).join(',') }));
+      const rows = Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).map(tr => ({ l: tr.cells[0].textContent.trim(), c: !!tr.cells[1].querySelector('[data-ip]'), b: Array.from(tr.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act')).join(','), x: tr.cells[2].textContent }));
       return { sec, rows, eski: /Bloğun durumu|Bu IP'yi kapsayan banlar/.test(d.innerText), th: d.querySelectorAll('.ag-lv-t thead th').length }; });
     const r24 = kd && kd.rows.filter(r => r.l === 'Blok')[0], r16 = kd && kd.rows.filter(r => r.l === 'Ağ')[0];
     // Faz B kart bölüm sırası (drSecs): Şu an → Açık bulgular → Kapsayanlar ve kurallar (üst seviyeler tablosu burada) → Geçmiş →
@@ -1266,6 +1279,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('IP kartı düzeni: bölümler ortak sırada (Şu an ilk, Kapsayanlar ve kurallar, Kim); tabloda Blok ve Ağ satırı, aralık tıklanır, Bloğu / Ağı banla kendi satırında; eski bölümler yok',
       !!kd && ix[0] === 0 && ix.every((v, i) => v >= 0 && (i === 0 || v > ix[i - 1])) && ix.indexOf(2) > 0 && ix.indexOf(5) > 0 && kd.th === 3 &&
       !!r24 && r24.c && r24.b === 'ban24' && !!r16 && r16.c && r16.b === 'ban16' && !kd.eski, JSON.stringify(kd));
+    // seviye satırının sayımı her seviyede aynı çiziciden (lvPaths): her etkin yol kendi sayısı / eşiğiyle, sonuca göre gruplu; sıfır
+    // sayaç yazılmaz; üst seviyede alt birim yolun yanında. Önce üst seviyeler yalnız tek yolu yazıyordu
+    check('IP kartı seviye satırı: blokta her etkin yol kendi sayımıyla, sonuca göre gruplu (sıfır sayaçlı yol yazılmaz)',
+      !!r24 && r24.x.indexOf(KB) >= 0 && !/aynı anda geçici 0/.test(r24.x), r24 && r24.x);
+    check('IP kartı seviye satırı: ağda da aynı çizici — iki yol ayrı ayrı, alt birim sayısıyla (önce yalnız tek yol yazılıyordu)',
+      !!r16 && r16.x.indexOf('otomatik kalıcı ban için: kalıcı tekil 3/4 · bildirim için: tekil ban (türü fark etmeden) 3/5 · bu sağlayıcıdan, 2/2 ayrı alt birimde') >= 0 && (r16.x.match(/bu sağlayıcıdan/g) || []).length === 1, r16 && r16.x);
     // /16'dan geniş duyurulan aralık (/12) da banlanabilir: satırı ağın altında, kendi düğmesiyle (önce düğme yoktu; kullanıcı sordu)
     const rpw = kd && kd.rows.filter(r => r.l === 'Duyurulan aralık')[0];
     check('IP kartı: /16\'dan geniş duyurulan aralık satırında ban düğmesi (banpfx)', !!rpw && rpw.c && rpw.b === 'banpfx', JSON.stringify(rpw));
