@@ -7,7 +7,8 @@ let src = fs.readFileSync(process.argv[2] || path.join(__dirname, '../../whm/ass
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LANG = l; CLOCK = 0; }, evName: evName, evKey: evKey,
   evTip: typeof evTip === 'function' ? evTip : null, kindTip: typeof kindTip === 'function' ? kindTip : null, uLv: typeof uLv === 'function' ? uLv : null,
-  uW: typeof uW === 'function' ? uW : null, watchRuleR: typeof watchRuleR === 'function' ? watchRuleR : null, MI: MI, miTarget: miTarget, rvLabel: rvLabel, t: t };\n` + src.slice(tail);
+  uW: typeof uW === 'function' ? uW : null, watchRuleR: typeof watchRuleR === 'function' ? watchRuleR : null,
+  cfg: function (c) { CFG = c; DRAFT = {}; }, rSentence: typeof rSentence === 'function' ? rSentence : null, ldOff: typeof ldOff === 'function' ? ldOff : null, MI: MI, miTarget: miTarget, rvLabel: rvLabel, t: t };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -61,5 +62,51 @@ for (const lang of ['tr', 'en']) {
     AG.watchRuleR({ lv: 'n16', path: 'slow', rep: 3, dnd: true, auto: true, k: 2 })];
   chk(`${lang}: izlenen aralığın kuralı ayar durumuna göre dört ayrı cümle, yer tutucusuz`, new Set(R).size === 4 && R.every(x => x && !/\{\d\}|^wr_/.test(x)) && /3/.test(R[3]) && /2/.test(R[3]), JSON.stringify(R));
 }
+// KURAL CÜMLESİ VE SOLUK HÜCRE — HER SEVİYEDE AYNI KURUCU (1.16.8): blok da hücrenin ayarlarından (ban türü, süre, izleme, tekrar, işaret)
+// okur. Önce bloğun üç sabit cümlesi vardı: kalıcı tekil yolu hep "kalıcı banlanır" diyordu, geçici yolların ban türü seçilemiyordu
+(function () {
+  if (!AG.rSentence || !AG.ldOff) { chk('kural cümlesi işlevleri var (rSentence, ldOff)', false); return; }
+  const LV = ['B24', 'PFX', 'N16', 'WID'], PT = ['PERM', 'SAME', 'SLOW', 'ALL'];
+  function mk(over) {
+    const sch = {}, val = {};
+    for (const L of LV) for (const P of PT) {
+      const base = { ON: '1', N: '3', BAN: P === 'PERM' && L === 'B24' ? 'perm' : 'temp', DUR: '6', WATCH: '180', REP: '2', DND: '1' };
+      if (L !== 'B24') { base.SUB = '2'; base.ACT = 'ban'; }
+      if (P === 'SLOW') base.WIN = '72'; if (L === 'B24' && P === 'PERM') { base.WIN = '30'; base.DNDN = '5'; }
+      for (const F in base) { sch['RULE_' + L + '_' + P + '_' + F] = { t: 1 }; val['RULE_' + L + '_' + P + '_' + F] = base[F]; }
+    }
+    Object.assign(val, over || {});
+    return { schema: sch, values: val, defaults: val, rule: { lv: LV, pt: PT, fd: ['ON', 'N', 'SUB', 'WIN', 'ACT', 'BAN', 'DUR', 'WATCH', 'REP', 'DND', 'DNDN'] }, tblk: {} };
+  }
+  for (const lang of ['tr', 'en']) {
+    AG.set({ config: {}, groups: [], pending: [], review: [], ignored: [] }, lang);
+    const TEMP = AG.t('sm_r_temp', 'X').replace(/<[^>]+>/g, '').replace('X', '').trim(), PERM = AG.t('sm_r_perm', '').trim();
+    AG.cfg(mk());
+    for (const L of LV) for (const P of PT) {
+      const x = AG.rSentence(L, P).replace(/<[^>]+>/g, '');
+      chk(`${lang}: kural cümlesi ${L} × ${P}: dolu, yer tutucusuz`, x.length > 20 && !/\{\d\}|undefined|^sm_/.test(x), x);
+    }
+    const txt = (L, P) => AG.rSentence(L, P).replace(/<[^>]+>/g, '');
+    chk(`${lang}: blok · kalıcı tekil yolu varsayılanla kalıcı ban der`, txt('B24', 'PERM').includes(PERM) && !txt('B24', 'PERM').includes(TEMP), txt('B24', 'PERM'));
+    chk(`${lang}: blok · aynı anda yolu varsayılanla geçici ban der`, txt('B24', 'SAME').includes(TEMP), txt('B24', 'SAME'));
+    AG.cfg(mk({ RULE_B24_PERM_BAN: 'temp', RULE_B24_SAME_BAN: 'perm' }));
+    chk(`${lang}: blok · kalıcı tekil yolunda geçici ban seçilince cümle geçici banı ve izlemeyi söyler`, txt('B24', 'PERM').includes(TEMP) && !txt('B24', 'PERM').includes(PERM + ';'), txt('B24', 'PERM'));
+    chk(`${lang}: blok · aynı anda yolunda kalıcı ban seçilince cümle kalıcı banı söyler`, txt('B24', 'SAME').includes(PERM.split(' ')[0]) && !txt('B24', 'SAME').includes(TEMP), txt('B24', 'SAME'));
+    // soluk hücre: aynı kural her seviyede
+    const off = (k) => AG.ldOff(k);
+    chk(`${lang}: soluk hücre: blokta geçici ban seçiliyken süre / izleme / tekrar kullanılır, silinmez eşiği kullanılmaz`,
+      !off('RULE_B24_PERM_DUR') && !off('RULE_B24_PERM_WATCH') && !off('RULE_B24_PERM_REP') && off('RULE_B24_PERM_DNDN') && !off('RULE_B24_PERM_DND'));
+    chk(`${lang}: soluk hücre: blokta kalıcı ban seçiliyken süre / izleme / tekrar kullanılmaz; işaret hücrenin silinmez ayarından`,
+      off('RULE_B24_SAME_DUR') && off('RULE_B24_SAME_WATCH') && off('RULE_B24_SAME_REP') && !off('RULE_B24_SAME_DND'));
+    AG.cfg(mk());
+    chk(`${lang}: soluk hücre: bloğun kalıcı tekil yolu kalıcı banlarken silinmez eşiği kullanılır, silinmez işareti ve geçici ban ayarları kullanılmaz`,
+      !off('RULE_B24_PERM_DNDN') && off('RULE_B24_PERM_DND') && off('RULE_B24_PERM_DUR') && off('RULE_B24_PERM_REP'));
+    chk(`${lang}: soluk hücre: üst seviyede aynı kural (geçici banda süre ve izleme; tekrar kapalıyken işaret kullanılmaz)`,
+      !off('RULE_PFX_ALL_DUR') && !off('RULE_PFX_ALL_WATCH') && !off('RULE_PFX_ALL_DND') && (AG.cfg(mk({ RULE_PFX_ALL_REP: '0' })), off('RULE_PFX_ALL_DND')));
+    // izleme kuralı: blok da satırın taşıdığı hücreden
+    const wb = AG.watchRuleR({ lv: 'b24', path: 'slow', rep: 5, dnd: true, auto: true, k: 3 });
+    chk(`${lang}: izlenen bloğun kuralı da satırın hücresinden (seviye · yol adı, tekrar sayısı, zincir)`, /5/.test(wb) && /3/.test(wb) && wb.includes(AG.t('rl_B24')) && wb.includes(AG.t('rp_SLOW')), wb);
+  }
+})();
 console.log(F ? `DÜŞTÜ: birim türü ${F} / ${N} denetimde eksik ya da yanlış` : `GEÇTİ: birim türü ${N} denetim (4 tür × olay, ban türü, menü, izleme kuralı; TR + EN)`);
 process.exit(F ? 1 : 0);

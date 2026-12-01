@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.16.8 — 2026-12-01
+
+- Block rules have the same choices as the higher levels. Each block path has
+  its own **kind of ban**: the permanent-singles path can temp-ban (the block
+  is then watched and, on repeating, made permanent like on the other paths),
+  and the temp paths can ban permanently at once. A fourth path, **single bans
+  of any kind** (permanent and temp singles counted together), is available
+  and off by default. Defaults behave as before.
+- One wording for every automatic ban, whatever the level: the log line, the
+  notification line and the `csf.deny` / temp ban comment name the unit
+  (block, range, network, wide network) and say what was counted
+  ("3 permanent single bans", "3 temp single bans (at the same time)",
+  "3 different IPs temp-banned within 72 hours", …). Emails and Slack carry
+  three sections for all levels together: banned permanently, temp-banned,
+  made permanent.
+- "Which temp ban while watched makes it permanent" counts the unit's
+  automatic temp bans during its watch on every level, whichever path placed
+  them. For the spread-out path of the block this used to count only
+  spread-out bans.
+- History shows the path that counted for block bans too. *Watched*, the range
+  card and the stop / restart watch windows describe the watch rule of a block
+  from the rule that banned it, as they already did for ranges.
+- IP card: the block line lists only the paths that are on.
+
 ## 1.16.7 — 2026-12-01
 
 - The block (/24) rules now run through the same evaluator as the announced

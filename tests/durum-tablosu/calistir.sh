@@ -41,9 +41,14 @@ mk() {   # ad → temiz kök: boş listeler, sınırlar, taklit araçlar
     mkdir -p "$W/lib/ConfigServer"; cp "$REPO/tests/durum-tablosu/LookUpIP.pm" "$W/lib/ConfigServer/LookUpIP.pm"
     printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$W/bin/csf" \
         "CSF_VAR=$R/var/lib/csf" "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "CSF_LIB=$W/lib" \
-        "RULE_B24_SLOW_ON=0" > "$R/app/config.env"
-    # RULE_B24_SLOW_ON=0 (1.15.177): yavaş ihlal tetiği son 72 saatin ban geçmişini okur; LFD_LOG'suz kökler makinenin GERÇEK lfd.log'unu
-    # okuyor (test makinesinin yakın banları ilgisiz kökleri banlatıyordu). Tetiğin kuralları onu kendi günlükleriyle açar (RULE_B24_SLOW_ON=1)
+        "RULE_B24_SLOW_ON=0" "LFD_LOG=$R/lfd.log" > "$R/app/config.env"
+    : > "$R/lfd.log"
+    # LFD_LOG her kökte KENDİ boş dosyası (1.16.8): ayarsız kök makinenin GERÇEK /var/log/lfd.log'unu okuyordu — aynı makinede gerçek CSF
+    # testi koşarken (ya da test makinesinin kendi banlarıyla) ilgisiz kökte izinli IP ihlali doğuyor, o da deneme önbelleğini ilk turda
+    # kuruyordu ("CDN arkasındaki site" kuralı sonradan eklenen günlük satırını göremeyip düşüyordu; ölçüldü 2026-12-01). Günlük isteyen
+    # kural kendi satırlarını bu dosyaya yazar
+    # RULE_B24_SLOW_ON=0 (1.15.177): dağınık yolun kuralları onu kendi günlükleriyle açar (RULE_B24_SLOW_ON=1); öteki kökler yalnız sınadığı
+    # yolu çalıştırsın
 }
 # $R/bin: yalnız o köke özel taklit araçlar (ör. ipset; ortak $W/bin'e konsa "ipset yok" varsayan kurallar değişir)
 run() { kok_on || return 0; env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" "$@"; }
@@ -1522,30 +1527,30 @@ mcheck "geçici blok banı süresi: varsayılan CSF ile aynı (LF_TRIGGER_PERM 7
 tbk tbperm; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "1"' >> "$R/etc/csf/csf.conf"; quiet
 mcheck "geçici blok banı süresi: CSF kalıcı banlıyorsa (PERM 1) eklentinin varsayılanı 12 saat" "grep -q '|151.80.7.0/24||in|43200|' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":43200,\"src\":\"def\"'"
 tbk tbset; printf '%s\n' 'LF_TRIGGER = "10"' 'LF_TRIGGER_PERM = "7200"' >> "$R/etc/csf/csf.conf"; echo "RULE_B24_SAME_DUR=6" >> "$R/app/config.env"; quiet
-mcheck "geçici blok banı süresi: Ayarlar'da seçilen saat CSF'in süresinden önce gelir (6 sa), mail ve csf yorumu süreyi yazar" "grep -q '|151.80.7.0/24||in|21600|.*(6 sa)' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":21600,\"src\":\"set\"' && grep -q 'GEÇİCİ BLOK BANI: 151.80.7.0/24 (3 geçici tekil ban) \[6 sa, ilk kez\]' '$R/autogroup.log'"
+mcheck "geçici blok banı süresi: Ayarlar'da seçilen saat CSF'in süresinden önce gelir (6 sa), mail ve csf yorumu süreyi yazar" "grep -q '|151.80.7.0/24||in|21600|.*(6 sa)' '$T' && run --config get --json 2>/dev/null | grep -q '\"tblk\":{\"s\":21600,\"src\":\"set\"' && grep -q 'OTOMATİK GEÇİCİ BAN (blok): 151.80.7.0/24 (3 geçici tekil ban (aynı anda)) \[6 sa\]' '$R/autogroup.log'"
 mcheck "geçici blok banı süresi: geçersiz değer reddedilir" "! run --config set RULE_B24_SAME_DUR=5 >/dev/null 2>&1 && run --config set RULE_B24_SAME_DUR=24 >/dev/null 2>&1 && grep -q '^RULE_B24_SAME_DUR=24' '$R/app/config.env'"
 # YAVAŞ YAYILAN İHLALDE KALICIYA ALMA (RULE_B24_SLOW_REP, 1.15.180, kullanıcı kararı 2026-11-29): izlemede N. yavaş geçici banda blok kalıcı +
-# silinmez. Zincir olay kaydından (slow_count): ardışık banlar arası izleme süresini aşmaz; kalıcı ban / İzlemeden çıkar sıfırlar, elle kaldırma
+# silinmez. Zincir olay kaydından (rng_chain; 1.16.8'den beri birimin izlemedeki bütün otomatik geçici banları): ardışık banlar arası izleme süresini aşmaz; kalıcı ban / İzlemeden çıkar sıfırlar, elle kaldırma
 # sıfırlamaz. slp KÖK K: blokta K eski yavaş geçici ban (son 5 günden geriye 5'er gün arayla) + izleme kaydı + yeni yavaş tetik (60/40/20 sa önce)
 slp() { tw "$1" 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.7.3:$((20*HS)):$HS; kok_on || return 0
     printf '%s\n' RULE_B24_SLOW_ON=1 RULE_B24_SLOW_WIN=72 >> "$R/app/config.env"; printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; local i
     for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
 slpn() { grep -c "\"type\":\"$2\",\"cidr\":\"151.80.7.0/24\"" "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null; }
 slp slowp5 4; quiet
-mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*dağınık geçici banlar, izlemede 5. kez.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slowk\":5' && [ \$(slpn x temp24) = 4 ]"
+mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*72 saat içinde geçici banlandı (aynı anda değil), izlemede 5. geçici ban.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"lv\":\"b24\",\"path\":\"slow\".*\"slow\":72,\"rk\":5,\"dnd\":true' && [ \$(slpn x temp24) = 4 ]"
 slp slowp3 2; run --lookup 151.80.7.9 --json > "$W/out/slowp3.lookup.json" 2>/dev/null; quiet
-mcheck "yavaş ihlal kalıcıya alma: 3. yavaş ban yalnız geçici; IP kartı zinciri verir (sk 2, sp 5)" "[ \$(slpn x temp24) = 3 ] && ! grep -q '^151.80.7.0/24 ' '$D' && grep -q '\"sk\":2,\"sp\":5' '$W/out/slowp3.lookup.json'"
+mcheck "yavaş ihlal kalıcıya alma: 3. yavaş ban yalnız geçici; İzlenenler satırı kuralı ve zinciri verir (blok · dağınık yol, tekrar 5, zincirde 3)" "[ \$(slpn x temp24) = 3 ] && ! grep -q '^151.80.7.0/24 ' '$D' && run --status --json 2>/dev/null | grep -q '\"prefix\":\"151.80.7\"[^}]*\"lv\":\"b24\",\"path\":\"slow\",\"rep\":5,\"dnd\":true,\"auto\":true,\"k\":3'"
 slp slowpf 4; printf '{"t":%s,"type":"manual_forget","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
 mcheck "yavaş ihlal kalıcıya alma: İzlemeden çıkar zinciri sıfırlar (yalnız geçici)" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
 slp slowpu 4; printf '{"t":%s,"type":"manual_unban","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
-mcheck "yavaş ihlal kalıcıya alma: elle kaldırma zinciri sıfırlamaz (5. banda yine kalıcı)" "grep -q '^151.80.7.0/24 .*izlemede 5. kez' '$D'"
+mcheck "yavaş ihlal kalıcıya alma: elle kaldırma zinciri sıfırlamaz (5. banda yine kalıcı)" "grep -q '^151.80.7.0/24 .*izlemede 5. geçici ban' '$D'"
 slp slowp0 4; echo "RULE_B24_SLOW_REP=0" >> "$R/app/config.env"; quiet
 mcheck "yavaş ihlal kalıcıya alma: 0 = hiç (yalnız geçici)" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
 slp slowpg 0; for i in 4 3 2 1; do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (300 + i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; quiet
 mcheck "yavaş ihlal kalıcıya alma: izleme süresinden (180 gün) eski zincir sayılmaz" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 5 ]"
 # YAVAŞ YOLUN EŞİĞİ (RULE_B24_SLOW_N, 1.15.183; önce RULE_B24_SAME_N'e bağlıydı): slp'nin yeni tetiği 72 saatte 3 farklı IP
 slp slowsn4 0; echo "RULE_B24_SLOW_N=4" >> "$R/app/config.env"; run --config get --json > "$W/out/slowsn4.cfg.json" 2>/dev/null; quiet
-mcheck "yavaş yolun eşiği: 4 IP seçiliyse 3 farklı IP banlatmaz (aynı anda eşiği 3 kalsa da), durum çıktısı çözülmüş eşiği verir" "[ \$(slpn x temp24) = 0 ] && run --status --json 2>/dev/null | grep -q '\"wr\":{\"pn\":2,\"sh\":72,\"sp\":5,\"sn\":4}'"
+mcheck "yavaş yolun eşiği: 4 IP seçiliyse 3 farklı IP banlatmaz (aynı anda eşiği 3 kalsa da), IP kartı o yolun eşiğini verir" "[ \$(slpn x temp24) = 0 ] && run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"p\":\"slow\",\"n\":[0-9]*,\"t\":4,\"r\":2,\"h\":72'"
 slp slowsn3 0; printf '%s\n' "RULE_B24_SAME_N=4" "RULE_B24_SLOW_N=3" >> "$R/app/config.env"; quiet
 mcheck "yavaş yolun eşiği: aynı anda eşiği 4 iken yavaş yol kendi eşiğiyle (3) banlatır" "[ \$(slpn x temp24) = 1 ] && grep '\"type\":\"temp24\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"slow\":72'"
 # RULE_B24_SLOW_N düz sayı (1.15.187); aynı anda eşiğine bağlı değil.
@@ -1557,15 +1562,15 @@ spr() { tw "$1" 1800 151.80.7.1:1500:600 151.80.7.2:1400:600 151.80.7.3:1300:600
     printf '151.80.7 %s\n' "$(date -d '-5 days' +%F)" >> "$C"; local i
     for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
 spr sprm2 1; quiet
-mcheck "kalıcıya alma: varsayılan izlemede 2. kez, csf yorumu ve olay kaçıncı olduğunu ve silinmezi söyler" "grep -q '^151.80.7.0/24 .*izlemede 2. kez grup ihlali.* - do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":true,\"rk\":2'"
+mcheck "kalıcıya alma: varsayılan izlemede 2. kez, csf yorumu ve olay kaçıncı olduğunu ve silinmezi söyler" "grep -q '^151.80.7.0/24 # Auto-grouped from temp /24: 3 geçici tekil ban (aynı anda), izlemede 2. geçici ban - kalıcı ban - do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"lv\":\"b24\",\"path\":\"same\".*\"rk\":2,\"dnd\":true'"
 spr sprm3a 1; echo "RULE_B24_SAME_REP=3" >> "$R/app/config.env"; quiet
 mcheck "kalıcıya alma: 3 seçiliyse izlemedeki 2. geçici banda yalnız geçici" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 2 ]"
 spr sprm3b 2; echo "RULE_B24_SAME_REP=3" >> "$R/app/config.env"; quiet
-mcheck "kalıcıya alma: 3 seçiliyse izlemedeki 3. geçici banda kalıcı" "grep -q '^151.80.7.0/24 .*izlemede 3. kez' '$D'"
+mcheck "kalıcıya alma: 3 seçiliyse izlemedeki 3. geçici banda kalıcı" "grep -q '^151.80.7.0/24 .*izlemede 3. geçici ban' '$D'"
 spr sprm0 3; echo "RULE_B24_SAME_REP=0" >> "$R/app/config.env"; quiet
 mcheck "kalıcıya alma: 0 = hiç, izlemede de geçici" "! grep -q '^151.80.7.0/24 ' '$D' && [ \$(slpn x temp24) = 4 ]"
 spr sprdnd 1; echo "RULE_B24_SAME_DND=0" >> "$R/app/config.env"; quiet
-mcheck "kalıcıya alma: silinmez işareti kapalıysa csf satırında do not delete yok, olay dnd false" "grep -q '^151.80.7.0/24 .*izlemede 2. kez' '$D' && ! grep '^151.80.7.0/24 ' '$D' | grep -qi 'do not delete' && grep '\"type\":\"promote\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":false'"
+mcheck "kalıcıya alma: silinmez işareti kapalıysa csf satırında do not delete yok, olay dnd false" "grep -q '^151.80.7.0/24 .*izlemede 2. geçici ban' '$D' && ! grep '^151.80.7.0/24 ' '$D' | grep -qi 'do not delete' && grep '\"type\":\"promote\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"dnd\":false'"
 # ── 1.16.0: HER YOLUN KENDİ AYARI (ortak ayar yok) ve yol başına aç / kapa ──────────────────────────────────────────────────────────
 # Geçici ban süresi yol başına (RULE_B24_<YOL>_DUR): dağınık yolun süresi değişince aynı anda yolununki değişmez, tersi de
 slp yoldurs 0; echo "RULE_B24_SLOW_DUR=6" >> "$R/app/config.env"; quiet
@@ -1621,7 +1626,7 @@ mcheck "üst seviye: en geniş /21 seçiliyse /20 duyurulan aralık bu seviyede 
 # otomatik ban
 rp usttemp; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet
 mcheck "otomatik aralık banı: geçici (varsayılan süre 12 sa); olay temp24, seviye pfx, sayılar; bildirim yerine ban" \
-    "grep -q '|151.80.0.0/20||in|43200|.*Auto-grouped temp /20: 5 tekil ban, 3 bloktan' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"n\":5,\"lv\":\"pfx\",\"path\":\"all\",\"perm\":5,\"temp\":0,\"subnets\":3,\"ttl\":43200' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+    "grep -q '|151.80.0.0/20||in|43200|.*Auto-grouped temp /20: 5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"n\":5,\"lv\":\"pfx\",\"path\":\"all\",\"perm\":5,\"temp\":0,\"subnets\":3,\"ttl\":43200' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 run --status --json > "$W/out/usttemp.grp" 2>/dev/null
 mcheck "otomatik aralık banı: Aktif aralık banları listesinde (geçici, eklentinin banı)" "grep -q '\"cidr\":\"151.80.0.0/20\",\"kind\":\"temp\"' '$W/out/usttemp.grp'"
 mcheck "otomatik aralık banı: içindeki tekil banlara dokunulmaz" "[ \$(grep -c '^151\\.80\\.[789]\\.[0-9]* ' '$D') = 5 ]"
@@ -1629,7 +1634,7 @@ quiet
 mcheck "otomatik aralık banı: ikinci tur aynı aralığı yeniden banlamaz, bildirmez" "[ \$(evn temp24 151.80.0.0/20) = 1 ] && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 rp ustperm; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_BAN=perm >> "$R/app/config.env"; quiet
 mcheck "otomatik aralık banı: kalıcı seçiliyse csf.deny'ye yazılır (otomatik yorumuyla), olay add24 seviye pfx" \
-    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban, 3 bloktan - kalıcı ban' '$D' && grep '\"type\":\"add24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"lv\":\"pfx\"' && ! grep -q '|151.80.0.0/20|' '$T'"
+    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan - kalıcı ban' '$D' && grep '\"type\":\"add24\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" | grep -q '\"lv\":\"pfx\"' && ! grep -q '|151.80.0.0/20|' '$T'"
 rp ustdur; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_DUR=6 >> "$R/app/config.env"; quiet
 mcheck "otomatik aralık banı: seviyenin kendi süresi (6 sa)" "grep -q '|151.80.0.0/20||in|21600|' '$T'"
 rp ustign; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; kok_on && printf '151.80.7.50 # müşteri\n' >> "$R/etc/csf/csf.ignore"; quiet
@@ -1645,7 +1650,7 @@ mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; do
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
 rp ustdry; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; run --dry-run > "$W/out/ustdry.dry" 2>&1
-mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'OTOMATİK GEÇİCİ BAN (aralık): 151.80.0.0/20 (5 IP, 3 farklı blok)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
+mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'OTOMATİK GEÇİCİ BAN (aralık): 151.80.0.0/20 (5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
 # ── 1.16.3: ÜST SEVİYELERDE YOL (PERM) ve GENİŞ AĞ (WID) — sayım tek işlevde (net_count), karar tek yerde (lv_pick) ────────────────
 # rpm KÖK: 151.80.0.0/20'de 3 blokta 3 kalıcı + 2 geçici tekil
 rpm() { mk "$1"; kok_on || return 0; local p x; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 7.1 8.1 9.1; do single 151.80.$x sshd; done
@@ -1736,7 +1741,7 @@ urp urep0; quiet
 mcheck "aralıkta tekrar: varsayılan (hiç) — izlenen aralık yeniden GEÇİCİ banlanır, kalıcıya alınmaz" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 2 ] && [ \$(evn promote 151.80.0.0/20) = 0 ]"
 urp urep2; echo "RULE_PFX_ALL_REP=2" >> "$R/app/config.env"; quiet
 mcheck "aralıkta tekrar: izlemede 2. geçici banda kalıcıya alınır (csf.deny yorumu, olay promote seviye pfx / tekrar 2 / işaretsiz), izleme biter" \
-    "grep -q '^151.80.0.0/20 # Auto-grouped from temp /20: 5 tekil ban, 3 bloktan - izlemede 2. geçici ban, kalıcı ban' '$D' && ! grep -q 'do not delete' '$D' && ! grep -q '|151.80.0.0/20|' '$T' && evl promote 151.80.0.0/20 | grep -q '\"lv\":\"pfx\",\"path\":\"all\",.*\"rk\":2,\"dnd\":false' && ! grep -q '^151.80.0.0/20 ' '$C'"
+    "grep -q '^151.80.0.0/20 # Auto-grouped from temp /20: 5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan, izlemede 2. geçici ban - kalıcı ban' '$D' && ! grep -q 'do not delete' '$D' && ! grep -q '|151.80.0.0/20|' '$T' && evl promote 151.80.0.0/20 | grep -q '\"lv\":\"pfx\",\"path\":\"all\",.*\"rk\":2,\"dnd\":false' && ! grep -q '^151.80.0.0/20 ' '$C'"
 urp urep3; echo "RULE_PFX_ALL_REP=3" >> "$R/app/config.env"; quiet
 mcheck "aralıkta tekrar: eşik 3 iken 2. ban geçici kalır" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn promote 151.80.0.0/20) = 0 ]"
 urp urepd; printf '%s\n' RULE_PFX_ALL_REP=2 RULE_PFX_ALL_DND=1 >> "$R/app/config.env"; quiet
@@ -1747,7 +1752,7 @@ urp urepf; kok_on && { echo "RULE_PFX_ALL_REP=2" >> "$R/app/config.env"; sed -i 
 mcheck "aralıkta tekrar: İzlemeden çıkar sayımı sıfırlar — sonraki ban yine geçici (ilk ban sayılır)" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn promote 151.80.0.0/20) = 0 ]"
 rp udnd; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_BAN=perm RULE_PFX_ALL_DND=1 >> "$R/app/config.env"; quiet
 mcheck "aralıkta silinmez işareti: doğrudan kalıcı banda da (csf.deny yorumu, olay add24 dnd true); varsayılan işaretsiz (ustperm kuralı)" \
-    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban, 3 bloktan - kalıcı ban - do not delete' '$D' && evl add24 151.80.0.0/20 | grep -q '\"dnd\":true'"
+    "grep -q '^151.80.0.0/20 # Auto-grouped /20: 5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan - kalıcı ban - do not delete' '$D' && evl add24 151.80.0.0/20 | grep -q '\"dnd\":true'"
 # eylemler: hedef aralığın CIDR'i
 rp uact; kok_on && printf '151.80.0.0/20 %s\n151.80.7 %s\n' "$(date -d '-3 days' +%F)" "$(date -d '-3 days' +%F)" >> "$C"
 mcheck "aralık eylemi: izlemeyi yeniden başlat — aralığın tarihi bugün, blok satırı dokunulmaz, olay kaydı aralığın adresiyle" \
@@ -1789,6 +1794,41 @@ mcheck "birim türü: eski ban temizliği işaretsiz otomatik aralık banını d
 uex uexpd " - do not delete"; quiet
 mcheck "birim türü: silinmez işaretli otomatik aralık banı eski ban temizliğinde kalır" "grep -q '^151.80.0.0/20 ' '$D'"
 ilerle "motor kuralları bitti ($MF ihlal); ekran tablosu (render.js)"
+# ── 1.16.8: BLOKTA BAN TÜRÜ, "TÜRÜ FARK ETMEDEN" YOLU, HER SEVİYEDE TEK BAN METNİ ───────────────────────────────────────────────────────────
+# kalıcı tekil yolu geçici ban seçiliyken: geçici blok banı + izleme; ban bitince yeni tekil gelmeden yinelenmez; izlemede tekrarında kalıcı
+mk b8pt; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; echo "RULE_B24_PERM_BAN=temp" >> "$R/app/config.env"; quiet
+mcheck "blokta ban türü: kalıcı tekil yolu geçici seçiliyse blok geçici banlanır ve izlenir (yorum sayılanı söyler; olay seviye b24, yol perm)" \
+    "grep -q '|151.80.7.0/24||in|[0-9]*|Auto-grouped temp /24: 3 kalıcı tekil ban (' '$T' && ! grep -q '^151.80.7.0/24 ' '$D' && evl temp24 151.80.7.0/24 | grep -q '\"n\":3,\"lv\":\"b24\",\"path\":\"perm\",\"perm\":3,\"temp\":0' && grep -q '^151.80.7 $TD\$' '$C'"
+mcheck "blokta ban türü: İzlenenler satırı bloğun kuralını da taşır (onu banlayan hücre, tekrar ayarı, zincir)" \
+    "run --status --json 2>/dev/null | grep -q '\"prefix\":\"151.80.7\"[^}]*\"lv\":\"b24\",\"path\":\"perm\",\"rep\":2,\"dnd\":true,\"auto\":true,\"k\":1'"
+kok_on && sed -i '/|151.80.7.0\/24|/d' "$T"; quiet
+mcheck "blokta ban türü: geçici ban bitince, yeni tekil ban gelmeden blok yeniden banlanmaz (duran kalıcı tekiller yinelemez)" \
+    "! grep -q '|151.80.7.0/24|' '$T' && ! grep -q '^151.80.7.0/24 ' '$D' && [ \$(evn temp24 151.80.7.0/24) = 1 ]"
+single 151.80.7.4 sshd "$(pdt '+2 minutes')"; quiet
+mcheck "blokta ban türü: yeni tekil gelince izlemedeki 2. otomatik geçici banda kalıcıya alınır (silinmez işaretiyle), izleme biter" \
+    "grep -q '^151.80.7.0/24 # Auto-grouped from temp /24: 4 kalıcı tekil ban, izlemede 2. geçici ban - kalıcı ban - do not delete' '$D' && evl promote 151.80.7.0/24 | grep -q '\"lv\":\"b24\",\"path\":\"perm\".*\"rk\":2,\"dnd\":true' && ! grep -q '^151.80.7 ' '$C'"
+# geçici yol kalıcı ban seçiliyken: doğrudan kalıcı (işaret hücrenin silinmez ayarından)
+tw b8sp 1800 151.80.7.1:1500:600 151.80.7.2:1400:600 151.80.7.3:1300:600; echo "RULE_B24_SAME_BAN=perm" >> "$R/app/config.env"; quiet
+mcheck "blokta ban türü: aynı anda yolu kalıcı seçiliyse blok doğrudan kalıcı banlanır (silinmez işaretiyle), geçici ban konmaz" \
+    "grep -q '^151.80.7.0/24 # Auto-grouped /24: 3 geçici tekil ban (aynı anda) - kalıcı ban - do not delete' '$D' && ! grep -q '|151.80.7.0/24|' '$T' && evl add24 151.80.7.0/24 | grep -q '\"lv\":\"b24\",\"path\":\"same\".*\"dnd\":true'"
+tw b8sp0 1800 151.80.7.1:1500:600 151.80.7.2:1400:600 151.80.7.3:1300:600; printf '%s\n' RULE_B24_SAME_BAN=perm RULE_B24_SAME_DND=0 >> "$R/app/config.env"; quiet
+mcheck "blokta ban türü: silinmez işareti kapalıysa doğrudan kalıcı ban işaretsiz (olay dnd false)" \
+    "grep -q '^151.80.7.0/24 # Auto-grouped /24: 3 geçici tekil ban (aynı anda) - kalıcı ban' '$D' && ! grep '^151.80.7.0/24 ' '$D' | grep -qi 'do not delete' && evl add24 151.80.7.0/24 | grep -q '\"dnd\":false'"
+# türü fark etmeden: kalıcı + geçici tekiller birlikte; varsayılan devre dışı
+tw b8all 1800 151.80.7.3:1500:600; for x in 1 2; do single 151.80.7.$x sshd "$DT"; done; echo "RULE_B24_ALL_ON=1" >> "$R/app/config.env"; quiet
+mcheck "blokta türü fark etmeden yolu: 2 kalıcı + 1 geçici tekil birlikte eşiği doldurur (geçici blok banı; yorum ve olay dağılımı söyler)" \
+    "grep -q '|151.80.7.0/24||in|[0-9]*|Auto-grouped temp /24: 3 tekil ban (2 kalıcı, 1 geçici) (' '$T' && evl temp24 151.80.7.0/24 | grep -q '\"n\":3,\"lv\":\"b24\",\"path\":\"all\",\"perm\":2,\"temp\":1'"
+tw b8all0 1800 151.80.7.3:1500:600; for x in 1 2; do single 151.80.7.$x sshd "$DT"; done; quiet
+mcheck "blokta türü fark etmeden yolu: varsayılan devre dışı — 2 kalıcı + 1 geçici tekil bloğu banlatmaz" "[ \$(evn temp24 151.80.7.0/24) = 0 ] && ! grep -q '^151.80.7.0/24 ' '$D'"
+mcheck "IP kartı blok satırı: yol başına sayı / eşik / sonuç yalnız etkin yollar için (dağınık ve türü fark etmeden yolları devre dışı: listede yok)" \
+    "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pp\":\[{\"p\":\"perm\",\"n\":2,\"t\":3,\"r\":3},{\"p\":\"same\",\"n\":0,\"t\":3,\"r\":2}\]'"
+kok_on && printf '%s\n' RULE_B24_SAME_ON=0 RULE_B24_ALL_ON=1 RULE_B24_ALL_BAN=perm >> "$R/app/config.env"
+mcheck "IP kartı blok satırı: devre dışı yol listeden çıkar, etkinleşen yol sonucuyla girer (aynı anda yok; türü fark etmeden 2/3, sonucu kalıcı ban)" \
+    "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pp\":\[{\"p\":\"perm\",\"n\":2,\"t\":3,\"r\":3},{\"p\":\"all\",\"n\":2,\"t\":3,\"r\":3}\]'"
+# her seviyede aynı metin: blok banının günlük satırı ve bildirimi üst seviyelerle aynı kalıpta (birimin adı + sayılan)
+mk b8txt; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; quiet
+mcheck "tek ban metni: blok banının günlük satırı ve csf yorumu üst seviyelerle aynı kalıpta (birim adı + sayım sözü); olay seviye b24, yol perm" \
+    "grep -q 'OTOMATİK KALICI BAN (blok): 151.80.7.0/24 (3 kalıcı tekil ban)' '$R/autogroup.log' && grep -q '^151.80.7.0/24 # Auto-grouped /24: 3 kalıcı tekil ban - kalıcı ban' '$D' && evl add24 151.80.7.0/24 | grep -q '\"n\":3,\"lv\":\"b24\",\"path\":\"perm\",\"perm\":3,\"temp\":0,\"subnets\":1,\"dnd\":false'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

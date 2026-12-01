@@ -257,8 +257,18 @@ fi
 bd=$(grep -cE 'csf_run -t?d "\$\{prefix\}\.0/24"' "$SHF"); bl=$(grep -cE '^for prefix in .*lv_unit B24 ' "$SHF")
 br=$(awk '/^(range_auto|ra_b24)\(\) \{/ { f = 1 } f && /csf_run -t?d "\$c"/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
 bo=$(grep -cE 'csf_run -t?d "\$c"' "$SHF")
-if [ "$bd" = 0 ] && [ "$bl" = 1 ] && [ "$br" -ge 5 ] && [ "$br" = "$bo" ]; then echo "GEÇTİ: otomatik ban tek işlevden — blok dahil her seviye lv_unit → range_auto ($br ban komutu, hepsi orada)"
+if [ "$bd" = 0 ] && [ "$bl" = 1 ] && [ "$br" -ge 3 ] && [ "$br" = "$bo" ]; then echo "GEÇTİ: otomatik ban tek işlevden — blok dahil her seviye lv_unit → range_auto ($br ban komutu, hepsi orada)"
 else echo "DÜŞTÜ: otomatik ban tek işlevden — tur bölümünde bloğa doğrudan ban $bd satır, blok adımı $bl (1 olmalı), range_auto içindeki ban komutu $br / dosyadaki $bo"
     grep -nE 'csf_run -t?d "\$\{prefix\}\.0/24"' "$SHF" | head -n 4 | cut -c1-150; F=$((F + 1)); fi
+# OTOMATİK BANIN METNİ, ZİNCİR SAYIMI VE İZLEME KURALI — HER SEVİYEDE TEK (1.16.8). Motor: bloğun ayrı mesaj aileleri (M_C24_PERM / DND,
+# M_TC24*, M_OK24*, M_B24*, M_TOK24*, M_TB24*) ve ayrı zincir sayımı (slow_count) yok; ban metni sayım sözünden (M_CNT_*) kurulur ve o
+# sözler yalnız range_auto'da okunur. Panel: bloğa özel izleme kuralı işlevi (watchRule) ve sabit blok cümleleri (sm_perm / sm_temp /
+# sm_slow) yok — izleme kuralı her birimde watchRuleR, kural cümlesi her seviyede rSentence'ın ortak gövdesi
+mo=$(grep -cE '^  M_(C24_(PERM|DND)|TC24[A-Z_]*|OK24[A-Z_]*|B24[A-Z_]*|TOK24[A-Z_]*|TB24[A-Z_]*)=' "$SHF"); ms=$(grep -cE '(^| )(slow_count|ra_b24)( |\(\))' "$SHF")
+mc=$(grep -nE '\$M_CNT_' "$SHF" | wc -l); mr=$(awk '/^range_auto\(\) \{/ { f = 1 } f && /\$M_CNT_/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
+pw=$(grep -cE 'function watchRule\(\)|watchRule\(\)[^R]' "$J"); ps=$(grep -cE "(^|[ ,{])sm_(perm|temp|slow): '" "$J")
+if [ "$mo" = 0 ] && [ "$ms" = 0 ] && [ "$mc" -ge 4 ] && [ "$mc" = "$mr" ] && [ "$pw" = 0 ] && [ "$ps" = 0 ]; then
+    echo "GEÇTİ: otomatik banın metni, zincir sayımı ve izleme kuralı her seviyede tek (sayım sözü $mc yerde, hepsi range_auto'da)"
+else echo "DÜŞTÜ: tek ban metni / tek zincir / tek izleme kuralı — bloğun eski mesaj ailesi $mo satır, slow_count / ra_b24 $ms, M_CNT_ okuyan $mc (range_auto içinde $mr), panelde watchRule $pw, sabit blok cümlesi $ps"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

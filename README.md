@@ -527,7 +527,7 @@ block that comes back turns into a permanent one.
 | announced range (`/17`–`/23`, from the owner cache) with **≥4** singles across **≥2** `/24`s (permanent and temp counted together, each IP once) | flag as suspicious range by email, suggest banning that range; no auto-ban unless `RULE_PFX_ALL_ACT=ban` (then the range is banned, temp by default). Reported again only when a new IP comes in (at most once a day). With a partial ban on the range, only bans after it that hit a service it leaves open count |
 | `/16` with **≥5** singles of the same owner across **≥2** sub-units (announced ranges; a `/24` when the range is unknown, `/24` or `/16` and wider; banned blocks count as sub-units, their singles do not) | flag as suspicious network by email; no auto-ban unless `RULE_N16_ALL_ACT=ban`; same repeat rules. The singles of an announced range that is over its own threshold are reported with that range and not counted again here; bans of different owners in the same `/16` are not added together |
 | `/24` with **≥3** temp bans at the same time (first time) | temp-ban the `/24` for `RULE_B24_SAME_DUR` (default: same as CSF, `LF_TRIGGER_PERM`; 12h when CSF has no single time), watch it |
-| `/24` with **≥3** different IPs (`RULE_B24_SLOW_N`, default 3) temp-banned within `RULE_B24_SLOW_WIN` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `RULE_B24_SLOW_DUR`, watch it; the `RULE_B24_SLOW_REP`th such ban while watched (default 5th) makes it permanent |
+| `/24` with **≥3** different IPs (`RULE_B24_SLOW_N`, default 3) temp-banned within `RULE_B24_SLOW_WIN` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `RULE_B24_SLOW_DUR`, watch it; when this path fires on a watched block and it is the block's `RULE_B24_SLOW_REP`th automatic temp ban of the watch (default 5th) it is made permanent |
 | watched `/24` with **≥3** temp bans at the same time again (the `RULE_B24_SAME_REP`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp paths add `do not delete` unless the path's `…_DND=0` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
 | deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |
@@ -840,7 +840,13 @@ tab. Key options:
   days, `REP` which temp block ban while the block is watched makes it permanent (`0` = never; a manual
   removal does not reset the count, *Stop watching* does), `DND` whether a block made permanent through
   that path gets `do not delete`, `DNDN` at how many permanent singles a permanent block ban is marked
-  `do not delete`. Every path has its own settings; `config.env.example` lists them with their
+  `do not delete`. Each block path also has `BAN` (`temp` / `perm`): the permanent-singles path bans
+  permanently by default and can be set to a temp ban (then watched and repeated like the other
+  paths; banned again only once a new single ban has arrived), the temp paths ban temporarily by
+  default and can be set to ban permanently at once. The fourth block path, `ALL` (permanent singles
+  and singles temp-banned right now, counted together), is off by default. `REP` counts the unit's
+  automatic temp bans during its watch, whichever path placed them. Every path has its own settings;
+  `config.env.example` lists them with their
   defaults. The two levels above the block count single bans of any kind together (`ALL`): announced
   range (`RULE_PFX_ALL_*`) and network, /16 (`RULE_N16_ALL_*`), each with `ON`, `N`, `SUB` (from at
   least how many sub-units), `ACT` (`warn` = report only, the default; `ban` = ban automatically),

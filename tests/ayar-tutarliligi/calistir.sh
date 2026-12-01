@@ -84,6 +84,10 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     printf 'RULE_B24_SAME_REP\t%s\n' 0 2 3 10
     printf 'RULE_B24_SAME_DND\t%s\n' 1 0
     printf 'RULE_B24_SAME_DUR\t%s\n' csf 1 12 168
+    # 1.16.8: blokta her yolun ban türü, kalıcı tekil yolunun geçici ban ayarları, türü fark etmeden yolu
+    printf '%s\t%s\n' RULE_B24_PERM_BAN temp RULE_B24_PERM_BAN perm RULE_B24_PERM_DUR 6 RULE_B24_PERM_WATCH 30 RULE_B24_PERM_REP 3 RULE_B24_PERM_DND 0 \
+        RULE_B24_SAME_BAN perm RULE_B24_SLOW_BAN perm RULE_B24_ALL_ON 1 RULE_B24_ALL_ON 0 RULE_B24_ALL_N 2 RULE_B24_ALL_N 50 RULE_B24_ALL_BAN perm \
+        RULE_B24_ALL_DUR csf RULE_B24_ALL_DUR 168 RULE_B24_ALL_WATCH 730 RULE_B24_ALL_REP 0 RULE_B24_ALL_REP 10 RULE_B24_ALL_DND 0
     printf 'LOOKUP_TIMEOUT\t3\nWATCH_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
     # yenileme ve süre ayarları (varsayılanlar ve uçlar)
     printf 'CLOUD_REFRESH_DAYS\t%s\n' 1 30; printf 'CLOUD_FAIL_DAYS\t%s\n' 3 30; printf 'SVC_REFRESH_DAYS\t%s\n' 1 7; printf 'SVC_FAIL_DAYS\t%s\n' 1 3
