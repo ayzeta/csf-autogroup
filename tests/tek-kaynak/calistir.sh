@@ -251,5 +251,14 @@ if grep -q "^AWK_DEP='" "$SHF"; then
   done
   if [ -n "$bad" ]; then echo "DÜŞTÜ: csf.deny tarih tanımı kenar satırda ayrışıyor:$bad"; F=$((F + 1)); else echo "GEÇTİ: csf.deny tarih tanımı kenar satırlarda bash ve awk'ta aynı"; fi
 fi
+# OTOMATİK BAN TEK İŞLEVDEN (1.16.7): turun kendiliğinden koyduğu her ban — blok (/24) dahil — lv_unit → lv_pick → range_auto akışından
+# geçer; tur bölümünde "önek.0/24"e doğrudan csf -d / -td yazan döngü kalmaz. Önce blok iki ayrı döngüde (kalıcı tekiller, geçici yollar)
+# kendi kararını, korumalarını ve kalıcıya alma kuralını ayrıca yazıyordu; üst seviyelere gelen her ayar blokta yeniden kodlanıyordu
+bd=$(grep -cE 'csf_run -t?d "\$\{prefix\}\.0/24"' "$SHF"); bl=$(grep -cE '^for prefix in .*lv_unit B24 ' "$SHF")
+br=$(awk '/^(range_auto|ra_b24)\(\) \{/ { f = 1 } f && /csf_run -t?d "\$c"/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
+bo=$(grep -cE 'csf_run -t?d "\$c"' "$SHF")
+if [ "$bd" = 0 ] && [ "$bl" = 1 ] && [ "$br" -ge 5 ] && [ "$br" = "$bo" ]; then echo "GEÇTİ: otomatik ban tek işlevden — blok dahil her seviye lv_unit → range_auto ($br ban komutu, hepsi orada)"
+else echo "DÜŞTÜ: otomatik ban tek işlevden — tur bölümünde bloğa doğrudan ban $bd satır, blok adımı $bl (1 olmalı), range_auto içindeki ban komutu $br / dosyadaki $bo"
+    grep -nE 'csf_run -t?d "\$\{prefix\}\.0/24"' "$SHF" | head -n 4 | cut -c1-150; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

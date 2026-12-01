@@ -6,11 +6,12 @@ what your firewall is dealing with and act on it.
 
 Most floods come from the same neighbourhood. When 3–5 already-banned IPs pile
 up in a single `/24`, the rest of that range is almost always the same offender
-still coming. CSF Auto-Group bans the **whole `/24`** and drops the singles, so
-the violation is blocked before you have to touch anything. A range that comes back
-is escalated to a **permanent** ban. Wider ranges are only flagged for review,
-never auto-banned: first the range the owner announces (`/17`–`/23`), and the
-`/16` only when the bans spread over more than one of those ranges.
+still coming. CSF Auto-Group bans the **whole `/24`** (the single bans inside
+stay), so the violation is blocked before you have to touch anything. A range
+that comes back is escalated to a **permanent** ban. Wider ranges are flagged
+for review by default: first the range the owner announces (`/17`–`/23`), and
+the `/16` only when the bans spread over more than one of those ranges. Each of
+these levels can be switched to automatic bans in *Settings → Ban rules*.
 
 ![Overview page in WHM](docs/overview.png)
 
@@ -18,8 +19,8 @@ never auto-banned: first the range the owner announces (`/17`–`/23`), and the
   where you watch it and step in.
 - **Who is it?** — every block and IP comes with its owner (ASN, organisation,
   country) and hostname, in the page and in alert emails.
-- **Safe by default** — never bans a range that touches any CSF allow list, and
-  every manual action asks for confirmation.
+- **Safe by default** — never bans a range when the ban would cut off an
+  address CSF allows, and every manual action asks for confirmation.
 - **Email and Slack** — one HTML email per run with everything it did (block
   bans, suspicious networks, skips, limit and firewall alerts), plus Slack
   messages. Both addresses come from WHM; nothing arrives twice.
@@ -35,7 +36,7 @@ cPanel the same engine runs from cron and the command line
 **Terms used everywhere** (plugin, emails, log): a *single* is one banned IP, a
 *block* is a `/24` (banned automatically), an *announced range* is the `/17`–`/23`
 its owner announces on the internet, a *network* is a `/16` (ranges and networks
-are never banned automatically, only flagged as *suspicious*; you can ban them by hand), a *provider* is an ASN.
+are only flagged as *suspicious* by default; you can ban them by hand or switch their level to automatic bans), a *provider* is an ASN.
 
 ---
 
@@ -46,12 +47,13 @@ addresses). A threshold that's too low, or a legitimate visitor whose IP falls i
 a banned `/24`, can lock people out.
 
 - **Allow list your own IPs** in `/etc/csf/csf.allow` (CSF allow overrides deny).
-  A `/24` that touches any CSF allow list is never banned; see
+  A `/24` whose ban would cut off an allowed address is never banned; see
   [Allow lists](#allow-lists).
 - **Start with high thresholds** and watch the page (or
   `/var/log/csf_autogroup.log`) for a few days before trusting it. *Try before
   saving* in the Settings tab shows what new thresholds would do.
-- Announced ranges and `/16`s are warn-only by design; only `/24`s are auto-banned.
+- Announced ranges and `/16`s only warn by default; automatic bans for them
+  are an option, switched on per level in *Settings → Ban rules*.
 - **Every `csf -r` leaves a short gap.** While CSF reloads, it flushes its
   rules and rebuilds them; for a few seconds no ban works (more with large
   country / provider lists). This is CSF's behaviour, whoever runs the reload

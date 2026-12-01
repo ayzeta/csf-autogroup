@@ -222,7 +222,9 @@ check "blok banı · /16 kısmi web banı var, bandan önceki SSH tekilleri → 
 check "blok banı · sağlayıcı banı web'i kapatıyor, web saldırısı → banlanmaz" - "$(b24 asn-web web)"
 check "blok banı · sağlayıcı banı web'i kapatıyor, SSH saldırısı → banlanır" G "$(b24 asn-web ssh)"
 check "blok banı · sağlayıcı tümden banlı, SSH saldırısı → banlanmaz" - "$(b24 asn-hepsi ssh)"
-# /24 banlanınca içteki tekiller dosyadan silinir; lfd'nin tekrar ban geçmişi (csf.tempip) korunur (csf -dr onu da silerdi)
+# /24 banlanınca içteki tekiller YERİNDE KALIR (1.15.175: blok banı onları kapsar, blok kalkınca her biri yine banlıdır); lfd'nin tekrar
+# ban geçmişi (csf.tempip) de korunur. 1.15.175 öncesi tekiller dosyadan siliniyordu; bu kural o beklentiyle kalmıştı (tam gerçek koşu
+# 1.15.98'den sonra ilk kez 1.16.6'da yapıldı ve düştü)
 if [ "${GERCEK:-0}" = 1 ]; then
     mk; TIP=/var/lib/csf/csf.tempip; sed -i '/^151\.80\.7\./d' "$TIP" 2>/dev/null
     for x in 1 2 3; do single 151.80.7.$x ssh "$OLD"; printf '151.80.7.%s|1|%s\n' "$x" "$(date +%s)" >> "$TIP"; done
@@ -230,7 +232,7 @@ if [ "${GERCEK:-0}" = 1 ]; then
     r=$(grep -q '^151.80.7.0/24 ' "$D" && echo G || echo -)
     r+=$(grep -cE '^151\.80\.7\.[123] ' "$D")$(grep -cE '^151\.80\.7\.[123]\|' "$TIP")
     sed -i '/^151\.80\.7\./d' "$TIP"
-    check "blok banı · tekiller dosyadan silinir, lfd geçmişi kalır (G=ban, 0 tekil satır, 3 geçmiş)" G03 "$r"
+    check "blok banı · tekiller dosyada kalır, lfd geçmişi kalır (G=ban, 3 tekil satır, 3 geçmiş)" G33 "$r"
 fi
 
 # ── 3d) Sağlayıcı sıralaması: port listesiyle banlı sağlayıcı yalnız açık servislere saldırı sürüyorsa görünür ──

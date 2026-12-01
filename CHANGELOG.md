@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.7 — 2026-12-01
+
+- The block (/24) rules now run through the same evaluator as the announced
+  range, network and wide network levels: one count per path, one decision
+  per block, one ban routine with the same safeguards. With the default
+  settings the decisions are the same as before.
+- A block is handled once per run: when several paths cross their threshold
+  in the same run, the heaviest outcome is applied (permanent ban before
+  temp ban).
+- A block that is made permanent without the do-not-delete mark is now
+  included in the end-of-run check of CSF's list limit, like every other
+  unmarked automatic ban.
+
 ## 1.16.6 — 2026-12-01
 
 - The rules card under Settings → Ban rules is titled "Automatic ban rules"
