@@ -843,7 +843,9 @@ tab. Key options:
   `do not delete`. Each block path also has `BAN` (`temp` / `perm`): the permanent-singles path bans
   permanently by default and can be set to a temp ban (then watched and repeated like the other
   paths; banned again only once a new single ban has arrived), the temp paths ban temporarily by
-  default and can be set to ban permanently at once. The fourth block path, `ALL` (permanent singles
+  default and can be set to ban permanently at once. Each block path also has `ACT`: `ban` (the
+  default) or `warn`, which only reports the block (*Suspicious block* under Needs review, in the
+  email and in Slack) and bans nothing. The fourth block path, `ALL` (permanent singles
   and singles temp-banned right now, counted together), is off by default. `REP` counts the unit's
   automatic temp bans during its watch, whichever path placed them. Every path has its own settings;
   `config.env.example` lists them with their

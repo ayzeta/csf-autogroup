@@ -57,6 +57,12 @@ for (const lang of ['tr', 'en']) {
   // izleme eylemlerinin hedefi: aralıkta CIDR'in kendisi, blokta önek + .0/24
   chk(`${lang}: izleme eylemi hedefi aralıkta CIDR, blokta /24`, AG.miTarget(AG.MI.rewatch('198.18.16.0/20')) === '198.18.16.0/20' && AG.miTarget(AG.MI.forget('198.18.16.0/20')) === '198.18.16.0/20' &&
     AG.miTarget(AG.MI.rewatch('198.51.100')) === '198.51.100.0/24', AG.miTarget(AG.MI.rewatch('198.18.16.0/20')));
+  // blok bildirimi (1.16.9: blokta "Bildir" seçilince) kendi adıyla — aralık bildiriminin adını taşımaz; lv'siz de (genişlikten)
+  const wb = AG.evName({ type: 'warnpfx', cidr: '198.51.100.0/24', lv: 'b24' }), wb0 = AG.evName({ type: 'warnpfx', cidr: '198.51.100.0/24' }), wpx = AG.evName({ type: 'warnpfx', cidr: '198.18.16.0/20', lv: 'pfx' });
+  chk(`${lang}: blok bildirimi kendi adıyla (lv'siz de), aralık bildiriminden ayrı; Kontrol edilecekler etiketi aynı`, wb && wb === wb0 && wb !== wpx && !/^ev_/.test(wb) &&
+    AG.rvLabel({ type: 'warnpfx', cidr: '198.51.100.0/24', lv: 'b24' }) === wb, wb + ' / ' + wb0 + ' / ' + wpx);
+  { const tp = AG.evTip(AG.evKey({ type: 'warnpfx', cidr: '198.51.100.0/24', lv: 'b24' }), { type: 'warnpfx', cidr: '198.51.100.0/24', lv: 'b24' });
+    chk(`${lang}: blok bildirimi ipucu var, yer tutucusuz, aralığı anmaz`, tp && !/\{\d\}|^evh_/.test(tp) && !/duyurulan aralık|announced range/i.test(tp), tp); }
   // izlenen aralığın kuralı: satırın taşıdığı hücreye göre dört ayrı cümle (koşulsuz tek cümle yok)
   const R = [AG.watchRuleR({}), AG.watchRuleR({ lv: 'pfx', path: 'all', rep: 2, dnd: true, auto: false, k: 1 }), AG.watchRuleR({ lv: 'pfx', path: 'all', rep: 0, dnd: false, auto: true, k: 1 }),
     AG.watchRuleR({ lv: 'n16', path: 'slow', rep: 3, dnd: true, auto: true, k: 2 })];

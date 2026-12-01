@@ -1829,6 +1829,19 @@ mcheck "IP kartı blok satırı: devre dışı yol listeden çıkar, etkinleşen
 mk b8txt; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; quiet
 mcheck "tek ban metni: blok banının günlük satırı ve csf yorumu üst seviyelerle aynı kalıpta (birim adı + sayım sözü); olay seviye b24, yol perm" \
     "grep -q 'OTOMATİK KALICI BAN (blok): 151.80.7.0/24 (3 kalıcı tekil ban)' '$R/autogroup.log' && grep -q '^151.80.7.0/24 # Auto-grouped /24: 3 kalıcı tekil ban - kalıcı ban' '$D' && evl add24 151.80.7.0/24 | grep -q '\"n\":3,\"lv\":\"b24\",\"path\":\"perm\",\"perm\":3,\"temp\":0,\"subnets\":1,\"dnd\":false'"
+# ── 1.16.9: BLOKTA "YALNIZ BİLDİR" (RULE_B24_<YOL>_ACT=warn) — blok banlanmaz; bildirim, olay ve Kontrol edilecekler satırı üst seviyelerdeki gibi ──
+mkm b9w 1; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet
+mcheck "blokta bildir: eşik aşılınca blok banlanmaz; günlük \"ŞÜPHELİ BLOK\", olay warnpfx seviye b24 / yol perm, IP'leriyle" \
+    "! grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '|151.80.7.0/24|' '$T' && grep -q 'ŞÜPHELİ BLOK: 151.80.7.0/24 - 3 IP (3 kalıcı, 0 geçici)' '$R/autogroup.log' && evl warnpfx 151.80.7.0/24 | grep -q '\"n\":3,\"perm\":3,\"temp\":0,.*\"lv\":\"b24\",\"path\":\"perm\"' && evl warnpfx 151.80.7.0/24 | grep -q '\"ip\":\"151.80.7.2\"'"
+mcheck "blokta bildir: bildirim maili \"şüpheli blok\" bölümüyle gider (blok satırı ve IP'ler)" "mtext | grep -q 'tekil ban eşiği aşıldı' && mtext | grep -q '151.80.7.0/24 -> 3 IP (3 kalıcı, 0 geçici)' && mtext | grep -q '151.80.7.3'"
+mcheck "blokta bildir: Kontrol edilecekler satırı bloğun adresiyle (tür warnpfx, seviye b24, 3 IP)" "rvrow 151.80.7.0/24 | grep -q '\"type\":\"warnpfx\"' && rvrow 151.80.7.0/24 | grep -q '\"n\":3'"
+quiet
+mcheck "blokta bildir: yeni IP gelmeden yinelenmez (ikinci turda olay hâlâ bir tane)" "[ \$(evn warnpfx 151.80.7.0/24) = 1 ]"
+mcheck "blokta bildir: IP kartının blok satırı o yolun sonucunu bildirim diye verir (r 1)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pp\":\[{\"p\":\"perm\",\"n\":3,\"t\":3,\"r\":1}'"
+kok_on && sed -i '/^151\.80\.7\.3 /d' "$D"
+mcheck "blokta bildir: tekil düşüp eşik tutmayınca Kontrol edilecekler satırı kendiliğinden kalkar" "[ -z \"\$(rvrow 151.80.7.0/24)\" ]"
+mk b9wb; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; quiet
+mcheck "blokta bildir: varsayılan (Otomatik banla) değişmedi — blok banlanır, şüpheli blok olayı yazılmaz" "grep -q '^151.80.7.0/24 ' '$D' && [ \$(evn warnpfx 151.80.7.0/24) = 0 ]"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.8"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.9"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -122,6 +122,12 @@ CFG_SCHEMA=(
     # 1.16.8: blokta da her yolun sonucu seçilir (BAN temp | perm; varsayılan eski davranış: kalıcı tekil yolu kalıcı, geçici yollar geçici)
     # ve dördüncü yol ALL (kalıcı, dönem içi + şu an geçici tekiller birlikte; varsayılan devre dışı). Kalıcı tekil yolunda geçici ban
     # seçilirse süre, izleme, tekrar ve işaret öteki yollardaki gibi; kalıcı ban seçiliyken işareti RULE_B24_PERM_DNDN belirler
+    # 1.16.9: blokta da eşik aşılınca ne olacağı seçilir (ACT warn = yalnız bildir: blok Kontrol edilecekler'e ve bildirime düşer, banlanmaz ·
+    # ban = otomatik banla, varsayılan). Böylece her hücre her seviyede aynı alanları taşır
+    'RULE_B24_PERM_ACT|o:warn,ban|ban|t'
+    'RULE_B24_SAME_ACT|o:warn,ban|ban|t'
+    'RULE_B24_SLOW_ACT|o:warn,ban|ban|t'
+    'RULE_B24_ALL_ACT|o:warn,ban|ban|t'
     'RULE_B24_PERM_BAN|o:temp,perm|perm|t'
     'RULE_B24_PERM_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
     'RULE_B24_PERM_WATCH|7-730|180|t'
@@ -612,6 +618,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAILWID_SUBJ="%s şüpheli geniş ağ"
   M_MAILWID_BODY="Aşağıdaki geniş ağlarda (boyutu Ban kuralları'nda seçilir) birçok ağdan tekil ban birikti. Geniş ağ banlanmadı; elle bakılması önerilir:"
   M_WARNPFX="ŞÜPHELİ ARALIK: %s - %s IP (%s kalıcı, %s geçici), %s farklı blok - elle bakılmalı"
+  M_WARNB24="ŞÜPHELİ BLOK: %s - %s IP (%s kalıcı, %s geçici) - elle bakılmalı"
+  M_WARNB24_B="%s -> %s IP (%s kalıcı, %s geçici)"
+  M_MAILB24W_SUBJ="%s şüpheli blok"
+  M_MAILB24W_BODY="Aşağıdaki bloklarda (/24) tekil ban eşiği aşıldı. Ban kuralları'nda o yol için \"Bildir\" seçili olduğundan (ya da ban konamadığından) blok banlanmadı; elle bakılması önerilir:"
   M_WARNPFX_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan"
   M_MAILPFX_SUBJ="%s şüpheli aralık"
   M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
@@ -920,6 +930,10 @@ else
   M_MAILWID_SUBJ="%s suspicious wide network(s)"
   M_MAILWID_BODY="Single bans have piled up across several networks of the following wide networks (their size is chosen in Ban rules). The wide network was not banned; manual review recommended:"
   M_WARNPFX="SUSPICIOUS RANGE: %s - %s IPs (%s permanent, %s temp), %s distinct blocks - review manually"
+  M_WARNB24="SUSPICIOUS BLOCK: %s - %s IPs (%s permanent, %s temp) - review manually"
+  M_WARNB24_B="%s -> %s IPs (%s permanent, %s temp)"
+  M_MAILB24W_SUBJ="%s suspicious block(s)"
+  M_MAILB24W_BODY="In the following blocks (/24) the single-ban threshold was reached. Because that path is set to \"Report\" under Ban rules (or the ban could not be placed), the block was not banned; a manual review is recommended:"
   M_WARNPFX_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks"
   M_MAILPFX_SUBJ="%s suspicious range(s)"
   M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
@@ -3996,9 +4010,10 @@ RULE_B24_PT="PERM SAME SLOW ALL"    # blokta sayılan yollar; eşit ağırlıkta
 b24_hit() {
     local k="RULE_B24_$2_ON" thr IFS=$' \t\n'; BH_N=0; BH_IPS=""
     [ "${!k:-0}" != 0 ] || return 1
+    tpk_load; b24_ta        # geçici eşiğin sayımı (turda zaten yapılmış; durum kipinde ilk çağrıda) ve blok başına geçici tekiller
     case "$2" in
         PERM) BH_N=${count24[$1]:-0}; BH_IPS="${ips24[$1]}"; thr="$RULE_B24_PERM_N" ;;
-        SAME) BH_N=${temp_count24[$1]:-0}; BH_IPS="${temp_ips24[$1]}"; thr="$RULE_B24_SAME_N" ;;
+        SAME) BH_N=${TPK_N[$1]:-0}; BH_IPS="${TPK_I[$1]:-}"; thr="$RULE_B24_SAME_N" ;;
         SLOW) BH_N=${TSL_N[$1]:-0}; BH_IPS="${TSL_I[$1]}"; slow_thr; thr="$REPLY" ;;
         # türü fark etmeden: kalıcı tekiller (dönem içi) + geçici eşiğin saydığı geçici tekiller (TA24: şu an ve son turdan beri), her IP bir kez
         ALL)  BH_IPS="${ips24[$1]}${TA24[$1]:-}"; set -- "$1" "$2" $BH_IPS; BH_N=$(( $# - 2 )); thr="$RULE_B24_ALL_N" ;;
@@ -4008,15 +4023,21 @@ b24_hit() {
     ip2int "$1.0"; perm_covers "$REPLY" $((REPLY + 255)) && return 1
     case "$2" in
         PERM) open_count SINGLE_NOTE $BH_IPS ;;
-        ALL)  open_count SINGLE_NOTE ${ips24[$1]}; k=$REPLY; open_count TNOTE ${TA24[$1]:-}; REPLY=$(( k + REPLY )) ;;
-        *)    open_count TNOTE $BH_IPS ;;
+        ALL)  open_count SINGLE_NOTE ${ips24[$1]}; k=$REPLY; open_count TEL_NOTE ${TA24[$1]:-}; REPLY=$(( k + REPLY )) ;;
+        *)    open_count TEL_NOTE $BH_IPS ;;
     esac
     [ "$REPLY" -ge "$thr" ] && return 0
-    logr "$(m "$M_C24_CLOSED" "$1" "$BH_N" "$REPLY")"; return 1
+    [ "${RUN_MODE:-0}" = 1 ] && logr "$(m "$M_C24_CLOSED" "$1" "$BH_N" "$REPLY")"; return 1
 }
-lv_pick_cidr() { # CIDR → seviyesini genişliğinden bulur (/16 ağ; daha dar duyurulan aralık; daha geniş geniş ağ) ve lv_pick çağırır; LV_L = seviye
+declare -A TA24=(); B24TA_OK=""
+b24_ta() {       # → TA24[önek] = blokta geçici eşiğin saydığı geçici tekiller ("türü fark etmeden" yolu); temp_elig'den sonra, bir kez
+    [ -n "$B24TA_OK" ] && return 0; B24TA_OK=1; TA24=()
+    local ip; for ip in "${TEL_IPS[@]}"; do [ -n "${SINGLE_NOTE[$ip]+x}" ] || TA24[${ip%.*}]+=" $ip"; done
+}
+lv_pick_cidr() { # CIDR → seviyesini genişliğinden bulur (/24 blok; /16 ağ; arası duyurulan aralık; daha geniş geniş ağ) ve lv_pick çağırır; LV_L = seviye
     local b="${1#*/}"
-    if [ "$b" = 16 ]; then LV_L=N16; lv_pick N16 "${1%.0.0/16}"; elif [ "$b" -gt 16 ]; then LV_L=PFX; lv_pick PFX "$1"; else LV_L=WID; lv_pick WID "$1"; fi
+    if [ "$b" = 24 ]; then LV_L=B24; lv_pick B24 "${1%.0/24}"
+    elif [ "$b" = 16 ]; then LV_L=N16; lv_pick N16 "${1%.0.0/16}"; elif [ "$b" -gt 16 ]; then LV_L=PFX; lv_pick PFX "$1"; else LV_L=WID; lv_pick WID "$1"; fi
 }
 net_reset() { NC_DONE=""; }
 # lv_card SEVİYE(PFX|N16|WID) BİRİM [SAHİP_ANAHTARI] → REPLY = kartın o seviye satırı için JSON parçası (baştaki virgülle): hangi yolun
@@ -9672,19 +9693,18 @@ temp_elig "$TURN_T0" "$TURN_NOW"
 for ip in "${!TEL_NOTE[@]}"; do [ -n "${TNOTE[$ip]+x}" ] || TNOTE[$ip]="${TEL_NOTE[$ip]}"; done
 for p in "${!TPK_N[@]}"; do temp_count24[$p]=${TPK_N[$p]}; temp_ips24[$p]="${TPK_I[$p]}"; done
 TPK_OK=1                            # aynı süreçte panel yolu (lookup) yeniden hesaplamasın
-declare -A TA24=()                  # blok başına geçici eşiğin saydığı geçici tekiller (blokta "türü fark etmeden" yolu: b24_hit ALL)
-for ip in "${TEL_IPS[@]}"; do [ -n "${SINGLE_NOTE[$ip]+x}" ] || TA24[${ip%.*}]+=" $ip"; done
+B24TA_OK=""; b24_ta                 # blok başına geçici eşiğin saydığı geçici tekiller (blokta "türü fark etmeden" yolu: b24_hit ALL)
 [ "$DRY" = 1 ] || echo "$TURN_NOW" > "$TEMP_SINCE_FILE"
 
 prof "turn geçici okuma"
 # Bir basamağın (duyurulan aralık ya da /16) bildirim kararı: susturma, son uyarıdan beri yeni IP, günde bir. Hangi tekilin sayıldığı
 # burada değil sayımda belli olur (sgl_elig → cov_decide: kapsamadan önce banlanmış ya da kapalı servise gelmiş tekil IP listesine hiç
 # girmez; önce bu işlevde dört ayrı "zaten kapalı" dalı vardı). Bildirilecekse LW_BODY'ye mail parçası, olay ve sayaç işareti yazılır.
-# level_warn SEVİYE(PFX|N16|WID) CIDR "IP'ler" [YOL] → 0 = bildirildi (olay türü: PFX ve WID warnpfx, N16 warn16; seviye "lv" alanında)
+# level_warn SEVİYE(B24|PFX|N16|WID) CIDR "IP'ler" [YOL] → 0 = bildirildi (olay türü: B24, PFX ve WID warnpfx, N16 warn16; seviye "lv" alanında)
 level_warn() {
     local L="$1" c="$2" ips="$3" P="${4:-ALL}" ty lo hi n=0 np=0 nt=0 ns pe=0 i ip lwl lips lcnt ltot ln fresh lt key word
     local -A sx=()
-    case "$L" in PFX|WID) ty=warnpfx; key="WARNPFX_$c" ;; *) ty=warn16; key="WARN16_${c%.0.0/16}" ;; esac
+    case "$L" in B24|PFX|WID) ty=warnpfx; key="WARNPFX_$c" ;; *) ty=warn16; key="WARN16_${c%.0.0/16}" ;; esac
     unit_word "$L"; word="$REPLY"
     cidr_range "$c" || return 1; lo=$R_LO; hi=$R_HI
     if ign_covers "$c" && ign_until "$IGN_HIT"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN_UNTIL_TXT")"; return 1; fi
@@ -9715,8 +9735,11 @@ level_warn() {
     fi
     local ex=() b=""
     if [ "$ty" = warnpfx ]; then
-        if [ "$L" = WID ]; then log "$(m "$M_WARNWID" "$c" "$n" "$np" "$nt" "$ns")"; else log "$(m "$M_WARNPFX" "$c" "$n" "$np" "$nt" "$ns")"; fi
-        b+="$(m "$M_WARNPFX_B" "$c" "$n" "$np" "$nt" "$ns")$NL"
+        case "$L" in
+            WID) log "$(m "$M_WARNWID" "$c" "$n" "$np" "$nt" "$ns")"; b+="$(m "$M_WARNPFX_B" "$c" "$n" "$np" "$nt" "$ns")$NL" ;;
+            B24) log "$(m "$M_WARNB24" "$c" "$n" "$np" "$nt")"; b+="$(m "$M_WARNB24_B" "$c" "$n" "$np" "$nt")$NL" ;;      # blokta alt birim (farklı blok) sayısı yok
+            *)   log "$(m "$M_WARNPFX" "$c" "$n" "$np" "$nt" "$ns")"; b+="$(m "$M_WARNPFX_B" "$c" "$n" "$np" "$nt" "$ns")$NL" ;;
+        esac
     else
         log "$(m "$M_WARN16" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")"
         b+="$(m "$M_WARN16_B" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")$NL"
@@ -9838,7 +9861,7 @@ range_auto() {
 rngban=0; rng_body=""; rngtemp=0; rngt_body=""; rngprom=0; rngp_body=""   # kalıcı / geçici / kalıcıya alma: üç bildirim bölümü, her seviyenin (blok dahil) satırları birlikte
 # Birimin kararı (lv_pick: tutan yollardan sonucu en ağır olan) uygulanır: otomatik ban (range_auto; banlanamıyorsa bildirim) ya da bildirim.
 # Seviyeler aşağıdan yukarı; alt seviyede eşiği aşan birimin tekilleri üstte sayılmadı (net_count)
-warnwid=0; warnw_body=""
+warnwid=0; warnw_body=""; warnb24=0; warnb_body=""
 lv_unit() {      # SEVİYE(B24|PFX|N16|WID) BİRİM(a.b.c | aralık | A.B | geniş ağ) CIDR
     local L="$1" c="$3"
     lv_pick "$L" "$2" || return 0
@@ -9859,9 +9882,8 @@ lv_unit() {      # SEVİYE(B24|PFX|N16|WID) BİRİM(a.b.c | aralık | A.B | geni
         esac
         LW_NOBAN="$RA_NOBAN"; LW_NOBANW="$RA_NOBANW"     # banlanamadı: bildirim nedeni söyler
     fi
-    [ "$L" = B24 ] && return 0
     level_warn "$L" "$c" "$LV_IPS" "$LV_P" || return 0
-    case "$L" in PFX) warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY" ;; N16) warn16=$((warn16 + 1)); warn_body+="$LW_BODY" ;; WID) warnwid=$((warnwid + 1)); warnw_body+="$LW_BODY" ;; esac
+    case "$L" in B24) warnb24=$((warnb24 + 1)); warnb_body+="$LW_BODY" ;; PFX) warnpfx=$((warnpfx + 1)); warnp_body+="$LW_BODY" ;; N16) warn16=$((warn16 + 1)); warn_body+="$LW_BODY" ;; WID) warnwid=$((warnwid + 1)); warnw_body+="$LW_BODY" ;; esac
 }
 # ── Temp /24 grouping ───────────────────────────────────────────────────────
 temp_added24=0; temp_perm_added24=0
@@ -9904,6 +9926,7 @@ pa "t16 · geniş ağ"
 [ "$(( added24 + rngban ))" -gt 0 ] && mail_add "$(m "$M_MAILRNG_SUBJ" "$(( added24 + rngban ))")" "$M_MAILRNG_BODY$NL$NL$rng_body"
 [ "$(( temp_added24 + rngtemp ))" -gt 0 ] && mail_add "$(m "$M_MAILRNGT_SUBJ" "$(( temp_added24 + rngtemp ))")" "$M_MAILRNGT_BODY$NL$NL$rngt_body"
 [ "$(( temp_perm_added24 + rngprom ))" -gt 0 ] && mail_add "$(m "$M_MAILRNGP_SUBJ" "$(( temp_perm_added24 + rngprom ))")" "$M_MAILRNGP_BODY$NL$NL$rngp_body"
+[ "$warnb24" -gt 0 ] && mail_add "$(m "$M_MAILB24W_SUBJ" "$warnb24")" "$M_MAILB24W_BODY$NL$NL$warnb_body"
 if [ "$warnpfx" -gt 0 ]; then
     mail_add "$(m "$M_MAILPFX_SUBJ" "$warnpfx")" "$(printf '%b' "$(m "$M_MAILPFX_BODY")")$NL$NL$warnp_body"
 fi
@@ -10034,7 +10057,7 @@ ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "w
     "perm_used=$(num "$current_count")" "perm_limit=$(num "$limit")" "temp_used=$(num "$temp_current")" "temp_limit=$(num "$temp_limit")" \
     "jobs=\"$RF_JOBS\"" "steps=\"$RF_STEPS\"" "csfr=$(num "${CSF_TN[-r]:-0}")" "csfr_ms=$(num "${CSF_TMS[-r]:-0}")" "lfdr=$(num "$LFD_RN")" \
     "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -c 'services-allow: csf -r çalıştı')")" \
-    "warnwid=${warnwid:-0}" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
+    "warnwid=${warnwid:-0}" "warnb24=${warnb24:-0}" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
 RUN_DUR=$(( $(date +%s) - RUN_T0 ))
 if [ "$EVENTFUL" = 0 ] && [ "$DRY" != 1 ] && [ "$LOG_MODE" = tee ]; then
     printf '[%(%Y-%m-%d %H:%M:%S)T] %s\n' -1 "$(m "$M_END_T" "$RUN_DUR")"          # ekrana her zamanki gibi

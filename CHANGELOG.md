@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.9 — 2026-12-01
+
+- Block rules can be set to **report only**: each block path has "When
+  reached" (ban automatically, the default, or report). A reported block is
+  not banned; it appears as *Suspicious block* under Needs review, in History,
+  in the email and in Slack, with the same repeat rules as suspicious ranges
+  (again only on a new IP, at most once a day; muting works). With this every
+  rule cell has the same fields on every level.
+- IP card: the block line says "to be reported" for paths set to report.
+
 ## 1.16.8 — 2026-12-01
 
 - Block rules have the same choices as the higher levels. Each block path has
