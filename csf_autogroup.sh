@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.17"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.19"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -103,6 +103,11 @@ CFG_SCHEMA=(
     'IE_REVIEW|o:0,1|1|'
     'IC_SVCX|o:0,1|1|'
     'IE_SVCX|o:0,1|1|'
+    # 1.16.18: kaynak sorunları (kiralık liste, izinli servis, ASN verisi, sahip bilgisi, Imunify360 listesi) kendi sınıfında; önce tur
+    # bildirimlerinin (IE_RUN / IC_RUN) içindeydi. config.env'de yoksa ilk değeri IE_RUN / IC_RUN'ınki (şemanın altında): tur bildirimlerini
+    # kapatmış sunucuda kaynak sorunları da eskisi gibi sessiz kalır. Birleşik servis dosyası kendi sınıfında kalır (IE_SVCX / IC_SVCX)
+    'IC_SOURCE|o:0,1|1|'
+    'IE_SOURCE|o:0,1|1|'
     # ── KURAL AYARLARI (1.16.0, genel kural modeli — tasarım: devir-kural-modeli.md). Ad kalıbı RULE_<SEVİYE>_<YOL>_<ALAN>:
     #   seviye  B24 blok (/24) · PFX duyurulan aralık · N16 ağ (/16)
     #   yol     PERM kalıcı tekil banlar · SAME aynı anda geçici banlar · SLOW dağınık geçici banlar · ALL tekil banlar (türü fark etmeden)
@@ -307,7 +312,7 @@ CFG_SCHEMA=(
     # Sağlayıcı (ASN) banı ve izinli servisler — istenen durum burada; motor her turda CSF'te kurar ve onarır.
     # "auto": ayar hiç kaydedilmemişse CSF'teki mevcut duruma göre (elle kurulmuş olanı devralır).
     'SVC_ALLOW|o:0,1|auto|pn'                                                              # 1 = yayımlanmış servis adresleri csf.allow'a yazılır (Include)
-    'SVC_SOURCES|f|google|pk'                                                              # virgüllü: google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake microsoft365 quiccloud
+    'SVC_SOURCES|f|google|pk'                                                              # virgüllü: google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake monitoring360 shortpixel microsoft365 quiccloud
     'SVC_EXTRA|f||p'                                                                       # boşlukla ayrılmış "ad|https://liste" ya da "ad|1.2.3.0/24"
     'SVC_URLS|f||p'                                                                        # hazır kaynakların değiştirilmiş adresleri: "google-common|https://… bing|https://…"
     'SVC_SKIP|f||p'                                                                        # seçili kaynakların alınmayan alt listeleri (virgüllü): ör. "openai-user,openai-gptbot"
@@ -361,6 +366,8 @@ CFG_SCHEMA=(
 # seviyeler aşağıdan yukarı, yollar, alanlar (Ban kuralları tablosunun satır sırası)
 RULE_LV="B24 PFX N16 WID"; RULE_PT="PERM SAME SLOW ALL"; RULE_FD="ON N SUB WIN ACT BAN DUR WATCH REP DND DNDN"
 SVC_SOURCES_SET="${SVC_SOURCES+x}"      # izinli servis kaynakları hiç kaydedilmiş mi (varsayılan uygulanmadan önce; "auto" kararı)
+[ -n "${IE_SOURCE+x}" ] || [ -z "${IE_RUN:-}" ] || IE_SOURCE="$IE_RUN"     # kaynak sorunlarının sınıfı (1.16.18) eski ayarı devralır
+[ -n "${IC_SOURCE+x}" ] || [ -z "${IC_RUN:-}" ] || IC_SOURCE="$IC_RUN"
 CFG_KEYS="" PROV_KEYS="" CFG_TRY_KEYS=""; declare -A CFG_RULE=() CFG_DEF=() CFG_FL=()
 for _l in "${CFG_SCHEMA[@]}"; do
     _k="${_l%%|*}"; _l="${_l#*|}"; _r="${_l%%|*}"; _l="${_l#*|}"; _d="${_l%%|*}"; _f="${_l#*|}"
@@ -469,6 +476,11 @@ IMUNIFY_WL_FILE="${IMUNIFY_WL_FILE:-$(dirname "$SAYAC_FILE")/imunify_white}"  # 
 IC_STATE_FILE="${IC_STATE_FILE:-$(dirname "$SAYAC_FILE")/slack_state}"   # Slack'e bildirilmiş, süren sorunlar
 SLACK_QUEUE="${SLACK_QUEUE:-$(dirname "$SAYAC_FILE")/slack_queue}"   # Slack'e gitmeyi bekleyen tur bildirimleri
 SLACK_LAST="${SLACK_LAST:-$(dirname "$SAYAC_FILE")/slack_last}"      # son toplu tur bildiriminin zamanı
+HR_FILE="${HR_FILE:-$(dirname "$SAYAC_FILE")/health}"     # sağlık kaydı (1.16.18): süren arızalar, "ANAHTAR tur başlangıç sorun gün konu"
+MAIL_ERR="$(dirname "$SAYAC_FILE")/mail.err"              # e-posta gönderilemiyor: "ilk başarısızlık<TAB>son hata" (başarılı gönderimde silinir)
+SLACK_ERR="$(dirname "$SAYAC_FILE")/slack.err"            # Slack gönderilemiyor: aynı biçim
+DNS_END="$(dirname "$SAYAC_FILE")/dns.end"                # turun sonundaki DNS durumu (sahip sorguları kilit bırakıldıktan sonra): "kapalı ertelenen durum"
+STATE_FREE_MIN_KB="${STATE_FREE_MIN_KB:-10240}"           # durum dizininde bundan az boş alan (KB) sorun sayılır
 MODSEC_DB="${MODSEC_DB:-/var/cpanel/modsec/modsec.sqlite}"      # cPanel'in ModSecurity eşleşme kaydı (kural mesajları)
 MODSEC_CACHE="${MODSEC_CACHE:-$(dirname "$SAYAC_FILE")/modsec_msgs}"   # kural no → mesaj önbelleği
 IMUNIFY_BACKFILL="${IMUNIFY_BACKFILL:-200}"   # Imunify IP'leri için turda ayrıca bu kadar /24 sorgulanır
@@ -710,6 +722,17 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_CSF_MISSING="CSF bulunamadı (kaldırılmış ya da kurulu değil): banlar uygulanmıyor"
   M_H_BODY="Güvenlik duvarında sorun var; CSF Auto-Group bu durumda işini yapamaz. Günde bir kez bildirilir:"
   M_H_LOG="SORUN: %s"
+  M_H_CSF_UNKNOWN="iptables bulunamadı: CSF kuralları denetlenemiyor"
+  # sağlık kaydı (1.16.18): arızanın konusu, metni ve düzeldi konusu (health_rec)
+  M_HR_OK_BODY="%s (sorun %s sürdü)."
+  M_HR_MAIL_SUBJ="E-posta bildirimleri gönderilemiyor"; M_HR_MAIL_BODY="Bildirim e-postaları %s süredir gönderilemiyor (son hata: %s). Bekleyen e-postalar 24 saate kadar yeniden denenir; denetlenecek: uyarı adresi ve sunucunun posta gönderimi."; M_HR_MAIL_OK="E-posta bildirimleri yeniden gönderilebiliyor"
+  M_HR_SLACK_SUBJ="Slack bildirimleri gönderilemiyor"; M_HR_SLACK_BODY="Slack bildirimleri %s süredir gönderilemiyor (son hata: %s). Bekleyen mesajlar 24 saate kadar yeniden denenir; denetlenecek: WHM → Contact Manager'daki Slack adresi."; M_HR_SLACK_OK="Slack bildirimleri yeniden gönderilebiliyor"
+  M_HR_STATE_SUBJ="Durum dizinine yazılamıyor"; M_HR_STATE_W="%s dizinine yazılamıyor"; M_HR_STATE_F="%s dizininde boş alan çok az (%s MB)"; M_HR_STATE_BODY="%s. Eklenti olay kaydını, sayaçları ve bildirim kuyruklarını tutamayabilir; denetlenecek: disk ve dizin izinleri."; M_HR_STATE_OK="Durum dizinine yeniden yazılabiliyor"
+  M_HR_LOCK_SUBJ="Turlar art arda atlanıyor"; M_HR_LOCK_BODY="Tur kilidi tutulduğu için turlar art arda atlanıyor (%s). Kilidi tutan süreç: ps aux | grep csf_autogroup"; M_HR_LOCK_PID="süren tur: PID %s, %s önce başladı"; M_HR_LOCK_NOPID="tur işareti yok"; M_HR_LOCK_OK="Turlar yeniden çalışıyor"
+  M_HR_CSF_SUBJ="CSF dosyası bulunamıyor"; M_HR_CSF_BODY="%s bulunamıyor; turlar çalışmıyor. Denetlenecek: CSF'in kurulu olup olmadığı ve dosyanın yeri."; M_HR_CSF_OK="CSF dosyaları yeniden bulunuyor"
+  M_HR_DNS_SUBJ="DNS sorguları başarısız"; M_HR_DNS_BODY="DNS sorgularında art arda hata var (%s): sahip bilgisi ve izin listesindeki ad kayıtları doğrulanamıyor; izin denetimi doğrulanamadığı için %s ban ertelendi. Denetlenecek: sunucunun DNS çözücüsü (/etc/resolv.conf)."; M_HR_DNS_OK="DNS sorguları yeniden çalışıyor"
+  M_HR_RULES_SUBJ="Kurallar uygulanamıyor"; M_HR_RULES_BODY="Şu kurallar güvenlik duvarına uygulanamıyor: %s. Sebep günlükteki araç satırlarında (%s); ipset ve iptables gerekir."; M_HR_R_guard="ban koruması (AG_GUARD)"; M_HR_R_cloud="kiralık liste kuralı (AG_CLOUD)"; M_HR_R_hits="blok sayacı (ag_hits)"; M_HR_RULES_OK="Kurallar yeniden uygulanabiliyor"
+  M_DG_HR="Sorunlar: bu hafta %s sorun kaydı · şu an süren: %s"
   M_PANEL_GEN="Panel: %s → Eklentiler → CSF Auto-Group"
   M_DRY_ON="KURU ÇALIŞTIRMA — hiçbir şey değiştirilmeyecek, mail gönderilmeyecek"
   M_DRY_MAIL="[gönderilmeyecek mail] Kime: %s — Konu: %s"
@@ -1029,6 +1052,16 @@ else
   M_H_CSF_MISSING="CSF not found (removed or not installed): no bans are applied"
   M_H_BODY="There is a problem with the firewall; CSF Auto-Group can't do its job like this. Reported once a day:"
   M_H_LOG="PROBLEM: %s"
+  M_H_CSF_UNKNOWN="iptables not found: CSF rules cannot be checked"
+  M_HR_OK_BODY="%s (the problem lasted %s)."
+  M_HR_MAIL_SUBJ="Email notifications cannot be sent"; M_HR_MAIL_BODY="Notification emails have not been sent for %s (last error: %s). Queued emails are retried for up to 24 hours; check the alert address and the server's mail delivery."; M_HR_MAIL_OK="Email notifications are sent again"
+  M_HR_SLACK_SUBJ="Slack notifications cannot be sent"; M_HR_SLACK_BODY="Slack notifications have not been sent for %s (last error: %s). Queued messages are retried for up to 24 hours; check the Slack address in WHM → Contact Manager."; M_HR_SLACK_OK="Slack notifications are sent again"
+  M_HR_STATE_SUBJ="The state directory cannot be written"; M_HR_STATE_W="%s cannot be written"; M_HR_STATE_F="%s has very little free space (%s MB)"; M_HR_STATE_BODY="%s. The plugin may not be able to keep its event log, counters and notification queues; check the disk and the directory permissions."; M_HR_STATE_OK="The state directory can be written again"
+  M_HR_LOCK_SUBJ="Runs are skipped one after another"; M_HR_LOCK_BODY="Runs are skipped one after another because the run lock is held (%s). Check the process holding it: ps aux | grep csf_autogroup"; M_HR_LOCK_PID="current run: PID %s, started %s ago"; M_HR_LOCK_NOPID="no run marker"; M_HR_LOCK_OK="Runs work again"
+  M_HR_CSF_SUBJ="A CSF file is missing"; M_HR_CSF_BODY="%s is missing; runs do not work. Check that CSF is installed and where the file is."; M_HR_CSF_OK="The CSF files are found again"
+  M_HR_DNS_SUBJ="DNS lookups fail"; M_HR_DNS_BODY="DNS lookups keep failing (%s): owner data and the host names in the allow list cannot be verified; %s bans were postponed because the allow check could not be verified. Check the server's DNS resolver (/etc/resolv.conf)."; M_HR_DNS_OK="DNS lookups work again"
+  M_HR_RULES_SUBJ="Rules cannot be applied"; M_HR_RULES_BODY="These rules cannot be applied to the firewall: %s. The reason is in the tool lines of the log (%s); ipset and iptables are needed."; M_HR_R_guard="ban guard (AG_GUARD)"; M_HR_R_cloud="rented-server list rule (AG_CLOUD)"; M_HR_R_hits="block counter (ag_hits)"; M_HR_RULES_OK="Rules are applied again"
+  M_DG_HR="Problems: %s problem records this week · ongoing now: %s"
   M_PANEL_GEN="Panel: %s → Plugins → CSF Auto-Group"
   M_DRY_ON="DRY RUN — nothing will be changed, no email will be sent"
   M_DRY_MAIL="[email not sent] To: %s — Subject: %s"
@@ -1280,7 +1313,7 @@ mail() {
 
 # ── Settings: validation (panel + --config set + --dry-run --set) ──────────
 # Paneldeki her alanın tek kuralı burada; eklenti ayrıca kontrol etse de karar burada verilir.
-SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake microsoft365 quiccloud"
+SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake monitoring360 shortpixel microsoft365 quiccloud"
 CLOUD_CATALOG="gcp aws azure oracle digitalocean linode vultr"
 logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici dosya + mv)
     local mb="${1:-$LOG_ROTATE_MB}" keep="${2:-$LOG_ROTATE_KEEP}" tmp
@@ -1553,6 +1586,8 @@ EV_BAN_TYPES="add24|promote|temp24|manual_ban|manual_change|lfd_netblock"   # lf
 EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
 EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock"
+#   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (health_fail ya da kaynağın kendi türü), düzeldi (health_ok)
+EV_HEALTH_TYPES="health_fail|health_ok|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|svcx_fail"
 ev_ips_of() {    # CIDR → REPLY = olay kaydında o aralığın banını koyduran son kaydın IP listesi (JSON dizisi "[…]", yoksa boş). Ban kaldırılırken
     # kaldırma olayına kopyalanır: asıl ban kaydı, ban artık durmadığı için saklama süresinde silinir; "neden banlanmıştı"
     # sorusunun cevabı kaldırma kaydında kalsın. JSON dizgileri içindeki köşeli parantez ve kaçışlar sayılmaz.
@@ -1868,9 +1903,11 @@ ic_send() {      # OLAY KONU METİN → 0 gönderildi (IC_OUT = çıktı). Olay 
     # renk (panelin görsel dili): sağlık sorunu ve dolan kalıcı liste ciddi (koyu turuncu), geçici liste dikkat (amber), düzeldi ve
     # öteki bildirimler renksiz (gri)
     local col="#9aa1ad"
-    case "$1" in *Resolved) col="#9aa1ad" ;; ListTemp) col="#b45309" ;; Firewall|ListPerm) col="#c2410c" ;; esac
+    case "$1" in *Resolved) col="#9aa1ad" ;; ListTemp) col="#b45309" ;; Firewall|ListPerm|MailFail|StateFail|LockStuck|CsfFile|RulesFail) col="#c2410c" ;; esac
     slack_send "$subj" "$txt" "$col"; rc=$?
     [ "$rc" = 0 ] || log "$(m "$M_IC_FAIL" "${IC_OUT%%$NL*}")"
+    # sağlık kaydının "Slack gönderilemiyor" ölçümü (SlackFail): elle deneme (Test) sayılmaz
+    if [ "$1" != Test ]; then if [ "$rc" = 0 ]; then rm -f "$SLACK_ERR" 2>/dev/null; else hr_err "$SLACK_ERR" "${IC_OUT%%$NL*}"; fi; fi
     return $rc
 }
 slack_on() { [ "$NOTIFY" != email ]; }   # Slack kanalı seçili mi (all | slack)
@@ -1918,6 +1955,111 @@ ic_track() {     # AYAR DURUM_ANAHTARI SORUN(1|0) KONU METİN DÜZELDİ_KONUSU �
     { grep -vx "$2" "$IC_STATE_FILE" 2>/dev/null; if [ "$3" = 1 ]; then echo "$2"; fi; true; } > "$tmp" && mv -f "$tmp" "$IC_STATE_FILE"
     rm -f "$tmp"
 }
+# ── SAĞLIK KAYDI — TEK KAYIT (1.16.18) ─────────────────────────────────────────────────────────────────────────────────────────
+# Eklentinin bildirdiği HER arıza (güvenlik duvarı, liste doluluğu, yenilenemeyen kaynak, e-posta / Slack gönderimi, durum dizini, tur
+# kilidi, CSF dosyası, DNS, kuralların uygulanması) health_rec'ten geçer ve aynı yüzeylere düşer: Geçmiş olayı (başlayınca; sürerken günde
+# bir), e-posta (sürerken günde bir), Slack (başlayınca bir kez), panel (durum çıktısının "hrec"i: sağlık bandı ve Sunucu gereksinimleri
+# kartı) ve "düzeldi" (Slack, e-posta ve Geçmiş'te health_ok). Önce her arıza kendi yolunu kuruyordu: güvenlik duvarı ve liste doluluğu
+# Geçmiş'e yazılmıyor, "düzeldi" yalnız Slack'e gidiyor; gönderim, dizin, kilit, DNS ve kural arızaları yalnız günlükte kalıyordu.
+# Tablo: ANAHTAR → "SINIF OLAY TUR ACİL GÜN KANAL SAKLAMA ÖNEM"
+#   SINIF   IE_ / IC_ soneki (e-posta / Slack olay sınıfı)    OLAY   başlayınca yazılan Geçmiş türü (health_fail ya da kaynağın eski türü)
+#   TUR     art arda kaç turda sürerse sorun sayılır (tek turluk geçici arıza bildirilmez)    ACİL   1 = e-posta konusu "!!!" ile
+#   GÜN     sayaç dosyasındaki günde-bir işareti (eski sürümlerle aynı ad; "-": başlangıcı çağıran kendisi bildirir — birleşik dosya)
+#   KANAL   başlangıç bildirimi: ms ikisi, m yalnız e-posta (Slack bozukken), s yalnız Slack (e-posta bozukken); "düzeldi" ikisine
+#   SAKLAMA d durum dizini, r /run (durum dizinine yazılamıyorken de tutulsun)    ÖNEM   bad | warn (panel bandının rengi)
+# Yeni bir arıza eklenince: bu tabloya bir satır, ölçümü, metinleri (M_HR_*) ve panelde hr_<anahtar> adı (tests/tek-kaynak denetler)
+declare -A HR_DEF=(
+    [Firewall]="FIREWALL health_fail 1 1 HEALTH ms d bad"
+    [ListPerm]="LISTFULL health_fail 1 1 LIMIT_PERM ms d bad"
+    [ListTemp]="LISTFULL health_fail 1 1 LIMIT_TEMP ms d warn"
+    [CloudFail]="SOURCE cloud_fail 1 0 CLOUD_FAIL ms d warn"
+    [SvcFail]="SOURCE svc_fail 1 0 SVC_FAIL ms d warn"
+    [GeoFail]="SOURCE geo_fail 1 0 GEO_FAIL ms d warn"
+    [OwnFail]="SOURCE own_fail 1 0 OWN_FAIL ms d warn"
+    [ImuFail]="SOURCE imu_fail 1 0 IMU_FAIL ms d warn"
+    [SvcxFail]="SVCX svcx_fail 1 0 - ms d warn"
+    [MailFail]="FIREWALL health_fail 1 0 MAIL_FAIL s d bad"
+    [SlackFail]="FIREWALL health_fail 1 0 SLACK_FAIL m d warn"
+    [StateFail]="FIREWALL health_fail 1 1 STATE_FAIL ms r bad"
+    [LockStuck]="FIREWALL health_fail 2 1 LOCK_STUCK ms d bad"
+    [CsfFile]="FIREWALL health_fail 2 1 CSF_FILE ms d bad"
+    [DnsFail]="FIREWALL health_fail 2 0 DNS_FAIL ms d warn"
+    [RulesFail]="FIREWALL health_fail 2 1 RULES_FAIL ms d bad"
+)
+HR_SEND_MIN=1800      # e-posta / Slack: ilk başarısız gönderimden bu kadar saniye sonra hâlâ gidemiyorsa sorun (kuyruk 24 saat yeniden dener)
+HR_RUNF=""; RULES_BAD=""; DNS_RETRY=0; LOOK_ERR=""
+hr_file() {      # SAKLAMA(d|r) → REPLY = kaydın dosyası (r: /run altında, durum dizini başına ayrı — test kökleri karışmasın)
+    if [ "$1" = r ]; then
+        [ -n "$HR_RUNF" ] || HR_RUNF="${HR_RUN_FILE:-${RUN_MARK%.running}.health.$(printf '%s' "$(dirname "$SAYAC_FILE")" | cksum | cut -d' ' -f1)}"
+        REPLY="$HR_RUNF"
+    else REPLY="$HR_FILE"; fi
+}
+hr_err() {       # DOSYA HATA → gönderim hatası: ilk başarısızlık anı korunur, son hata yazılır
+    [ "$DRY" = 1 ] && return 0
+    local t0="" x; IFS=$'\t' read -r t0 x < "$1" 2>/dev/null
+    [[ "$t0" =~ ^[0-9]+$ ]] || printf -v t0 '%(%s)T' -1
+    x="${2//[$'\t\r\n']/ }"; printf '%s\t%s\n' "$t0" "${x:-?}" > "$1" 2>/dev/null
+}
+hr_age() {       # DOSYA → REPLY = ilk başarısızlıktan beri geçen saniye, HR_ERR = son hata (dosya yoksa 1 döner)
+    REPLY=""; HR_ERR=""; local t0="" e=""
+    IFS=$'\t' read -r t0 e < "$1" 2>/dev/null; [[ "$t0" =~ ^[0-9]+$ ]] || return 1
+    REPLY=$(( $(date +%s) - t0 )); HR_ERR="$e"
+}
+# health_rec ANAHTAR SORUN(0|1) KONU GÖVDE DÜZELDİ [olay alanı …] — Slack'e başka metin gidecekse çağıran HR_IS (konu) / HR_IB (metin)
+# verir; HR_NOLOG=1 gövdeyi günlüğe yazmaz (çağıran kendisi yazar). → HR_SENT=1: bugünün başlangıç bildirimi bu çağrıda yapıldı.
+# Deneme turu gösterir (e-posta parçası), kaydı / olayı / işareti yazmaz.
+health_rec() {
+    local K="$1" bad="$2" subj="$3" body="$4" okm="$5"; shift 5
+    local IFS=$' \t\n' cls ev nmin urg dk ch st sev      # tablo satırı kelimelere bölünür: çağıranın IFS'inden bağımsız
+    read -r cls ev nmin urg dk ch st sev <<< "${HR_DEF[$K]}"
+    local f ol="" n=0 t0=0 a=0 day="" ns=0 nt0=0 na=0 nday now nl js IC_STATE_FILE="$IC_STATE_FILE"
+    HR_SENT=0
+    hr_file "$st"; f="$REPLY"
+    [ "$st" = r ] && IC_STATE_FILE="$f.ic"        # Slack'in "bildirildi" durumu da aynı yerde (durum dizinine yazılamıyorken)
+    printf -v now '%(%s)T' -1
+    ol=$(grep -m1 "^$K"$'\t' "$f" 2>/dev/null)
+    [ -n "$ol" ] && IFS=$'\t' read -r _ n t0 a day _ <<< "$ol"
+    n=$(num "$n"); t0=$(num "$t0"); [ "$a" = 1 ] || a=0
+    if [ "$bad" = 1 ]; then
+        ns=$(( n + 1 )); nt0=$t0; [ "$nt0" -gt 0 ] || nt0=$now
+        if [ "$a" = 1 ] || [ "$ns" -ge "$nmin" ]; then na=1; fi
+    fi
+    nday="${day:--}"      # boş alan yazılmaz: sekme IFS boşluğu sayıldığı için ardışık sekmeler okurken birleşir
+    # başlangıç (sürerken günde bir): e-posta, Geçmiş olayı, günlük — sayaçtaki işaret eski sürümlerin günde-bir işaretiyle aynı ad
+    if [ "$na" = 1 ] && [ "$dk" != - ] && [ "$day" != "$TODAY" ] && ! grep -qF "$dk $TODAY" "$SAYAC_FILE" 2>/dev/null; then
+        if [[ "$ch" == *m* ]]; then [ "$urg" = 1 ] && MAIL_URGENT=1; mail_add "$subj" "$body" bad "IE_$cls" ic; fi
+        cnt_add "$dk $TODAY"; nday="$TODAY"; HR_SENT=1
+        if [ "$ev" = health_fail ]; then jstr "$subj"; js="$REPLY"; jstr "$body"; ev health_fail "" "k=\"$K\"" "s=\"$sev\"" "m=$js" "b=$REPLY" "$@"
+        else ev "$ev" "" "$@"; fi
+        [ "${HR_NOLOG:-0}" = 1 ] || log "$body"
+    fi
+    # Slack: başlayınca bir kez, düzelince bir kez (ic_track kendi durumunu tutar; gönderilemezse sonraki turda yeniden dener)
+    [[ "$ch" == *s* ]] && ic_track "IC_$cls" "$K" "$na" "${HR_IS:-$subj}" "${HR_IB:-$body}" "$okm"
+    # düzeldi: e-posta (aynı sınıf, kırmızı kart değil) ve Geçmiş olayı (ne kadar sürdüğüyle)
+    if [ "$bad" != 1 ] && [ "$a" = 1 ]; then
+        local d=0; [ "$t0" -gt 0 ] && d=$(( now - t0 ))
+        mail_add "$okm" "$(m "$M_HR_OK_BODY" "$okm" "$(dur_text "$d")")" "" "IE_$cls" ic
+        ev health_ok "" "k=\"$K\"" "t0=$t0" "dur=$d"; log "$okm"
+    fi
+    [ "$DRY" = 1 ] && return 0
+    nl=""; [ "$bad" = 1 ] && nl="$K"$'\t'"$ns"$'\t'"$nt0"$'\t'"$na"$'\t'"$nday"$'\t'"${subj//[$'\t\r\n']/ }"
+    [ "$nl" = "$ol" ] && return 0
+    { grep -v "^$K"$'\t' "$f" 2>/dev/null; [ -n "$nl" ] && printf '%s\n' "$nl"; true; } > "$f.tmp.$$" 2>/dev/null && mv -f "$f.tmp.$$" "$f" 2>/dev/null
+    rm -f "$f.tmp.$$" 2>/dev/null; return 0
+}
+hr_json() {      # → REPLY = süren arızalar (sorun sayılanlar) JSON dizisi: [{"k","s","n","t0","m"}…] — panelin tek kaynağı
+    local IFS=$' \t\n' f k n t0 a day s o="" sev x
+    hr_file r
+    for f in "$HR_FILE" "$REPLY"; do
+        [ -r "$f" ] || continue
+        while IFS=$'\t' read -r k n t0 a day s; do
+            [ "$a" = 1 ] && [ -n "${HR_DEF[$k]+x}" ] || continue
+            read -r _ _ _ _ _ _ _ sev <<< "${HR_DEF[$k]}"; jstr "$s"
+            o+="${o:+,}{\"k\":\"$k\",\"s\":\"$sev\",\"n\":$(num "$n"),\"t0\":$(num "$t0"),\"m\":$REPLY}"
+        done < "$f"
+    done
+    REPLY="[$o]"
+}
 mail_to() {      # → REPLY = uyarı maillerinin adresi (ALERT_MAIL=whm: WHM → Basic WebHost Manager Setup'taki iletişim adresi)
     REPLY="$ALERT_MAIL"
     if [ "$ALERT_MAIL" = whm ]; then
@@ -1959,11 +2101,12 @@ send_mail() {    # KONU DÜZ_METİN [HTML] → çıkış kodu; SM_OUT = komutun 
 # yeniden dener. Önce çıkış koduna bakılmıyordu: bildirimin günlük işareti (şüpheli ağ, liste doluluğu, sağlık…) yazılmış olduğundan
 # o gün bir daha denenmiyor, bildirim iz bırakmadan kayboluyordu. İşaretler bilerek kalır (her turda aynı olayı yeniden yazmasın).
 MAILQ_DIR="$(dirname "$SAYAC_FILE")/mailq"
-mail_send_q() {  # KONU DÜZ_METİN [HTML] → gönder; olmazsa kuyruğa
-    send_mail "$@" && return 0
+mail_send_q() {  # KONU DÜZ_METİN [HTML] → gönder; olmazsa kuyruğa. Sonuç sağlık kaydının ölçümü (MAIL_ERR; MailFail)
+    if send_mail "$@"; then [ "$DRY" = 1 ] || rm -f "$MAIL_ERR" 2>/dev/null; return 0; fi
     local q; q="$MAILQ_DIR/$(date +%s)-$$-$RANDOM"
     { mkdir -p "$MAILQ_DIR" && printf '%s' "$1" > "$q.s" && printf '%s' "$2" > "$q.t" && printf '%s' "${3:-}" > "$q.h"; } 2>/dev/null
     log "$(m "$M_MAILQ_FAIL" "${SM_OUT%%$NL*}")"
+    hr_err "$MAIL_ERR" "${SM_OUT%%$NL*}"
     return 1
 }
 mail_q_retry() { # kuyruktaki mailler: gönderilen silinir, 24 saatten eskisi bırakılır (günlüğe yazılır)
@@ -1976,7 +2119,8 @@ mail_q_retry() { # kuyruktaki mailler: gönderilen silinir, 24 saatten eskisi b�
         if ! [[ "$ts" =~ ^[0-9]+$ ]] || [ $(( now - ts )) -gt 86400 ]; then
             log "$(m "$M_MAILQ_DROP" "$s")"; rm -f "$q".[sth]; continue
         fi
-        send_mail "$s" "$(cat "$q.t")" "$(cat "$q.h")" && { logr "$(m "$M_MAILQ_SENT" "$s")"; rm -f "$q".[sth]; }
+        if send_mail "$s" "$(cat "$q.t")" "$(cat "$q.h")"; then logr "$(m "$M_MAILQ_SENT" "$s")"; rm -f "$q".[sth] "$MAIL_ERR"
+        else hr_err "$MAIL_ERR" "${SM_OUT%%$NL*}"; fi
     done
 }
 # Tek mail: tur içindeki tüm bildirimler (blok banları, şüpheli ağlar, atlamalar, limit, sağlık) tek
@@ -2050,7 +2194,8 @@ hits_update() {  # sayaçları oku; sonra küme/kural/csfpost satırı güncelle
     local tool="$SELF_DIR/tools/block-hits.sh"
     [ -r "$tool" ] && command -v ipset >/dev/null 2>&1 || return 0
     hits_capture
-    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --sync >/dev/null 2>&1 9>&-
+    # kurulamazsa sağlık kaydına (RulesFail): önce sonuç atılıyordu, sayaç günlerce sessizce eksik kalabiliyordu
+    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --sync >/dev/null 2>&1 9>&- || RULES_BAD+=" hits"
 }
 hits_remove() {  # duraklatma: sayan kural, küme ve csfpost satırı kaldırılır (kayıtlı tarihler kalır)
     local tool="$SELF_DIR/tools/block-hits.sh"
@@ -2067,6 +2212,8 @@ guard_update() {
     STATE="$(dirname "$SAYAC_FILE")/guard.sum" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 30 bash "$tool" --check >/dev/null 2>&1 9>&-; rc=$?
     [ "$rc" = 0 ] && return 0
     STATE="$(dirname "$SAYAC_FILE")/guard.sum" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --sync >/dev/null 2>&1 9>&-
+    # onarımdan sonra yeniden denetlenir: hâlâ yerinde değilse sağlık kaydına (RulesFail)
+    STATE="$(dirname "$SAYAC_FILE")/guard.sum" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 30 bash "$tool" --check >/dev/null 2>&1 9>&- || RULES_BAD+=" guard"
 }
 guard_remove() { # duraklatma: kural ve csfpost satırı kaldırılır
     local tool="$SELF_DIR/tools/ban-guard.sh"
@@ -2177,7 +2324,7 @@ dns_q() {        # TYPE NAME → REPLY (satır satır, tırnaksız, sondaki nokt
             [ "$CY_FAILS" -ge 3 ] && [ "$CY_OK" = 1 ] && { CY_OK=0; log "$(m "$M_CYMRU_OFF" "$DNS_ST")"; }
         else
             LOOK_FAILS=$((LOOK_FAILS + 1))
-            [ "$LOOK_FAILS" -ge 3 ] && { LOOK_OK=0; log "$(m "$M_LOOKUP_OFF" "$DNS_ST")"; }
+            [ "$LOOK_FAILS" -ge 3 ] && { LOOK_OK=0; LOOK_ERR="$DNS_ST"; log "$(m "$M_LOOKUP_OFF" "$DNS_ST")"; }
         fi
         return 1
     fi
@@ -2985,7 +3132,7 @@ wl_check() {     # PREFIX24 "IP IP ..." → 0 = banlama (WL_HIT dolu; WL_RETRY=1
     return 1
 }
 wl_skip() {      # CIDR COUNT PREFIX24 "IPS" KIND — doğrulanamadıysa yalnız log, yoksa rapor
-    if [ "$WL_RETRY" = 1 ]; then log "$(m "$M_WL_RETRY" "$1" "$WL_HIT")"; return; fi
+    if [ "$WL_RETRY" = 1 ]; then log "$(m "$M_WL_RETRY" "$1" "$WL_HIT")"; DNS_RETRY=$((DNS_RETRY + 1)); return; fi   # sayı: sağlık kaydı (DnsFail)
     wl_report "$@"
 }
 wl_skip_body=""; wl_skipped=0
@@ -4987,7 +5134,7 @@ do_status() {
             "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)"   # spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
-        jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES"
+        jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES"
         local wq=0; web_quic && wq=1       # panelin "Web kapalı mı" kararı motorla aynı ölçütle (UDP 443 yalnız HTTP/3 dinleniyorsa)
         # servis → TCP portları TEK TANIMDAN (svc_ports; T-2, 1.15.148): panelin kendi port tablosu (SVC_TCP) kalktı, bütün servisler
         # buradan. ssh / smtp / mread sunucudan okunur (sshd -T, Exim / Dovecot'un dinlediği portlar); eski anahtarlar (min, sync, mout,
@@ -5059,8 +5206,9 @@ do_status() {
         done
         printf '"accts":{%s},' "$aj"
         pa "dist accts"
-        printf '"groups":[%s],"pending":[%s],"review":[%s],"ignored":[%s],"events":[%s]}\n' \
-            "${groups[*]}" "${pending[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}"
+        hr_json      # sağlık kaydı (1.16.18): süren arızalar — panelin sağlık bandı ve Sunucu gereksinimleri kartı bundan okur
+        printf '"groups":[%s],"pending":[%s],"review":[%s],"ignored":[%s],"events":[%s],"hrec":%s}\n' \
+            "${groups[*]}" "${pending[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}" "$REPLY"
         prof dist_end; prof_dump
         return 0
     fi
@@ -6622,6 +6770,12 @@ svc_urls() {     # KAYNAK → REPLY = "ad|adres" kayıtları (boşlukla); kaynak
         uptimerobot) REPLY="uptimerobot|https://uptimerobot.com/inc/files/ips/IPv4.txt" ;;
         pingdom)    REPLY="pingdom|https://my.pingdom.com/probes/ipv4" ;;
         statuscake) REPLY="statuscake|https://www.statuscake.com/API/Locations/txt" ;;
+        # 360 Monitoring (cPanel / WHM'in izleme servisi, kimlik monitoring360bot): düz metin, satır başına bir IPv4, # yorum satırları
+        # (2026-12-02 belgesi: docs.360monitoring.com "Monitoring bot, whitelist IPs"); liste konum eklendikçe büyür
+        monitoring360) REPLY="monitoring360|https://app.360monitoring.com/whitelist" ;;
+        # ShortPixel (görsel optimizasyonu; eklentisi sitelerden görsel çeker ve geri yazar): JSON dizi, IPv4 dizgileri
+        # (2026-12-02 ölçüldü: 11 adres)
+        shortpixel) REPLY="shortpixel|https://api.shortpixel.com/shortpixel-whitelist-ips.php" ;;
         # Outlook / Exchange Online: yeni Outlook ve Outlook mobil, IMAP hesaplarını bu sunucular üzerinden eşitler ve gönderir
         microsoft365) REPLY="microsoft365|https://endpoints.office.com/endpoints/worldwide?ServiceAreas=Exchange&clientrequestid=b10c5ed1-bad1-445f-b386-b919946339a7" ;;
         # QUIC.cloud (LiteSpeed CDN, görsel / CSS optimizasyonu): düz metin, satır başına bir IPv4 (2026-11-08: 151 adres)
@@ -6727,7 +6881,8 @@ cloud_enforce() { # FORCE(1 = listeleri şimdi indir) → bulut listesi banını
         if ! CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 30 bash "$tool" --check >/dev/null 2>&1 9>&- ||
            ! grep -qF "# csf_autogroup cloud" "$CSF_POST" 2>/dev/null ||
            [ "$(cat "$CLOUD_DIR/.applied" 2>/dev/null)" != "$st" ]; then
-            CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --sync >/dev/null 2>&1 9>&- && printf '%s' "$st" > "$CLOUD_DIR/.applied"
+            if CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --sync >/dev/null 2>&1 9>&-; then printf '%s' "$st" > "$CLOUD_DIR/.applied"
+            else RULES_BAD+=" cloud"; fi      # listeler indi ama kural kurulamadı: sağlık kaydına (RulesFail)
         fi
     elif [ -s "$CLOUD_DIR/active" ] || grep -qF "# csf_autogroup cloud" "$CSF_POST" 2>/dev/null; then
         CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --remove >/dev/null 2>&1 9>&-
@@ -7238,16 +7393,11 @@ lst_over() {
     done < "$st"
     REPLY=$k
 }
-cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeleri → bildirim
+cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeleri → sağlık kaydı
     local st="$CLOUD_DIR/status" bad="" badr=""
-    [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ] || { ic_track IC_RUN CloudFail 0 "" "" "$M_CLOUD_FAIL_OK"; return 0; }
-    lst_over "$st" "$CLOUD_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"
-    if [ -n "$bad" ] && ! grep -qF "CLOUD_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
-        mail_add "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" bad IE_RUN ic; cnt_add "CLOUD_FAIL $TODAY"
-        jstr "$bad"; ev cloud_fail "" "names=$REPLY"; log "$(m "$M_CLOUD_FAIL_BODY" "$badr")"
-    fi
-    ic_track IC_RUN CloudFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" "$M_CLOUD_FAIL_OK"
-    return 0
+    if [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$CLOUD_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"; fi
+    jstr "$bad"
+    health_rec CloudFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" "$M_CLOUD_FAIL_OK" "names=$REPLY"
 }
 # YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (listelerdeki cloud_health / svc_health ile): yenileme süresi dolduğu hâlde uyarı
 # süresinden (…_FAIL_DAYS) uzun süredir yenilenemiyorsa bildirim (IE_RUN e-posta + Slack, günde bir; düzelince Slack'e bir kez), Geçmiş
@@ -7264,22 +7414,14 @@ geo_over() {
     f0=$(cat "$geo.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
     REPLY="$(( ( now - gmt ) / 86400 )) $(( now - f0 ))"
 }
-# src_fail SINIF(GEO|OWN|IMU) SORUN(0|1) KONU GÖVDE DÜZELDİ [olay alanı…] — yenilenemeyen kaynağın bildirimi TEK İŞLEV: e-posta (IE_RUN) +
-# Slack parçası, günde bir (sayaç "<SINIF>_FAIL gün"), Geçmiş olayı <sınıf>_fail, günlük; Slack'e başlayınca ve düzelince birer kez (ic_track).
-# Yeni bir kaynak eklenince yalnız ölçümü (…_over) ve metinleri yazılır
-src_fail() {
-    local K="$1" bad="$2" subj="$3" body="$4" okm="$5" t="${1,,}_fail"; shift 5
-    if [ "$bad" = 1 ] && ! grep -qF "${K}_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
-        mail_add "$subj" "$body" bad IE_RUN ic; cnt_add "${K}_FAIL $TODAY"; ev "$t" "" "$@"; log "$body"
-    fi
-    ic_track IC_RUN "${K}Fail" "$bad" "$subj" "$body" "$okm"
-    return 0
-}
+# Yenilenemeyen kaynağın bildirimi sağlık kaydından (health_rec; 1.16.14'teki src_fail onun içine katıldı): e-posta (IE_SOURCE, 1.16.18'e
+# kadar IE_RUN) + Slack, sürerken günde bir; Geçmiş olayı <kaynak>_fail, düzelince health_ok. Yeni bir kaynak eklenince yalnız ölçümü
+# (…_over), metinleri ve HR_DEF satırı yazılır
 geo_health() {
     local d="" o=0 bad=0
     geo_over && read -r d o <<< "$REPLY"
     [ -n "$d" ] && [ "$o" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && bad=1
-    src_fail GEO "$bad" "$(m "$M_GEO_FAIL_SUBJ" "${d:-0}")" "$(m "$M_GEO_FAIL_BODY" "${d:-0}" "$GEO_REFRESH_DAYS")" "$M_GEO_FAIL_OK" "days=${d:-0}"
+    health_rec GeoFail "$bad" "$(m "$M_GEO_FAIL_SUBJ" "${d:-0}")" "$(m "$M_GEO_FAIL_BODY" "${d:-0}" "$GEO_REFRESH_DAYS")" "$M_GEO_FAIL_OK" "days=${d:-0}"
 }
 # Imunify360 listesi: turun sonunda alınır (imunify_refresh); alınamadığı İLK an imunify.fail0'da, alınınca silinir. Önce yalnız günlüğe
 # yazılıyordu — oysa izin listesi ban kararında okunur
@@ -7288,7 +7430,7 @@ imu_over() { REPLY=""; [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 
 imu_health() {
     local o=0 d=0 bad=0
     imu_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && bad=1; }
-    src_fail IMU "$bad" "$(m "$M_IMU_FAIL_SUBJ" "$d")" "$(m "$M_IMU_FAIL_BODY" "$d")" "$M_IMU_FAIL_OK" "days=$d"
+    health_rec ImuFail "$bad" "$(m "$M_IMU_FAIL_SUBJ" "$d")" "$(m "$M_IMU_FAIL_BODY" "$d")" "$M_IMU_FAIL_OK" "days=$d"
 }
 # sahip bilgisi: turun sonundaki sorgu (backfill_owners) bitince, sorulacaklar listesinde olup süresi + uyarı süresi geçtiği hâlde hâlâ
 # eski kalan bloklar owners.overdue'ya yazılır ("sayı örnek…"); bildirim sonraki turun başında bu ölçümden (posta turun ortasında gider)
@@ -7298,7 +7440,7 @@ own_health() {
     local n=0 x="" bad=0
     own_over && { read -r n x <<< "$REPLY"; bad=1; }
     jstr "${x//,/, }"
-    src_fail OWN "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK" "n=$n" "names=$REPLY"
+    health_rec OwnFail "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK" "n=$n" "names=$REPLY"
 }
 prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarlar okunduktan sonra)
     local inc=0 d p a="" x
@@ -7743,8 +7885,8 @@ sub part { my ($ar, $u, $out) = @_;
     return ("bad") if $bad || $st;                                    # açılamadı (CRC) ya da günlük satırı olmayan satır: arşiv kullanılmaz
     if (@keep) { open(my $W, ">>", $out) or return ("bad"); print $W @keep; close $W }
     return ($start == 0 && ($fe // 0) > $se ? "first" : "ok", $fe // 0) }
-my (%seen, %rs); my ($n, $na, $ns, $worst) = (0, 0, 0, 0);
-while (my $f = <STDIN>) { chomp $f; next if $f eq ""; my $b = basename($f); next if $seen{$b}++; $n++;
+my (%seen, %rs, %site, %short); my ($n, $na, $ns, $worst) = (0, 0, 0, 0);
+while (my $f = <STDIN>) { chomp $f; next if $f eq ""; my $b = basename($f); next if $seen{$b}++; (my $sn = $b) =~ s/-ssl_log$//; $site{$sn} = 1;
     my $fe = 0; if (open(my $L, "<", $f)) { $fe = lep(scalar <$L>); close $L }
     next if $fe && $fe <= $se;                                        # günlük pencerenin başını zaten kapsıyor
     $fe ||= (stat $f)[9] // time;                                     # boş günlük: boşaltıldığı an
@@ -7760,7 +7902,8 @@ while (my $f = <STDIN>) { chomp $f; next if $f eq ""; my $b = basename($f); next
         elsif ($k eq "none") { $r = "noarch" } else { $r = $k; unlink $out } }
     if (-s $out) { print "F\t$out\n"; $na++ }
     $rs{$r}++ if $r ne "";
-    if ($cf > $se + 600) { $ns++; $worst = $cf if $cf > $worst } }
+    if ($cf > $se + 600) { $short{$sn} = 1; $worst = $cf if $cf > $worst } }
+$n = scalar keys %site; $ns = scalar keys %short;
 my $rj = join(",", map { "\"$_\":$rs{$_}" } sort keys %rs);
 print "C\t{\"since\":$se,\"n\":$n,\"a\":$na,\"s\":$ns,\"from\":$worst,\"r\":{$rj}}\n";'
 arch_fill() {    # LİSTE SINCE_EPOCH _ DİZİN → pencereden sonra başlayan günlükler arşivden tamamlanır (DİZİN/<günlük adı> listeye eklenir);
@@ -8018,16 +8161,11 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
                   otot, noip, ook, obj(OC), olast, obj(OPT), topip(OR, 10, OOK, OSM), js(ban) }' /dev/null | grep . | { IFS= read -r L; b=$(cat "$bjf" 2>/dev/null); [ -n "$b" ] && L="${L%\}},\"bans\":$b}"; [ -n "$covj" ] && L="${L%\}},\"cov\":$covj}"; printf '%s\n' "$L" | st_fill; } || echo '{"ok":true,"total":0,"ips":0,"ok2xx":0,"codes":{},"posts":[],"bots":[],"sites":[]}'
     rm -f "$rng" "$lst" "$alw" "$clf" "$clfa" "$bjf"; [ -n "$arcd" ] && rm -rf "$arcd"
 }
-svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → bildirim
+svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → sağlık kaydı
     local st="$(dirname "$SAYAC_FILE")/services/status" bad="" badr=""
-    [ "$SVC_ALLOW" = 1 ] && [ -r "$st" ] || { ic_track IC_RUN SvcFail 0 "" "" "$M_SVC_FAIL_OK"; return 0; }
-    lst_over "$st" "$SVC_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"     # ayar: indirilemezse uyar (gün); sebebiyle
-    if [ -n "$bad" ] && ! grep -qF "SVC_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
-        mail_add "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" bad IE_RUN ic; cnt_add "SVC_FAIL $TODAY"
-        jstr "$bad"; ev svc_fail "" "names=$REPLY"; log "$(m "$M_SVC_FAIL_BODY" "$badr")"
-    fi
-    ic_track IC_RUN SvcFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" "$M_SVC_FAIL_OK"
-    return 0
+    if [ "$SVC_ALLOW" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$SVC_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"; fi   # ayar: indirilemezse uyar (gün); sebebiyle
+    jstr "$bad"
+    health_rec SvcFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" "$M_SVC_FAIL_OK" "names=$REPLY"
 }
 svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yeniden yüklenemedi → bildirim (IE_SVCX e-posta, IC_SVCX Slack) ve
     # Geçmiş; her sorun (denetim ya da yeniden yükleme anı) bir kez bildirilir, svcx.told'da tutulur. Düzelince Slack'e "düzeldi".
@@ -8047,8 +8185,8 @@ svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yenide
         local k; if [ "${key:0:1}" = c ]; then k=chk; else k=rl; fi
         jstr "${ke:-$re}"; ev svcx_fail "" "k=\"$k\"" "err=$REPLY" "rc=\"${rc//[^0-9]/}\""
     fi
-    ic_track IC_SVCX SvcxFail "$([ -n "$key" ] && echo 1 || echo 0)" "$subj" "$body" "$M_SVCX_OK"
-    return 0
+    # sağlık kaydı: başlangıcı yukarısı bildirir (sorun başına bir kez; tabloda GÜN "-"), kayıt Slack'i ve "düzeldi"yi yürütür
+    health_rec SvcxFail "$([ -n "$key" ] && echo 1 || echo 0)" "$subj" "$body" "$M_SVCX_OK"
 }
 refresh_due() {  # DOSYA GÜN → 0: yenileme zamanı (dosyada son yenilemenin epoch'u; yoksa hemen); her turda denetlenir
     local t; t=$(cat "$1" 2>/dev/null)
@@ -9338,6 +9476,16 @@ digest_build() { # → DG_SUBJ, DG_BODY
     fi
     DG_BODY+="$(m "$M_DG_COUNTS" "${C[add24]:-0}" "${C[temp24]:-0}" "${C[promote]:-0}" "${C[warn16]:-0}" "${C[skip_wl]:-0}" "${C[manual]:-0}" "${C[config]:-0}")$NL"
     DG_BODY+="$(m "$M_DG_RV" "${C[allow_viol]:-0}" "${C[part_open]:-0}" "${C[under_ban]:-0}")$NL"
+    # sağlık kaydı (1.16.18): bu haftanın arıza kayıtları (başlangıç olayları) ve şu an süren arızalar — yalnız varsa
+    local hfn=0 hty hact="" hk2 hs2 ha2
+    for hty in ${EV_HEALTH_TYPES//|/ }; do [ "$hty" = health_ok ] || hfn=$(( hfn + ${C[$hty]:-0} )); done
+    hr_file r
+    for hk2 in "$HR_FILE" "$REPLY"; do [ -r "$hk2" ] && while IFS=$'\t' read -r _ _ _ ha2 _ hs2; do [ "$ha2" = 1 ] && hact+="${hact:+, }$hs2"; done < "$hk2"; done
+    if [ "$hfn" -gt 0 ] || [ -n "$hact" ]; then
+        DG_BODY+="$(m "$M_DG_HR" "$hfn" "${hact:--}")$NL"
+        h_esc "$(m "$M_DG_HR" "$hfn" "${hact:--}")"
+        DGH+="<tr><td bgcolor=\"#fff7ed\" style=\"background:#fff7ed;border:1px solid #fdba74;border-radius:12px;padding:12px 18px;font-family:$H_FONT;font-size:13px;color:#c2410c;\">$REPLY</td></tr>$H_SP"
+    fi
     DG_BODY+="$(m "$M_DG_USAGE" "$pc" "$limit" "$([ "$limit" -gt 0 ] && echo $(( pc * 100 / limit )) || echo 0)" "$perm0")$NL"
     DG_BODY+="$(m "$M_DG_TUSAGE" "$tc" "$tlimit")$NL$NL"
     # HTML: sayılar (yedi hücre) + liste doluluğu
@@ -9784,8 +9932,17 @@ do_config() {
     esac
 }
 
-[ -f "$DENY_FILE" ] || { log "$(m "$M_ERR_NOFILE" "$DENY_FILE")"; exit 1; }
-[ -f "$CSF_CONF" ]  || { log "$(m "$M_ERR_NOFILE" "$CSF_CONF")"; exit 1; }
+# CSF'in dosyası yoksa hiçbir kip çalışamaz. Tur bunu sağlık kaydına yazar (art arda iki turda sürerse bildirim, Geçmiş olayı; düzelince
+# "düzeldi"); önce yalnız günlükte kalıyordu ve sağlık denetiminden önce çıkıldığı için hiç bildirilemiyordu
+for _mf in "$DENY_FILE" "$CSF_CONF"; do
+    [ -f "$_mf" ] && continue
+    log "$(m "$M_ERR_NOFILE" "$_mf")"
+    if [ "$MODE" = run ] && [ "$DRY" != 1 ] && mkdir -p "$(dirname "$SAYAC_FILE")" 2>/dev/null && take_lock; then
+        jstr "$_mf"; health_rec CsfFile 1 "$M_HR_CSF_SUBJ" "$(m "$M_HR_CSF_BODY" "$_mf")" "$M_HR_CSF_OK" "f=$REPLY"; mail_flush
+    fi
+    [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null
+    exit 1
+done
 mkdir -p "$(dirname "$SAYAC_FILE")"; touch "$SAYAC_FILE"
 conf_load        # csf.conf bir kez okunur (conf_val hafızadan; conf_set yazınca tazelenir)
 
@@ -9837,7 +9994,16 @@ esac
 [ "$MODE" = run ] || { echo "csf_autogroup: '$MODE' modu yarıda kaldı (beklenmeyen hata); tur çalıştırılmadı" >&2; exit 3; }
 
 # Tek seferde tek çalışma: cron turu uzarsa ikinci kopya aynı bloğu tekrar eklemesin.
-take_lock || { [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null; log "$M_LOCKED"; exit 0; }
+# Kilidi alamayan kopya sağlık kaydına yazar (art arda iki atlamada bildirim; asıl tur takılı kalmış olabilir, bildirimi bu kopya gönderir)
+lock_stuck() {
+    [ "$DRY" = 1 ] && return 0
+    local p="" s="" info="$M_HR_LOCK_NOPID"
+    read -r p s 2>/dev/null < "$RUN_MARK"
+    if [[ "$p" =~ ^[0-9]+$ ]] && [[ "$s" =~ ^[0-9]+$ ]] && [ "$p" != "$$" ] && [ -d "/proc/$p" ]; then info=$(m "$M_HR_LOCK_PID" "$p" "$(dur_text $(( $(date +%s) - s )))"); fi
+    health_rec LockStuck 1 "$M_HR_LOCK_SUBJ" "$(m "$M_HR_LOCK_BODY" "$info")" "$M_HR_LOCK_OK"
+    mail_flush
+}
+take_lock || { [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null; log "$M_LOCKED"; lock_stuck; exit 0; }
 # Tur işareti betiğin başında yazıldı (run_mark_set); yazılamadıysa (önceki turun işareti duruyordu, o tur artık yok) şimdi.
 # Kilit yoklanmaz: kilidi bir an tutan yoklama cron'un flock -n'ine denk gelirse tur atlanır (yukarıdaki satır).
 [ "$RUN_MARK_OWN" = 1 ] || run_mark_set
@@ -9856,6 +10022,8 @@ if [ "$ENABLED" = 0 ]; then
     ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=0" "warn16=0" "paused=true"
     exit 0
 fi
+# tur kilidi alındı ve CSF'in dosyaları yerinde: bu iki arıza sürüyorduysa düzeldi (bildirimi bu turun e-postasında)
+health_rec LockStuck 0 "" "" "$M_HR_LOCK_OK"; health_rec CsfFile 0 "" "" "$M_HR_CSF_OK"
 
 prof "turn başlangıç"
 # ── Permanent deny limit ────────────────────────────────────────────────────
@@ -9867,14 +10035,12 @@ if [ -n "$limit" ] && [ "$limit" -gt 0 ] 2>/dev/null; then
     if [ "$percent" -ge 80 ]; then
         log "$(m "$M_PERM_WARN")"
         doluluk_satiri=$(m "$M_PERM_FULL" "$current_count" "$limit" "$percent")
-        if ! grep -qF "LIMIT_PERM $TODAY" "$SAYAC_FILE"; then      # günde bir kez (her turda değil)
-            MAIL_URGENT=1; mail_add "$(m "$M_MAIL_PERMFULL_SUBJ" "$percent")" "$(m "$M_MAIL_PERMFULL_BODY")" bad IE_LISTFULL ic; cnt_add "LIMIT_PERM $TODAY"
-        fi
     else
         doluluk_satiri=$(m "$M_PERM_USAGE" "$current_count" "$limit" "$percent")
     fi
-    ic_track IC_LISTFULL ListPerm "$([ "$percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_IC_PERM" "$percent")" \
-        "$(m "$M_PERM_FULL" "$current_count" "$limit" "$percent")$NL$(m "$M_MAIL_PERMFULL_BODY")" "$(m "$M_IC_PERM_OK")"
+    # sağlık kaydı: e-posta sürerken günde bir (eski "LIMIT_PERM gün" işaretiyle), Slack başlayınca ve düzelince, Geçmiş olayı
+    HR_IS="$(m "$M_IC_PERM" "$percent")" HR_IB="$(m "$M_PERM_FULL" "$current_count" "$limit" "$percent")$NL$(m "$M_MAIL_PERMFULL_BODY")" HR_NOLOG=1 \
+        health_rec ListPerm "$([ "$percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_MAIL_PERMFULL_SUBJ" "$percent")" "$(m "$M_MAIL_PERMFULL_BODY")" "$(m "$M_IC_PERM_OK")" "pct=$percent"
 else
     log "$(m "$M_NOLIMIT" "DENY_IP_LIMIT")"; doluluk_satiri=""
 fi
@@ -9893,14 +10059,11 @@ if [ -n "$temp_limit" ] && [ "$temp_limit" -gt 0 ] 2>/dev/null; then
     if [ "$temp_percent" -ge 80 ]; then
         log "$(m "$M_TEMP_WARN")"
         temp_doluluk_satiri=$(m "$M_TEMP_FULL" "$temp_current" "$temp_limit" "$temp_percent")
-        if ! grep -qF "LIMIT_TEMP $TODAY" "$SAYAC_FILE"; then
-            MAIL_URGENT=1; mail_add "$(m "$M_MAIL_TEMPFULL_SUBJ" "$temp_percent")" "$(m "$M_MAIL_TEMPFULL_BODY")" bad IE_LISTFULL ic; cnt_add "LIMIT_TEMP $TODAY"
-        fi
     else
         temp_doluluk_satiri=$(m "$M_TEMP_USAGE" "$temp_current" "$temp_limit" "$temp_percent")
     fi
-    ic_track IC_LISTFULL ListTemp "$([ "$temp_percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_IC_TEMP" "$temp_percent")" \
-        "$(m "$M_TEMP_FULL" "$temp_current" "$temp_limit" "$temp_percent")$NL$(m "$M_MAIL_TEMPFULL_BODY")" "$(m "$M_IC_TEMP_OK")"
+    HR_IS="$(m "$M_IC_TEMP" "$temp_percent")" HR_IB="$(m "$M_TEMP_FULL" "$temp_current" "$temp_limit" "$temp_percent")$NL$(m "$M_MAIL_TEMPFULL_BODY")" HR_NOLOG=1 \
+        health_rec ListTemp "$([ "$temp_percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_MAIL_TEMPFULL_SUBJ" "$temp_percent")" "$(m "$M_MAIL_TEMPFULL_BODY")" "$(m "$M_IC_TEMP_OK")" "pct=$temp_percent"
 else
     log "$(m "$M_NOLIMIT" "DENY_TEMP_IP_LIMIT")"; temp_doluluk_satiri=""
 fi
@@ -10059,7 +10222,7 @@ range_auto() {
     else
         if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; RA_NOBAN="self"; RA_NOBANW="$SELF_HIT"; return 1; fi
         WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"
-        if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; return 2; fi
+        if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; DNS_RETRY=$((DNS_RETRY + 1)); return 2; fi
         if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; RA_NOBAN="wl"; RA_NOBANW="$WL_HIT"; return 1; fi
     fi
     wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
@@ -10218,30 +10381,48 @@ if [ "$BLOCK_EXPIRE_AUTO" = 1 ]; then
 fi
 
 prof "turn eski banlar"
-# ── Güvenlik duvarı sağlığı: sorun varsa günde bir kez bildirilir ───────────
+# ── SAĞLIK KAYDI: güvenlik duvarı, bildirim kanalları, durum dizini, DNS, kuralların uygulanması (health_rec; sorun sürerken
+# e-posta günde bir, Slack başlayınca, düzelince "düzeldi") ────────────────────────────────────────────────────────────────────────────
+mail_q_retry                          # önceki turlarda gönderilemeyen mailler (24 saate kadar): sonucu aşağıdaki e-posta ölçümüne girer
 health_check
 h_msgs=()
 [ "$H_LFD" = down ] && h_msgs+=("$M_H_LFD")
-case "$H_CSF" in missing) h_msgs+=("$M_H_CSF_MISSING") ;; off) h_msgs+=("$M_H_CSF_OFF") ;; testing) h_msgs+=("$M_H_CSF_TEST") ;; norules) h_msgs+=("$M_H_CSF_RULES") ;; esac
-if [ ${#h_msgs[@]} -gt 0 ]; then
-    if ! grep -qF "HEALTH $TODAY" "$SAYAC_FILE"; then
-        for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe de günde bir kez
-        MAIL_URGENT=1
-        h_body="$M_H_BODY$NL"; for hm in "${h_msgs[@]}"; do h_body+="  - $hm$NL"; done
-        h_subj=""; for hm in "${h_msgs[@]}"; do h_subj+="${h_subj:+, }$hm"; done
-        mail_add "$h_subj" "$h_body" bad IE_FIREWALL ic; cnt_add "HEALTH $TODAY"
-    fi
+case "$H_CSF" in missing) h_msgs+=("$M_H_CSF_MISSING") ;; off) h_msgs+=("$M_H_CSF_OFF") ;; testing) h_msgs+=("$M_H_CSF_TEST") ;; norules) h_msgs+=("$M_H_CSF_RULES") ;;
+    unknown) h_msgs+=("$M_H_CSF_UNKNOWN") ;; esac     # 1.16.18: iptables bulunamıyorsa da (önce hiç bildirilmiyordu)
+h_body="$M_H_BODY$NL"; h_subj=""; h_all=""
+for hm in "${h_msgs[@]}"; do h_body+="  - $hm$NL"; h_subj+="${h_subj:+, }$hm"; h_all+="${h_all:+, }$hm"; done
+HR_IS="$(m "$M_IC_FW" "$h_all")" HR_IB="$M_H_BODY $h_all" HR_NOLOG=1 \
+    health_rec Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$h_subj" "$h_body" "$M_IC_FW_OK" "csf=\"$H_CSF\"" "lfd=\"$H_LFD\""
+[ "$HR_SENT" = 1 ] && for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe de günde bir kez
+# e-posta / Slack gönderilemiyor: ilk başarısız gönderimden HR_SEND_MIN sonra hâlâ gidemiyorsa (kuyruk 24 saate kadar yeniden dener).
+# E-posta arızası Slack'ten, Slack arızası e-postadan bildirilir (tablodaki KANAL); seçili olmayan kanal sorun sayılmaz
+hb=0; if mail_on && hr_age "$MAIL_ERR" && [ "$REPLY" -ge "$HR_SEND_MIN" ]; then hb=1; fi
+health_rec MailFail "$hb" "$M_HR_MAIL_SUBJ" "$(m "$M_HR_MAIL_BODY" "$(dur_text "${REPLY:-0}")" "$HR_ERR")" "$M_HR_MAIL_OK"
+hb=0; if slack_on && hr_age "$SLACK_ERR" && [ "$REPLY" -ge "$HR_SEND_MIN" ]; then hb=1; fi
+health_rec SlackFail "$hb" "$M_HR_SLACK_SUBJ" "$(m "$M_HR_SLACK_BODY" "$(dur_text "${REPLY:-0}")" "$HR_ERR")" "$M_HR_SLACK_OK"
+# durum dizini: yazma denemesi ve boş alan (kayıt /run'da tutulur: dizine yazılamıyorken de bildirim günde bir kalsın)
+hw=""; hd=$(dirname "$SAYAC_FILE")
+if ! { : > "$hd/.wprobe.$$"; } 2>/dev/null; then hw=$(m "$M_HR_STATE_W" "$hd")
+else rm -f "$hd/.wprobe.$$"; hk=$(df -Pk "$hd" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    [[ "$hk" =~ ^[0-9]+$ ]] && [ "$hk" -lt "$(num "$STATE_FREE_MIN_KB")" ] && hw=$(m "$M_HR_STATE_F" "$hd" "$(( hk / 1024 ))"); fi
+health_rec StateFail "$([ -n "$hw" ] && echo 1 || echo 0)" "$M_HR_STATE_SUBJ" "$(m "$M_HR_STATE_BODY" "$hw")" "$M_HR_STATE_OK"
+# DNS: bu turda sorgular kapandıysa ya da önceki turun sonundaki sahip sorgularında (kilitten sonra, dns.end) kapanmışsa; art arda iki turda
+hb=0; hx=""; hn="$DNS_RETRY"
+if [ "$LOOK_INIT" = 1 ]; then
+    if [ "$LOOK_OK" = 0 ]; then hb=1; hx="$LOOK_ERR"; elif [ "$CY_OK" = 0 ]; then hb=1; hx="Team Cymru: $CY_ERR"; fi
+    if read -r ha hy < "$DNS_END" 2>/dev/null && [ "$ha" = 1 ]; then hb=1; [ -n "$hx" ] || hx="$hy"; fi
 fi
-
-h_all=""; for hm in "${h_msgs[@]}"; do h_all+="${h_all:+, }$hm"; done
-ic_track IC_FIREWALL Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$(m "$M_IC_FW" "$h_all")" "$M_H_BODY $h_all" "$M_IC_FW_OK"
+health_rec DnsFail "$hb" "$M_HR_DNS_SUBJ" "$(m "$M_HR_DNS_BODY" "${hx:-?}" "$hn")" "$M_HR_DNS_OK" "retry=$hn"
+# kurallar: liste / küme hazır ama araç kuralı kuramadı (ban koruması, kiralık liste kuralı, blok sayacı); art arda iki turda
+hx=""; for hy in $RULES_BAD; do hv="M_HR_R_$hy"; [[ ", $hx, " == *", ${!hv}, "* ]] || hx+="${hx:+, }${!hv}"; done
+jstr "${RULES_BAD# }"
+[ "$DRY" = 1 ] || health_rec RulesFail "$([ -n "$hx" ] && echo 1 || echo 0)" "$M_HR_RULES_SUBJ" "$(m "$M_HR_RULES_BODY" "$hx" "$LOG_FILE")" "$M_HR_RULES_OK" "what=$REPLY"
 
 prof "turn sağlık"
 # CSF'in liste sınırı bu turun kendi banları yüzünden blok sildiyse (turun başındaki denetim bunu göremez): bildirim bu turun mailine
 # girsin; sonra eklentinin işaretsiz blok banlarının görüntüsü (sonraki tur karşılaştırır) — ana kilit altında, her turda
 [ "$DRY" = 1 ] || { limit_watch "${TURN_ADDED[@]}"; own_blocks_save; }
 # ── Bu turun bildirimleri: tek mail ─────────────────────────────────────────
-mail_q_retry                          # önceki turlarda gönderilemeyen mailler (24 saate kadar)
 mail_flush
 # kuyrukta yalnız Slack'e seçili sınıfların parçaları var (mail_flush IC_* denetler): hangi sınıftan olursa olsun boşaltılır
 slack_queue_prune                     # 24 saattir gönderilemeyen Slack kayıtları bırakılır (Slack kapalıyken de)
@@ -10310,6 +10491,12 @@ st=$(date +%s); backfill_imunify
 [ "$BF_N" -gt 0 ] && logr "$(m "$M_STEP_IMOWN" "$BF_N" "$(( $(date +%s) - st ))")"
 prof "turn sahip/Imunify zenginleştirme"
 owners_save
+fi
+# DNS'in turun sonundaki durumu (sahip sorguları kilit bırakıldıktan sonra): sonraki turun sağlık kaydı okur (DnsFail)
+if [ "$DRY" != 1 ]; then
+    if [ "$LOOK_INIT" = 1 ] && [ "$LOOK_OK" = 0 ]; then echo "1 ${LOOK_ERR:-?}" > "$DNS_END" 2>/dev/null
+    elif [ "$LOOK_INIT" = 1 ] && [ "$CY_OK" = 0 ]; then echo "1 Team Cymru: ${CY_ERR:-?}" > "$DNS_END" 2>/dev/null
+    else rm -f "$DNS_END" 2>/dev/null; fi
 fi
 ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "warn16=$warn16" "warnpfx=$warnpfx" \
     "temp_added=$temp_added24" "promoted=$temp_perm_added24" "temp_warn16=$temp_warn16" "wl_skipped=$wl_skipped" \

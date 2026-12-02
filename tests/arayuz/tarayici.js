@@ -1080,7 +1080,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // 1.15.120: 6 olay (birleşik servis dosyası sorunları); her satırda iki kanal hücresi
     const cells = await page.$$('.ag-evm .ag-chk');
     const evRows = await page.$$eval('.ag-evm tbody tr', r => r.length).catch(() => 0);
-    check('Bildirim: olay × kanal tablosu 6 olay × 2 kanal', evRows === 6 && cells.length === 12, evRows + ' satır, ' + cells.length + ' hücre');
+    check('Bildirim: olay × kanal tablosu 7 olay × 2 kanal (1.16.18: Kaynak sorunları satırı)', evRows === 7 && cells.length === 14, evRows + ' satır, ' + cells.length + ' hücre');
     if (cells.length === 10) {
       const sel = '.ag-evm .ag-chk[data-k="IE_RUN"]';
       const p0 = await page.getAttribute(sel, 'aria-pressed');

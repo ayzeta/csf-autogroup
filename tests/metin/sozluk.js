@@ -5,7 +5,7 @@
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const ETIKET = ['ab_b', 'ab_i', 'ab_y', 'ab_s', 'ab_g', 'po', 'ev_under_ban', 'rep_n', 'ev_warn16', 'ev_warnpfx', 'ev_warnb24', 'ev_skip_wl', 'kind_perm', 'kind_temp', 'kind_promoted',
-  'kind_manual', 'kind_partial', 'dnd_s', 'f_old'];
+  'kind_manual', 'kind_partial', 'dnd_s', 'f_old', 'ev_health_fail', 'ev_health_ok'];
 const enAt = src.indexOf('\n    en: {');
 function val(seg, k) {
   const m = new RegExp('(?<![A-Za-z0-9_])' + k + ": '((?:[^'\\\\]|\\\\.)*)'").exec(seg);

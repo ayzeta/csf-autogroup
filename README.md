@@ -120,8 +120,9 @@ settings, with no prompts. `config.env` is left untouched.
   it took, a countdown to the next run and the durations of the last 36 runs
   (a run's tooltip names what made it longer: lists refreshed, the Imunify360 list fetched, `csf -r`, lfd
   restarted, and the steps that took longer than two seconds), plus three markers: **CSF** (rules loaded, not disabled, not in testing mode),
-  **LFD** (running) and **Cron** (runs on time). Turns dark orange (serious) when
-  any of them has a problem. Coming back to a tab that was hidden for a while, the run times
+  **LFD** (running) and **Cron** (runs on time), and one more marker for every
+  problem that is going on (see [Problems](#problems)). Turns dark orange (serious) when
+  any of them has a serious problem. Coming back to a tab that was hidden for a while, the run times
   show *updating…* until the new status arrives, never the old numbers.
 - **Summary cards** — active block bans, items to review, and how full CSF's
   permanent and temp lists are, each with its change over the chosen period (the
@@ -461,23 +462,23 @@ its own:
   counters on every reload: the plugin reads them before its own reloads, and
   `csfpost.sh` puts the rule back afterwards. Its last attempt shows in the
   state tip.
-- **Notifications** — an *Events and channels* table: five kinds of event
-  (firewall problem, list filling up, run notices, allowed-IP violations /
-  open services / violations under a ban, weekly summary) × two channels (email, Slack), each cell on
-  or off. Run notices are the bans, suspicious ranges and networks, skips,
-  old-block removal and lists that can't be downloaded (with the reason: the
-  HTTP status, a timeout, a DNS or TLS error, a cut-off transfer, a list with
-  no usable range, or one that shrank to less than half; the same reason shows
-  on the list's box under Providers); the
+- **Notifications** — an *Events and channels* table: seven kinds of event
+  (firewall and plugin problems, list filling up, run notices, source problems, allowed-IP violations /
+  open services / violations under a ban, combined services file problems, weekly summary) × two channels
+  (email, Slack), each cell on or off. Run notices are the bans, suspicious ranges and networks, skips and
+  old-block removal; source problems are lists and data that can't be refreshed (rented-server lists and
+  allowed services with the reason: the HTTP status, a timeout, a DNS or TLS error, a cut-off transfer, a
+  list with no usable range, or one that shrank to less than half — the same reason shows on the list's box
+  under Providers; ASN data, owner data, the Imunify360 list); the
   allowed-IP violation and open-service records are the allowed / ignored /
   server-IP, open-service and violation-under-a-ban rows of *Needs review*,
   sent once per IP, range or ban per day (an ignored IP only once its failed
   attempts reach lfd's own threshold within `LF_INTERVAL`; a violation under a ban only when
   a new IP shows up) and never for what you muted. Both go by email at the end
   of the run and on Slack collected into at most one message per
-  `SLACK_BATCH_MIN` minutes (default 60; a list that can't be downloaded goes
-  right away); firewall and list problems go to Slack right away (once when
-  they start and once when resolved) and by email once a day while they last. The email address comes from WHM's Basic WebHost
+  `SLACK_BATCH_MIN` minutes (default 60); problems (firewall and plugin, list
+  filling up, sources) go to Slack right away (once when they start and once when
+  resolved) and by email once a day while they last, and once more when resolved. The email address comes from WHM's Basic WebHost
   Manager Setup (or any address you type); the Slack address is the one set
   there, read at send time and never stored by the plugin. The plugin sends
   the HTML emails and Slack messages itself, so nothing arrives twice. *Send
@@ -531,8 +532,8 @@ block that comes back turns into a permanent one.
 | `/24` with **≥3** different IPs (`RULE_B24_SLOW_N`, default 3) temp-banned within `RULE_B24_SLOW_WIN` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `RULE_B24_SLOW_DUR`, watch it; when this path fires on a watched block and it is the block's `RULE_B24_SLOW_REP`th automatic temp ban of the watch (default 5th) it is made permanent |
 | watched `/24` with **≥3** temp bans at the same time again (the `RULE_B24_SAME_REP`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp paths add `do not delete` unless the path's `…_DND=0` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
-| deny list **≥80%** of its limit | alert: email once a day; Slack once when it starts and once when resolved |
-| CSF disabled / in testing mode / rules not loaded, or LFD not running | alert: email once a day; Slack once when it starts and once when resolved |
+| deny list **≥80%** of its limit | problem (see [Problems](#problems)) |
+| CSF disabled / in testing mode / rules not loaded / `iptables` not found, or LFD not running | problem (see [Problems](#problems)) |
 | block ban older than the old-block limit (optional) | remove it |
 
 **What the thresholds count.** Permanent singles count if their date in
@@ -788,6 +789,30 @@ once a day by DNS (the plugin runs it; `--show` lists them). The web logs don't
 say which name a request came to, so if one of a site's names goes through a
 CDN, that site's requests are treated as possibly behind it.
 
+## Problems
+
+Every problem the plugin reports goes through one record and reaches the same places: a **History** entry
+when it starts (*Problem started*; repeated once a day while it lasts) and one when it is resolved (*Problem
+resolved*, with how long it lasted), an **email** once a day while it lasts and one when it is resolved, a
+**Slack** message once when it starts and once when it is resolved, and a marker in the **status band** and
+in *Settings → Server → Server requirements* while it lasts. The weekly summary counts the week's problem
+records and names the ones still going on. Which channel gets which kind is set in the *Events and channels*
+table.
+
+| Problem | Counted as a problem | Kind |
+|---------|----------------------|------|
+| Firewall: CSF missing / disabled / in testing mode / rules not loaded, `iptables` not found, lfd not running | at once | firewall and plugin |
+| Permanent or temp deny list ≥ 80 % full | at once | list filling up |
+| Email cannot be sent (the queue retries for 24 hours) | 30 minutes after the first failed send; reported on Slack | firewall and plugin |
+| Slack cannot be sent (also: Slack chosen but no Slack address in WHM) | 30 minutes after the first failed send; reported by email | firewall and plugin |
+| State directory not writable, or less than `STATE_FREE_MIN_KB` (default 10 MB) free | at once; kept under `/run` so it is still reported once a day | firewall and plugin |
+| Runs skipped because the run lock is held | after two skipped runs; the skipping run reports it (with the PID of the run holding the lock) | firewall and plugin |
+| `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
+| DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
+| A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
+| Rented-server list, allowed-service list, CSF's ASN data, owner data, Imunify360 list not refreshed for longer than its warning period | at once | source problems |
+| Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
+
 ## Without cPanel
 
 CSF Auto-Group works on any CSF server. Without cPanel there is no plugin page;
@@ -826,9 +851,13 @@ tab. Key options:
 - `MSG_LANG` — `en` or `tr` (plugin, logs, emails and `csf.deny` comments).
 - `ALERT_MAIL` — where alert emails go: `whm` (the contact address set in WHM,
   default) or an email address.
-- `IE_FIREWALL`, `IE_LISTFULL`, `IE_RUN`, `IE_REVIEW`, `IE_SVCX`, `IE_DIGEST` —
-  which events go by email; `IC_FIREWALL`, `IC_LISTFULL`, `IC_RUN`, `IC_REVIEW`,
+- `IE_FIREWALL`, `IE_LISTFULL`, `IE_RUN`, `IE_SOURCE`, `IE_REVIEW`, `IE_SVCX`, `IE_DIGEST` —
+  which events go by email; `IC_FIREWALL`, `IC_LISTFULL`, `IC_RUN`, `IC_SOURCE`, `IC_REVIEW`,
   `IC_SVCX`, `IC_DIGEST` — which go to Slack (1 = on, all on by default;
+  `*_FIREWALL` = firewall and plugin problems, see [Problems](#problems);
+  `*_SOURCE` = sources that cannot be refreshed: rented-server lists, allowed
+  services, ASN data, owner data, the Imunify360 list — when unset it takes the
+  value of `*_RUN`, where these were reported before 1.16.18;
   `*_REVIEW` = allowed-IP violations and open services; `*_SVCX` = combined
   services file problems: Apache rejected the new list or the web server could
   not be reloaded, once per problem); `SLACK_BATCH_MIN` — run notices
@@ -1017,8 +1046,9 @@ restoring `config.env` is enough.
 running there. Services that publish their own addresses can be allowed:
 Google (Googlebot, AdsBot, Storebot, Gmail images, site verification), Bing,
 Apple, DuckDuckGo, OpenAI, Anthropic (Claude), Stripe, Mollie, Microsoft 365 (Outlook, Exchange
-Online), the site monitors UptimeRobot, Pingdom and StatusCake, and QUIC.cloud
-(LiteSpeed's CDN and optimization service), plus your own entries
+Online), the site monitors UptimeRobot, Pingdom, StatusCake and 360 Monitoring,
+ShortPixel (image optimization) and QUIC.cloud (LiteSpeed's CDN and
+optimization service), plus your own entries
 (`name|https://list` or `name|IP`). They are written to a file included from
 `csf.allow` (plain addresses, kept in an ipset); CSF checks the allow list
 first, so they pass country and provider bans, on every port. Lists are

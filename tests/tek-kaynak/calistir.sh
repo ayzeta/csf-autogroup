@@ -87,7 +87,7 @@ if [ -z "$m" ] || [ -n "$miss" ] || [ "$nf" -lt 2 ]; then echo "DÜŞTÜ: indiri
 mb=$(grep -m1 '^EV_BAN_TYPES=' "$SHF" | sed 's/^EV_BAN_TYPES="//; s/".*//' | tr '|' '\n' | sort | tr '\n' ' ')
 pl=$(grep -cE "var (BAN_TYPES|BAN_IPS_TYPES|NEW_TYPES) = \[|'manual_unban', 'expire', 'limit_gone'|(BAN_TYPES|BAN_IPS_TYPES|NEW_TYPES)\.indexOf" "$J")
 ow=$(grep -c "evIn('ips', e.type)) o.ev = e" "$J")
-ej=$(grep -c '"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s"}' "$SHF")
+ej=$(grep -c '"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s"}' "$SHF")   # health: sağlık kaydı (1.16.18)
 mw=$(grep -v '^EV_WARN_TYPES=' "$SHF" | grep -v '^\s*#' | grep -c 'warnpfx|warn16|warn16t|skip_wl')
 if [ -z "$mb" ] || [ "$pl" != 0 ] || [ "$ow" != 1 ] || [ "$ej" != 1 ] || [ "$mw" != 0 ]; then echo "DÜŞTÜ: olay türü kümeleri tek tanımda değil (panelde liste $pl, OWNERS.ev süzgeci $ow, durum evtypes $ej, motorda uyarı kopyası $mw)"; F=$((F + 1)); else echo "GEÇTİ: olay türü kümeleri motorda tek tanım, panel evtypes'tan ($mb)"; fi
 # "servis kapalı mı" kararının UDP portları (1.15.134): yalnız svcLiveUdp'de (motorun svc_uports'u); başka yerde web için sabit UDP 443
@@ -171,20 +171,22 @@ if [ "$el" != 1 ] || [ "$eh" != 1 ] || [ "$ej" != 0 ]; then echo "DÜŞTÜ: veri
 # (başlık; Kim → Sahip yalnız başlıkta yoksa); (3) kendi tam banıyla kapalı izlenen blokta "Kalıcı yap / İzlemeyi yeniden başlat" yok;
 # (4) AbuseIPDB bildirim sayısı tek metinden (sıfırda "son 90 günde bildirim yok"); (5) izlenen ama banlı olmayan blokta "Kalıcı yap"
 # değil "Bloğu kalıcı banla"; (6) elle ban ihlal sayılmaz ("yukarıdaki ihlallerin hepsi kesiliyor" demez)
-k1=$(grep -c "ownerHtml(ho, null, false, false, true)\|ownerHtml(so, null, false, false, true)" "$J"); k1b=$(grep -c "t('lv_cc'), ccTag(" "$J")
-k2=$(grep -c "fact(t('l_owner'), d.asn || ownerOf(ip + '/32').asn ? '' : owner)" "$J"); k2b=$(grep -c "var o = ownerOf(cidr); if (oa) return '';" "$J")
+# 1.16.19: üç kartın başlığı tek kurucudan (drSub; alanların kardeşliği kardes.js'te). Sahip satırı (Kim → Sahip) yalnız karışık sahipli
+# aralığın dökümü; tek sahip ve "sağlayıcı yok" başlıkta
+k1=$(grep -cE "drSub\('(ip|rg|asn)', " "$J"); [ "$(grep -c "ownerHtml(o, null, false, false, true)" "$J")" = 1 ] || k1=x; k1b=$(grep -c "t('lv_cc'), ccTag(" "$J")
+k2=$(grep -c "fact(t('l_owner'), mixH)" "$J"); k2b=$(grep -c "fact(t('l_owner')" "$J")
 k3=$(grep -c "if (watchHeld(k)) return \[MI.forget(k)\];" "$J")   # k = izleme anahtarı (blok öneki ya da aralığın CIDR adresi; 1.16.5)
 k4=$(grep -c "t('ab_rep'\|t('ab_rep_w'" "$J"); k4b=$(grep -c "abRep(a)" "$J")
 k5=$(grep -c "label: tempAt(pfx3 + '.0/24') ? t('promote') : t('ban24_perm')" "$J")
 k6=$(grep -c "Object.keys(A).filter(function (k) { return !manualOnly(k); })" "$J"); grep -q "return /^csf_autogroup:/.test(x.why || ''); }));" "$J" || k6=x
 # (7) sağlayıcı kartı: başlık öteki kartlar gibi (ülke adıyla), servis dağılımı bir kez, port listesi uyarısı yalnız banlıyken
-k7=$(grep -c "esc(t('asc_kind')) + (info.cc ? ' · <span class=\"ag-own-s\">' + ccTag(info.cc)" "$J"); k7b=$(grep -c "(top.svc ? '<div>' + esc(t('p_svc'" "$J")
+k7=$(grep -c "k = t('asc_kind'); o = { me: 1, cc: ai.cc, name: ai.name }" "$J"); k7b=$(grep -c "(top.svc ? '<div>' + esc(t('p_svc'" "$J")
 k7c=$(grep -c "known.length && !ctx.bk && (ctx.banned || !ctx.card)" "$J")
 # (8) geçici banın kalan süresi "Kendi banı" satırında (yalnız açılır CSF satırının içindeydi)
 [ "$(grep -c "statePill('temp', t('l_temp')) + (d.tleft > 0 ?" "$J")" = 1 ] || k7c=x
 # 1.15.152: blokları birden çok sağlayıcıya ait aralıkta başlık tek sağlayıcı yazmaz (oa yok), Sahip satırı sağlayıcıları sayar
-[ "$(grep -c "oa = mixH ? null :" "$J")" = 1 ] && [ "$(grep -c "fact(t('l_owner'), mixH ||" "$J")" = 1 ] || k2b=x
-if [ "$k1" != 2 ] || [ "$k1b" != 2 ] || [ "$k2" != 1 ] || [ "$k2b" != 1 ] || [ "$k3" != 1 ] || [ "$k4" != 1 ] || [ "$k4b" -lt 2 ] || [ "$k5" != 1 ] || [ "$k6" != 1 ] || [ "$k7" != 1 ] || [ "$k7b" != 0 ] || [ "$k7c" != 1 ]; then
+[ "$(grep -c "oa = mixH ? null :" "$J")" = 1 ] || k2b=x
+if [ "$k1" != 5 ] || [ "$k1b" != 2 ] || [ "$k2" != 1 ] || [ "$k2b" != 1 ] || [ "$k3" != 1 ] || [ "$k4" != 1 ] || [ "$k4b" -lt 2 ] || [ "$k5" != 1 ] || [ "$k6" != 1 ] || [ "$k7" != 1 ] || [ "$k7b" != 0 ] || [ "$k7c" != 1 ]; then
     echo "DÜŞTÜ: kart tutarlılığı (başlık ülke adı $k1, Ülke satırı $k1b, sahip tekrarı $k2/$k2b, banlı izleme $k3, AbuseIPDB metni $k4/$k4b, Kalıcı yap adı $k5, elle ban ihlal $k6, sağlayıcı kartı $k7/$k7b/$k7c)"; F=$((F + 1))
 else echo "GEÇTİ: kart tutarlılığı (ülke adıyla, sahip bir kez, banlı blokta izleme, AbuseIPDB sıfır bildirim, ban eylemi adı, elle ban ihlal değil)"; fi
 # SERVİS ↔ PORT HARİTASI (T-2, 1.15.148): panel portları motordan okur (durum JSON svcp / svcpu); kendi tablosu (SVC_TCP / SVC_UDP) yok.
@@ -297,7 +299,7 @@ else echo "DÜŞTÜ: kartın seviye satırı tek kaynak — lv_pp tanımı $kd (
     F=$((F + 1)); fi
 # GENİŞ AĞIN ADI (1.16.12): aralık ban eyleminin adı birimin türünden — MI.banpfx her çağrıda seviyeyi alır (tek parametreli çağrı
 # geniş ağa "Duyurulan aralığı banla" diyordu) ve aralık kartının başlığı geniş ağ birimini ayırır (widLv)
-gw=$(grep -cE 'MI\.banpfx\([^,()]*\)' "$J"); gk=$(grep -cE "var kindT = .*widLv\(cidr\)" "$J")
+gw=$(grep -cE 'MI\.banpfx\([^,()]*\)' "$J"); gk=$(grep -cE "if \(widLv\(c\)\) return t\('rg_kw'" "$J")   # kart başlığının türü (rgKind, 1.16.19)
 if [ "$gw" = 0 ] && [ "$gk" = 1 ]; then echo "GEÇTİ: geniş ağın adı birim türünden (ban eylemi ve kart başlığı)"
 else echo "DÜŞTÜ: geniş ağın adı — seviyesiz MI.banpfx çağrısı $gw (0 olmalı), kart başlığında widLv $gk (1 olmalı)"; F=$((F + 1)); fi
 # AYAR TABLOSU (1.16.14): aynı türden ayar birden çok nesnede yineleniyorsa TEK bileşenle çizilir (setTable; satır = nesne, sütun = ayar).
@@ -315,5 +317,21 @@ pw=$(grep -cE 'function watchRule\(\)|watchRule\(\)[^R]' "$J"); ps=$(grep -cE "(
 if [ "$mo" = 0 ] && [ "$ms" = 0 ] && [ "$mc" -ge 4 ] && [ "$mc" = "$mr" ] && [ "$pw" = 0 ] && [ "$ps" = 0 ]; then
     echo "GEÇTİ: otomatik banın metni, zincir sayımı ve izleme kuralı her seviyede tek (sayım sözü $mc yerde, hepsi range_auto'da)"
 else echo "DÜŞTÜ: tek ban metni / tek zincir / tek izleme kuralı — bloğun eski mesaj ailesi $mo satır, slow_count / ra_b24 $ms, M_CNT_ okuyan $mc (range_auto içinde $mr), panelde watchRule $pw, sabit blok cümlesi $ps"; F=$((F + 1)); fi
+# SAĞLIK KAYDI (1.16.18): eklentinin bildirdiği her arıza tek işlevden (health_rec) geçer. Motor: Slack'in başla / düzeldi takibi (ic_track)
+# ve kırmızı kartlı e-posta parçası (mail_add … bad) health_rec dışında çağrılmaz (birleşik dosyanın sorun başına bir kez bildirimi ve
+# eklenti dışında kalkan blokların tek seferlik bildirimi hariç — durum değil, olay). Panel: tablodaki her arızanın adı (hr_<anahtar>) TR ve
+# EN sözlükte; olay türleri (health_fail / health_ok) adlı, ipuçlu, simgeli; Terimler'de madde. Önce güvenlik duvarı ve liste doluluğu
+# Geçmiş'e yazılmıyor, "düzeldi" yalnız Slack'e gidiyordu; gönderim / dizin / kilit / DNS / kural arızaları yalnız günlükteydi
+hi=$(awk '/^health_rec\(\) \{/ { f = 1 } f && /^\}/ { f = 0; next } !f && /^[^#]*[^_a-z]ic_track [A-Z"$]/ { print NR ": " substr($0, 1, 120) }' "$SHF")
+hm=$(awk '/^health_rec\(\) \{/ { f = 1 } /^svcx_health\(\) \{/ { g = 1 } /^limit_watch\(\) \{/ { g = 1 } f && /^\}/ { f = 0; next } g && /^\}/ { g = 0; next }
+    !f && !g && /^[^#]*mail_add .*" bad( |$)/ { print NR ": " substr($0, 1, 120) }' "$SHF")
+hk=$(awk '/^declare -A HR_DEF=\(/ { f = 1; next } f && /^\)/ { exit } f && match($0, /\[[A-Za-z]+\]/) { print tolower(substr($0, RSTART + 1, RLENGTH - 2)) }' "$SHF")
+hx=""; for k in $hk; do [ "$(grep -o "hr_$k: '" "$J" | wc -l)" = 2 ] || hx+=" hr_$k"; done
+for k in ev_health_fail evh_health_fail ev_health_ok evh_health_ok e_health ic_source ic_source_w k_IE_SOURCE k_IC_SOURCE; do [ "$(grep -o "[ {]$k: '" "$J" | wc -l)" = 2 ] || hx+=" $k"; done
+hc=$(grep -c "health_fail: 'alert', health_ok: 'check'" "$J"); ht=$(grep -o "\['Sorun başladı / sorun düzeldi'\|\['Problem started / problem resolved'" "$J" | wc -l)
+hv=$(grep -cE "^EV_HEALTH_TYPES=\"health_fail\|health_ok" "$SHF"); hp=$(grep -c "evIn('health', e.type)" "$J")
+if [ -z "$hi" ] && [ -z "$hm" ] && [ "$(echo $hk | wc -w)" -ge 16 ] && [ -z "$hx" ] && [ "$hc" = 1 ] && [ "$ht" = 2 ] && [ "$hv" = 1 ] && [ "$hp" = 1 ]; then
+    echo "GEÇTİ: sağlık kaydı tek işlev (health_rec), $(echo $hk | wc -w) arızanın adı TR + EN, olay türleri, simge, Terimler, süzgeç"
+else echo "DÜŞTÜ: sağlık kaydı — health_rec dışında ic_track: ${hi:-yok}; dışında kırmızı mail_add: ${hm:-yok}; tablo $(echo $hk | wc -w) arıza (≥16); eksik metin:${hx:- yok}; simge $hc (1), Terimler $ht (2), EV_HEALTH_TYPES $hv (1), süzgeç $hp (1)"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

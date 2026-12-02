@@ -12,7 +12,7 @@ src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LANG = l; }, cfg: function (c) { CFG = c; DRAFT = {}; },
   itemState: itemState, itemMenu: itemMenu, objItems: objItems, ignored: ignored, settingsSections: settingsSections,
-  failOld: typeof failOld === 'function' ? failOld : null };\n` + src.slice(tail);
+  failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -65,5 +65,40 @@ for (const lang of ['tr', 'en']) {
   chk('failOld genel işlev (şerit ve katman kartı ortak)', !!f);
   if (f) { const p = f(3); chk('failOld: 5 günlük hata uyarı, 1 günlük ve hatasız değil', p({ e: 'http:404', f: now - 5 * 86400 }) && !p({ e: 'dns', f: now - 86400 }) && !p({ f: now - 9 * 86400 })); }
 }
-console.log(F ? `DÜŞTÜ: kardeş tutarlılığı — ${F}/${N} denetim` : `GEÇTİ: kardeş tutarlılığı (${N} denetim: Banı değiştir genişliği, susturma eylemleri, Ayarlar bölümleri, uyarı süresi ölçütü)`);
+// KART BAŞLIĞI KARDEŞLİĞİ (1.16.19): IP kartı, aralık kartının her birim türü ve sağlayıcı kartı başlığı tek kurucudan (drSub) ve aynı
+// alanlarla: sahibi biliniyorsa ülke (bayrak + ad), AS rozeti, sağlayıcının adı; karışık sahipli aralıkta her sağlayıcının rozeti; sorgulanıp
+// sağlayıcı çıkmadıysa "sağlayıcı yok"; tür ve büyüklük (dar aralık "duyurulan aralık" değil). Önce sağlayıcı kartı metin bağlantısından
+// açılınca adsızdı (AS24940), karışık sahipli aralığın başlığı boştu, IP kartı "sağlayıcı yok" demiyordu, /28 "Duyurulan aralık" yazıyordu
+{
+  const f = AG.drSub;
+  chk('kart başlığı tek kurucu (drSub: IP, aralık, sağlayıcı kartı)', !!f);
+  if (f) for (const lang of ['tr', 'en']) {
+    AG.set({ config: { widb: 12 }, review: [], pending: [], usage: {}, groups: [], ignored: [],
+      owners: { '198.18.0': ['64500', 'DE', 'EXAMPLE-AS - Example GmbH, DE', '198.18.0.0/20'], '198.18.1': ['64500', 'DE', 'EXAMPLE-AS - Example GmbH, DE', '198.18.0.0/20'],
+        '198.20.0': ['64501', 'DE', 'ONE - One AG, DE', '198.20.0.0/24'], '198.20.1': ['64503', 'FR', 'TWO - Two SAS, FR', '198.20.1.0/24'], '198.19.0': ['-', '', ''] },
+      asn_top: [], asn_banned: [{ asn: '64502', name: 'BANNED-AS - Banned Ltd, GB', how: 'all' }] }, lang);
+    const T = (k, ...a) => AG.t(k, ...a);
+    const has = (h, ...xs) => xs.every(x => h.includes(x));
+    const one = h => ({ ulke: /class="ag-ccn"/.test(h), rozet: /data-act="asncard" data-v="AS64500"/.test(h), ad: h.includes('Example GmbH') });
+    const kinds = [['ip', '198.18.0.9', ''], ['rg', '198.18.0.0/24', T('rg_k24')], ['rg', '198.18.0.0/20', T('rg_kp', '/20', lang === 'tr' ? '4.096' : '4,096')],
+      ['rg', '198.18.0.0/16', T('rg_k16')], ['rg', '198.18.0.16/28', T('rg_kn', '/28', '16')]];
+    for (const [k, c, kt] of kinds) {
+      let h = ''; try { h = f(k, c, {}); } catch (e) { h = 'HATA ' + e.message; }
+      const o = one(h);
+      chk(`${lang}: ${c} kartının başlığı ülke + AS rozeti + sağlayıcı adı`, o.ulke && o.rozet && o.ad, JSON.stringify(o) + ' ' + h.slice(0, 200));
+      if (kt) chk(`${lang}: ${c} kartının başlığında tür ve büyüklük "${kt}"`, h.startsWith(kt.replace(/&/g, '&amp;')), h.slice(0, 120));
+    }
+    // geniş ağ birimi, blokları iki sağlayıcıya ait aralık (ülkeleri farklı: ülke yazılmaz, iki rozet)
+    { const h = f('rg', '198.16.0.0/12', {}); chk(`${lang}: geniş ağ (/12) başlığı "Geniş ağ" ve karışık sahip`, h.startsWith(T('rg_kw', '/12', lang === 'tr' ? '1.048.576' : '1,048,576')) && h.includes(T('rg_mix_s', '3')), h.slice(0, 200)); }
+    { const h = f('rg', '198.20.0.0/23', {}); chk(`${lang}: karışık sahipli aralığın başlığı her sağlayıcının rozetiyle`, has(h, 'data-v="AS64501"', 'data-v="AS64503"', T('rg_mix_s', '2')) && !/ag-ccn/.test(h), h.slice(0, 240)); }
+    // sağlayıcı yok: IP ve aralık kartı aynı söz
+    for (const [k, c] of [['ip', '198.19.0.5'], ['rg', '198.19.0.0/24']]) { const h = f(k, c, {}); chk(`${lang}: ${c} kartının başlığında "sağlayıcı yok"`, h.includes(T('own_none')), h.slice(0, 160)); }
+    // sahip haritasında olmayan /16: motorun sahip metni aynı bileşenle (rozet + ad + ülke)
+    { const h = f('rg', '203.0.0.0/16', { owner: 'AS64504 SAMPLE - Sample Inc, US' }); chk(`${lang}: sahip haritasında olmayan aralık motorun sahip metniyle`, has(h, 'data-v="AS64504"', 'Sample Inc', 'ag-ccn'), h.slice(0, 200)); }
+    // sağlayıcı kartı: ad ve ülke tıklanan rozetin adına bağlı değil; ayraç satır sonunda tek kalmaz
+    { const h = f('asn', 'AS64500', {}); chk(`${lang}: sağlayıcı kartı başlığı ülke + ad (sahip haritasından)`, has(h, 'Example GmbH', 'ag-ccn') && !/·\s*(<|$)/.test(h), h.slice(0, 200)); }
+    { const h = f('asn', 'AS64502', {}); chk(`${lang}: sağlayıcı kartı adı rozetsiz açılışta da (Banlı sağlayıcılar)`, h.includes('Banned Ltd'), h.slice(0, 200)); }
+  }
+}
+console.log(F ? `DÜŞTÜ: kardeş tutarlılığı — ${F}/${N} denetim` : `GEÇTİ: kardeş tutarlılığı (${N} denetim: Banı değiştir genişliği, susturma eylemleri, Ayarlar bölümleri, uyarı süresi ölçütü, kart başlığı)`);
 process.exit(F ? 1 : 0);

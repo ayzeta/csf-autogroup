@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.16.19 — 2026-12-02
+
+- Measure impact: the coverage note counts sites, not log files (a site's HTTP and
+  HTTPS logs were counted as two sites), and says why a site's full 24 hours
+  could not be read when its log is not archived.
+- Allowed services: **360 Monitoring** (the uptime monitoring of cPanel / WHM,
+  user agent monitoring360bot) is now a built-in source, like UptimeRobot,
+  Pingdom and StatusCake. Its published probe list is downloaded and kept up
+  to date. **ShortPixel** (image optimization; its plugin fetches images from
+  the site and writes them back) is a built-in source too.
+- Provider card: the provider's name is shown in the header. Before, a card
+  opened from an IP card showed only the AS number when the provider had no
+  listed block.
+- Card headers: the IP card, the range card (every unit) and the provider
+  card now build their header the same way — kind and size, country, AS badge
+  and provider name. A provider card opened from an AS link in a text now
+  shows the name too, and its header no longer leaves a lone "·" at a line
+  end; it also has *Copy*.
+- Range card header: a range whose blocks belong to several providers shows
+  their country and an AS badge for each (it was empty); a range with no
+  provider says so in the header (the IP card did not say it at all).
+- Range card kind: a /25–/31 range, or a range that is not the announced
+  range of its blocks, is called "Range" (it said "Announced range"); every
+  range shows its number of addresses.
+
+## 1.16.18 — 2026-12-02
+
+- **One record for every problem.** Firewall problems, a deny list filling up, sources that can't be refreshed, and
+  new ones — email or Slack that can't be sent, a state directory that can't be written or is almost full, runs
+  skipped because the run lock is held, a missing `csf.deny` / `csf.conf`, DNS lookups that keep failing, and rules
+  that can't be applied although their list is there (ban guard, rented-server list rule, block counter) — now all
+  go through one record and reach the same places: a History entry when the problem starts and one when it is
+  resolved (with how long it lasted), an email once a day while it lasts and one when it is resolved, Slack once
+  when it starts and once when it is resolved, a marker in the status band and in *Server requirements*, and a
+  line in the weekly summary. Before, firewall and list problems never reached History, "resolved" went to Slack
+  only, and the new kinds above were written to the log file only. A problem that lasts a single run (lock, CSF
+  file, DNS, rules) is not reported; email trouble is reported on Slack and Slack trouble by email.
+- CSF state "iptables not found" is reported like the other firewall problems (it was not reported at all).
+- **Source problems have their own line** in *Events and channels* (`IE_SOURCE` / `IC_SOURCE`): rented-server
+  lists, allowed services, ASN data, owner data and the Imunify360 list. They were part of the run notices; when the
+  new keys are not set they follow `IE_RUN` / `IC_RUN`, so nothing changes until you change them. The combined
+  services file keeps its own line.
+- History has a *Problems* filter.
+
 ## 1.16.17 — 2026-12-02
 
 - **Failing lists, one rule everywhere.** Settings → Sources → Refresh now

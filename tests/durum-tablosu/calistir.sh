@@ -755,6 +755,10 @@ AJ=$(run --asn-impact AS16276 --json 2>/dev/null)
 mcheck "Etkisini ölç arşivi: bozuk arşiv kullanılmaz (yalnız günlüklerin 3 isteği), kapsam kısa ve sebebi 'bad'" "printf '%s' '$AJ' | grep -q '\"total\":3,' && printf '%s' '$AJ' | grep -q '\"cov\":{\"since\":[0-9]*,\"n\":2,\"a\":0,\"s\":1,\"from\":[1-9][0-9]*,\"r\":{\"bad\":1}}'"
 rm -f "$AGZ"; AJ=$(run --asn-impact AS16276 --json 2>/dev/null)
 mcheck "Etkisini ölç arşivi: arşiv yoksa kapsam kısa ve sebebi 'noarch'" "printf '%s' '$AJ' | grep -q '\"total\":3,' && printf '%s' '$AJ' | grep -q '\"r\":{\"noarch\":1}'"
+# kapsama SİTE sayar, günlük dosyası değil (1.16.19): aynı sitenin HTTPS günlüğü (site.test-ssl_log) ikinci site sayılmaz. Önce canlıda
+# "23 / 782 sitede" yazıyordu: 391 sitenin HTTP ve HTTPS günlükleri ayrı sayılıyordu
+agl 151.80.7.9 $((AN - 600)) s > "$R/domlogs/root/site.test-ssl_log"; AJ=$(run --asn-impact AS16276 --json 2>/dev/null)
+mcheck "Etkisini ölç kapsamı site sayar: HTTP ve HTTPS günlüğü olan site bir kez (2 site, 3 günlük dosyası)" "printf '%s' '$AJ' | grep -q '\"cov\":{\"since\":[0-9]*,\"n\":2,'"
 # sağlayıcı sıralaması: durum çıktısı sıralama ağırlığını verir (panel çubuğu ondan çizer); elle konan blok banı ağırlık almaz
 mk asnw; OF="$R/var/lib/csf_autogroup/owners"
 printf '151.80.7|9999|FR|AGIR-AS - Agir, FR|%s|\n151.80.8|9999|FR|AGIR-AS - Agir, FR|%s|\n' "$NOW" "$NOW" > "$OF"
@@ -1327,9 +1331,10 @@ mcheck "birleşik servis dosyası: reddedilen liste aynen gelince yeniden denenm
 kok_on && { echo none > "$R/httpd.mode"; sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24 198.51.100.66 198.51.100.67; }; quiet
 mcheck "birleşik servis dosyası: Apache denetimi yapılamıyorsa (ModSecurity yüklü değil: tek adreslik dosya da düşer) liste yazılır" "grep -qx '198.51.100.66' '$XF' && [ \"\$(rl)\" = 3 ]"
 kok_on && { printf '#!/bin/bash\necho "$*" >> "%s"\necho "Restart failed: httpd did not start"\nexit 3\n' "$R/reload.log" > "$R/reload.sh"; sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24 198.51.100.66 198.51.100.70; }; quiet
-mcheck "birleşik servis dosyası: web sunucusu yeniden yüklenemezse bildirilir (çıkış kodu ve son çıktı satırı), Geçmiş'e ve durum çıktısına yazılır" "[ \"\$(rl)\" = 4 ] && [ \"\$(nm)\" = 2 ] && mtn 02 | grep -q 'yeniden yüklenemedi (.*reload.sh --graceful, çıkış 3): Restart failed' && grep -q '\"k\":\"rl\",\"err\":\"Restart failed: httpd did not start\",\"rc\":\"3\"' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q '\"rc\":\"3\".*\"re\":\"Restart failed: httpd did not start\"'"
+mcheck "birleşik servis dosyası: sorun düzelince (Apache denetimi geçti) 'düzeldi' e-postası (sağlık kaydı, 1.16.18) ve Geçmiş'e health_ok" "mtn 02 | grep -q 'Birleşik servis dosyası yeniden sorunsuz yazılıyor (sorun' && grep -q '\"type\":\"health_ok\",\"k\":\"SvcxFail\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+mcheck "birleşik servis dosyası: web sunucusu yeniden yüklenemezse bildirilir (çıkış kodu ve son çıktı satırı), Geçmiş'e ve durum çıktısına yazılır" "[ \"\$(rl)\" = 4 ] && [ \"\$(nm)\" = 3 ] && mtn 03 | grep -q 'yeniden yüklenemedi (.*reload.sh --graceful, çıkış 3): Restart failed' && grep -q '\"k\":\"rl\",\"err\":\"Restart failed: httpd did not start\",\"rc\":\"3\"' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q '\"rc\":\"3\".*\"re\":\"Restart failed: httpd did not start\"'"
 kok_on && { echo "IE_SVCX=0" >> "$R/app/config.env"; sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24 198.51.100.66 198.51.100.71; }; quiet
-mcheck "IE_SVCX=0: birleşik dosya sorunu e-posta göndermez, Geçmiş'e yine yazılır" "[ \"\$(rl)\" = 5 ] && [ \"\$(nm)\" = 2 ] && [ \"\$(nev)\" = 3 ]"
+mcheck "IE_SVCX=0: birleşik dosya sorunu e-posta göndermez, Geçmiş'e yine yazılır" "[ \"\$(rl)\" = 5 ] && [ \"\$(nm)\" = 3 ] && [ \"\$(nev)\" = 3 ]"
 kok_on && { sed -i 's/^SVC_EXPORT=1$/SVC_EXPORT=0/' "$R/app/config.env"; sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24 198.18.0.0/24; }; quiet
 mcheck "birleşik servis dosyası: kapalıyken yazılmaz (dosya olduğu gibi kalır)" "! grep -q '198.18.0.0/24' '$XF' && [ \"\$(rl)\" = 5 ]"
 # AbuseIPDB (1.15.114): yerel taklit uç (abuse-sunucu.py) gerçek API'nin ölçülen cevaplarını verir. Anahtar ayrı dosyada (config.env'de
@@ -1832,6 +1837,110 @@ mcheck "deneme turu: yenilenemeyen kiralık liste / izinli servis / birleşik do
     "grep -q 'Şu kiralık listeler uyarı süresinden uzun süredir indirilemiyor: aws (sunucu HTTP 404 döndü)' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri uyarı süresinden uzun süredir indirilemiyor: google' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
 mcheck "deneme turu: yenilenemeyen kaynak bildirimini gösterirken olay, günlük sayaç, svcx.told ve mail yazmaz" \
     "grep -q 'Şu kiralık listeler uyarı süresinden' '$W/out/lfdry.txt' && ! grep -qE '\"type\":\"(cloud|svc|svcx)_fail\"' \"\$(EVF)\" 2>/dev/null && ! grep -qE '^(CLOUD|SVC)_FAIL ' '$R/var/lib/csf_autogroup/counter' 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/svcx.told' ] && [ ! -e '$R/mails/01.eml' ]"
+# ── 1.16.18: SAĞLIK KAYDI — her arıza tek kayıttan (health_rec): Geçmiş olayı (başladı / düzeldi), e-posta, Slack, panel ("hrec") ─────────
+# Önce güvenlik duvarı ve liste doluluğu Geçmiş'e yazılmıyor, "düzeldi" yalnız Slack'e gidiyordu; e-posta / Slack gönderimi, durum dizini,
+# tur kilidi, CSF dosyası, DNS ve kurallar yalnız günlükteydi. Slack taklidi: WHM'in adresi + curl (gönderilen mesaj slack/NN.json;
+# slack.fail varsa hata döner). Eski motorla her kural düşer (olay türü health_fail / health_ok yok)
+hrk() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/bin"
+    printf 'CONTACTSLACK https://hooks.slack.com/services/T0/B0/x\n' > "$R/shadow"
+    printf '%s\n' '#!/bin/bash' 'd="$SIM_ROOT/slack"; mkdir -p "$d"; f=""' 'for a in "$@"; do case "$a" in @*) f="${a#@}" ;; esac; done' \
+        '[ -e "$SIM_ROOT/slack.fail" ] && { echo "invalid_token"; exit 22; }' 'n=$(ls "$d" | wc -l); cp "$f" "$d/$(printf %02d $((n + 1))).json"; printf ok' > "$R/bin/curl"
+    chmod +x "$R/bin/curl"; printf '%s\n' "WWWACCT_SHADOW=$R/shadow" "SLACK_BATCH_MIN=0" "HR_RUN_FILE=$R/run.health" >> "$R/app/config.env"; }
+hfe() { cat "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null | grep -c "\"type\":\"health_fail\",\"k\":\"$1\""; }   # başladı olayı sayısı
+hok() { cat "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null | grep -c "\"type\":\"health_ok\",\"k\":\"$1\",\"t0\":[1-9][0-9]*,\"dur\":[0-9]"; }
+hmt() { local f; for f in "$R"/mails/*.eml; do [ -e "$f" ] && awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' "$f" | base64 -d 2>/dev/null; done; }   # bütün maillerin düz metni
+hsl() { cat "$R"/slack/*.json 2>/dev/null | grep -c "$1"; }      # metni içeren Slack mesajı sayısı
+hnm() { cat "$R/mail_calls.log" 2>/dev/null | grep -c sendmail; }
+# güvenlik duvarı (CSF devre dışı: csf.disable — lfd taklidi makinede gerçek lfd çalışıyorsa geçersiz): artık Geçmiş'e de yazılır;
+# düzelince e-posta ve Geçmiş de "düzeldi" der
+hrk hrfw; kok_on && { touch "$R/etc/csf/csf.disable"; quiet; quiet; run --status --json > "$W/out/hrfw.st" 2>/dev/null; rm -f "$R/etc/csf/csf.disable"; }
+mcheck "sağlık kaydı: güvenlik duvarı sorunu Geçmiş'e yazılır (health_fail, ciddi), e-posta ve Slack gider; ikinci turda yinelenmez" \
+    "[ \$(hfe Firewall) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Firewall\",\"s\":\"bad\".*\"csf\":\"off\"' \"\$(EVF)\" && [ \$(hnm) = 1 ] && hmt | grep -q 'CSF devre dışı (csf.disable)' && [ \$(hsl 'Güvenlik duvarında sorun') = 1 ]"
+mcheck "sağlık kaydı: süren arıza durum çıktısında (hrec: panelin sağlık bandı ve Sunucu gereksinimleri kartı aynı kaydı okur)" \
+    "grep -q '\"hrec\":\[{\"k\":\"Firewall\",\"s\":\"bad\",\"n\":2,\"t0\":[1-9][0-9]*,\"m\":\"CSF devre dışı' '$W/out/hrfw.st'"
+quiet
+mcheck "sağlık kaydı: güvenlik duvarı düzelince Geçmiş'e health_ok (süresiyle), 'düzeldi' e-postası ve Slack'i; durum çıktısında arıza kalmaz" \
+    "[ \$(hok Firewall) = 1 ] && [ \$(hnm) = 2 ] && hmt | grep -q 'Güvenlik duvarı sorunu düzeldi (sorun' && [ \$(hsl 'Güvenlik duvarı sorunu düzeldi') = 1 ] && run --status --json 2>/dev/null | grep -q '\"hrec\":\[\]}\$'"
+kok_on && run --digest > "$W/out/hrfw.dg" 2>/dev/null
+mcheck "sağlık kaydı: haftalık özet haftanın sorun kayıtlarını sayar (süren yoksa '-')" "grep -q 'Sorunlar: bu hafta 1 sorun kaydı · şu an süren: -' '$W/out/hrfw.dg'"
+# kalıcı liste doluyor
+hrk hrlist; kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "4"/' "$R/etc/csf/csf.conf"; for x in 1 2 3 4; do single 151.80.$x.9 sshd; done; quiet; }
+mcheck "sağlık kaydı: liste doluyor Geçmiş'e yazılır (doluluk yüzdesiyle), e-posta ve Slack gider" \
+    "grep -q '\"type\":\"health_fail\",\"k\":\"ListPerm\",\"s\":\"bad\".*\"pct\":100' \"\$(EVF)\" && hmt | grep -q 'csf.deny' && [ \$(hsl 'Kalıcı liste %100 dolu') = 1 ]"
+kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "100"/' "$R/etc/csf/csf.conf"; quiet; }
+mcheck "sağlık kaydı: liste doluluğu düzelince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok ListPerm) = 1 ] && hmt | grep -q \"Kalıcı liste doluluğu %80'in altına indi (sorun\""
+# e-posta gönderilemiyor (30 dakikadan uzun): Slack'ten bildirilir; e-posta yeniden gidince "düzeldi" ikisinden de
+hrk hrmail
+if kok_on; then
+    printf '%s\n' '#!/bin/bash' 'cat >/dev/null; echo "sendmail: bağlantı reddedildi" >&2; exit 75' > "$R/sm-fail"; chmod +x "$R/sm-fail"
+    echo "SENDMAIL_BIN=$R/sm-fail" >> "$R/app/config.env"; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
+    ME="$R/var/lib/csf_autogroup/mail.err"; [ -s "$ME" ] && sed -i "s/^[0-9]*/$(( NOW - 3600 ))/" "$ME"; quiet; quiet
+fi
+mcheck "sağlık kaydı: e-posta 30 dakikadan uzun süredir gönderilemiyor → Geçmiş olayı ve Slack (son hatayla); ikinci turda yinelenmez" \
+    "[ \$(hfe MailFail) = 1 ] && [ \$(hsl 'E-posta bildirimleri gönderilemiyor') = 1 ] && [ \$(hsl 'son hata: sendmail: bağlantı reddedildi') = 1 ]"
+kok_on && { echo "SENDMAIL_BIN=$W/bin/sendmail" >> "$R/app/config.env"; quiet; }
+mcheck "sağlık kaydı: e-posta yeniden gidince Geçmiş'e health_ok, 'düzeldi' e-postası ve Slack'i; hata kaydı silinir" \
+    "[ \$(hok MailFail) = 1 ] && hmt | grep -q 'E-posta bildirimleri yeniden gönderilebiliyor' && [ \$(hsl 'E-posta bildirimleri yeniden gönderilebiliyor') = 1 ] && [ ! -e '$R/var/lib/csf_autogroup/mail.err' ]"
+# Slack gönderilemiyor (30 dakikadan uzun): e-postadan bildirilir
+hrk hrslack
+if kok_on; then
+    touch "$R/slack.fail"; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
+    SE="$R/var/lib/csf_autogroup/slack.err"; [ -s "$SE" ] && sed -i "s/^[0-9]*/$(( $(date +%s) - 3600 ))/" "$SE"; quiet; quiet
+fi
+mcheck "sağlık kaydı: Slack 30 dakikadan uzun süredir gönderilemiyor → Geçmiş olayı ve e-posta (son hatayla); ikinci turda yinelenmez" \
+    "[ \$(hfe SlackFail) = 1 ] && [ \$(hmt | grep -c 'Slack bildirimleri 1 sa[ 0-9a-z]* süredir gönderilemiyor (son hata: invalid_token)') = 1 ]"
+kok_on && { rm -f "$R/slack.fail"; quiet; quiet; }
+mcheck "sağlık kaydı: Slack yeniden gidince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok SlackFail) = 1 ] && hmt | grep -q 'Slack bildirimleri yeniden gönderilebiliyor'"
+# durum dizini: boş alan sınırın altında (sınır büyütülerek); kayıt /run'da tutulur (testte kökün içinde: HR_RUN_FILE)
+hrk hrstate; kok_on && { echo "STATE_FREE_MIN_KB=999999999999" >> "$R/app/config.env"; quiet; quiet; run --status --json > "$W/out/hrstate.st" 2>/dev/null; }
+mcheck "sağlık kaydı: durum dizininde boş alan çok az → Geçmiş olayı, e-posta, Slack; kayıt dizin dışında (/run); ikinci turda yinelenmez" \
+    "[ \$(hfe StateFail) = 1 ] && [ \$(hmt | grep -c 'boş alan çok az') = 1 ] && [ \$(hsl 'Durum dizinine yazılamıyor') = 1 ] && grep -q '^StateFail	' '$R/run.health' && grep -q '\"k\":\"StateFail\",\"s\":\"bad\"' '$W/out/hrstate.st'"
+kok_on && { sed -i '/^STATE_FREE_MIN_KB=/d' "$R/app/config.env"; quiet; }
+mcheck "sağlık kaydı: durum dizini düzelince health_ok, 'düzeldi' e-postası ve Slack'i" \
+    "[ \$(hok StateFail) = 1 ] && hmt | grep -q 'Durum dizinine yeniden yazılabiliyor' && [ \$(hsl 'Durum dizinine yeniden yazılabiliyor') = 1 ]"
+# tur kilidi tutuluyor: art arda iki atlamada bildirim (atlayan kopya gönderir), kilit bırakılınca düzeldi
+hrk hrlock
+if kok_on && command -v flock >/dev/null 2>&1; then
+    exec 7>"$C.lock"; flock -n 7; quiet; hfe LockStuck > "$W/out/hrlock.1"; quiet; exec 7>&-
+fi
+mcheck "sağlık kaydı: tur kilidi tutulduğu için iki tur art arda atlanınca Geçmiş olayı, e-posta ve Slack (ilk atlamada yok)" \
+    "[ \"\$(cat '$W/out/hrlock.1')\" = 0 ] && [ \$(hfe LockStuck) = 1 ] && hmt | grep -q 'Tur kilidi tutulduğu için turlar art arda atlanıyor' && [ \$(hsl 'Turlar art arda atlanıyor') = 1 ]"
+quiet
+mcheck "sağlık kaydı: kilit bırakılınca tur çalışır, health_ok ve 'Turlar yeniden çalışıyor'" "[ \$(hok LockStuck) = 1 ] && hmt | grep -q 'Turlar yeniden çalışıyor'"
+# CSF'in dosyası yok: tur çıkmadan önce kayda yazar (art arda iki turda bildirim)
+hrk hrcsf; kok_on && { mv "$D" "$D.yok"; quiet; hfe CsfFile > "$W/out/hrcsf.1"; quiet; }
+mcheck "sağlık kaydı: csf.deny yok → iki turda Geçmiş olayı ve e-posta (dosya adıyla; ilk turda yok)" \
+    "[ \"\$(cat '$W/out/hrcsf.1')\" = 0 ] && [ \$(hfe CsfFile) = 1 ] && hmt | grep -q 'csf.deny bulunamıyor; turlar çalışmıyor'"
+kok_on && { mv "$D.yok" "$D"; quiet; }
+mcheck "sağlık kaydı: dosya geri gelince health_ok ve 'CSF dosyaları yeniden bulunuyor'" "[ \$(hok CsfFile) = 1 ] && hmt | grep -q 'CSF dosyaları yeniden bulunuyor'"
+# DNS: sahip sorguları (tur sonunda) art arda başarısız; iki turda bildirim
+hrk hrdns
+if kok_on; then
+    for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done
+    for b in 7 8 9 10; do single 151.80.$b.9 sshd; done; quiet; hfe DnsFail > "$W/out/hrdns.1"; quiet
+fi
+mcheck "sağlık kaydı: DNS sorguları art arda iki turda başarısız → Geçmiş olayı ve e-posta (tek turluk arıza bildirilmez)" \
+    "[ \"\$(cat '$W/out/hrdns.1')\" = 0 ] && [ \$(hfe DnsFail) = 1 ] && hmt | grep -q 'DNS sorgularında art arda hata var'"
+kok_on && { rm -f "$R/bin/dig" "$R/bin/host"; quiet; quiet; }
+mcheck "sağlık kaydı: DNS düzelince health_ok ve 'DNS sorguları yeniden çalışıyor'" "[ \$(hok DnsFail) = 1 ] && hmt | grep -q 'DNS sorguları yeniden çalışıyor'"
+# kural uygulanamıyor: blok sayacının aracı (taklit) kümeyi kuramıyor; iki turda bildirim
+hrk hrrules
+if kok_on; then
+    mkdir -p "$R/app/tools"; printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
+    printf '%s\n' '#!/bin/bash' '[ "$1" = --read ] && exit 0' 'exit 1' > "$R/app/tools/block-hits.sh"; quiet; hfe RulesFail > "$W/out/hrrules.1"; quiet
+fi
+mcheck "sağlık kaydı: blok sayacı art arda iki turda kurulamıyor → Geçmiş olayı (hangisi) ve e-posta" \
+    "[ \"\$(cat '$W/out/hrrules.1')\" = 0 ] && grep -q '\"type\":\"health_fail\",\"k\":\"RulesFail\".*\"what\":\"hits\"' \"\$(EVF)\" && hmt | grep -q 'Şu kurallar güvenlik duvarına uygulanamıyor: blok sayacı (ag_hits)'"
+kok_on && { printf '%s\n' '#!/bin/bash' 'exit 0' > "$R/app/tools/block-hits.sh"; quiet; }
+mcheck "sağlık kaydı: kural kurulunca health_ok ve 'Kurallar yeniden uygulanabiliyor'" "[ \$(hok RulesFail) = 1 ] && hmt | grep -q 'Kurallar yeniden uygulanabiliyor'"
+# kaynak sorunları kendi bildirim sınıfında (IE_SOURCE): yenilenemeyen kaynak düzelince de "düzeldi"
+ikur hrimu 4; quiet; kok_on && { rm -f "$R/var/lib/csf_autogroup/imunify.fail0"; quiet; }
+mcheck "kaynak sorunu (Imunify360 listesi) düzelince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok ImuFail) = 1 ] && hmt | grep -q 'Imunify360 listesi yeniden alınabiliyor (sorun'"
+ikur hrsrc0 4; kok_on && { echo "IE_SOURCE=0" >> "$R/app/config.env"; quiet; }
+mcheck "IE_SOURCE=0 (IE_RUN açık): kaynak sorunu e-posta göndermez, Geçmiş'e yine yazılır" "grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" && [ \$(hnm) = 0 ]"
+ikur hrsrc1 4; kok_on && { sed -i 's/^IE_RUN=1$/IE_RUN=0/' "$R/app/config.env"; quiet; run --config get --json > "$W/out/hrsrc1.cfg" 2>/dev/null; }
+mcheck "IE_SOURCE ayarsızken IE_RUN'ı devralır (tur bildirimleri kapalı → kaynak sorunu e-postası da yok; ayar ekranında 0)" \
+    "grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" && [ \$(hnm) = 0 ] && grep -q '\"IE_SOURCE\":\"0\"' '$W/out/hrsrc1.cfg'"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı
