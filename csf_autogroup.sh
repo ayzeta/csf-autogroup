@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.13"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.14"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -338,6 +338,8 @@ CFG_SCHEMA=(
     'GEO_REFRESH_DAYS|7-90|25|'                                                            # CSF'in ASN verisi (ip2asn) bundan eskiyse lfd'ye yeniden indirtilir
     'REFRESH_HOUR|o:off,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23|4|'  # izinli servis / kiralık liste / CDN site yenilemesi bu saatten sonraki ilk turda (0–23; off = saat yok, son yenilemeden tam süre sonra). Yenileme turu ~30 sn sürebilir: belli saatte olsun, sebebi bilinsin
     'OWNER_TTL_DAYS|1-180|30|'
+    'GEO_FAIL_DAYS|1-30|3|'                                                                # CSF'in ASN verisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
+    'OWNER_FAIL_DAYS|1-30|3|'                                                              # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'IMUNIFY_REFRESH_MIN|10-1440|60|'                                                      # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
     'BLOCK_ACTIVE_DAYS|1-365|30|'                                                          # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
     # Birleşik servis dosyası (1.15.119): izinli servislerin CSF'e giden son adresleri (hariç tutulanlar dışında) tek dosyada, satır başına bir
@@ -796,6 +798,12 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CLOUD_FAIL_SUBJ="kiralık liste indirilemiyor (%s)"
   M_CLOUD_FAIL_BODY="Şu kiralık listeler uyarı süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → Kiralık listeler → Adres düğmesinden düzeltilebilir."
   M_CLOUD_FAIL_OK="Kiralık listeler yeniden indirilebiliyor"
+  M_GEO_FAIL_SUBJ="CSF'in ASN verisi yenilenemiyor (%s günlük)"
+  M_GEO_FAIL_BODY="CSF'in ASN verisi (ip2asn) %s günlük; yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor. Sağlayıcı banı eski adreslerle çalışıyor. lfd veriyi kendisi indirir: lfd'nin çalıştığı ve sunucunun iptoasn.com'a erişebildiği denetlenmeli (lfd.log)."
+  M_GEO_FAIL_OK="CSF'in ASN verisi yenilendi"
+  M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
+  M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sorgu DNS ile Team Cymru'ya yapılır: sunucunun DNS çözümlemesi (dig / host) denetlenmeli. Örnek bloklar: %s"
+  M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
       M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (ASN banı: %s)"
@@ -1105,6 +1113,12 @@ else
   M_CLOUD_FAIL_SUBJ="rented-server list can't be downloaded (%s)"
   M_CLOUD_FAIL_BODY="These rented-server lists haven't downloaded for longer than the warning period: %s. The old lists are still used; fix the address under Providers → Rented-server lists → the Address button."
   M_CLOUD_FAIL_OK="Rented-server lists download again"
+  M_GEO_FAIL_SUBJ="CSF's ASN data can't be refreshed (%s days old)"
+  M_GEO_FAIL_BODY="CSF's ASN data (ip2asn) is %s days old; its refresh time (%s days) has passed and it has not refreshed for longer than the warning period. The provider ban works with old addresses. lfd downloads the data itself: check that lfd is running and that the server can reach iptoasn.com (lfd.log)."
+  M_GEO_FAIL_OK="CSF's ASN data has been refreshed"
+  M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
+  M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the warning period; the old data is used. The lookup goes to Team Cymru over DNS: check the server's DNS resolution (dig / host). Example blocks: %s"
+  M_OWN_FAIL_OK="Owner data refreshes again"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
       M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (ASN ban: %s)"
@@ -2363,6 +2377,33 @@ pending_prefixes() { # sayaçta izlenen /24 önekleri → stdout
     [ -r "$SAYAC_FILE" ] && awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 }' "$SAYAC_FILE"
     return 0
 }
+bf_order() {     # → stdout: sahibi sorulacak bloklar (a.b.c), öncelik sırasıyla — sorgu (backfill_owners) ve ölçüm (own_measure) aynı liste
+    local i c
+    { for c in "${AGG[@]}"; do c="${c%/*}"; echo "${c%.*}"; done
+      listed_prefixes
+      pending_prefixes
+      for i in "${!DC_TXT[@]}"; do c="${DC_TXT[i]%/*}"; echo "${c%.*}"; done
+      for c in "${!SINGLE_NOTE[@]}"; do echo "${c%.*}"; done; } | awk '!seen[$0]++'
+}
+# ölçüm (own_health okur): sorulacaklar listesinde olup uyarı süresinden uzun süredir sorulduğu hâlde eski kalan bloklar → owners.overdue ("sayı
+# örnek,…"). Sorgu hiç çalışamadıysa da (DNS aracı cevap vermiyor: asıl bildirilecek durum) yapılır; bütçe dolduysa (sırası gelmeyen
+# bloklar var: "alınamadı" değil "henüz sorulmadı") yapılmaz
+own_measure() {
+    [ "$DRY" != 1 ] && [ "$LOOKUP" != 0 ] || return 0
+    [ "${BF_N:-0}" -lt "$BACKFILL_MAX" ] || return 0
+    # blok başına İLK "sorulduğu hâlde eski kaldı" anı (owners.stale0: "a.b.c zaman"): uyarı süresi kaydın yaşından değil oradan sayılır —
+    # önbellekte eski kalmış bir blok listeye yeni girdiği turda "yenilenemiyor" sayılmasın. Tazelenen ya da listeden çıkan blok düşer
+    local now f0="$OWNERS_FILE.stale0" on=0 ox="" p t0 out="" IFS=$' \t\n'; local -A S0=(); now=$(date +%s)
+    [ -r "$f0" ] && while read -r p t0; do [[ "$t0" =~ ^[0-9]+$ ]] && S0[$p]=$t0; done < "$f0"
+    for p in $(bf_order); do
+        [ -n "${OWN_OLD[$p]+x}" ] || continue
+        t0=${S0[$p]:-$now}; out+="$p $t0"$'\n'
+        [ $(( now - t0 )) -gt $(( OWNER_FAIL_DAYS * 86400 )) ] || continue
+        on=$((on + 1)); [ "$on" -le 5 ] && ox+="${ox:+,}$p.0/24"
+    done
+    printf '%s' "$out" > "$f0" 2>/dev/null
+    echo "$on $ox" > "$OWNERS_FILE.overdue" 2>/dev/null
+}
 backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BACKFILL_MAX)
     local p n=0
     BF_N=0
@@ -2373,11 +2414,7 @@ backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BAC
     # ölçüldü: 31 grup varken bir ASN'de 36 blok) — onlar grupların önüne geçmesin.
     # tablodaki kısmi banlar (elle /32 dahil; csf.deny gelişmiş satırları) ve geçici aralık banları da: önce sorgulanmıyorlardı,
     # Aktif aralık banları'nda sahipleri "—" kalıyordu (IP kartı aynı adresin sahibini gösterirken)
-    order=$( { for c in "${AGG[@]}"; do c="${c%/*}"; echo "${c%.*}"; done
-               listed_prefixes
-               pending_prefixes
-               for i in "${!DC_TXT[@]}"; do c="${DC_TXT[i]%/*}"; echo "${c%.*}"; done
-               for c in "${!SINGLE_NOTE[@]}"; do echo "${c%.*}"; done; } | awk '!seen[$0]++')
+    order=$(bf_order)
     # IP kartının taze sorgusu sahibin değiştiğini gördüyse (owners.stale): o bloklar eskimiş sayılır ve en önce sorulur
     local stale=""
     if [ -s "$OWNERS_FILE.stale" ]; then
@@ -7125,6 +7162,46 @@ cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeler
     ic_track IC_RUN CloudFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" "$M_CLOUD_FAIL_OK"
     return 0
 }
+# YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (listelerdeki cloud_health / svc_health ile): yenileme süresi dolduğu hâlde uyarı
+# süresinden (…_FAIL_DAYS) uzun süredir yenilenemiyorsa bildirim (IE_RUN e-posta + Slack, günde bir; düzelince Slack'e bir kez), Geçmiş
+# olayı ve günlük. Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu; sahip bilgisi hiç bildirilmiyordu.
+# geo_over → REPLY = "yaş_gün denenen_sn": veri kaç günlük ve yenilemek için İLK denemeden beri geçen süre (geo_refresh'in yazdığı
+# $geo.fail0; veri tazelenince silinir). ASN banı yoksa, veri hiç yoksa ya da henüz denenmediyse boş (veri yokluğunu panel ayrıca söyler).
+# Önce dosyanın yaşına bakılıyordu: eski veri İLK görüldüğü turda (bir kez denenmişken) "yenilenemiyor" deniyordu (gerçek CSF'te görüldü)
+geo_over() {
+    local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" asn gmt now f0; REPLY=""; now=$(date +%s)
+    asn=$( { conf_val CC_DENY; echo ","; conf_val CC_DENY_PORTS; } | tr ',' '\n' | grep -iE '^AS[0-9]+$' | paste -sd, -)
+    [ -n "$asn" ] || return 1
+    gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] || gmt=$(stat -c %Y "$geo.old" 2>/dev/null)   # indirme sırasında dosya kenarda
+    [[ "$gmt" =~ ^[0-9]+$ ]] && [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 1
+    f0=$(cat "$geo.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
+    REPLY="$(( ( now - gmt ) / 86400 )) $(( now - f0 ))"
+}
+geo_health() {
+    local d="" o=0 bad=0
+    geo_over && read -r d o <<< "$REPLY"
+    [ -n "$d" ] && [ "$o" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && bad=1
+    if [ "$bad" = 1 ] && ! grep -qF "GEO_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
+        mail_add "$(m "$M_GEO_FAIL_SUBJ" "$d")" "$(m "$M_GEO_FAIL_BODY" "$d" "$GEO_REFRESH_DAYS")" bad IE_RUN ic; cnt_add "GEO_FAIL $TODAY"
+        ev geo_fail "" "days=$d"; log "$(m "$M_GEO_FAIL_BODY" "$d" "$GEO_REFRESH_DAYS")"
+    fi
+    ic_track IC_RUN GeoFail "$bad" "$(m "$M_GEO_FAIL_SUBJ" "${d:-0}")" "$(m "$M_GEO_FAIL_BODY" "${d:-0}" "$GEO_REFRESH_DAYS")" "$M_GEO_FAIL_OK"
+    return 0
+}
+# sahip bilgisi: turun sonundaki sorgu (backfill_owners) bitince, sorulacaklar listesinde olup süresi + uyarı süresi geçtiği hâlde hâlâ
+# eski kalan bloklar owners.overdue'ya yazılır ("sayı örnek…"); bildirim sonraki turun başında bu ölçümden (posta turun ortasında gider)
+own_over() { REPLY=""; [ "$LOOKUP" != 0 ] || return 1; local f="$OWNERS_FILE.overdue" n x; [ -r "$f" ] || return 1
+    read -r n x < "$f"; [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt 0 ] || return 1; REPLY="$n $x"; }
+own_health() {
+    local n=0 x="" bad=0
+    own_over && { read -r n x <<< "$REPLY"; bad=1; }
+    if [ "$bad" = 1 ] && ! grep -qF "OWN_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
+        mail_add "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" bad IE_RUN ic; cnt_add "OWN_FAIL $TODAY"
+        jstr "${x//,/, }"; ev own_fail "" "n=$n" "names=$REPLY"; log "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")"
+    fi
+    ic_track IC_RUN OwnFail "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK"
+    return 0
+}
 prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarlar okunduktan sonra)
     local inc=0 d p a="" x
     grep -qE "^Include[[:space:]]+$SVC_OUT([[:space:]]|\$)" "$CSF_DIR/csf.allow" 2>/dev/null && inc=1
@@ -7964,10 +8041,13 @@ geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayarda
         echo "$now" > "$geo.tried"; log "$M_ASN_REFRESH_NODL"
     fi
     [ -e "$geo" ] && rm -f "$geo.moved"
+    # ilk deneme anı (geo_over / geo_health): veri tazeyken silinir, eskiyken ilk denemede yazılır — "N gündür denendiği hâlde alınamıyor"
+    gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] && [ $(( now - gmt )) -lt $(( GEO_REFRESH_DAYS * 86400 )) ] && rm -f "$geo.fail0"
     tr0=$(cat "$geo.tried" 2>/dev/null); [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
     gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] || return 0
     [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0
     age=$(( ( now - gmt ) / 86400 ))
+    [ -e "$geo.fail0" ] || echo "$now" > "$geo.fail0"
     if mv -f "$geo" "$geo.old" && echo "$now" > "$geo.moved" && lfd_restart; then
         rm -f "$geo.tried"; log "$(m "$M_ASN_REFRESH" "$age" "$asn")"; RF_JOBS+="${RF_JOBS:+,}geo"
     else
@@ -9440,6 +9520,14 @@ do_config() {
                          END { printf "%d %d %d %d", n, n0, r, r0 }' "$EVENTS_FILE" 2>/dev/null)
                 read -r en en0 er er0 <<< "${eo:-0 0 0 0}"
                 o+=",\"ev\":{\"n\":$(num "$en"),\"oldest\":$(num "$en0"),\"runs\":$(num "$er"),\"runs_oldest\":$(num "$er0"),\"bytes\":$(num "$(stat -c %s "$EVENTS_FILE" 2>/dev/null)"),\"bl_n\":$(num "$(grep -c . "$BANLOG_FILE" 2>/dev/null)"),\"bl_oldest\":$(num "$(awk -F'|' -v n="$(date +%s)" '$3 + 0 > 0 && $4 + 0 > 0 && $4 + 0 <= n { if (!m || $3 < m) m = $3 } END { print m + 0 }' "$BANLOG_FILE" 2>/dev/null)"),\"bl_on\":$(num "$(awk -F'|' -v n="$(date +%s)" '$4 == 0 || $4 + 0 > n { c++ } END { print c + 0 }' "$BANLOG_FILE" 2>/dev/null)"),\"bl_bytes\":$(num "$(stat -c %s "$BANLOG_FILE" 2>/dev/null)")}"
+                # Ayarlar → Kaynaklar → Yenileme tablosunun "Şu an" sütunu: liste sayısı ARACIN durum dosyasından (satır = liste), son yenileme
+                # .refreshed'den, ASN verisi CSF'in dosyasının saatinden, sahip önbelleği satır sayısından (ölçülen; ayardan türetilmez)
+                local rfd rfc rfs rfg=0 rfo=0; rfd="$(dirname "$SAYAC_FILE")"
+                rfc="$(grep -c '|' "$CLOUD_DIR/status" 2>/dev/null),$(num "$(cat "$CLOUD_DIR/.refreshed" 2>/dev/null)")"
+                rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
+                [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
+                [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,}},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,}},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -9732,7 +9820,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; [ "$DRY" = 1 ] || { svc_health; cloud_health; svcx_health; }   # indirilemeyen izinli servis / bulut listesi: bildirim
+pa "turn günlük işler"; [ "$DRY" = 1 ] || { svc_health; cloud_health; svcx_health; geo_health; own_health; }   # indirilemeyen izinli servis / bulut listesi: bildirim
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 
@@ -10114,7 +10202,7 @@ if command -v flock >/dev/null 2>&1; then exec 8>"$LOCK_FILE.enrich"; flock -n 8
 if [ "$ENRICH" = 1 ]; then
 # Adım süreleri günlüğe: tur uzun sürdüğünde nerede geçtiği görünsün
 prof "turn sayaç+günlük"
-st=$(date +%s); backfill_owners
+st=$(date +%s); backfill_owners; own_measure
 [ "$BF_N" -gt 0 ] && logr "$(m "$M_STEP_OWN" "$BF_N" "$(( $(date +%s) - st ))")"
 st=$(date +%s); imunify_refresh
 case "$IM_R" in   # alındığı tur uzun sürer (imunify360-agent her çağrıda ~2,5 sn): run olayı "jobs" → panel ipucu

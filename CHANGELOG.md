@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.16.14 — 2026-12-02
+
+- Settings → Sources and refresh: one **Refresh** table instead of separate
+  cards repeating the same two fields. One row per source (rented-server
+  lists, allowed-service lists, CSF's ASN data, owner data), with how often it
+  is refreshed, when a failure is reported, and its state now (number of
+  lists, last refresh). The combined service file has its own card; its file
+  and state are labelled.
+- Settings → Server: one **Record keeping** table: history, run records, ban
+  history and the log file each on a row with their keep time and today's
+  size. The separate "State" lines are gone.
+- New: **Warn if it fails** for CSF's ASN data and for owner data too
+  (`GEO_FAIL_DAYS`, `OWNER_FAIL_DAYS`, default 3 days), with the same meaning
+  as for the lists: when the source is still not refreshed that many days
+  after its refresh time, the email, Slack, History and the Refresh table say
+  so. Before, a failed ASN data refresh was only written to the log and stale
+  owner data was not reported at all.
+- Long setting descriptions show their first sentence; the rest opens under
+  "Details".
+- General: when the server has no cron line for the plugin, the run frequency
+  says so instead of showing no choice selected.
+- Notifications: "Preview summary" moved out of the field label; the alert
+  address box lines up with its field.
+
 ## 1.16.13 — 2026-12-02
 
 - "Temp bans at the same time" on the upper levels (announced range, network,

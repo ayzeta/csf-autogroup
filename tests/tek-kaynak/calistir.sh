@@ -276,6 +276,11 @@ else echo "DÜŞTÜ: kartın seviye satırı tek kaynak — lv_pp tanımı $kd (
 gw=$(grep -cE 'MI\.banpfx\([^,()]*\)' "$J"); gk=$(grep -cE "var kindT = .*widLv\(cidr\)" "$J")
 if [ "$gw" = 0 ] && [ "$gk" = 1 ]; then echo "GEÇTİ: geniş ağın adı birim türünden (ban eylemi ve kart başlığı)"
 else echo "DÜŞTÜ: geniş ağın adı — seviyesiz MI.banpfx çağrısı $gw (0 olmalı), kart başlığında widLv $gk (1 olmalı)"; F=$((F + 1)); fi
+# AYAR TABLOSU (1.16.14): aynı türden ayar birden çok nesnede yineleniyorsa TEK bileşenle çizilir (setTable; satır = nesne, sütun = ayar).
+# Kaynakların yenileme / uyarı süreleri ve kayıtların saklama süreleri tek tek alan (field) olarak yazılmaz
+ta=$(grep -cE "field\('(CLOUD|SVC|GEO)_(REFRESH|FAIL)_DAYS'|field\('(OWNER_TTL_DAYS|EVENTS_DAYS|RUN_DAYS|BANLOG_DAYS)'" "$J"); tb=$(grep -cE 'function setTable\(' "$J"); tc=$(grep -cE 'setTable\(\[' "$J")
+if [ "$ta" = 0 ] && [ "$tb" = 1 ] && [ "$tc" -ge 2 ]; then echo "GEÇTİ: ayar tablosu — yinelenen süre ayarları tek bileşenle ($tc tablo)"
+else echo "DÜŞTÜ: ayar tablosu — tek tek alan olarak yazılan süre ayarı $ta (0 olmalı), setTable tanımı $tb (1), tablo $tc (≥2)"; F=$((F + 1)); fi
 # OTOMATİK BANIN METNİ, ZİNCİR SAYIMI VE İZLEME KURALI — HER SEVİYEDE TEK (1.16.8). Motor: bloğun ayrı mesaj aileleri (M_C24_PERM / DND,
 # M_TC24*, M_OK24*, M_B24*, M_TOK24*, M_TB24*) ve ayrı zincir sayımı (slow_count) yok; ban metni sayım sözünden (M_CNT_*) kurulur ve o
 # sözler yalnız range_auto'da okunur. Panel: bloğa özel izleme kuralı işlevi (watchRule) ve sabit blok cümleleri (sm_perm / sm_temp /

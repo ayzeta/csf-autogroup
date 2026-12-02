@@ -710,7 +710,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   {
     // her bölüm aynı kalıpla açılır: ilk öğe tek satır açıklama, sonra kartlar (bölümler arası geçişte içerik kaymasın)
     const secs = await page.$$eval('.ag-setnav [data-s]', L => L.map(b => b.getAttribute('data-s')));
-    const bad = [], tops = [], edge = [], pw = [];
+    const bad = [], tops = [], edge = [], pw = [], dup = [], stb = [];
     for (const s of secs) {
       await page.click(`.ag-setnav [data-s="${s}"]`); await sakin(page);
       const r = await page.evaluate(() => { const m = document.querySelector('.ag-setmain'); const f = m && m.firstElementChild; const n = f && f.nextElementSibling;
@@ -727,18 +727,35 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         });
         // parola alanı yok: tarayıcının parola yöneticisi sayfayı giriş formu sanıp kayıtlı kullanıcı adını WHM'in arama kutusuna yazıyordu
         const P = Array.from(document.querySelectorAll('input[type="password"]')).map(function (x) { return x.id || x.name || '?'; });
-        return { lead: !!(f && f.classList.contains('ag-sec-lead') && f.textContent.trim()), top: n ? Math.round(n.getBoundingClientRect().top) : -1, E: E, P: P }; });
+        // AYAR TABLOSU standardı (1.16.14): aynı ayar bir bölümde iki kez çizilmez (aynı etiket ayrı kartlarda yineleniyordu: "Listeleri
+        // yenile", "İndirilemezse uyar", "Durum"); tablodaki seçim kutuları tek genişlikte
+        const LB = {}; (m ? m.querySelectorAll('.ag-field-l label') : []).forEach(function (l) { const x = l.textContent.trim(); if (x) LB[x] = (LB[x] || 0) + 1; });
+        // tabloda aynı sütunun hücreleri aynı türden giriş: biri seçim kutusu, öteki sayı kutusu olmaz (yeni eklenen iki uyarı süresi sayı
+        // kutusuyla çizilmişti, kardeşleri seçim kutusu; gerçek CSF verisiyle açılan panelde görüldü)
+        const KT = {}; (m ? m.querySelectorAll('.ag-stb .ag-stb-c:not(.na)') : []).forEach(function (c) { const l = c.getAttribute('data-l'); (KT[l] = KT[l] || {})[c.querySelector('select') ? 'seçim' : c.querySelector('.ag-numwrap') ? 'sayı' : '?'] = 1; });
+        const SW = {}; (m ? m.querySelectorAll('.ag-stb .ag-sel') : []).forEach(function (x) { const w = Math.round(x.getBoundingClientRect().width); if (w) SW[w] = 1; });
+        return { lead: !!(f && f.classList.contains('ag-sec-lead') && f.textContent.trim()), top: n ? Math.round(n.getBoundingClientRect().top) : -1, E: E, P: P,
+          dup: Object.keys(LB).filter(function (k) { return LB[k] > 1; }), sw: Object.keys(SW), kt: Object.keys(KT).filter(function (k) { return Object.keys(KT[k]).length > 1; }), nstb: m ? m.querySelectorAll('.ag-stb').length : 0 }; });
+      r.dup.forEach(function (x) { dup.push(s + ': ' + x); }); if (r.sw.length > 1) stb.push(s + ': kutu genişlikleri ' + r.sw.join('/')); r.kt.forEach(function (x) { stb.push(s + ': "' + x + '" sütununda karışık giriş türü'); }); if ((s === 'src' || s === 'server') && !r.nstb) stb.push(s + ': tablo yok');
       if (!r.lead) bad.push(s + ': açıklama yok'); else tops.push(r.top);   // ilk kartın üst kenarı bölümden bölüme aynı olmalı
       r.E.forEach(function (x) { edge.push(s + ': ' + x); }); r.P.forEach(function (x) { pw.push(s + ': ' + x); });
       if (s === 'server') { await shot('ayar-sunucu-1280'); await page.setViewportSize({ width: 390, height: 900 }); await page.waitForTimeout(400); await shot('ayar-sunucu-390');
         const r2 = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-setmain .ag-card')).filter(function (c) { return c.scrollWidth > c.clientWidth + 1; }).map(function (c) { return ((c.querySelector('h2') || {}).textContent || '?').trim().slice(0, 30); }));
         r2.forEach(function (x) { edge.push('server 390: taşan kart ' + x); });
+        // dar kapta tablo satır başına bloktur: başlık satırı görünmez, her alan etiketini taşır (başlık satırı bir kez alt alta kalmıştı)
+        const r3 = await page.evaluate(() => { const T = document.querySelector('.ag-setmain .ag-stb'); if (!T) return ['tablo yok'];
+          const o = []; T.querySelectorAll('.ag-stb-h').forEach(function (h) { if (h.getBoundingClientRect().height > 0) o.push('başlık görünüyor: ' + h.textContent.trim()); });
+          T.querySelectorAll('.ag-stb-c:not(.na), .ag-stb-n').forEach(function (c) { if (!getComputedStyle(c, '::before').content.replace(/["']/g, '').trim() || getComputedStyle(c, '::before').content === 'none') o.push('etiketsiz alan'); });
+          return o; });
+        r3.forEach(function (x) { stb.push('server 390: ' + x); });
         await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(300); }
     }
     const spread = tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
     check('Ayarlar: her bölüm açıklama ile başlıyor, ilk kart aynı hizada (±24 px)', bad.length === 0 && spread <= 24, bad.join(' | ') + ' ' + tops.join(','));
     check('Ayarlar: kart içeriği kart kenarına yapışmaz (≥12 px), telefonda kart taşmaz', edge.length === 0, edge.slice(0, 6).join(' | '));
     check('Ayarlar: parola türünde alan yok (tarayıcı WHM arama kutusunu dolduruyordu)', pw.length === 0, pw.join(' | '));
+    check('Ayarlar: aynı etiket bir bölümde iki kez çizilmez (yinelenen ayar tabloya girer)', dup.length === 0, dup.join(' | '));
+    check('Ayarlar: ayar tablosu — Kaynaklar ve Sunucu bölümünde var, kutuları tek genişlikte, telefonda satır başına etiketli blok', stb.length === 0, stb.slice(0, 6).join(' | '));
     // AbuseIPDB kayıtlı anahtar (1.15.122, kullanıcı: "anahtar kayıtlıysa kutuda olsun"): test makinesinde anahtar yok → ayar cevabı
     // "kayıtlı" taklit edilir. Kutuda maskeli anahtar (salt okunur), Değiştir ile boş yazılabilir kutu + Vazgeç; beş ayar; iki genişlikte düzen
     {
@@ -1025,10 +1042,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     const sxc = '.ag-card:has([data-k="SVC_EXPORT"])';
     // bölüm ayarlar sunucudan gelince çizilir: sabit 500 ms, istek kuyrukta gecikince kartı bulamıyordu ([null,null], 2026-11-25 iki koşu)
     await page.waitForSelector(sxc, { timeout: 20000 }).catch(async () => console.log('  [tanı] birleşik dosya kartı 20 sn\'de çizilmedi · istekler: ' + apiSon(6)));
-    const sx0 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli.off [data-k="SVC_EXPORT_RELOAD"]'), ref: !!c.querySelector('[data-cfg="SVC_REFRESH_DAYS"]') } : null; }, sxc);   // girişin kendisi (1.15.181'den beri seçim listesi; −/+ düğmesi yok)
+    const sx0 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli.off [data-k="SVC_EXPORT_RELOAD"]'), ref: !!document.querySelector('.ag-stb [data-cfg="SVC_REFRESH_DAYS"]') } : null; }, sxc);   // girişin kendisi (1.15.181'den beri seçim listesi; −/+ düğmesi yok)
     await page.click(sxc + ' [data-act="cfgchip"][data-k="SVC_EXPORT"][data-v="1"]').catch(() => {}); await page.waitForTimeout(400);
     const sx1 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli:not(.off) [data-k="SVC_EXPORT_RELOAD"]'), yol: /services-all\.txt/.test(c.innerText), not: /restartsrv_httpd --graceful/.test(c.innerText), nosvc: /(Sağlayıcılar sekmesinde devre dışı|off on the Providers tab)/.test(c.innerText) } : null; }, sxc);
-    check('Ayarlar: birleşik servis dosyası izinli servis listelerinin kartında (yenileme ayarlarıyla; açınca yeniden yükleme seçeneği etkin, dosya yolu, izinli servisler kapalı notu)', !!sx0 && sx0.rl && sx0.ref && !!sx1 && sx1.rl && sx1.yol && sx1.not && sx1.nosvc, JSON.stringify([sx0, sx1]));
+    check('Ayarlar: birleşik servis dosyası kendi kartında, listelerin yenileme süreleri aynı bölümün Yenileme tablosunda (açınca yeniden yükleme seçeneği etkin, dosya yolu, izinli servisler kapalı notu)', !!sx0 && sx0.rl && sx0.ref && !!sx1 && sx1.rl && sx1.yol && sx1.not && sx1.nosvc, JSON.stringify([sx0, sx1]));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'svc-birlesik', w); await shot('svc-birlesik-' + w); }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(400);

@@ -1742,6 +1742,34 @@ mcheck "tanınmayan argüman: tur çalışmaz (çıkış 2, ban yok, tur olayı 
 mcheck "tanınmayan argüman: hangi argüman olduğu ve desteklenen argümanların listesi basılır (Usage, --lookup, --dry-run)" \
     "grep -q 'unknown argument: lookup' '$W/out/argbad.e' && grep -q '^Usage:' '$W/out/argbad.e' && grep -q -- '--lookup IP' '$W/out/argbad.e' && grep -q -- '--dry-run' '$W/out/argbad.e'"
 mcheck "tanınmayan seçenek: aynı liste (çıkış 2)" "[ \"\$(cat '$W/out/argbad.rc2')\" = 2 ] && grep -q 'unknown option: --olmayan' '$W/out/argbad.e2' && grep -q '^Usage:' '$W/out/argbad.e2'"
+# 1.16.14: YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (kullanıcı: "ASN verisini ne sıklıkta güncelleyeceğini ayarlıyoruz ama
+# güncellenemeyince uyaramıyor muyuz, ya da sahip bilgisi"). Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu, sahip bilgisi hiç
+gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' 'CC_DENY_PORTS_TCP = "80,443"' >> "$R/etc/csf/csf.conf"
+    mkdir -p "$R/var/lib/csf/Geo"; echo x > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"; touch -d "-$2 days" "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+    [ -n "${3:-}" ] && echo $(( NOW - $3 * 86400 )) > "$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0"; return 0; }   # 3: ilk deneme kaç gün önce
+gkur geof 40 4; quiet; kok_on && run --config get --json > "$W/out/geof.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ve 4 gündür deneniyor (uyarı süresi 3) → Geçmiş olayı ve bildirim (kaç günlük olduğuyla)" \
+    "grep -q '\"type\":\"geo_fail\",\"days\":40' \"\$(EVF)\" && mtext | grep -q 'ASN verisi (ip2asn) 40 günlük'"
+mcheck "yenilenemeyen kaynak: ASN verisi — panelin Yenileme tablosu aynı ölçümü alır (rf.geo.over 40)" "grep -q '\"geo\":{\"t\":[0-9]*,\"over\":40}' '$W/out/geof.cfg'"
+quiet
+mcheck "yenilenemeyen kaynak: ASN verisi — aynı gün ikinci turda yinelenmez" "[ \$(grep -c '\"type\":\"geo_fail\"' \"\$(EVF)\") = 1 ]"
+gkur geook 40; quiet; kok_on && run --config get --json > "$W/out/geook.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ama İLK KEZ deneniyor → bildirim yok, tabloda uyarı yok (süre ilk denemeden sayılır; ilk deneme anı yazılır)" \
+    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0}' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0' ]"
+# sahip bilgisi: DNS aracı cevap vermiyor (taklit dig / host hata döner); listede duran bloğun kaydı 40 günlük (süre 30 + uyarı 3)
+okur() { mkm "$1" 1; kok_on || return 0; single 151.80.7.1 sshd; printf '151.80.7|16276|FR|OVH|%s|151.80.0.0/20\n' "$(( NOW - $2 * 86400 ))" >> "$R/var/lib/csf_autogroup/owners"
+    mkdir -p "$R/bin"; for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done
+    [ -n "${3:-}" ] && echo "151.80.7 $(( NOW - $3 * 86400 ))" > "$R/var/lib/csf_autogroup/owners.stale0"; return 0; }   # 3: ilk başarısız sorgu kaç gün önce
+okur ownf 40 4; quiet
+mcheck "yenilenemeyen kaynak: sahip bilgisi — 4 gündür sorulduğu hâlde eski kalan blok turun sonundaki ölçümde sayılır (owners.overdue: 1 blok, adresiyle)" \
+    "grep -qx '1 151.80.7.0/24' '$R/var/lib/csf_autogroup/owners.overdue'"
+quiet; kok_on && run --config get --json > "$W/out/ownf.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: sahip bilgisi — sonraki turda Geçmiş olayı ve bildirim (blok sayısı ve örnek adresle)" \
+    "grep -q '\"type\":\"own_fail\",\"n\":1,\"names\":\"151.80.7.0/24\"' \"\$(EVF)\" && mtext | grep -q '1 bloğun sahip bilgisi' && mtext | grep -q '151.80.7.0/24'"
+mcheck "yenilenemeyen kaynak: sahip bilgisi — panelin Yenileme tablosu aynı ölçümü alır (rf.own.over 1)" "grep -q '\"own\":{\"n\":[0-9]*,\"over\":1}' '$W/out/ownf.cfg'"
+okur ownok 40; quiet; quiet
+mcheck "yenilenemeyen kaynak: sahip bilgisi eski (40 günlük) ama İLK KEZ sorulup alınamıyor → ölçüm 0, bildirim yok (süre ilk başarısız sorgudan; anı yazılır)" \
+    "grep -q '^0 ' '$R/var/lib/csf_autogroup/owners.overdue' && ! grep -q '\"type\":\"own_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '^151.80.7 [0-9]' '$R/var/lib/csf_autogroup/owners.stale0'"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı

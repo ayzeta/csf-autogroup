@@ -62,6 +62,9 @@ foreach (array_keys($GS) as $k) { if (!isset($S[$k])) { $bad($k, 'JSON şemasın
 
 // 3) panelin sayı kutusu çizdiği her ayarın şemada aralığı var (field('K', …))
 preg_match_all("/\\bfield\\('([A-Z][A-Z0-9_]+)'/", $J, $mm);
+// ayar tablosu (setTable, 1.16.14): satırın hücreleri cells: ['K', …] dizisinde — onlar da sayı / süre kutusu çizer
+preg_match_all("/cells: \\[([^\\]]*)\\]/", $J, $cm);
+foreach ($cm[1] as $cl) { if (preg_match_all("/'([A-Z][A-Z0-9_]+)'/", $cl, $ck)) { foreach ($ck[1] as $k) { $mm[1][] = $k; } } }
 foreach (array_unique($mm[1]) as $k) { if (!isset($S[$k]) || !preg_match('/^[0-9]+-[0-9]+$/', $S[$k]['r'])) { $bad($k, 'panel sayı kutusu çiziyor ama şemada aralığı yok'); } }
 if (count($mm[1]) < 10) { $bad('ag.js', 'panelde field(\'…\') çağrısı bulunamadı (desen eskidi)'); }
 

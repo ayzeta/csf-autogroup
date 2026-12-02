@@ -1547,3 +1547,35 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 
 /* öneri kutusundaki düğmeler (1.15.182): uzun açıklayıcı metin ("… ortak listeye ekle (7 sağlayıcı)") dar ekranda satır kırar, taşmaz */
 .ag-mode-hint .ag-btn { max-width: 100%; white-space: normal; height: auto; min-height: 28px; line-height: 1.3; text-align: left; padding-top: 5px; padding-bottom: 5px; }
+
+/* AYAR TABLOSU (1.16.14): satır = nesne, sütun = ayar, son sütun "Şu an". Kutular tek genişlikte; dar kapta satır başına blok */
+.ag-stb { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(var(--n, 1), minmax(132px, 172px)) minmax(0, 1.6fr); border-top: 1px solid var(--ag-line-soft); margin: 0 0 4px; }
+.ag-stb > div { padding: 9px 8px; border-bottom: 1px solid var(--ag-line-soft); min-width: 0; overflow-wrap: anywhere; align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+.ag-stb-h { font-weight: 600; font-size: 12px; color: var(--ag-text-2); background: var(--ag-zebra); }
+.ag-stb-r { font-weight: 600; color: var(--ag-text); }
+.ag-stb-n { font-size: 12.5px; color: var(--ag-text-2); line-height: 1.45; }
+.ag-stb-c.na { font-size: 12px; color: var(--ag-text-3); }
+.ag-stb-c .ag-sel { width: 132px; min-width: 0; max-width: 100%; height: 32px; }
+.ag-stb-c.changed { box-shadow: inset 3px 0 0 var(--ag-accent); }
+.ag-stb-c.bad .ag-numwrap, .ag-stb-c.bad .ag-sel { border-color: #f87171; box-shadow: 0 0 0 3px var(--ag-bad-soft); }
+.ag-stb .off { opacity: .5; }
+.ag-stb-lead { margin: 0 0 10px; font-size: 12.5px; color: var(--ag-text-2); }
+.ag-stb + .ag-field { border-top: 0; }
+.ag-svcx-kv { margin-top: 10px; grid-template-columns: max-content minmax(0, 1fr); } .ag-svcx-kv dd { font-weight: 400; text-align: left; justify-self: start; }
+.ag-stb-lead { margin-top: 12px; }
+.ag-hd { display: inline; } .ag-hd > summary { display: inline; cursor: pointer; color: var(--ag-accent); text-decoration: underline; list-style: none; } .ag-hd > summary::-webkit-details-marker { display: none; }
+.ag-hd[open] { display: block; margin-top: 4px; } .ag-hd[open] > summary { display: block; margin-bottom: 2px; }
+@container agwrap (max-width: 700px) {
+  .ag-stb { grid-template-columns: minmax(0, 1fr); border-top: 0; }
+  .ag-stb > .ag-stb-h, .ag-stb > .ag-stb-c.na { display: none; }
+  .ag-stb > .ag-stb-r { margin-top: 12px; padding: 9px 12px; background: var(--ag-zebra); border: 1px solid var(--ag-line-soft); border-bottom: 0; border-radius: var(--ag-radius-sm) var(--ag-radius-sm) 0 0; }
+  .ag-stb > .ag-stb-c, .ag-stb > .ag-stb-n { padding: 8px 12px; border-left: 1px solid var(--ag-line-soft); border-right: 1px solid var(--ag-line-soft); }
+  .ag-stb > .ag-stb-c { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .ag-stb > [data-l]::before { content: attr(data-l); font-size: 12px; font-weight: 600; color: var(--ag-text-2); }
+  .ag-stb > .ag-stb-n::before { display: block; margin-bottom: 3px; }
+}
+.ag-setform .ag-field > .ag-mailst { grid-row: 1 / span 2; align-self: start; width: 100%; max-width: 380px; }
+@container agwrap (max-width: 700px) { .ag-setform .ag-field > .ag-mailst { grid-row: auto; max-width: none; } }
+.ag-hd > summary { text-decoration: none; } .ag-hd > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
+.ag-hd[open] > summary::before { content: "▾"; }
+.ag-stb-n.warn { color: var(--ag-warn); font-weight: 600; }

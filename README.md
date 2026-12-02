@@ -598,7 +598,10 @@ The plain-text part looks like this:
   three failures in a run only the Team Cymru lookups pause (reverse DNS goes
   on). Cached for
   `OWNER_TTL_DAYS` (default 30 days); after that a run looks it up again (a
-  limited number of blocks per run) and the old info is used until then.
+  limited number of blocks per run) and the old info is used until then. When
+  listed blocks are still not refreshed `OWNER_FAIL_DAYS` (default 3) days
+  after that, it is reported like a list that cannot be downloaded; CSF's ASN
+  data has the same warning (`GEO_FAIL_DAYS`).
 - **Hostname** — each IP's reverse DNS.
 - **Reason** — why LFD banned it, from the ban's own comment. ModSecurity bans
   show the rule's message (e.g. `ModSecurity 1302: WP LOGIN VIEW RATE LIMIT…`),
