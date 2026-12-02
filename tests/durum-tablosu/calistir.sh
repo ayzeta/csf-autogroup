@@ -1780,6 +1780,41 @@ mcheck "yenilenemeyen kaynak: Imunify360 listesi 4 gündür alınamıyor (uyarı
 ikur imuok; quiet; quiet
 mcheck "yenilenemeyen kaynak: Imunify360 listesi İLK KEZ alınamıyor → bildirim yok, ilk an yazılır" \
     "! grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/imunify.fail0' ]"
+# ── 1.16.16: DURUM DİZİNİNİN BAKIMI — yalnız büyüyen ya da artık kalan dosyalar turda budanır; deneme turu hiçbir şey silmez ──────
+# (kardeş tutarsızlığı taraması, "dosya bakımı" ailesi: netblock.seen, Slack kuyruğu, AbuseIPDB önbelleği, kaldırılan listelerin
+# dosyaları, süresi dolmuş susturmalar, yarıda kalmış yazımlar). Eski motorla her kural düşer: dosya budanmadığı için kalır
+dpseed() {   # bütün bakım konularına birer eski (silinecek) ve birer taze (kalacak) dosya
+    local DS="$R/var/lib/csf_autogroup"
+    mkdir -p "$DS/abuseipdb/c" "$DS/cloud" "$DS/services" "$DS/bkl"
+    printf '{"ip":"151.80.7.1"}' > "$DS/abuseipdb/c/151.80.7.1.json"; touch -d '5 days ago' "$DS/abuseipdb/c/151.80.7.1.json"   # ABUSE_CACHE_H 24 → 4 gün
+    printf '{"ip":"151.80.7.2"}' > "$DS/abuseipdb/c/151.80.7.2.json"
+    : > "$DS/abuseipdb/h.eskiXX"; touch -d '2 hours ago' "$DS/abuseipdb/h.eskiXX"; : > "$DS/abuseipdb/h.yeniXX"
+    printf '151.80.7.0/24\n' > "$DS/cloud/eskiliste.txt"; date +%s > "$DS/cloud/eskiliste.fail"; printf '151.80.8.0/24\n' > "$DS/cloud/gcp.txt"
+    printf '151.80.9.0/24\n' > "$DS/services/eskiservis.txt"; printf '151.80.10.0/24\n' > "$DS/services/google-common.txt"
+    printf '%s\n' 'SPAMDROP|86400|0|https://www.spamhaus.org/drop/drop.txt' > "$R/etc/csf/csf.blocklists"
+    printf '151.80.11.0/24\n' > "$DS/bkl/SPAMDROP.txt"; printf '151.80.12.0/24\n' > "$DS/bkl/ESKIBL.txt"; echo "$NOW 200 1 0" > "$DS/bkl/ESKIBL.st"
+    printf '%s\n' '151.80.13.0/24 2020-01-01 root 1' '151.80.14.0/24 9999-12-31 root 1' > "$DS/ignored"
+    : > "$DS/owners.tmp.12345"; touch -d '2 hours ago' "$DS/owners.tmp.12345"; : > "$DS/cloud/gcp.dl.4321"; touch -d '2 hours ago' "$DS/cloud/gcp.dl.4321"
+    : > "$DS/counter.tmp.777"
+    printf '%s\037%s\n%s\n\036\n' "$(( NOW - 90000 ))" "eski-konu" "eski metin" "$(( NOW - 60 ))" "yeni-konu" "yeni metin" > "$DS/slack_queue"
+}
+mk dpall; kok_on && { dpseed; quiet; }
+DS="$R/var/lib/csf_autogroup"
+mcheck "bakım: süresi dolmuş susturma satırı silinir, süren kalır" "! grep -q '^151.80.13.0/24 ' '$DS/ignored' && grep -q '^151.80.14.0/24 9999-12-31 ' '$DS/ignored'"
+mcheck "bakım: AbuseIPDB önbelleği ABUSE_CACHE_H × 4'ten eskiyse silinir, taze kalır" "[ ! -e '$DS/abuseipdb/c/151.80.7.1.json' ] && [ -e '$DS/abuseipdb/c/151.80.7.2.json' ]"
+mcheck "bakım: kaldırılan kiralık liste / izinli servis / blok listesi dosyaları silinir, tanımlı olanlar kalır" \
+    "[ ! -e '$DS/cloud/eskiliste.txt' ] && [ ! -e '$DS/cloud/eskiliste.fail' ] && [ -e '$DS/cloud/gcp.txt' ] && [ ! -e '$DS/services/eskiservis.txt' ] && [ -e '$DS/services/google-common.txt' ] && [ ! -e '$DS/bkl/ESKIBL.txt' ] && [ ! -e '$DS/bkl/ESKIBL.st' ] && [ -e '$DS/bkl/SPAMDROP.txt' ]"
+mcheck "bakım: 1 saatten eski yarım yazım (.tmp.PID, .dl.PID, AbuseIPDB h.*) silinir, tazesine dokunulmaz" \
+    "[ ! -e '$DS/owners.tmp.12345' ] && [ ! -e '$DS/cloud/gcp.dl.4321' ] && [ ! -e '$DS/abuseipdb/h.eskiXX' ] && [ -e '$DS/counter.tmp.777' ] && [ -e '$DS/abuseipdb/h.yeniXX' ]"
+mcheck "bakım: Slack kuyruğunda 24 saattir gönderilemeyen kayıt bırakılır ve günlüğe yazılır (mail kuyruğunun kuralı)" \
+    "grep -q 'Slack mesajı 24 saattir gönderilemedi, bırakıldı: eski-konu' '$R/autogroup.log' && ! grep -q 'bırakıldı: yeni-konu' '$R/autogroup.log' && ! grep -q 'eski-konu' '$DS/slack_queue'"
+mk dpdry; kok_on && { dpseed; quiet --dry-run; }
+DS="$R/var/lib/csf_autogroup"
+mcheck "bakım: deneme turu hiçbir şey silmez" \
+    "grep -q '^151.80.13.0/24 ' '$DS/ignored' && [ -e '$DS/abuseipdb/c/151.80.7.1.json' ] && [ -e '$DS/cloud/eskiliste.txt' ] && [ -e '$DS/bkl/ESKIBL.txt' ] && [ -e '$DS/owners.tmp.12345' ] && grep -q 'eski-konu' '$DS/slack_queue'"
+nbk dpnb; nbl 151.80.7.0/24; quiet; sed -i '/NETBLOCK/d' "$D"; quiet; nbl 151.80.7.0/24; quiet
+mcheck "bakım: lfd ağ banı kalkınca işareti düşer; aynı aralık yeniden banlanınca Geçmiş'e yeni lfd_netblock olayı" \
+    "[ \$(grep -c '\"type\":\"lfd_netblock\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null) = 1 ] && grep -qx '151.80.7.0/24' '$R/var/lib/csf_autogroup/netblock.seen'"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı

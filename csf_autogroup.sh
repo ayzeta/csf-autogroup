@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.15"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.16"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -897,7 +897,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_EXPT="İzlemesi bitecek bloklar ve aralıklar"; M_H_EXPS="14 gün içinde; o zamana kadar Ban kurallarındaki tekrar koşuluna ulaşırlarsa kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
   M_H_RUNS="Tur sağlığı"; M_H_RUNSS="son 7 gün"; M_H_RUNSV="%s tur · beklenen ~%s"
   M_H_GLOSS="tekil = tek IP banı · blok = /24 · aralık = duyurulan aralık, ağ (/16) ya da geniş ağ · do not delete = CSF liste dolsa da silmez"
-  M_SQ_SUBJ="%s tur bildirimi (son %s dk)"
+  M_SQ_SUBJ="%s tur bildirimi (son %s dk)"; M_SQ_DROP="Slack mesajı 24 saattir gönderilemedi, bırakıldı: %s"
   M_H_TMT="Test maili"; M_H_TMS="Mail ayarları çalışıyor"; M_H_RSUM="%s IP · %s"
 else
   M_START="--- Started ---"
@@ -1215,7 +1215,7 @@ else
   M_H_EXPT="Watched blocks and ranges expiring"; M_H_EXPS="within 14 days; they become permanent if they meet the repeat condition of the Ban rules before then"; M_H_DAYS="%s days"; M_H_NONE_S="None"
   M_H_RUNS="Run health"; M_H_RUNSS="last 7 days"; M_H_RUNSV="%s runs · ~%s expected"
   M_H_GLOSS="single = one-IP ban · block = /24 · range = announced range, network (/16) or wide network · do not delete = CSF keeps it even when the list is full"
-  M_SQ_SUBJ="%s run notices (last %s min)"
+  M_SQ_SUBJ="%s run notices (last %s min)"; M_SQ_DROP="Slack message could not be sent for 24 hours, dropped: %s"
   M_H_TMT="Test email"; M_H_TMS="Mail settings work"; M_H_RSUM="%s IPs · %s"
 fi
 # "--": "--- Bitti …" gibi şablonlar seçenek sanılmasın. İngilizce "(s)" çoğulu metindeki ilk sayıya göre
@@ -1875,8 +1875,22 @@ ic_send() {      # OLAY KONU METİN → 0 gönderildi (IC_OUT = çıktı). Olay 
 }
 slack_on() { [ "$NOTIFY" != email ]; }   # Slack kanalı seçili mi (all | slack)
 # Tur bildirimleri kuyruğa yazılır, SLACK_BATCH_MIN dakikada en fazla bir mesajda toplanıp gönderilir (kanal
-# kalabalıklaşmasın). Kayıt ayırıcı \036; gönderim başarısızsa kuyruk kalır, sonraki turda yeniden denenir.
-slack_queue_add() { [ "$DRY" = 1 ] && return 0; printf '%s\n%s\n\036\n' "$1" "$2" >> "$SLACK_QUEUE" 2>/dev/null; }
+# kalabalıklaşmasın). Kayıt ayırıcı \036; gönderim başarısızsa kuyruk kalır, sonraki turlar 24 saate kadar yeniden dener (mail
+# kuyruğuyla aynı kural: mail_q_retry). Kaydın ilk satırı "zaman\037konu" (1.16.16; önce zamansızdı, kuyruk sınırsız büyüyordu)
+slack_queue_add() { [ "$DRY" = 1 ] && return 0; printf '%s\037%s\n%s\n\036\n' "$(date +%s)" "$1" "$2" >> "$SLACK_QUEUE" 2>/dev/null; }
+slack_queue_prune() { # tur: 24 saatten eski kayıtlar bırakılır (günlüğe yazılır); zamansız eski kayıt şimdiki zamanla işaretlenir
+    [ "$DRY" = 1 ] && return 0
+    [ -s "$SLACK_QUEUE" ] || return 0
+    local now tmp="$SLACK_QUEUE.tmp.$$" s
+    now=$(date +%s); : > "$tmp" 2>/dev/null || return 0
+    while IFS= read -r s; do [ -n "$s" ] && log "$(m "$M_SQ_DROP" "$s")"; done < <(awk -v now="$now" -v q="$tmp" '
+        BEGIN { RS = "\036\n" }
+        NF { r = $0; if (r !~ /^[0-9]+\037/) r = now "\037" r
+             t = r; sub(/\037.*/, "", t)
+             if (now - t > 86400) { h = r; i = index(h, "\n"); if (i) h = substr(h, 1, i - 1); sub(/^[0-9]+\037/, "", h); print h; next }
+             printf "%s\036\n", r > q }' "$SLACK_QUEUE")
+    if cmp -s "$tmp" "$SLACK_QUEUE"; then rm -f "$tmp"; else mv -f "$tmp" "$SLACK_QUEUE"; fi
+}
 slack_queue_flush() {
     [ "$DRY" = 1 ] && return 0
     [ -s "$SLACK_QUEUE" ] || return 0
@@ -1884,7 +1898,7 @@ slack_queue_flush() {
     now=$(date +%s); last=$(cat "$SLACK_LAST" 2>/dev/null); [[ "$last" =~ ^[0-9]+$ ]] || last=0
     [ $(( now - last )) -ge $(( $(num "$SLACK_BATCH_MIN") * 60 )) ] || return 0
     n=$(grep -c $'^\036$' "$SLACK_QUEUE")
-    subj=$(awk 'BEGIN { RS = "\036\n" } NF { split($0, a, "\n"); s = s (s != "" ? " · " : "") a[1] } END { print s }' "$SLACK_QUEUE")
+    subj=$(awk 'BEGIN { RS = "\036\n" } NF { split($0, a, "\n"); h = a[1]; sub(/^[0-9]+\037/, "", h); s = s (s != "" ? " · " : "") h } END { print s }' "$SLACK_QUEUE")
     txt=$(awk 'BEGIN { RS = "\036\n" } NF { i = index($0, "\n"); t = t (t != "" ? "\n\n" : "") substr($0, i + 1) } END { printf "%s", t }' "$SLACK_QUEUE")
     [ "$n" -gt 1 ] && subj="$(m "$M_SQ_SUBJ" "$n" "$SLACK_BATCH_MIN"): $subj"
     (( ${#subj} > 180 )) && subj="${subj:0:177}..."
@@ -6433,6 +6447,54 @@ replace_full() { # CIDR BITS → eklentinin tam banının kipini değiştir. Ön
             act_out 0 "$msg" ;;
     esac
 }
+# ── Durum dizininin bakımı (1.16.16): yalnız disk temizliği, görünen davranış değişmez; yalnız gerçek turda (deneme turu silmez) ──
+list_prune() {   # DİZİN AD… → DİZİN'deki AD.txt / AD.fail / AD.st dosyalarından adı verilmeyenler silinir (panelden kaldırılan liste)
+    local d="$1" f n; shift
+    [ -d "$d" ] || return 0
+    local -A K=(); for n in "$@"; do [ -n "$n" ] && K[$n]=1; done
+    for f in "$d"/*.txt "$d"/*.fail "$d"/*.st; do
+        [ -f "$f" ] || continue
+        n="${f##*/}"; n="${n%.*}"
+        [ -n "$n" ] && [ -z "${K[$n]+x}" ] && rm -f "$f"
+    done
+    return 0
+}
+state_prune() {  # tur sonunda: süresi dolmuş susturmalar, AbuseIPDB önbelleği, kaldırılan listelerin dosyaları, yarıda kalmış yazımlar
+    [ "$DRY" = 1 ] && return 0
+    local IFS=$' \t\n' sd l x names
+    sd="$(dirname "$SAYAC_FILE")"
+    # susturma: bitişi bugünden önce olan satırlar (ign_load / ign_covers zaten saymıyordu); tarihi okunamayan satıra dokunulmaz
+    if [ -s "$IGNORE_FILE" ]; then
+        awk -v t="$TODAY" '!($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && $2 < t)' "$IGNORE_FILE" > "$IGNORE_FILE.tmp.$$" 2>/dev/null &&
+            { if cmp -s "$IGNORE_FILE.tmp.$$" "$IGNORE_FILE"; then rm -f "$IGNORE_FILE.tmp.$$"; else mv -f "$IGNORE_FILE.tmp.$$" "$IGNORE_FILE"; IGN_LD=""; fi; }
+        rm -f "$IGNORE_FILE.tmp.$$"
+    fi
+    # AbuseIPDB önbelleği: sonuç ABUSE_CACHE_H saat geçerli; 4 katından eskisi silinir (sahip önbelleğinin owners_save kuralı)
+    if [ -d "$ABUSE_DIR/c" ]; then
+        find "$ABUSE_DIR/c" -maxdepth 1 -type f \( -name '*.json' -o -name '*.err' \) -mmin +$(( ABUSE_CACHE_H * 240 )) -delete 2>/dev/null
+    fi
+    # kaldırılan listelerin dosyaları: kiralık listeler (cloud), izinli servisler (services; araç EXTRA dosyasını kendi varsayılanından
+    # okur), CSF blok listeleri yoklaması (bkl; csf.blocklists okunamıyorsa dokunulmaz). Seçili olmayan hazır kiralık listeler probe/ altında
+    # yalnız katalog adlarıyla durur, budanmaz
+    cloud_srclist; names="$CLOUD_ACTIVE"
+    while IFS= read -r l; do [ -n "$l" ] && names+=" ${l%%|*}"; done <<< "$REPLY"
+    list_prune "$CLOUD_DIR" $names
+    svc_srclist; names=""
+    while IFS= read -r l; do [ -n "$l" ] && names+=" ${l%%|*}"; done <<< "$REPLY"
+    if [ -r /etc/csf/csf_autogroup.services.extra ]; then
+        while IFS= read -r l; do l="${l%%#*}"; l="${l//[[:space:]]/}"; [[ "$l" == *"|"* ]] && names+=" ${l%%|*}"; done < /etc/csf/csf_autogroup.services.extra
+    fi
+    list_prune "$sd/services" $names
+    if [ -r "$CSF_DIR/csf.blocklists" ]; then
+        names=""; while IFS='|' read -r _ x _; do [ -n "$x" ] && names+=" $x"; done < <(bkl_conf)
+        list_prune "$BKL_PROBE_DIR" $names
+    fi
+    # yarıda kalmış yazımlar: "dosya.tmp.PID" ve araçların "ad.dl.PID" indirmeleri, AbuseIPDB başlık dosyaları (h.XXXXXX). Süreç zaman
+    # aşımıyla öldürülünce kalıyordu. Yalnız 1 saatten eskiler: o an yazmakta olan başka bir sürecin dosyasına dokunulmaz
+    find "$sd" -maxdepth 3 -type f -regex '.*\.\(tmp\|dl\)\.[0-9]+' -mmin +60 -delete 2>/dev/null
+    [ -d "$ABUSE_DIR" ] && find "$ABUSE_DIR" -maxdepth 1 -type f -name 'h.*' -mmin +60 -delete 2>/dev/null
+    return 0
+}
 orphans_clean() { # banı CSF ekranından (eklenti dışından) kaldırılmış elle banların artıkları: kurtarma kopyaları
     # ve "exception for" izin satırları. Başka bir kopyanın içinde saklanan iç içe banlarınkiler korunur.
     local f c n=0 x sf o
@@ -6904,11 +6966,13 @@ NB_SEEN="$(dirname "$SAYAC_FILE")/netblock.seen"
 nb_events() {    # tur: her YENİ lfd ağ banı satırını Geçmiş'e bir kez yazar (olay lfd_netblock; önce Geçmiş'te ve ban geçmişinde hiç yoktu).
     # IP'ler ban geçmişinden: o bloktaki lfd banları, satırın tarihinden önceki LF_NETBLOCK_INTERVAL içinde. İlk tur (işaret dosyası yok)
     # duranları sessizce işaretler: güncelleme anında eski banlar "şimdi olmuş" gibi yazılmasın. Deneme turu yazmaz
-    local line c ep iv ips ipl ip w why first=0
+    local line c ep iv ips ipl ip w why first=0 x tmp
+    local -A NBC=()
     [ -e "$NB_SEEN" ] || first=1
     iv=$(conf_val LF_NETBLOCK_INTERVAL); [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
     while IFS= read -r line; do
         c="${line%%[[:space:]]*}"; [[ "$c" =~ $CIDR4_RE && "$c" == */* ]] || continue
+        NBC[$c]=1
         grep -qxF "$c" "$NB_SEEN" 2>/dev/null && continue
         if [ "$first" = 1 ]; then [ "$DRY" = 1 ] || printf '%s\n' "$c" >> "$NB_SEEN"; continue; fi
         ep=$(date +%s); [[ "$line" =~ $RE_DATE ]] && { ep=$(LC_ALL=C date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null) || ep=$(date +%s); }
@@ -6933,6 +6997,13 @@ nb_events() {    # tur: her YENİ lfd ağ banı satırını Geçmiş'e bir kez y
         printf '%s\n' "$c" >> "$NB_SEEN"
     done < <(grep -F 'lfd: (NETBLOCK)' "$DENY_FILE" 2>/dev/null)
     [ "$first" = 1 ] && [ "$DRY" != 1 ] && touch "$NB_SEEN"
+    # işaretler yalnız csf.deny'de duran ağ banları için tutulur (under.seen'in kuralı): ban kalkınca işaret düşer, aynı aralık
+    # yeniden banlanırsa Geçmiş'e yeni olay yazılır. Önce dosya yalnız büyüyordu, yeniden ban sessiz kalıyordu
+    if [ "$DRY" != 1 ] && [ -s "$NB_SEEN" ]; then
+        tmp="$NB_SEEN.tmp.$$"
+        while IFS= read -r x; do [ -n "$x" ] && [ -n "${NBC[$x]+x}" ] && printf '%s\n' "$x"; done < "$NB_SEEN" > "$tmp" 2>/dev/null
+        if cmp -s "$tmp" "$NB_SEEN"; then rm -f "$tmp"; else mv -f "$tmp" "$NB_SEEN"; fi
+    fi
     return 0
 }
 nb_count() {     # BLOK_CIDR → REPLY = lfd'nin bu blok için csf.tempip'te tuttuğu ban olayı sayısı (LF_NETBLOCK_INTERVAL içinde; csf.tempip'in
@@ -10168,10 +10239,12 @@ prof "turn sağlık"
 mail_q_retry                          # önceki turlarda gönderilemeyen mailler (24 saate kadar)
 mail_flush
 # kuyrukta yalnız Slack'e seçili sınıfların parçaları var (mail_flush IC_* denetler): hangi sınıftan olursa olsun boşaltılır
+slack_queue_prune                     # 24 saattir gönderilemeyen Slack kayıtları bırakılır (Slack kapalıyken de)
 slack_on && slack_queue_flush
 
 prof "turn bildirim"
 # ── Counter retention + log rotation ────────────────────────────────────────
+state_prune                           # süresi dolmuş susturmalar, AbuseIPDB önbelleği, kaldırılan listelerin dosyaları, yarım yazımlar
 if [ "$DRY" != 1 ] && [ -f "$SAYAC_FILE" ]; then
     awk_wv; awk "${AWK_WV[@]}" "$AWK_WF"'$2 >= wcutof($1)' "$SAYAC_FILE" > "${SAYAC_FILE}.tmp" && mv "${SAYAC_FILE}.tmp" "$SAYAC_FILE"
     logr "$(m "$M_CLEANCNT" "$WATCH_DAYS")"

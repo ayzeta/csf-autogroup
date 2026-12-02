@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.16 — 2026-12-02
+
+- **State directory housekeeping.** Each run now removes files that only
+  grew or were left behind: expired mute entries, AbuseIPDB cache entries
+  older than four times `ABUSE_CACHE_H`, the cached files of rented-server
+  lists, allowed-service lists and CSF block-list probes that were removed,
+  and leftovers of interrupted writes older than one hour. Dry runs delete
+  nothing.
+- **Slack queue.** Like the email queue, a Slack notice that could not be
+  sent for 24 hours is dropped and the drop is written to the log (before,
+  the queue could grow without limit while Slack was unreachable).
+- **lfd network blocks in History.** If lfd blocks the same range again after
+  its earlier block was removed, History records the new block too (before,
+  only the first block of a range was ever recorded).
+
 ## 1.16.15 — 2026-12-02
 
 - **Warn if it fails** for the Imunify360 list too (`IMUNIFY_FAIL_DAYS`,
