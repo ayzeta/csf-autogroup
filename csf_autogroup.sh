@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.19"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.20"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -293,6 +293,8 @@ CFG_SCHEMA=(
     'WATCH_DAYS|7-730|180|t'
     'LOOKUP|o:0,1|1|t'                                                                    # 1 = hostname/owner lookups in emails
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
+    'OWNER_SOURCES|f|cymru,ripestat|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): cymru ripestat
+    'CYMRU_DNS|f||t'                                                                       # Team Cymru sorgularının çözücüsü (boş = sunucunun /etc/resolv.conf'u; IPv4 / IPv6 adres)
     'REVIEW_DAYS|1-90|7|t'                                                                 # "kontrol edilecekler" kaç gün geriye bakar
     'LOG_KEEP_DAYS|1-365|30|'                                                              # yalnız logrotate yoksa (yedek yöntem): bu kadar günden eski satırlar silinir
     # Olay kaydının saklama süresi (gün): banlar, uyarılar, elle işlemler ve ayar değişiklikleri EVENTS_DAYS, tur kayıtları RUN_DAYS.
@@ -697,7 +699,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAILWL_SUBJ="%s blok atlandı (izin listesi)"
   M_CC_NOLOOKUP="UYARI: csf.rignore tanımlı ama DNS sorgusu yapılamıyor (LOOKUP=0 ya da dig/host yok); ters DNS denetimi atlandı"
   M_LOOKUP_OFF="UYARI: DNS sorguları art arda başarısız oldu (%s), bu turda devre dışı bırakıldı"
-  M_CYMRU_OFF="UYARI: Team Cymru sorguları art arda başarısız oldu (sunucunun DNS çözücüsü: %s); duyurulan aralık bu turda sorulmuyor, sahip ve ülke CSF verisinden, önbellekteki aralıklar korunuyor"
+  M_OSRC_OFF="UYARI: %s sorguları art arda başarısız oldu (%s); bu turda sorulmuyor, sıradaki sahip kaynağı deneniyor; sahip ve ülke CSF verisinden, önbellekteki aralıklar korunuyor"
+  M_OS_OK="çalışıyor"; M_OS_FAIL="hata: %s"; M_OS_NEVER="henüz sorulmadı"; M_OS_NONE="hiçbir sahip kaynağı açık değil"; M_OS_NODNS="dig / host yok ya da DNS sorguları kapandı"; M_OS_NOCURL="curl yok"
+  M_CFG_IPADDR="boş ya da bir IPv4 / IPv6 adres"
   M_CLEANCNT="Sayaç temizliği yapıldı (%s günden eski kayıtlar silindi)"
   M_LOGTRIM="Günlükten %s günden eski satırlar silindi (%s satır)"
   M_MAIL_PERMFULL_SUBJ="kalıcı liste %%%s dolu"
@@ -826,7 +830,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_GEO_FAIL_BODY="CSF'in ASN verisi (ip2asn) %s günlük; yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor. Sağlayıcı banı eski adreslerle çalışıyor. lfd veriyi kendisi indirir: lfd'nin çalıştığı ve sunucunun iptoasn.com'a erişebildiği denetlenmeli (lfd.log)."
   M_GEO_FAIL_OK="CSF'in ASN verisi yenilendi"
   M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
-  M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sorgu DNS ile Team Cymru'ya yapılır: sunucunun DNS çözümlemesi (dig / host) denetlenmeli. Örnek bloklar: %s"
+  M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sahip kaynaklarının durumu: %s (Ayarlar → Kaynaklar ve yenileme → Sahip sorgusu). Örnek bloklar: %s"
   M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
   M_IMU_FAIL_SUBJ="Imunify360 listesi alınamıyor (%s gündür)"
   M_IMU_FAIL_BODY="Imunify360'ın listeleri (imunify360-agent ip-list) %s gündür alınamıyor; son alınan liste kullanılıyor. Imunify360 izin listesi ban kararlarında okunur: eski listeyle yeni izinli adresler görülmez. imunify360-agent'ın çalıştığı denetlenmeli (imunify360-agent ip-list local list --purpose white)."
@@ -1027,7 +1031,9 @@ else
   M_MAILWL_SUBJ="%s block(s) skipped (allow list)"
   M_CC_NOLOOKUP="WARNING: csf.rignore is set but DNS lookups are unavailable (LOOKUP=0 or no dig/host); the reverse DNS check was skipped"
   M_LOOKUP_OFF="WARNING: DNS lookups failed repeatedly (%s), disabled for this run"
-  M_CYMRU_OFF="WARNING: Team Cymru lookups failed repeatedly (server's DNS resolver: %s); announced ranges are not asked this run, provider and country come from CSF data, cached ranges are kept"
+  M_OSRC_OFF="WARNING: %s lookups failed repeatedly (%s); not asked this run, the next owner source is tried; provider and country come from CSF data, cached ranges are kept"
+  M_OS_OK="working"; M_OS_FAIL="error: %s"; M_OS_NEVER="not asked yet"; M_OS_NONE="no owner source is enabled"; M_OS_NODNS="no dig / host, or DNS lookups were turned off"; M_OS_NOCURL="no curl"
+  M_CFG_IPADDR="empty or one IPv4 / IPv6 address"
   M_CLEANCNT="Counter cleaned (records older than %s days removed)"
   M_LOGTRIM="Log lines older than %s days removed (%s lines)"
   M_MAIL_PERMFULL_SUBJ="permanent list %s%% full"
@@ -1154,7 +1160,7 @@ else
   M_GEO_FAIL_BODY="CSF's ASN data (ip2asn) is %s days old; its refresh time (%s days) has passed and it has not refreshed for longer than the warning period. The provider ban works with old addresses. lfd downloads the data itself: check that lfd is running and that the server can reach iptoasn.com (lfd.log)."
   M_GEO_FAIL_OK="CSF's ASN data has been refreshed"
   M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
-  M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the warning period; the old data is used. The lookup goes to Team Cymru over DNS: check the server's DNS resolution (dig / host). Example blocks: %s"
+  M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the warning period; the old data is used. Owner sources: %s (Settings → Sources and refresh → Owner lookups). Example blocks: %s"
   M_OWN_FAIL_OK="Owner data refreshes again"
   M_IMU_FAIL_SUBJ="Imunify360 list can't be fetched (%s days)"
   M_IMU_FAIL_BODY="Imunify360's lists (imunify360-agent ip-list) have not been fetched for %s days; the last fetched list is used. The Imunify360 allow list is read for ban decisions: newly allowed addresses are not seen with an old list. Check that imunify360-agent works (imunify360-agent ip-list local list --purpose white)."
@@ -1313,6 +1319,7 @@ mail() {
 
 # ── Settings: validation (panel + --config set + --dry-run --set) ──────────
 # Paneldeki her alanın tek kuralı burada; eklenti ayrıca kontrol etse de karar burada verilir.
+OWN_SRC_CATALOG="cymru ripestat"     # sahip kaynakları (own_q_<ad>, own_n_<ad>; panelde src_<ad>)
 SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake monitoring360 shortpixel microsoft365 quiccloud"
 CLOUD_CATALOG="gcp aws azure oracle digitalocean linode vultr"
 logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici dosya + mv)
@@ -1347,6 +1354,18 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
                 case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
             done
             return 0 ;;
+        OWNER_SOURCES)            # sıra anlamlı (ilk sorulan önce); boş = hiçbiri (sahip yalnız CSF verisinden)
+            local x; CFG_VAL=""
+            for x in ${v//,/ }; do
+                case " $OWN_SRC_CATALOG " in *" $x "*) ;; *) CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "$(m "$M_CFG_ONEOF" "${OWN_SRC_CATALOG// /, }")"); return 1 ;; esac
+                case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
+            done
+            return 0 ;;
+        CYMRU_DNS)                # boş ya da tek IPv4 / IPv6 adres (dig @adres, host … adres)
+            [ -z "$v" ] && return 0
+            if [[ "$v" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then local o; for o in ${v//./ }; do [ "$o" -le 255 ] || { CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_IPADDR"); return 1; }; done; return 0; fi
+            [[ "$v" =~ ^[0-9A-Fa-f:]{2,39}$ ]] && [[ "$v" == *:*:* ]] && return 0
+            CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_IPADDR"); return 1 ;;
         SVC_SOURCES)
             local x; CFG_VAL=""
             for x in ${v//,/ }; do
@@ -2288,10 +2307,12 @@ owner_kv() {     # son owner_lookup sonucunu ev() argümanlarına çevirir → O
 num() { [[ "$1" =~ ^[0-9]+$ ]] && echo "$1" || echo 0; }
 
 # ── DNS lookups (PTR + Team Cymru ASN) ──────────────────────────────────────
-DIG_BIN=$(command -v dig 2>/dev/null); HOST_BIN=$(command -v host 2>/dev/null)
+DIG_BIN=$(command -v dig 2>/dev/null); HOST_BIN=$(command -v host 2>/dev/null); CURL_BIN=$(command -v curl 2>/dev/null)
 LOOK_OK=0; [ "$LOOKUP" = "1" ] && [ -n "$DIG_BIN$HOST_BIN" ] && LOOK_OK=1
 LOOK_INIT="$LOOK_OK"   # 0 = kullanıcı kapattı / araç yok; 1 iken LOOK_OK=0 = bu turda arıza
-LOOK_FAILS=0; CY_OK=1; CY_FAILS=0; CY_ERR=""; DNS_ST=""
+LOOK_FAILS=0; DNS_ST=""
+declare -A OS_OK=() OS_FAILS=() OS_ERR=() OS_LE=() OS_T=() OS_TF=()   # sahip kaynağı başına: bu turda kapandı mı, art arda hata, süren hata,
+                                                                    # son hata, son cevap ve son hata anı (os_save kalıcı yazar)
 declare -A PTR_OF OWN_L OWN_S OWN_A OWN_C ASNAME
 # "Kayıt yok" (NXDOMAIN, kayıtsız NOERROR → 0 döner) ile "sorulamadı" (zaman aşımı, SERVFAIL, REFUSED → 1 döner)
 # ayrımı önemli: beyaz liste kontrolü sorulamadıysa o tur banlanmaz; sorulamayan sahip / aralık önbellekteki bilgiyi silmez.
@@ -2299,18 +2320,20 @@ declare -A PTR_OF OWN_L OWN_S OWN_A OWN_C ASNAME
 # DNS'i Team Cymru'ya SERVFAIL verdiğinde (ölçüldü 2026-11-26: çözücü SERVFAIL, 1.1.1.1 / 8.8.8.8 cevaplıyor) bilinen duyurulan
 # aralıklar boşla eziliyordu. Team Cymru arızası ayrı sayılır: kendi sorguları kapanır, ters DNS (PTR) ve öteki sorgular sürer.
 dns_q() {        # TYPE NAME → REPLY (satır satır, tırnaksız, sondaki nokta atılmış); DNS_ST = durum (NOERROR, NXDOMAIN, SERVFAIL, TIMEOUT…)
-    local out rc cy=0
+    local out rc cy=0 srv=""
     REPLY=""; DNS_ST=""
     [ "$LOOK_OK" = 1 ] || return 1
-    [[ "$2" == *.cymru.com ]] && { cy=1; [ "$CY_OK" = 1 ] || return 1; }
+    # Team Cymru sorguları seçilen çözücüye (CYMRU_DNS; boşsa sunucunun kendi çözücüsü): ölçüldü 2026-12-02, barındırma firmasının
+    # çözücüsü origin.asn.cymru.com'a SERVFAIL, 1.1.1.1 doğru cevap veriyordu; sunucunun çözücüsüne dokunulmadan yalnız bu sorgular
+    [[ "$2" == *.cymru.com ]] && { cy=1; [ "${OS_OK[cymru]:-1}" = 1 ] || return 1; srv="$CYMRU_DNS"; }
     if [ -n "$DIG_BIN" ]; then
-        out=$("$DIG_BIN" +noall +comments +answer +time="$LOOKUP_TIMEOUT" +tries=1 -t "$1" "$2" 2>/dev/null); rc=$?
+        out=$("$DIG_BIN" +noall +comments +answer +time="$LOOKUP_TIMEOUT" +tries=1 ${srv:+"@$srv"} -t "$1" "$2" 2>/dev/null); rc=$?
         DNS_ST=$(printf '%s\n' "$out" | sed -n 's/^;;.*status: \([A-Z]*\).*/\1/p' | head -n 1)
         [ -z "$DNS_ST" ] && DNS_ST=TIMEOUT
         # cevap bölümü "ad TTL sınıf TÜR veri": yalnız sorulan türdeki satırların verisi (CNAME zinciri atlanır)
         out=$(printf '%s\n' "$out" | awk -v t="$1" '!/^;/ && NF >= 5 && $4 == t { $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); print }')
     else
-        out=$("$HOST_BIN" -W "$LOOKUP_TIMEOUT" -t "$1" "$2" 2>/dev/null); rc=0   # host: NXDOMAIN'de de 1 döner
+        out=$("$HOST_BIN" -W "$LOOKUP_TIMEOUT" -t "$1" "$2" ${srv:+"$srv"} 2>/dev/null); rc=0   # host: NXDOMAIN'de de 1 döner
         DNS_ST=NOERROR
         [[ "$out" == *"timed out"* || "$out" == *"no servers could be reached"* ]] && DNS_ST=TIMEOUT
         [[ "$out" == *"(NXDOMAIN)"* ]] && DNS_ST=NXDOMAIN
@@ -2319,16 +2342,16 @@ dns_q() {        # TYPE NAME → REPLY (satır satır, tırnaksız, sondaki nokt
     fi
     case "$DNS_ST" in NOERROR|NXDOMAIN) ;; *) rc=9 ;; esac
     if [ "$rc" -ne 0 ]; then
-        if [ "$cy" = 1 ]; then
-            CY_FAILS=$((CY_FAILS + 1)); CY_ERR="$DNS_ST"
-            [ "$CY_FAILS" -ge 3 ] && [ "$CY_OK" = 1 ] && { CY_OK=0; log "$(m "$M_CYMRU_OFF" "$DNS_ST")"; }
-        else
+        [ "$cy" = 1 ] && os_fail cymru "$DNS_ST"
+        # DNS'in kendisi: Cymru dışı sorgu ya da Cymru sorgusu sunucunun çözücüsüne gidip HİÇ cevap alamadıysa (zaman aşımı: çözücü
+        # erişilemiyor). Çözücü cevap verip Cymru'ya SERVFAIL dönüyorsa (lin, ölçüldü 2026-12-02) sorun yalnız o kaynakta: DNS sayılmaz
+        if [ "$cy" = 0 ] || { [ -z "$srv" ] && [ "$DNS_ST" = TIMEOUT ]; }; then
             LOOK_FAILS=$((LOOK_FAILS + 1))
-            [ "$LOOK_FAILS" -ge 3 ] && { LOOK_OK=0; LOOK_ERR="$DNS_ST"; log "$(m "$M_LOOKUP_OFF" "$DNS_ST")"; }
+            [ "$LOOK_FAILS" -ge 3 ] && [ "$LOOK_OK" = 1 ] && { LOOK_OK=0; LOOK_ERR="$DNS_ST"; log "$(m "$M_LOOKUP_OFF" "$DNS_ST")"; }
         fi
         return 1
     fi
-    if [ "$cy" = 1 ]; then CY_FAILS=0; CY_ERR=""; else LOOK_FAILS=0; fi
+    if [ "$cy" = 1 ]; then os_good cymru; [ -n "$srv" ] || LOOK_FAILS=0; else LOOK_FAILS=0; fi
     REPLY=$(printf '%s\n' "$out" | grep -v '^;' | tr -d '"' | sed -e 's/\.$//' -e '/^$/d')
     return 0
 }
@@ -2352,6 +2375,115 @@ cymru_line() {   # Cymru origin cevabı (çok satır olabilir) → REPLY = en da
         b=${BASH_REMATCH[1]}; (( b > bb )) && { bb=$b; best="$l"; }
     done <<< "$1"
     REPLY="$best"
+}
+# SAHİP KAYNAKLARI (1.16.20; kullanıcı: "hangi servisi isterse öncelikli, diğerini yedek; istediğini açıp kapatabilsin"). Duyurulan
+# aralık ve (CSF verisi yoksa) sağlayıcı OWNER_SOURCES'taki kaynaklardan SIRAYLA sorulur: kaynak SORULAMAZSA (zaman aşımı, SERVFAIL, HTTP
+# hatası) sıradaki denenir; "kayıt yok" da cevaptır, sonrakine geçilmez. YENİ KAYNAK = OWN_SRC_CATALOG'a ad + own_q_<ad> (IP → Cymru
+# biçiminde satır; sorulamazsa os_fail ile 1) + own_n_<ad> (ASN → ad) + os_usable'da gereksinimi + panelde src_<ad> adı; ayar, Ayarlar
+# kartı, durum kaydı (os_save / os_json / os_text) ve IP kartının "Veri kaynağı" satırı kendiliğinden kapsar.
+# Ölçüldü (2026-12-02): RIPEstat network-info {"status":"ok",…,"data":{"asns":["24940"],"prefix":"195.201.0.0/16"}}, özel adreste
+# {"asns":[],"prefix":""}; as-overview data.holder "HETZNER-AS Hetzner Online GmbH" (name_short "Hetzner Online GmbH" yapar).
+own_src_name() { case "$1" in cymru) REPLY="Team Cymru" ;; ripestat) REPLY="RIPEstat" ;; *) REPLY="$1" ;; esac; }
+os_fail() {      # KAYNAK HATA → art arda üçüncü hatada kaynak bu tur kapanır (günlükte sebebiyle)
+    local n; printf -v n '%(%s)T' -1
+    OS_FAILS[$1]=$(( ${OS_FAILS[$1]:-0} + 1 )); OS_ERR[$1]="$2"; OS_LE[$1]="$2"; OS_TF[$1]=$n
+    if [ "${OS_FAILS[$1]}" -ge 3 ] && [ "${OS_OK[$1]:-1}" = 1 ]; then OS_OK[$1]=0; own_src_name "$1"; log "$(m "$M_OSRC_OFF" "$REPLY" "$2")"; fi
+    return 0
+}
+os_good() { local n; printf -v n '%(%s)T' -1; OS_FAILS[$1]=0; OS_ERR[$1]=""; OS_T[$1]=$n; }
+os_usable() {    # KAYNAK → 0 bu turda sorulabilir (REPLY = sorulamıyorsa sebebi)
+    REPLY=""
+    [ "$LOOKUP" = 1 ] || return 1
+    case "$1" in
+        cymru) [ "$LOOK_OK" = 1 ] || { REPLY="${LOOK_ERR:-$M_OS_NODNS}"; return 1; } ;;
+        ripestat) [ -n "$CURL_BIN" ] || { REPLY="$M_OS_NOCURL"; return 1; } ;;
+        *) return 1 ;;
+    esac
+    [ "${OS_OK[$1]:-1}" = 1 ] || { REPLY="${OS_ERR[$1]:-?}"; return 1; }
+}
+own_can() { local s IFS=$' \t\n'; for s in ${OWNER_SOURCES//,/ }; do os_usable "$s" && return 0; done; return 1; }   # sahip sorulabilir mi
+own_q_cymru() {  # "60729 | 185.220.101.0/24 | DE | ripencc | 2017-09-12" (çok satırda en dar önek: cymru_line)
+    local a b c d; IFS=. read -r a b c d <<< "$1"
+    dns_q TXT "$d.$c.$b.$a.origin.asn.cymru.com" || return 1
+    cymru_line "$REPLY"
+}
+own_n_cymru() {  # "60729 | DE | ripencc | 2015-05-12 | ARTIKEL10, DE"
+    dns_q TXT "AS$1.asn.cymru.com" || return 1
+    REPLY=$(printf '%s' "${REPLY%%$NL*}" | cut -d'|' -f5- | sed 's/^ *//')
+}
+rs_get() {       # VERİ KAYNAK → REPLY = RIPEstat cevabı; indirilemez ya da "status":"ok" değilse 1 (os_fail)
+    local out rc code
+    out=$("$CURL_BIN" -s -m $(( LOOKUP_TIMEOUT + 3 )) -A csf-autogroup -w '\n%{http_code}' "https://stat.ripe.net/data/$1/data.json?resource=$2" 2>/dev/null); rc=$?
+    code="${out##*$'\n'}"; out="${out%$'\n'*}"
+    if [ "$rc" -ne 0 ]; then case "$rc" in 28) os_fail ripestat TIMEOUT ;; 6|7) os_fail ripestat CONNECT ;; *) os_fail ripestat "curl $rc" ;; esac; return 1; fi
+    [ "$code" = 200 ] || { os_fail ripestat "HTTP $code"; return 1; }
+    [[ "$out" =~ \"status\"[[:space:]]*:[[:space:]]*\"ok\" ]] || { os_fail ripestat BADJSON; return 1; }
+    os_good ripestat; REPLY="$out"
+}
+own_q_ripestat() {
+    rs_get network-info "$1" || return 1
+    local asn="" pfx=""
+    [[ "$REPLY" =~ \"asns\"[[:space:]]*:[[:space:]]*\[[[:space:]]*\"?([0-9]+) ]] && asn="${BASH_REMATCH[1]}"
+    [[ "$REPLY" =~ \"prefix\"[[:space:]]*:[[:space:]]*\"([0-9.]+/[0-9]{1,2})\" ]] && pfx="${BASH_REMATCH[1]}"
+    REPLY=""; [ -n "$asn$pfx" ] && REPLY="$asn | $pfx |  |  | "
+    return 0
+}
+own_n_ripestat() {
+    rs_get as-overview "AS$1" || return 1
+    if [[ "$REPLY" =~ \"holder\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then REPLY="${BASH_REMATCH[1]}"; else REPLY=""; fi
+}
+own_q() {        # IP → REPLY = "ASN | ÖNEK | CC | KAYIT | TARİH" (boş = kayıt yok), OQ_SRC = cevap veren kaynak, OQ_ERR = ondan önce
+    # sorulamayanlar ("Team Cymru: SERVFAIL; RIPEstat: TIMEOUT"). Hiçbiri cevap vermediyse 1
+    local s IFS=$' \t\n'; OQ_SRC=""; OQ_ERR=""
+    for s in ${OWNER_SOURCES//,/ }; do
+        if os_usable "$s"; then "own_q_$s" "$1" && { OQ_SRC="$s"; return 0; }; REPLY="${OS_ERR[$s]:-?}"; fi
+        local why="$REPLY"; own_src_name "$s"; OQ_ERR+="${OQ_ERR:+; }$REPLY: $why"
+    done
+    REPLY=""; return 1
+}
+own_name_q() {   # ASN → REPLY = sağlayıcının adı (kaynaklar sırayla; ilk cevap veren)
+    local s IFS=$' \t\n'
+    for s in ${OWNER_SOURCES//,/ }; do os_usable "$s" && "own_n_$s" "$1" && [ -n "$REPLY" ] && return 0; done
+    REPLY=""; return 1
+}
+declare -A OSL_O=() OSL_F=() OSL_E=()
+os_load() {      # kalıcı kaynak durumu ($OWNERS_FILE.src, satır "ad|son cevap|son hata|hata") → OSL_*
+    local f="$OWNERS_FILE.src" s ok fl er; OSL_O=(); OSL_F=(); OSL_E=()
+    [ -r "$f" ] && while IFS='|' read -r s ok fl er; do [ -n "$s" ] && { OSL_O[$s]=$(num "$ok"); OSL_F[$s]=$(num "$fl"); OSL_E[$s]="$er"; }; done < "$f"
+    return 0
+}
+os_save() {      # bu turun sonuçları kalıcı duruma (tur sonunda; deneme turu yazmaz)
+    [ "$DRY" = 1 ] && return 0
+    local s out="" IFS=$' \t\n'; os_load
+    for s in $OWN_SRC_CATALOG; do
+        [ -n "${OS_T[$s]}" ] && OSL_O[$s]=${OS_T[$s]}
+        [ -n "${OS_TF[$s]}" ] && { OSL_F[$s]=${OS_TF[$s]}; OSL_E[$s]="${OS_LE[$s]}"; }
+        out+="$s|${OSL_O[$s]:-0}|${OSL_F[$s]:-0}|${OSL_E[$s]}"$'\n'
+    done
+    printf '%s' "$out" > "$OWNERS_FILE.src.tmp.$$" 2>/dev/null && mv -f "$OWNERS_FILE.src.tmp.$$" "$OWNERS_FILE.src" 2>/dev/null
+    return 0
+}
+os_order() {     # → REPLY = kaynaklar: açıklar OWNER_SOURCES sırasıyla, sonra kapalılar
+    local s IFS=$' \t\n'; REPLY=""
+    for s in ${OWNER_SOURCES//,/ } $OWN_SRC_CATALOG; do [[ " $REPLY " == *" $s "* ]] || REPLY+="${REPLY:+ }$s"; done
+}
+os_json() {      # → stdout: [{"k","on","ok","f","e"}] (config get rf.own.src; panelin Sahip sorgusu tablosu)
+    local s o="" on e IFS=$' \t\n'; os_load; os_order
+    for s in $REPLY; do
+        on=false; [[ ",$OWNER_SOURCES," == *",$s,"* ]] && on=true
+        jstr "${OSL_E[$s]}"; e="$REPLY"
+        o+="${o:+,}{\"k\":\"$s\",\"on\":$on,\"ok\":${OSL_O[$s]:-0},\"f\":${OSL_F[$s]:-0},\"e\":$e}"
+    done
+    printf '[%s]' "$o"
+}
+os_text() {      # → REPLY = açık kaynakların durumu, sırayla ("Team Cymru: hata: SERVFAIL; RIPEstat: çalışıyor"); mail / Slack
+    local s t="" x IFS=$' \t\n'; os_load
+    for s in ${OWNER_SOURCES//,/ }; do
+        if [ "${OSL_F[$s]:-0}" -gt "${OSL_O[$s]:-0}" ]; then x=$(m "$M_OS_FAIL" "${OSL_E[$s]:-?}")
+        elif [ "${OSL_O[$s]:-0}" -gt 0 ]; then x="$M_OS_OK"; else x="$M_OS_NEVER"; fi
+        own_src_name "$s"; t+="${t:+; }$REPLY: $x"
+    done
+    REPLY="${t:-$M_OS_NONE}"
 }
 # Sahip kaynağı — TEK KAYNAK (1.15.134). "Hangi sağlayıcı (ASN, ad), hangi ülke" CSF'in kendi verisinden: ASN ve ad ip2asn'den
 # (CC_DENY'deki ASnnnn bunu kullanır), ülke CSF'in iplookup'ından (CC_DENY / CC_IGNORE'un ülke verisi). Böylece ekranda görünen
@@ -2388,17 +2520,17 @@ csf_own_q() {    # IP → CSO_A (ASN), CSO_C (ülke), CSO_N (ad); bilinmeyen ala
     IFS='|' read -r -t 10 CSO_A CSO_C CSO_N <&"${CSOP[0]}" || { CSO_ST=0; CSO_A=""; CSO_C=""; CSO_N=""; }
     [[ "$CSO_A" =~ ^[0-9]+$ ]] || CSO_A=""; [[ "$CSO_C" =~ ^[A-Z]{2}$ ]] || CSO_C=""
 }
-owner_resolve() { # IP [cymru] → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLOC, RES_ASRC / RES_CSRC (csf|cymru|""), RES_DNS (Cymru
-    # cevap verdi mi). Sahibin TEK çözücüsü: tur önbelleği (owner_lookup) ve IP kartı (do_lookup) bunu çağırır
+owner_resolve() { # IP → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLOC, RES_ASRC / RES_CSRC (csf | sahip kaynağı | ""), RES_DNS (bir
+    # sahip kaynağı cevap verdi mi), RES_PSRC (cevap veren kaynak), RES_SERR (sorulamayan kaynaklar ve sebepleri). Sahibin TEK çözücüsü:
+    # tur önbelleği (owner_lookup) ve IP kartı (do_lookup) bunu çağırır
     local a b c d txt casn="" ccc="" cname=""
-    RES_ASN=""; RES_NAME=""; RES_CC=""; RES_PFX=""; RES_REG=""; RES_ALLOC=""; RES_ASRC=""; RES_CSRC=""; RES_DNS=0; RES_CYERR=""
+    RES_ASN=""; RES_NAME=""; RES_CC=""; RES_PFX=""; RES_REG=""; RES_ALLOC=""; RES_ASRC=""; RES_CSRC=""; RES_DNS=0; RES_SERR=""; RES_PSRC=""
     csf_own_q "$1"
-    IFS=. read -r a b c d <<< "$1"
-    if ! dns_q TXT "$d.$c.$b.$a.origin.asn.cymru.com"; then
-        [ "$LOOK_INIT" = 1 ] && RES_CYERR="${DNS_ST:-${CY_ERR:-TIMEOUT}}"   # sorulamadı (SERVFAIL, REFUSED, zaman aşımı): aralık bilinmiyor
+    if ! own_q "$1"; then
+        [ "$LOOKUP" = 1 ] && RES_SERR="$OQ_ERR"   # hiçbir kaynak sorulamadı (SERVFAIL, zaman aşımı, HTTP hatası): aralık bilinmiyor
     else
-        RES_DNS=1
-        cymru_line "$REPLY"; txt="$REPLY"      # "60729 | 185.220.101.0/24 | DE | ripencc | 2017-09-12" (çok satırda en dar önek)
+        RES_DNS=1; RES_PSRC="$OQ_SRC"; RES_SERR="$OQ_ERR"     # önceki kaynaklar sorulamadıysa sebepleri: kart "RIPEstat (Team Cymru: SERVFAIL)"
+        txt="$REPLY"      # "60729 | 185.220.101.0/24 | DE | ripencc | 2017-09-12" (Cymru: çok satırda en dar önek)
         casn=$(printf '%s' "$txt" | cut -d'|' -f1 | awk '{print $1}')
         RES_PFX=$(printf '%s' "$txt" | cut -d'|' -f2 | tr -d ' '); [[ "$RES_PFX" =~ ^[0-9.]+/[0-9]{1,2}$ ]] || RES_PFX=""
         ccc=$(printf '%s' "$txt" | cut -d'|' -f3 | tr -d ' ')
@@ -2407,14 +2539,13 @@ owner_resolve() { # IP [cymru] → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, 
     fi
     if [ -n "$CSO_A" ]; then RES_ASN="$CSO_A"; RES_NAME="$CSO_N"; RES_ASRC=csf
     elif [[ "$casn" =~ ^[0-9]+$ ]]; then
-        RES_ASN="$casn"; RES_ASRC=cymru
+        RES_ASN="$casn"; RES_ASRC="$RES_PSRC"
         if [ -z "${ASNAME[$casn]+x}" ]; then
-            # "60729 | DE | ripencc | 2015-05-12 | ARTIKEL10, DE"
-            dns_q TXT "AS$casn.asn.cymru.com" && ASNAME[$casn]=$(printf '%s' "${REPLY%%$NL*}" | cut -d'|' -f5- | sed 's/^ *//')
+            own_name_q "$casn" && ASNAME[$casn]="$REPLY"
         fi
         RES_NAME="${ASNAME[$casn]}"
     fi
-    if [ -n "$CSO_C" ]; then RES_CC="$CSO_C"; RES_CSRC=csf; elif [ -n "$ccc" ]; then RES_CC="$ccc"; RES_CSRC=cymru; fi
+    if [ -n "$CSO_C" ]; then RES_CC="$CSO_C"; RES_CSRC=csf; elif [ -n "$ccc" ]; then RES_CC="$ccc"; RES_CSRC="$RES_PSRC"; fi
 }
 # SAHİP ADI tek kısaltma kuralı (panelin shortName'i ile aynı; 1.15.150): "tanıtıcı - Ad, ÜLKE" → "Ad"; CSF'in ASN verisinde tanıtıcı
 # tiresiz gelir: adın başında yinelenen ("M247 M247 Europe SRL") ve -AS ile biten ("TELLCOM-AS Superonline …") tanıtıcı atılır
@@ -2575,7 +2706,7 @@ own_measure() {
 backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BACKFILL_MAX)
     local p n=0
     BF_N=0
-    [ "$LOOK_OK" = 1 ] || return 0
+    own_can || return 0
     local i c order
     # Önce CSF Auto-Group'un kendi grupları (tabloda görünenler), sonra csf.deny'deki diğer
     # bloklar, en son tekiller. csf.deny'de başka kaynaklı çok sayıda CIDR olabiliyor (sunucuda
@@ -2602,7 +2733,7 @@ backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BAC
             esac
             [ "$n" -ge "$BACKFILL_MAX" ] && break 2
             owner_lookup "$p.1"; n=$((n + 1))
-            [ "$LOOK_OK" = 1 ] || break 2
+            own_can || break 2
         done
     done
     BF_N=$n
@@ -2661,9 +2792,8 @@ ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN 
         owner_lookup "$1"; [ -n "$OWN_SHORT" ] && out+="  [$OWN_SHORT]"
         local q="${1%.*}" a b c d
         if [ "$OWN_UNK" = 0 ] && [ -n "$OWN_ASN" ] && [ -z "${OWN_P[$q]}" ]; then
-            IFS=. read -r a b c d <<< "$1"
-            if dns_q TXT "$d.$c.$b.$a.origin.asn.cymru.com"; then
-                cymru_line "$REPLY"; OWN_P[$q]=$(printf '%s' "$REPLY" | cut -d'|' -f2 | tr -d ' '); [[ "${OWN_P[$q]}" =~ ^[0-9.]+/[0-9]{1,2}$ ]] || OWN_P[$q]=""
+            if own_q "$1"; then
+                OWN_P[$q]=$(printf '%s' "$REPLY" | cut -d'|' -f2 | tr -d ' '); [[ "${OWN_P[$q]}" =~ ^[0-9.]+/[0-9]{1,2}$ ]] || OWN_P[$q]=""
                 OWN_NEW[$q]=1
             fi
         fi
@@ -5900,14 +6030,14 @@ do_lookup() {
     if [ -n "$host" ] && resolve_a "$host" && printf '%s\n' "$REPLY" | grep -qxF "$ip"; then fwd=true; fi
     IFS=. read -r a b c d <<< "$ip"
     # sahip: listelerin önbelleğiyle aynı çözücü (ASN, ad, ülke CSF verisinden; duyurulan aralık Team Cymru'dan)
-    local cyerr pfxc=0 asrc csrc
-    owner_resolve "$ip"; asn="$RES_ASN"; asname="$RES_NAME"; cc="$RES_CC"; pfx="$RES_PFX"; reg="$RES_REG"; alloc="$RES_ALLOC"; cyerr="$RES_CYERR"
+    local serr psrc pfxc=0 asrc csrc rdns
+    owner_resolve "$ip"; asn="$RES_ASN"; asname="$RES_NAME"; cc="$RES_CC"; pfx="$RES_PFX"; reg="$RES_REG"; alloc="$RES_ALLOC"; serr="$RES_SERR"; psrc="$RES_PSRC"; rdns="$RES_DNS"
     asrc="$RES_ASRC"; csrc="$RES_CSRC"      # sağlayıcının ve ülkenin kaynağı (csf | cymru | cache): kartın Kim bölümü yazar
     # Team Cymru sorulamadıysa (SERVFAIL, REFUSED, zaman aşımı) bilinmeyen alanlar sahip önbelleğinden (son başarılı sorgu); kaynak
     # "cache" / pfxc. CSF verisi olmayan sunucuda sahip, verisi olan sunucuda duyurulan aralık böyle gelir; önbellek silinmez
     # Sorgu kapalıyken ya da cevap eksikken de (LOOKUP=0): tur kararlarını sahip önbelleğinden verir (duyurulan aralık sayımı, otomatik
     # aralık banı); kart aynı aralığı göstermezse "Duyurulan aralık" satırı ve sayımı hiç çizilmiyordu (gerçek CSF'te görüldü, 1.16.12)
-    if [ -n "$cyerr" ] || [ -z "$asn" ] || [ -z "$pfx" ]; then
+    if [ "$rdns" = 0 ] || [ -z "$asn" ] || [ -z "$pfx" ]; then
         owners_load
         local q="$a.$b.$c"
         [ -z "$asn" ] && [ -n "${OWN_A[$q]}" ] && { asn="${OWN_A[$q]}"; asname="${OWN_N[$q]}"; asrc=cache; }
@@ -6006,11 +6136,11 @@ do_lookup() {
     if [ "$JSON" = 1 ]; then
         local o="{\"ok\":true,\"ip\":\"$ip\"" k v
         if self_overlap "$n" "$n"; then o+=",\"self\":true"; else o+=",\"self\":false"; fi   # sunucunun kendi adresi: ban konamaz
-        for k in host asname pfx cc reg alloc asrc csrc cyerr deny temp wl wle rig pend ign ign_by; do
+        for k in host asname pfx cc reg alloc asrc csrc serr psrc deny temp wl wle rig pend ign ign_by; do
             v="${!k}"; jstr "$v"; o+=",\"$k\":$REPLY"
         done
         [ -n "$temp" ] && [ "${tlsec:-0}" -gt 0 ] && o+=",\"tleft\":$tlsec"   # geçici banın kalan süresi (sn): kart "Kendi banı" satırında gösterir
-        [ "$pfxc" = 1 ] && o+=",\"pfxc\":true"     # aralık önbellekten (Team Cymru şu an sorulamadı)
+        [ "$pfxc" = 1 ] && o+=",\"pfxc\":true"     # aralık önbellekten (sahip kaynakları şu an sorulamadı)
         # izin bütün portları açıyor mu: motorun ölçütü (wl_full_idx; ineff ve izinli saldırgan sayımıyla aynı). Panel ban / izin
         # düğmelerini ve sonucu buna göre çizer (önce etiketten kendisi tahmin ediyordu: Imunify etiketini tam izin sayıyordu)
         if [ "$wff" = 3 ] && [ "$wle" = in_ok ]; then o+=",\"wfull\":1,\"wfin\":1"; else o+=",\"wfull\":$([ "$wff" = 1 ] && echo 1 || echo 0)"; fi
@@ -7440,7 +7570,8 @@ own_health() {
     local n=0 x="" bad=0
     own_over && { read -r n x <<< "$REPLY"; bad=1; }
     jstr "${x//,/, }"
-    health_rec OwnFail "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK" "n=$n" "names=$REPLY"
+    os_text; local ost="$REPLY"; jstr "${x//,/, }"
+    health_rec OwnFail "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "$ost" "${x//,/, }")" "$M_OWN_FAIL_OK" "n=$n" "names=$REPLY"
 }
 prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarlar okunduktan sonra)
     local inc=0 d p a="" x
@@ -9346,12 +9477,12 @@ imunify_refresh() {
 backfill_imunify() { # Imunify IP'lerinin /24'leri için ayrı sorgu bütçesi
     local p n=0
     BF_N=0
-    [ "$LOOK_OK" = 1 ] && [ -r "$IMUNIFY_FILE" ] || return 0
+    own_can && [ -r "$IMUNIFY_FILE" ] || return 0
     for p in $(grep -v '^#' "$IMUNIFY_FILE" | cut -d'|' -f1 | sed 's/\.[0-9]*$//' | awk '!seen[$0]++'); do
         [ -n "${OWN_L[$p]+x}" ] && continue
         [ "$n" -ge "$IMUNIFY_BACKFILL" ] && break
         owner_lookup "$p.1"; n=$((n + 1))
-        [ "$LOOK_OK" = 1 ] || break
+        own_can || break
     done
     BF_N=$n
 }
@@ -9769,7 +9900,7 @@ do_config() {
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
                 [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -10324,7 +10455,7 @@ prof "turn /24 geçici gruplama"
 net_count
 # basamağa yaklaşan ağlarda sahibi / duyurulan aralığı bilinmeyen bloklar şimdi sorulur (sayım sahip ve aralık başına); yoksa yeni
 # blokların sahibi tur sonundaki zenginleştirmeye kalıyor, ilk tur aralığı bilinmeden sayılıyordu
-if [ "$LOOK_OK" = 1 ]; then
+if own_can; then
     nmin=$RULE_N16_ALL_N; [ "$RULE_PFX_ALL_N" -lt "$nmin" ] && nmin=$RULE_PFX_ALL_N; nask=0
     for prefix in "${!NC_N[@]}"; do
         [ "${NC_N[$prefix]}" -ge "$nmin" ] || continue
@@ -10409,7 +10540,7 @@ health_rec StateFail "$([ -n "$hw" ] && echo 1 || echo 0)" "$M_HR_STATE_SUBJ" "$
 # DNS: bu turda sorgular kapandıysa ya da önceki turun sonundaki sahip sorgularında (kilitten sonra, dns.end) kapanmışsa; art arda iki turda
 hb=0; hx=""; hn="$DNS_RETRY"
 if [ "$LOOK_INIT" = 1 ]; then
-    if [ "$LOOK_OK" = 0 ]; then hb=1; hx="$LOOK_ERR"; elif [ "$CY_OK" = 0 ]; then hb=1; hx="Team Cymru: $CY_ERR"; fi
+    if [ "$LOOK_OK" = 0 ]; then hb=1; hx="$LOOK_ERR"; fi
     if read -r ha hy < "$DNS_END" 2>/dev/null && [ "$ha" = 1 ]; then hb=1; [ -n "$hx" ] || hx="$hy"; fi
 fi
 health_rec DnsFail "$hb" "$M_HR_DNS_SUBJ" "$(m "$M_HR_DNS_BODY" "${hx:-?}" "$hn")" "$M_HR_DNS_OK" "retry=$hn"
@@ -10494,8 +10625,8 @@ owners_save
 fi
 # DNS'in turun sonundaki durumu (sahip sorguları kilit bırakıldıktan sonra): sonraki turun sağlık kaydı okur (DnsFail)
 if [ "$DRY" != 1 ]; then
+    os_save
     if [ "$LOOK_INIT" = 1 ] && [ "$LOOK_OK" = 0 ]; then echo "1 ${LOOK_ERR:-?}" > "$DNS_END" 2>/dev/null
-    elif [ "$LOOK_INIT" = 1 ] && [ "$CY_OK" = 0 ]; then echo "1 Team Cymru: ${CY_ERR:-?}" > "$DNS_END" 2>/dev/null
     else rm -f "$DNS_END" 2>/dev/null; fi
 fi
 ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "warn16=$warn16" "warnpfx=$warnpfx" \

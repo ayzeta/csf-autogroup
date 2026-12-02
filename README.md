@@ -589,15 +589,20 @@ The plain-text part looks like this:
 - **Owner** — ASN and organisation from CSF's own ASN data (`ip2asn`, the data
   `CC_DENY` uses for `ASnnnn`), country from CSF's own IP location data (what
   `CC_DENY` and `CC_IGNORE` use), so the provider and country you see are the ones
-  CSF acts on. The announced range (BGP prefix) comes from
-  [Team Cymru's](https://www.team-cymru.com/ip-asn-mapping) free DNS service (no
-  account or API key); when CSF has no data for a field, that field comes from
-  Team Cymru too. The IP card names the source of each. If the server's DNS
-  resolver cannot answer Team Cymru (for example it returns `SERVFAIL`), that is
-  not taken as "no data": the cached range and owner are kept and shown as an
-  earlier lookup, the IP card says why the range could not be asked, and after
-  three failures in a run only the Team Cymru lookups pause (reverse DNS goes
-  on). Cached for
+  CSF acts on. The announced range (BGP prefix) comes from the **owner
+  sources**, asked in the order set in Settings → Sources and refresh → Owner
+  lookups: [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) (DNS) and
+  [RIPEstat](https://stat.ripe.net/docs/data-api/) (HTTPS), both free and without
+  an account or API key. Each can be enabled or disabled and moved up or down;
+  when a source cannot answer (timeout, `SERVFAIL`, HTTP error) the next one is
+  asked, while "no record" is an answer and stops there. Team Cymru lookups can go
+  to a resolver of your choice (`CYMRU_DNS`, e.g. `1.1.1.1`) without touching the
+  server's own DNS settings. When CSF has no data for a field, that field comes
+  from the owner sources too. The IP card names the source of each, and the
+  settings table shows each source's last answer or error. When no source can
+  answer, that is not taken as "no data": the cached range and owner are kept and
+  shown as an earlier lookup, the IP card says why, and after three failures in a
+  run a source pauses for that run (reverse DNS goes on). Cached for
   `OWNER_TTL_DAYS` (default 30 days); after that a run looks it up again (a
   limited number of blocks per run) and the old info is used until then. When
   listed blocks are still not refreshed `OWNER_FAIL_DAYS` (default 3) days
@@ -904,7 +909,10 @@ tab. Key options:
   treated like block bans everywhere else too: the list-limit check notices one that CSF deleted,
   and old-ban removal (`BLOCK_EXPIRE_*`) removes old unmarked ones.
   `WATCH_DAYS` is the watch period for watches outside the rules.
-- `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups.
+- `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups. `OWNER_SOURCES` — owner
+  sources in the order they are asked (`cymru`, `ripestat`; leave one out to
+  disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty: the
+  server's own).
 
 ## Uninstall
 

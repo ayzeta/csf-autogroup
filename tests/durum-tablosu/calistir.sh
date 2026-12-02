@@ -686,15 +686,37 @@ mcheck "sahip: IP kartı önbellekten farklı duyurulan aralık görünce de blo
 # Team Cymru sorulamadı (sunucunun çözücüsü SERVFAIL; "dig +short" boş ve 0 döner — ölçüldü 2026-11-26): "kayıt yok" sayılmaz.
 # Önbellekteki duyurulan aralık silinmez, IP kartı sebebi ve önbellekteki aralığı verir, blok "eskimiş" işaretlenmez,
 # üç arızadan sonra yalnız Cymru sorguları kapanır (ters DNS sürer). Eski motor aralığı boşla eziyordu
-mk cyf; OF="$R/var/lib/csf_autogroup/owners"
+mk cyf; OF="$R/var/lib/csf_autogroup/owners"; kok_on && echo "OWNER_SOURCES=cymru" >> "$R/app/config.env"   # yedek kaynak kapalı
 printf '151.80.7|16276|FR|OVH - OVH SAS, FR|%s|151.80.0.0/20\n' "$NOW" > "$OF"; single 151.80.7.9 sshd
 DIG_FAIL=cymru run --lookup 151.80.7.9 --json > "$W/out/cyf.kart.json" 2>/dev/null
-mcheck "Cymru SERVFAIL: IP kartı sebebi ve önbellekteki aralığı verir, blok eskimiş işaretlenmez" "grep -q '\"cyerr\":\"SERVFAIL\"' '$W/out/cyf.kart.json' && grep -q '\"pfx\":\"151.80.0.0/20\"' '$W/out/cyf.kart.json' && grep -q '\"pfxc\":true' '$W/out/cyf.kart.json' && [ ! -s '$OF.stale' ]"
-mk cyf2; OF="$R/var/lib/csf_autogroup/owners"
+mcheck "Cymru SERVFAIL: IP kartı sebebi ve önbellekteki aralığı verir, blok eskimiş işaretlenmez" "grep -q '\"serr\":\"Team Cymru: SERVFAIL\"' '$W/out/cyf.kart.json' && grep -q '\"pfx\":\"151.80.0.0/20\"' '$W/out/cyf.kart.json' && grep -q '\"pfxc\":true' '$W/out/cyf.kart.json' && [ ! -s '$OF.stale' ]"
+mk cyf2; OF="$R/var/lib/csf_autogroup/owners"; kok_on && echo "OWNER_SOURCES=cymru" >> "$R/app/config.env"
 for b in 7 8 9 10; do printf '151.80.%s|16276|FR|OVH - OVH SAS, FR|%s|151.80.0.0/20\n' "$b" $(( NOW - 40 * 86400 )) >> "$OF"; single "151.80.$b.9" sshd; done
 DIG_FAIL=cymru quiet
 mcheck "Cymru SERVFAIL: tur süresi geçen kayıtları yenilerken bilinen duyurulan aralığı silmez" "[ \$(grep -c '^151\.80\.[0-9]*|.*|151\.80\.0\.0/20' '$OF') -eq 4 ]"
 mcheck "Cymru SERVFAIL: üç arızadan sonra yalnız Cymru sorguları kapanır, günlükte sebebiyle" "grep -q 'Team Cymru.*SERVFAIL' '$R/autogroup.log' && ! grep -q 'DNS sorguları art arda\|DNS lookups failed' '$R/autogroup.log'"
+# SAHİP KAYNAKLARI (1.16.20): sırayla sorulur; sorulamayan atlanır ("kayıt yok" cevaptır, sonrakine geçilmez); her biri açılıp kapatılır,
+# sıra değiştirilir; Team Cymru'nun çözücüsü seçilir. Taklit RIPEstat 151.80 = /17, taklit Cymru /16: aralık hangi kaynaktan, sınanır
+mk osr1; RL="$R/ripe.log"; single 151.80.7.9 sshd
+RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr1.json" 2>/dev/null
+mcheck "sahip kaynakları · Cymru cevap verince RIPEstat hiç sorulmaz, aralık Cymru'dan" "grep -q '\"pfx\":\"151.80.0.0/16\"' '$W/out/osr1.json' && grep -q '\"psrc\":\"cymru\"' '$W/out/osr1.json' && grep -q '\"serr\":\"\"' '$W/out/osr1.json' && [ ! -s '$RL' ]"
+DIG_FAIL=cymru RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr1b.json" 2>/dev/null
+mcheck "sahip kaynakları · Cymru SERVFAIL → RIPEstat yedeği: aralık ve sağlayıcı adı ondan, kart ilk kaynağın sebebini söyler" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr1b.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr1b.json' && grep -q '\"serr\":\"Team Cymru: SERVFAIL\"' '$W/out/osr1b.json' && grep -q '\"asname\":\"OVH OVH SAS\"' '$W/out/osr1b.json' && ! grep -q pfxc '$W/out/osr1b.json'"
+DIG_FAIL=cymru RIPE_FAIL=1 run --lookup 151.80.7.9 --json > "$W/out/osr1c.json" 2>/dev/null
+mcheck "sahip kaynakları · ikisi de sorulamazsa sebepleri sırayla, aralık bilinmiyor" "grep -q '\"serr\":\"Team Cymru: SERVFAIL; RIPEstat: TIMEOUT\"' '$W/out/osr1c.json' && grep -q '\"pfx\":\"\"' '$W/out/osr1c.json'"
+mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
+RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
+mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"
+mk osr3; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=" >> "$R/app/config.env"
+DIG_LOG="$R/dig.log" RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr3.json" 2>/dev/null
+mcheck "sahip kaynakları · hepsi kapalıyken ne Cymru ne RIPEstat sorulur, sebep yazılmaz" "[ ! -s '$RL' ] && ! grep -q cymru '$R/dig.log' 2>/dev/null && grep -q '\"serr\":\"\"' '$W/out/osr3.json' && grep -q '\"pfx\":\"\"' '$W/out/osr3.json'"
+mk osr4; kok_on && echo "CYMRU_DNS=192.0.2.53" >> "$R/app/config.env"; PTR_GOOGLE=1 DIG_LOG="$R/dig.log" quiet --lookup 151.80.7.9 --json
+mcheck "sahip kaynakları · Team Cymru seçilen çözücüye sorulur, ters DNS sunucunun çözücüsüne" "grep -q '@192.0.2.53 -t TXT 9.7.80.151.origin.asn.cymru.com' '$R/dig.log' && grep -q '^+noall.*-t PTR 9.7.80.151.in-addr.arpa' '$R/dig.log' && ! grep -q '@192.0.2.53.*in-addr' '$R/dig.log'"
+mk osr5; OF="$R/var/lib/csf_autogroup/owners"; RL="$R/ripe.log"; single 151.80.7.9 sshd
+DIG_FAIL=cymru RIPE_LOG="$RL" quiet
+mcheck "sahip kaynakları · tur Cymru sorulamayınca bloğun aralığını RIPEstat'tan yazar, kaynakların durumu kaydedilir" "grep -q '^151\.80\.7|16276|.*|151\.80\.0\.0/17' '$OF' && grep -q '^cymru|0|[1-9][0-9]*|SERVFAIL$' '$OF.src' && grep -q '^ripestat|[1-9][0-9]*|0|$' '$OF.src'"
+mcheck "sahip kaynakları · ayar ekranı kaynakları sırayla ve son durumlarıyla verir" "run --config get --json 2>/dev/null | grep -q '\"src\":\[{\"k\":\"cymru\",\"on\":true,\"ok\":0,\"f\":[1-9][0-9]*,\"e\":\"SERVFAIL\"},{\"k\":\"ripestat\",\"on\":true,\"ok\":[1-9][0-9]*,\"f\":0,\"e\":\"\"}\]'"
+mcheck "sahip kaynakları · ayar doğrulaması: bilinmeyen kaynak ve geçersiz çözücü reddedilir, sıra ve boş değer kabul" "! run --config set OWNER_SOURCES=cymru,whois >/dev/null 2>&1 && ! run --config set CYMRU_DNS=1.1.1.300 >/dev/null 2>&1 && run --config set OWNER_SOURCES=ripestat,cymru >/dev/null 2>&1 && run --config set CYMRU_DNS=2606:4700:4700::1111 >/dev/null 2>&1 && run --config set CYMRU_DNS= >/dev/null 2>&1 && grep -q '^OWNER_SOURCES=ripestat,cymru' '$R/app/config.env'"
 # TEK DURUM (obj_state, 1.15.136): bir nesnenin şu anki durumu tek kayıttan; her kenar durumu ve her yol (IP kartı) aynı kaydı verir.
 # Imunify kuralları sunucunun gerçek çıktısından (imunify-kurallar.txt, lin 2026-11-26); kümeler kök başına taklit ipset'ten
 mk st1; mkdir -p "$R/bin" "$R/var/lib/csf_autogroup/cloud"
@@ -1764,6 +1786,7 @@ mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ama İLK KEZ deneniy
 # sahip bilgisi: DNS aracı cevap vermiyor (taklit dig / host hata döner); listede duran bloğun kaydı 40 günlük (süre 30 + uyarı 3)
 okur() { mkm "$1" 1; kok_on || return 0; single 151.80.7.1 sshd; printf '151.80.7|16276|FR|OVH|%s|151.80.0.0/20\n' "$(( NOW - $2 * 86400 ))" >> "$R/var/lib/csf_autogroup/owners"
     mkdir -p "$R/bin"; for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done
+    printf '%s\n' '#!/bin/bash' 'exit 28' > "$R/bin/curl"; chmod +x "$R/bin/curl"   # 1.16.20: yedek sahip kaynağı (RIPEstat) da cevap vermiyor
     [ -n "${3:-}" ] && echo "151.80.7 $(( NOW - $3 * 86400 ))" > "$R/var/lib/csf_autogroup/owners.stale0"; return 0; }   # 3: ilk başarısız sorgu kaç gün önce
 okur ownf 40 4; quiet
 mcheck "yenilenemeyen kaynak: sahip bilgisi — 4 gündür sorulduğu hâlde eski kalan blok turun sonundaki ölçümde sayılır (owners.overdue: 1 blok, adresiyle)" \
@@ -1771,7 +1794,7 @@ mcheck "yenilenemeyen kaynak: sahip bilgisi — 4 gündür sorulduğu hâlde esk
 quiet; kok_on && run --config get --json > "$W/out/ownf.cfg" 2>/dev/null
 mcheck "yenilenemeyen kaynak: sahip bilgisi — sonraki turda Geçmiş olayı ve bildirim (blok sayısı ve örnek adresle)" \
     "grep -q '\"type\":\"own_fail\",\"n\":1,\"names\":\"151.80.7.0/24\"' \"\$(EVF)\" && mtext | grep -q '1 bloğun sahip bilgisi' && mtext | grep -q '151.80.7.0/24'"
-mcheck "yenilenemeyen kaynak: sahip bilgisi — panelin Yenileme tablosu aynı ölçümü alır (rf.own.over 1)" "grep -q '\"own\":{\"n\":[0-9]*,\"over\":1}' '$W/out/ownf.cfg'"
+mcheck "yenilenemeyen kaynak: sahip bilgisi — panelin Yenileme tablosu aynı ölçümü alır (rf.own.over 1)" "grep -q '\"own\":{\"n\":[0-9]*,\"over\":1,' '$W/out/ownf.cfg'"
 okur ownok 40; quiet; quiet
 mcheck "yenilenemeyen kaynak: sahip bilgisi eski (40 günlük) ama İLK KEZ sorulup alınamıyor → ölçüm 0, bildirim yok (süre ilk başarısız sorgudan; anı yazılır)" \
     "grep -q '^0 ' '$R/var/lib/csf_autogroup/owners.overdue' && ! grep -q '\"type\":\"own_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '^151.80.7 [0-9]' '$R/var/lib/csf_autogroup/owners.stale0'"

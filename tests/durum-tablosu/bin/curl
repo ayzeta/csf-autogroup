@@ -1,0 +1,23 @@
+#!/bin/bash
+# RIPEstat taklidi (sahip kaynağı yedeği, 1.16.20): stat.ripe.net'e giden istek ağa çıkmaz. Biçim gerçek cevaptan (ölçüldü 2026-12-02:
+# {"status":"ok",…,"data":{"asns":["24940"],"prefix":"195.201.0.0/16"}}). 151.80.x.x → AS16276 151.80.0.0/17 (Cymru taklidinin /16'sından
+# ayrı: aralığın hangi kaynaktan geldiği sınanabilsin); başka adres kayıtsız. RIPE_FAIL=1: zaman aşımı (çıkış 28). RIPE_LOG: istek satırları.
+# stat.ripe.net dışındaki istekler PATH'teki bir sonraki (gerçek) curl'e gider.
+url=""; w=0; for a in "$@"; do case "$a" in https://stat.ripe.net/*) url="$a" ;; -w) w=1 ;; esac; done
+if [ -z "$url" ]; then
+  self=$(cd "$(dirname "$0")" && pwd)
+  IFS=: read -ra P <<< "$PATH"
+  for d in "${P[@]}"; do [ "$(cd "$d" 2>/dev/null && pwd)" = "$self" ] && continue; [ -x "$d/curl" ] && exec "$d/curl" "$@"; done
+  exit 127
+fi
+[ -n "$RIPE_LOG" ] && echo "$url" >> "$RIPE_LOG"
+[ "${RIPE_FAIL:-0}" = 1 ] && exit 28
+r="${url#*resource=}"
+case "$url" in
+  */network-info/*) case "$r" in 151.80.*) d='{"asns":["16276"],"prefix":"151.80.0.0/17"}' ;; *) d='{"asns":[],"prefix":""}' ;; esac ;;
+  */as-overview/*) case "$r" in AS16276) d='{"type":"as","resource":"16276","holder":"OVH OVH SAS","announced":true}' ;; *) d='{"type":"as","resource":"","holder":"","announced":false}' ;; esac ;;
+  *) d='{}' ;;
+esac
+printf '{"messages":[],"see_also":[],"version":"1.1","data_call_name":"x","status":"ok","status_code":200,"data":%s}' "$d"
+[ "$w" = 1 ] && printf '\n200'
+exit 0

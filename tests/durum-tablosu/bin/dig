@@ -2,6 +2,7 @@
 # Team Cymru taklidi: 151.80.x.x → AS16276 FR; başka her şey kayıtsız (PTR yok).
 # Çıktı gerçek "dig +noall +comments +answer" biçiminde (durum satırı + cevap bölümü; biçim sunucuda ölçüldü 2026-11-26).
 # DIG_FAIL=cymru: Team Cymru sorguları SERVFAIL (sunucunun çözücüsü Cymru'yu çözemiyor; cevap bölümü boş, çıkış 0).
+[ -n "$DIG_LOG" ] && echo "$*" >> "$DIG_LOG"
 name="${!#}"; typ=A
 while [ $# -gt 0 ]; do [ "$1" = -t ] && { typ="$2"; shift; }; shift; done
 ans=""

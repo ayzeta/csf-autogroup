@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.16.20 — 2026-12-02
+
+- Owner lookups have **sources you choose and order**: Team Cymru (DNS) and
+  RIPEstat (HTTPS, no key). Settings → Sources and refresh → Owner lookups lists
+  them; each can be enabled or disabled and moved up or down. A source that cannot
+  answer (timeout, `SERVFAIL`, HTTP error) passes to the next one; "no record" is
+  an answer. Before, Team Cymru was the only source: when the server's resolver
+  could not reach it, announced ranges stayed unknown.
+- Team Cymru lookups can use a **resolver of your choice** (`CYMRU_DNS`, e.g.
+  `1.1.1.1`); the server's own DNS settings are not touched.
+- The settings table shows each source's last answer or error; the IP card's
+  "Data source" line names the source that answered and why an earlier one did
+  not; the "owner data not refreshed" notice lists the state of the sources.
+- An owner source failing is no longer reported as "DNS lookups fail" (that
+  notice is about the server's DNS itself).
+- Banning a provider from an IP card: the provider's name is shown in its new
+  line on the Providers tab and in the save window, which also says what the
+  rule closes ("closed: Web"); the ban window no longer says the whole network
+  is banned when only the port list is closed.
+
 ## 1.16.19 — 2026-12-02
 
 - Measure impact: the coverage note counts sites, not log files (a site's HTTP and

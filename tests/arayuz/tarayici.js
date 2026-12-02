@@ -836,6 +836,23 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       check('duraklatma: Kaydet penceresi etkisini söyler, csf -r notu yalnız sağlayıcı banı açıkken', asnOn !== null && /Duraklatınca yeni ban konmaz/.test(enm) && /csf -r/.test(enm) === asnOn, 'sağlayıcı banı ' + asnOn + ' · ' + enm.slice(0, 400));
       if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
       await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
+      // 1.16.20 sahip kaynakları: satır başına Etkin / Devre dışı ve sıra (ortak ayar tablosu); taslak OWNER_SOURCES etkinleri sırayla yazar
+      if (await tik(page, '.ag-setnav [data-s="src"]')) await page.waitForSelector('[data-act="osrc"]', { timeout: 10000 }).catch(() => {});
+      const osRows = () => page.evaluate(() => [...document.querySelectorAll('.ag-stb-r')].map(x => x.innerText.split('\n')[0].trim()).filter(x => /Cymru|RIPEstat/.test(x)));
+      const os0 = await osRows();
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ownsrc', w); await shot('ownsrc-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+      await page.click('[data-act="osrc"][data-v="ripestat"][data-d="up"]').catch(() => {}); await page.waitForTimeout(300);
+      const os1 = await osRows();
+      await page.click('[data-act="osrc"][data-v="cymru"][data-d="0"]').catch(() => {}); await page.waitForTimeout(300);
+      const os2 = await osRows(), osOff = await page.evaluate(() => { const r = [...document.querySelectorAll('.ag-stb-r')].find(x => /Cymru/.test(x.innerText)); return !!r && r.classList.contains('off'); });
+      await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+      const osm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
+      check('sahip kaynakları: tablo sırayla, ↑ sırayı değiştirir, Devre dışı kaynağı sona alır ve soluklaştırır; Kaydet penceresi ayarı adıyla söyler',
+        os0.join() === 'Team Cymru,RIPEstat' && os1.join() === 'RIPEstat,Team Cymru' && os2.join() === 'RIPEstat,Team Cymru' && osOff && /Sahip kaynakları/.test(osm),
+        JSON.stringify({ os0, os1, os2, osOff }) + ' ' + osm.slice(0, 200));
+      if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
+      await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       // kullanıcının kapattığı (eklentinin değil): kart yok
       nbv = { on: 0, cls: 'C', cnt: 4, int: 86400, mine: 0, w: 1 };
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);

@@ -331,7 +331,7 @@ switch ($a) {
         // CLOUD_URLS 3000 idi; motor 50 kendi listesini / bütün kataloğu kabul ederken burada "bad_value" dönüyordu)
         $re = ['SVC_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SVC_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'SVC_SKIP' => '/^[a-z0-9,-]{0,400}$/', 'SVC_EXCEPT' => '/^[0-9.\/, ]{0,4000}$/', 'SVC_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'ASN_LIST' => '/^[A-Za-z0-9, ]{0,800}$/', 'ASN_ALL' => '/^[A-Za-z0-9, ]{0,800}$/',
                'ASN_TCP' => '/^[0-9,:]{0,600}$/', 'ASN_UDP' => '/^[0-9,:]{0,600}$/', 'CLOUD_TCP' => '/^[0-9,:]{0,600}$/', 'CLOUD_UDP' => '/^[0-9,:]{0,600}$/', 'CLOUD_MODES' => '/^[a-z0-9=:,\/ -]{0,30000}$/',
-               'CLOUD_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'CLOUD_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'CLOUD_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SRC_LABELS' => '/^[A-Za-z0-9._~%:= -]*$/'];
+               'CLOUD_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'OWNER_SOURCES' => '/^[a-z0-9,]{0,200}$/', 'CYMRU_DNS' => '/^[0-9A-Fa-f.:]{0,39}$/', 'CLOUD_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'CLOUD_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SRC_LABELS' => '/^[A-Za-z0-9._~%:= -]*$/'];
         $args = ['--config', 'set'];
         foreach ((array) ($_POST['v'] ?? []) as $k => $v) {
             $v = trim((string) $v);

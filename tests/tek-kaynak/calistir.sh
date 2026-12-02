@@ -333,5 +333,10 @@ hv=$(grep -cE "^EV_HEALTH_TYPES=\"health_fail\|health_ok" "$SHF"); hp=$(grep -c 
 if [ -z "$hi" ] && [ -z "$hm" ] && [ "$(echo $hk | wc -w)" -ge 16 ] && [ -z "$hx" ] && [ "$hc" = 1 ] && [ "$ht" = 2 ] && [ "$hv" = 1 ] && [ "$hp" = 1 ]; then
     echo "GEÇTİ: sağlık kaydı tek işlev (health_rec), $(echo $hk | wc -w) arızanın adı TR + EN, olay türleri, simge, Terimler, süzgeç"
 else echo "DÜŞTÜ: sağlık kaydı — health_rec dışında ic_track: ${hi:-yok}; dışında kırmızı mail_add: ${hm:-yok}; tablo $(echo $hk | wc -w) arıza (≥16); eksik metin:${hx:- yok}; simge $hc (1), Terimler $ht (2), EV_HEALTH_TYPES $hv (1), süzgeç $hp (1)"; F=$((F + 1)); fi
+# sahip kaynakları (1.16.20): Team Cymru ve RIPEstat yalnız kendi own_q_ / own_n_ / rs_get işlevlerinde sorulur; sahip sorgusu own_q'dan
+osx=$(awk '/^(own_q_cymru|own_n_cymru|rs_get)\(\) \{/ { f = 1 } f && /^\}/ { f = 0; next } f { next } /^[^#]*(origin\.asn\.cymru\.com|\.asn\.cymru\.com"|stat\.ripe\.net)/ { print NR ": " substr($0, 1, 110) }' "$SHF")
+osn=$(for x in $(sed -n 's/^OWN_SRC_CATALOG="\([^"]*\)".*/\1/p' "$SHF"); do grep -q "^own_q_$x() {" "$SHF" && grep -q "^own_n_$x() {" "$SHF" && [ "$(grep -o "src_$x: '" "$J" | wc -l)" = 2 ] || echo "$x"; done)
+if [ -z "$osx" ] && [ -z "$osn" ]; then echo "GEÇTİ: sahip kaynakları tek yerde sorulur; her katalog kaynağının own_q_ / own_n_ işlevi ve TR + EN adı var"
+else echo "DÜŞTÜ: sahip kaynakları — işlevleri dışında sorgu: ${osx:-yok}; eksik işlev / ad: ${osn:-yok}"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

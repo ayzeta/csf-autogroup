@@ -12,7 +12,8 @@ src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LANG = l; }, cfg: function (c) { CFG = c; DRAFT = {}; },
   itemState: itemState, itemMenu: itemMenu, objItems: objItems, ignored: ignored, settingsSections: settingsSections,
-  failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t };\n` + src.slice(tail);
+  failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
+  asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -32,6 +33,15 @@ const S0 = { config: {}, review: [], pending: [], usage: {}, owners: {},
   ignored: [{ cidr: '203.0.113.0/24', until: '9999-12-31', by: 'root' }, { cidr: '198.51.100.7', until: '2026-12-31', by: 'root' }, { cidr: '192.0.2.0/24', until: '2026-12-31', by: 'root' }] };
 for (const lang of ['tr', 'en']) {
   AG.set(JSON.parse(JSON.stringify(S0)), lang);
+  // 1.16.20 sağlayıcı adı tek kaynaktan: sahip haritasında olmayan sağlayıcı, adı bir kez görüldüyse (rozet) her yerde adıyla; kayıt
+  // penceresi adı ve kuralı söyler; ban penceresi "bütün ağı" deyip port listesiyle çelişmez (canlıda IP kartından Hetzner eklenirken görüldü)
+  if (AG.asnInfo && AG.asnB && AG.cfgListDiff) {
+    AG.cfg({ values: { ASN_MODE: 'web', ASN_LIST: '' }, defaults: {}, schema: {} }); AG.asnB('64496', 'Example Hosting GmbH');
+    chk(`${lang}: sahip haritasında olmayan sağlayıcının adı rozetten öğrenilir`, AG.asnInfo('AS64496').name === 'Example Hosting GmbH', JSON.stringify(AG.asnInfo('AS64496')));
+    const df = (AG.cfgListDiff('ASN_LIST', '', 'AS64496') || []).join(' ');
+    chk(`${lang}: kayıt penceresi eklenen sağlayıcının adını ve kuralını söyler`, /Example Hosting GmbH/.test(df) && /Web|80, 443/.test(df), df);
+    chk(`${lang}: sağlayıcı ban penceresi "bütün ağı" demez`, !/bütün ağı|whole network/i.test(AG.t('m_asn_b0', 'X')), AG.t('m_asn_b0', 'X'));
+  } else chk(`${lang}: asnInfo / asnB / cfgListDiff dışa açık`, false);
   const menuOf = c => acts(AG.itemMenu(c, { ips: [] }, AG.itemState(c)));
   // Banı değiştir: kalıcı elle tam ve kısmi banın her aralık genişliğinde; geçici elle bandaysa yok (kendi süresi biter)
   for (const c of ['198.16.0.0/12', '198.32.0.0/12', '10.0.0.0/8', '192.0.2.0/24']) chk(`${lang}: ${c} banının menüsünde "Banı değiştir"`, /(^|,)chg(,|$)/.test(menuOf(c)), menuOf(c));
