@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.16.22 — 2026-12-02
+
+- Values that were fixed in the code are settings now, each where it belongs,
+  with the old value as default: the deny-list usage warning (`LIST_WARN_PCT`,
+  80%; Settings → Server, the Overview card colours at the same threshold), the
+  hour of the weekly summary (`DIGEST_HOUR`, 9), the Slack batch interval
+  (`SLACK_BATCH_MIN`, 60 minutes; before only in config.env), owner lookups per
+  run (`BACKFILL_MAX`, 50; `IMUNIFY_BACKFILL`, 200) and the repeat count of
+  suspicious networks (`REPEAT16_MIN`, 3; never more than the review period).
+- The last-hit record of block bans is kept for the "still being hit" period
+  plus 30 days instead of a fixed 400 days.
+
 ## 1.16.21 — 2026-12-02
 
 - **Refresh now.** Every row of Settings → Sources and refresh → the refresh

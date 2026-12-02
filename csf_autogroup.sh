@@ -17,8 +17,8 @@
 #   server IPs, CC_IGNORE/CC_ALLOW, csf.rignore, Imunify360's whitelist): it is reported instead. Allows
 #   that keep working under a ban (csf.allow, temp allows, paired port rules) do not stop the ban.
 #   Alert emails show who owns each block (ASN / org / country) and each IP's
-#   hostname + ban reason (DNS: PTR + Team Cymru; set LOOKUP=0 to disable).
-#   Emails when the deny list reaches 80% of its limit.
+#   hostname + ban reason (PTR; owner sources Team Cymru / RIPEstat; set LOOKUP=0 to disable).
+#   Emails when the deny list reaches LIST_WARN_PCT (default 80%) of its limit.
 #
 # Usage:
 #   csf_autogroup.sh                      normal run (what cron does)
@@ -70,7 +70,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.21"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.22"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -90,7 +90,10 @@ CFG_SCHEMA=(
     # Slack: WHM'deki Slack adresi) · email = yalnız e-posta · slack = yalnız Slack. IC_* = Slack'e gidecek olaylar.
     'NOTIFY|o:all,email,slack|all|'
     'DIGEST|o:0,1|1|'                                                                      # 1 = haftalık özet maili
-    'DIGEST_DAY|o:1,2,3,4,5,6,7|1|'                                                        # 1 = pazartesi … 7 = pazar (09:00'dan sonraki ilk tur)
+    'DIGEST_DAY|o:1,2,3,4,5,6,7|1|'                                                        # 1 = pazartesi … 7 = pazar (DIGEST_HOUR'dan sonraki ilk tur)
+    'DIGEST_HOUR|0-23|9|'                                                                  # haftalık özet bu saatten sonraki ilk turda (sunucunun saati)
+    'SLACK_BATCH_MIN|0-1440|60|'                                                           # tur bildirimleri Slack'e en fazla bu kadar dakikada bir (toplanarak); acil olanlar hemen
+    'LIST_WARN_PCT|50-95|80|'                                                              # CSF'in kalıcı / geçici listesi bu kadar dolunca (yüzde) bildirilir
     'IC_FIREWALL|o:0,1|1|'
     'IC_LISTFULL|o:0,1|1|'
     'IC_RUN|o:0,1|1|'
@@ -294,8 +297,11 @@ CFG_SCHEMA=(
     'WATCH_DAYS|7-730|180|t'
     'LOOKUP|o:0,1|1|t'                                                                    # 1 = hostname/owner lookups in emails
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
+    'BACKFILL_MAX|10-500|50|'                                                              # her turda en çok bu kadar /24'ün sahibi sorulur (listelerdekiler önce)
+    'IMUNIFY_BACKFILL|0-1000|200|'                                                         # Imunify360 listesindeki adreslerin blokları için turda ayrıca bu kadar
     'OWNER_SOURCES|f|cymru,ripestat|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): cymru ripestat
     'CYMRU_DNS|f||t'                                                                       # Team Cymru sorgularının çözücüsü (boş = sunucunun /etc/resolv.conf'u; IPv4 / IPv6 adres)
+    'REPEAT16_MIN|2-30|3|t'                                                                # şüpheli ağ kontrol süresi içinde bu kadar ayrı günde işaretlenirse "tekrar ediyor"
     'REVIEW_DAYS|1-90|7|t'                                                                 # "kontrol edilecekler" kaç gün geriye bakar
     'LOG_KEEP_DAYS|1-365|30|'                                                              # yalnız logrotate yoksa (yedek yöntem): bu kadar günden eski satırlar silinir
     # Olay kaydının saklama süresi (gün): banlar, uyarılar, elle işlemler ve ayar değişiklikleri EVENTS_DAYS, tur kayıtları RUN_DAYS.
@@ -387,7 +393,6 @@ unset _l _k _r _d _f
 
 # ── Config (overridable via config.env) ─────────────────────────────────────
 WWWACCT_SHADOW="${WWWACCT_SHADOW:-/etc/wwwacct.conf.shadow}"   # WHM'in Slack adresi burada (CONTACTSLACK); eklentide saklanmaz
-SLACK_BATCH_MIN="${SLACK_BATCH_MIN:-60}"         # tur bildirimleri Slack'e en fazla bu kadar dakikada bir (toplanarak) gider; acil olanlar hemen
 WWWACCT_CONF="${WWWACCT_CONF:-/etc/wwwacct.conf}"
 DENY_FILE="${DENY_FILE:-/etc/csf/csf.deny}"
 CSF_CONF="${CSF_CONF:-/etc/csf/csf.conf}"
@@ -400,7 +405,6 @@ LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"           # lfd'nin günlüğü: PERMBLOC
 LOGROTATE_CONF="${LOGROTATE_CONF:-/etc/logrotate.d/csf_autogroup}"   # varsa günlüğü logrotate döndürür (install.sh yazar)
 SAYAC_FILE="${SAYAC_FILE:-/var/lib/csf_autogroup/counter}"
 LOCK_FILE="${LOCK_FILE:-${SAYAC_FILE}.lock}"
-REPEAT16_MIN="${REPEAT16_MIN:-3}"               # şüpheli ağ, kontrol süresi içinde bu kadar ayrı günde işaretlenirse "tekrar eden"
 # İzleme sınırı TEK ÖLÇÜT (1.15.143): sayaç satırının tarihi bu günden eski değilse blok izleniyor. Durum (İzlenenler), IP kartı, aralık
 # kartı (--inside), tek durum kaydı (obj_state w), özet, tur temizliği ve eylemler aynı sınırı kullanır. Önce İzlenenler listesi
 # saniyeden gün sayıyordu (yaz saati geçişinde bir gün ayrışabiliyordu)
@@ -472,7 +476,6 @@ BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
 OWNERS_FILE="${OWNERS_FILE:-$(dirname "$SAYAC_FILE")/owners}"      # /24 → ASN önbelleği (30 gün)
-BACKFILL_MAX="${BACKFILL_MAX:-50}"      # her turda en fazla bu kadar /24'ün sahibi sorgulanır
 IMUNIFY_BIN="${IMUNIFY_BIN:-$(command -v imunify360-agent 2>/dev/null)}"   # yoksa Imunify kısmı atlanır
 RESTORE_DIR="${RESTORE_DIR:-$(dirname "$SAYAC_FILE")/restore}"   # elle banın kaldırdığı kalıcı satırlar (ban kaldırılırken geri yüklenebilir)
 LOGHIST_FILE="${LOGHIST_FILE:-$(dirname "$SAYAC_FILE")/loghist.v3.jsonl}"   # günlükten çıkarılan, olay kaydından önceki işler
@@ -488,7 +491,6 @@ DNS_END="$(dirname "$SAYAC_FILE")/dns.end"                # turun sonundaki DNS 
 STATE_FREE_MIN_KB="${STATE_FREE_MIN_KB:-10240}"           # durum dizininde bundan az boş alan (KB) sorun sayılır
 MODSEC_DB="${MODSEC_DB:-/var/cpanel/modsec/modsec.sqlite}"      # cPanel'in ModSecurity eşleşme kaydı (kural mesajları)
 MODSEC_CACHE="${MODSEC_CACHE:-$(dirname "$SAYAC_FILE")/modsec_msgs}"   # kural no → mesaj önbelleği
-IMUNIFY_BACKFILL="${IMUNIFY_BACKFILL:-200}"   # Imunify IP'leri için turda ayrıca bu kadar /24 sorgulanır
 SVCX_FILE="${SVCX_FILE:-/opt/csf-autogroup/services-all.txt}"
 SVCX_RELOAD_CMD="${SVCX_RELOAD_CMD:-/scripts/restartsrv_httpd --graceful}"
 SVCX_HTTPD="${SVCX_HTTPD:-/usr/sbin/httpd}"   # birleşik dosyanın Apache denetimi (httpd -t -c); yoksa denetim yapılmaz
@@ -610,10 +612,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_ERR_NOFILE="HATA: %s bulunamadı, çıkılıyor."
   M_LOCKED="ATLANDI: önceki çalışma hâlâ sürüyor"
   M_PERM_USAGE="Kalıcı liste: %s / %s satır (%%%s)"
-  M_PERM_WARN="UYARI: Kalıcı limit doluluk oranı %%80'i geçti!"
+  M_PERM_WARN="UYARI: Kalıcı liste doluluğu eşiği (%%%s) geçti!"
   M_PERM_FULL="Kalıcı liste: %s / %s satır (%%%s) — dolmak üzere"
   M_TEMP_USAGE="Geçici liste: %s / %s satır (%%%s)"
-  M_TEMP_WARN="UYARI: Geçici limit doluluk oranı %%80'i geçti!"
+  M_TEMP_WARN="UYARI: Geçici liste doluluğu eşiği (%%%s) geçti!"
   M_TEMP_FULL="Geçici liste: %s / %s satır (%%%s) — dolmak üzere"
   M_NOLIMIT="ATLANDI: %s limiti bulunamadı/sıfır, doluluk kontrolü atlandı"
   M_TMIN_LEFT="%s kaldı"; M_TMIN_GONE="süresi doldu, lfd kaldırıyor"
@@ -912,8 +914,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DG_SENT="Haftalık özet gönderildi: %s"
   M_IC_NOSLACK="WHM'de Slack adresi tanımlı değil"; M_IC_FAIL="Slack bildirimi gönderilemedi: %s"; M_IC_SENT="Slack bildirimi gönderildi"
   M_IC_FW="Güvenlik duvarında sorun: %s"; M_IC_FW_OK="Güvenlik duvarı sorunu düzeldi"
-  M_IC_PERM="Kalıcı liste %%%s dolu"; M_IC_PERM_OK="Kalıcı liste doluluğu %%80'in altına indi"
-  M_IC_TEMP="Geçici liste %%%s dolu"; M_IC_TEMP_OK="Geçici liste doluluğu %%80'in altına indi"
+  M_IC_PERM="Kalıcı liste %%%s dolu"; M_IC_PERM_OK="Kalıcı liste doluluğu eşiğin (%%%s) altına indi"
+  M_IC_TEMP="Geçici liste %%%s dolu"; M_IC_TEMP_OK="Geçici liste doluluğu eşiğin (%%%s) altına indi"
   M_IC_TEST_S="Deneme bildirimi"; M_IC_TEST_B="Bu bir deneme bildirimidir. %s sunucusundaki CSF Auto-Group uyarıları WHM'de tanımlı Slack kanalına bu şekilde gelecek.\nBu denemeyi WHM'de %s kullanıcısı gönderdi."
   M_H_IP="IP"; M_H_HOST="Hostname"; M_H_WHY="Sebep"; M_H_MORE="ve %s IP daha"
   M_H_PANEL="Paneli aç"; M_H_PANELP="WHM → Eklentiler → CSF Auto-Group"
@@ -947,10 +949,10 @@ else
   M_ERR_NOFILE="ERROR: %s not found, exiting."
   M_LOCKED="SKIPPED: previous run still in progress"
   M_PERM_USAGE="Permanent deny usage: %s / %s lines (%s%%)"
-  M_PERM_WARN="WARNING: permanent deny list is over 80%% full!"
+  M_PERM_WARN="WARNING: permanent deny list is over %s%% full!"
   M_PERM_FULL="Permanent list: %s / %s lines (%s%%) — almost full"
   M_TEMP_USAGE="Temp deny usage: %s / %s lines (%s%%)"
-  M_TEMP_WARN="WARNING: temp deny list is over 80%% full!"
+  M_TEMP_WARN="WARNING: temp deny list is over %s%% full!"
   M_TEMP_FULL="Temp list: %s / %s lines (%s%%) — almost full"
   M_NOLIMIT="SKIPPED: %s limit missing/zero, usage check skipped"
   M_TMIN_LEFT="%s left"; M_TMIN_GONE="expired, lfd is removing it"
@@ -1245,8 +1247,8 @@ else
   M_DG_SENT="Weekly summary sent: %s"
   M_IC_NOSLACK="No Slack address is set in WHM"; M_IC_FAIL="Slack notification failed: %s"; M_IC_SENT="Slack notification sent"
   M_IC_FW="Firewall problem: %s"; M_IC_FW_OK="Firewall problem resolved"
-  M_IC_PERM="Permanent list %s%% full"; M_IC_PERM_OK="Permanent list usage is back under 80%%"
-  M_IC_TEMP="Temp list %s%% full"; M_IC_TEMP_OK="Temp list usage is back under 80%%"
+  M_IC_PERM="Permanent list %s%% full"; M_IC_PERM_OK="Permanent list usage is back under %s%%"
+  M_IC_TEMP="Temp list %s%% full"; M_IC_TEMP_OK="Temp list usage is back under %s%%"
   M_IC_TEST_S="Test notification"; M_IC_TEST_B="This is a test notification. CSF Auto-Group alerts from %s will reach the Slack channel set in WHM like this.\nThis test was sent by the WHM user %s."
   M_H_IP="IP"; M_H_HOST="Hostname"; M_H_WHY="Reason"; M_H_MORE="and %s more IPs"
   M_H_PANEL="Open the panel"; M_H_PANELP="WHM → Plugins → CSF Auto-Group"
@@ -1814,7 +1816,7 @@ h_usage() {      # KALICI_DOLU KALICI_SINIR GEÇİCİ_DOLU GEÇİCİ_SINIR [7_G�
         else used=$(num "$3"); lim=$(num "$4"); lab="$M_H_TEMP"; col="#b45309"; note=""; fi
         [ "$lim" -gt 0 ] || continue
         pt=0; [ -n "$out" ] && pt=14px
-        pc=$(( used * 100 / lim )); [ "$pc" -ge 80 ] && col="#c2410c"   # liste doluyor: ciddi (kırmızı yalnız engel)
+        pc=$(( used * 100 / lim )); [ "$pc" -ge "$LIST_WARN_PCT" ] && col="#c2410c"   # liste doluyor: ciddi (kırmızı yalnız engel)
         [ "$pc" -lt 1 ] && [ "$used" -gt 0 ] && pc=1
         out+="<tr><td style=\"font-family:$H_FONT;font-size:13px;font-weight:600;padding:$pt 0 6px;\">$lab</td><td align=\"right\" style=\"font-family:$H_FONT;font-size:13px;color:#4b5563;padding:$pt 0 6px;\">$(m "$M_H_LINES" "$used" "$lim" "$(( used * 100 / lim ))")<span style=\"color:#5f6776;\">$note</span></td></tr>"
         h_bar "$pc" "$col"; out+="<tr><td colspan=\"2\">$REPLY</td></tr>"
@@ -2219,7 +2221,7 @@ hits_capture() { # sayaçları oku → paket gelen bloğa bugünün tarihi (küm
     now=$(date +%s); hits_load
     while read -r c p; do [ -n "$c" ] && HIT[$c]="$now"; done < <(DENY="$DENY_FILE" LOG_FILE="$LOG_FILE" bash "$tool" --read 2>/dev/null)
     tmp="$HITS_FILE.tmp.$$"
-    for c in "${!HIT[@]}"; do (( now - HIT[$c] < 400 * 86400 )) && echo "$c ${HIT[$c]}"; done | sort > "$tmp" && mv -f "$tmp" "$HITS_FILE"
+    for c in "${!HIT[@]}"; do (( now - HIT[$c] < (BLOCK_ACTIVE_DAYS + 30) * 86400 )) && echo "$c ${HIT[$c]}"; done | sort > "$tmp" && mv -f "$tmp" "$HITS_FILE"
 }
 hits_update() {  # sayaçları oku; sonra küme/kural/csfpost satırı güncellenir (sayaçlar sıfırlanır)
     local tool="$SELF_DIR/tools/block-hits.sh"
@@ -5270,12 +5272,12 @@ do_status() {
         prof health_check
         printf '"review_prev":%s,"review_win":{%s},' "$(num "$rprev")" "$rwin"
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
-        printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(num "$REPEAT16_MIN")"
-        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"spfx":%s,"s16":%s,"widb":%s},' \
+        printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(( REPEAT16_MIN < REVIEW_DAYS ? REPEAT16_MIN : REVIEW_DAYS ))"
+        printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"spfx":%s,"s16":%s,"widb":%s,"lwarn":%s},' \
             "$(num "$RULE_B24_PERM_N")" "$(num "$RULE_B24_PERM_DNDN")" "$(num "$RULE_N16_ALL_N")" "$(num "$RULE_PFX_ALL_N")" "$(num "$RULE_B24_SAME_N")" \
             "$(num "$WATCH_DAYS")" "$(num "$REVIEW_DAYS")" "$([ "$LOOK_INIT" = 1 ] && echo true || echo false)" \
             "$(num "$SVC_FAIL_DAYS")" "$(num "$CLOUD_FAIL_DAYS")" "$(num "$BLOCK_ACTIVE_DAYS")" \
-            "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)"   # spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
+            "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)" "$(num "$LIST_WARN_PCT")"   # spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
         jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES"
@@ -9803,11 +9805,11 @@ digest_build() { # → DG_SUBJ, DG_BODY
     h_doc "$M_H_WEEK" "$DG_HSUB" "$DGH"; DG_HTML="$REPLY"
     return 0
 }
-digest_maybe() { # çalışma sonunda: seçilen gün, 09:00'dan sonra, haftada bir kez
+digest_maybe() { # çalışma sonunda: seçilen gün, DIGEST_HOUR'dan sonra (varsayılan 09), haftada bir kez
     local wk
     [ "$DIGEST" = 1 ] || return 0
     [ "$(date +%u)" = "$DIGEST_DAY" ] || return 0
-    [ "$((10#$(date +%H)))" -ge 9 ] || return 0
+    [ "$((10#$(date +%H)))" -ge "$DIGEST_HOUR" ] || return 0
     wk="DIGEST_$(date +%G-W%V)"
     grep -q "^$wk " "$SAYAC_FILE" && return 0
     digest_build
@@ -10200,15 +10202,15 @@ current_count=$(deny_count)          # CSF'in kendi sayımıyla aynı (do not de
 if [ -n "$limit" ] && [ "$limit" -gt 0 ] 2>/dev/null; then
     percent=$((current_count * 100 / limit))
     logr "$(m "$M_PERM_USAGE" "$current_count" "$limit" "$percent")"
-    if [ "$percent" -ge 80 ]; then
-        log "$(m "$M_PERM_WARN")"
+    if [ "$percent" -ge "$LIST_WARN_PCT" ]; then
+        log "$(m "$M_PERM_WARN" "$LIST_WARN_PCT")"
         doluluk_satiri=$(m "$M_PERM_FULL" "$current_count" "$limit" "$percent")
     else
         doluluk_satiri=$(m "$M_PERM_USAGE" "$current_count" "$limit" "$percent")
     fi
     # sağlık kaydı: e-posta sürerken günde bir (eski "LIMIT_PERM gün" işaretiyle), Slack başlayınca ve düzelince, Geçmiş olayı
     HR_IS="$(m "$M_IC_PERM" "$percent")" HR_IB="$(m "$M_PERM_FULL" "$current_count" "$limit" "$percent")$NL$(m "$M_MAIL_PERMFULL_BODY")" HR_NOLOG=1 \
-        health_rec ListPerm "$([ "$percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_MAIL_PERMFULL_SUBJ" "$percent")" "$(m "$M_MAIL_PERMFULL_BODY")" "$(m "$M_IC_PERM_OK")" "pct=$percent"
+        health_rec ListPerm "$([ "$percent" -ge "$LIST_WARN_PCT" ] && echo 1 || echo 0)" "$(m "$M_MAIL_PERMFULL_SUBJ" "$percent")" "$(m "$M_MAIL_PERMFULL_BODY")" "$(m "$M_IC_PERM_OK" "$LIST_WARN_PCT")" "pct=$percent"
 else
     log "$(m "$M_NOLIMIT" "DENY_IP_LIMIT")"; doluluk_satiri=""
 fi
@@ -10224,14 +10226,14 @@ temp_current=$TB_NL
 if [ -n "$temp_limit" ] && [ "$temp_limit" -gt 0 ] 2>/dev/null; then
     temp_percent=$((temp_current * 100 / temp_limit))
     logr "$(m "$M_TEMP_USAGE" "$temp_current" "$temp_limit" "$temp_percent")"
-    if [ "$temp_percent" -ge 80 ]; then
-        log "$(m "$M_TEMP_WARN")"
+    if [ "$temp_percent" -ge "$LIST_WARN_PCT" ]; then
+        log "$(m "$M_TEMP_WARN" "$LIST_WARN_PCT")"
         temp_doluluk_satiri=$(m "$M_TEMP_FULL" "$temp_current" "$temp_limit" "$temp_percent")
     else
         temp_doluluk_satiri=$(m "$M_TEMP_USAGE" "$temp_current" "$temp_limit" "$temp_percent")
     fi
     HR_IS="$(m "$M_IC_TEMP" "$temp_percent")" HR_IB="$(m "$M_TEMP_FULL" "$temp_current" "$temp_limit" "$temp_percent")$NL$(m "$M_MAIL_TEMPFULL_BODY")" HR_NOLOG=1 \
-        health_rec ListTemp "$([ "$temp_percent" -ge 80 ] && echo 1 || echo 0)" "$(m "$M_MAIL_TEMPFULL_SUBJ" "$temp_percent")" "$(m "$M_MAIL_TEMPFULL_BODY")" "$(m "$M_IC_TEMP_OK")" "pct=$temp_percent"
+        health_rec ListTemp "$([ "$temp_percent" -ge "$LIST_WARN_PCT" ] && echo 1 || echo 0)" "$(m "$M_MAIL_TEMPFULL_SUBJ" "$temp_percent")" "$(m "$M_MAIL_TEMPFULL_BODY")" "$(m "$M_IC_TEMP_OK" "$LIST_WARN_PCT")" "pct=$temp_percent"
 else
     log "$(m "$M_NOLIMIT" "DENY_TEMP_IP_LIMIT")"; temp_doluluk_satiri=""
 fi

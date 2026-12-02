@@ -485,8 +485,9 @@ its own:
   test email*, *Send a Slack test*, and the day of the **weekly summary**:
   new block bans, the week's review records, providers CSF and Imunify360
   block most, watched blocks about to expire, list usage, run health, and a
-  note when a new version is available. Sent with the first run after 09:00
-  on the chosen day (default Monday).
+  note when a new version is available. Sent with the first run after the
+  chosen hour (`DIGEST_HOUR`, default 9) on the chosen day (default Monday).
+  The Slack card sets how often run notices are batched (`SLACK_BATCH_MIN`).
 
 ![Notification settings](docs/settings.png)
 
@@ -497,7 +498,9 @@ its own:
   rented-server and allowed-service lists are downloaded again and after how
   many failed days it is reported; how old CSF's ASN data
   may get; how often Imunify360's lists (block list and whitelist) are read
-  (default 60 minutes); how often the sites behind a CDN are checked. Each
+  (default 60 minutes); how often the sites behind a CDN are checked; how many
+  blocks have their owner asked per run (`BACKFILL_MAX`, default 50, and
+  `IMUNIFY_BACKFILL`, default 200, for the Imunify360 list). Each
   source is one row of the refresh table with its last refresh, and a **Refresh
   now** button starts a run that refreshes that source at once. The
   Providers cards link here.
@@ -534,7 +537,7 @@ block that comes back turns into a permanent one.
 | `/24` with **≥3** different IPs (`RULE_B24_SLOW_N`, default 3) temp-banned within `RULE_B24_SLOW_WIN` hours (default 72), even if never at the same time; only bans after the block's last ban or manual removal count | temp-ban the `/24` for `RULE_B24_SLOW_DUR`, watch it; when this path fires on a watched block and it is the block's `RULE_B24_SLOW_REP`th automatic temp ban of the watch (default 5th) it is made permanent |
 | watched `/24` with **≥3** temp bans at the same time again (the `RULE_B24_SAME_REP`th temp block ban while watched, default 2nd), or **≥5** permanent singles | permanent ban; temp paths add `do not delete` unless the path's `…_DND=0` |
 | plugin's block ban left `csf.deny` without the plugin (CSF drops the oldest unmarked lines when `DENY_IP_LIMIT` is reached) | watch the `/24`, alert by email and in History |
-| deny list **≥80%** of its limit | problem (see [Problems](#problems)) |
+| deny list **≥80%** of its limit (`LIST_WARN_PCT`, Settings → Server) | problem (see [Problems](#problems)) |
 | CSF disabled / in testing mode / rules not loaded / `iptables` not found, or LFD not running | problem (see [Problems](#problems)) |
 | block ban older than the old-block limit (optional) | remove it |
 

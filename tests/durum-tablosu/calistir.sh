@@ -1916,7 +1916,22 @@ hrk hrlist; kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "4"/' "$R/
 mcheck "sağlık kaydı: liste doluyor Geçmiş'e yazılır (doluluk yüzdesiyle), e-posta ve Slack gider" \
     "grep -q '\"type\":\"health_fail\",\"k\":\"ListPerm\",\"s\":\"bad\".*\"pct\":100' \"\$(EVF)\" && hmt | grep -q 'csf.deny' && [ \$(hsl 'Kalıcı liste %100 dolu') = 1 ]"
 kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "100"/' "$R/etc/csf/csf.conf"; quiet; }
-mcheck "sağlık kaydı: liste doluluğu düzelince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok ListPerm) = 1 ] && hmt | grep -q \"Kalıcı liste doluluğu %80'in altına indi (sorun\""
+mcheck "sağlık kaydı: liste doluluğu düzelince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok ListPerm) = 1 ] && hmt | grep -q 'Kalıcı liste doluluğu eşiğin (%80) altına indi (sorun'"
+# 1.16.22 (KARARLAR 4): doluluk eşiği ayar (LIST_WARN_PCT; önce %80 dört yerde sabit). Eşik 50 → %50 dolu liste bildirilir, metin eşiği yazar;
+# durum çıktısı eşiği panele verir (Genel bakış kartının rengi motorla aynı eşikten)
+hrk hrlw; kok_on && { echo "LIST_WARN_PCT=50" >> "$R/app/config.env"; sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "8"/' "$R/etc/csf/csf.conf"; for x in 1 2 3 4; do single 151.80.$x.9 sshd; done; quiet; }
+mcheck "doluluk eşiği ayar: LIST_WARN_PCT=50 iken %50 dolu kalıcı liste bildirilir" "[ \$(hfe ListPerm) = 1 ] && hmt | grep -q 'csf.deny'"
+kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "100"/' "$R/etc/csf/csf.conf"; quiet; }
+mcheck "doluluk eşiği ayar: düzelince 'düzeldi' metni ayardaki eşiği yazar (%50)" "hmt | grep -q 'Kalıcı liste doluluğu eşiğin (%50) altına indi' && run --status --json 2>/dev/null | grep -q '\"lwarn\":50}'"
+# tekrar sayısı kontrol süresini geçemez (tasarımla: etkin değer küçük olan); haftalık özet saati ayar (önce 09:00 sabit)
+mk rpmin; kok_on && printf '%s\n' "REVIEW_DAYS=2" "REPEAT16_MIN=5" >> "$R/app/config.env"
+mcheck "tekrar sayısı kontrol süresinden büyükse kontrol süresi kullanılır (repeat_min 2)" "run --status --json 2>/dev/null | grep -q '\"repeat_min\":2,'"
+if [ "$((10#$(date +%H)))" -lt 23 ]; then
+    mkm dghr 1; kok_on && { printf '%s\n' "DIGEST=1" "DIGEST_DAY=$(date +%u)" "DIGEST_HOUR=$(( 10#$(date +%H) + 1 ))" >> "$R/app/config.env"; quiet; }
+    mcheck "haftalık özet saati ayar: saat gelmeden özet gönderilmez (DIGEST_HOUR şimdiki saatten sonra)" "! grep -q '^DIGEST_' '$R/var/lib/csf_autogroup/counter'"
+    kok_on && { sed -i "s/^DIGEST_HOUR=.*/DIGEST_HOUR=$((10#$(date +%H)))/" "$R/app/config.env"; quiet; }
+    mcheck "haftalık özet saati ayar: saat gelince gönderilir" "grep -q '^DIGEST_' '$R/var/lib/csf_autogroup/counter'"
+fi
 # e-posta gönderilemiyor (30 dakikadan uzun): Slack'ten bildirilir; e-posta yeniden gidince "düzeldi" ikisinden de
 hrk hrmail
 if kok_on; then
