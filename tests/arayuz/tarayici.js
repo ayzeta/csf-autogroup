@@ -853,6 +853,15 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         JSON.stringify({ os0, os1, os2, osOff }) + ' ' + osm.slice(0, 200));
       if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
       await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
+      // 1.16.21 "Şimdi yenile": Yenileme tablosunun her etkin satırında, CDN satırı dahil; pencere açılır, Vazgeç tur başlatmaz
+      if (await tik(page, '.ag-setnav [data-s="src"]')) await page.waitForSelector('[data-act="rfnow"]', { timeout: 10000 }).catch(() => {});
+      const rf0 = await page.evaluate(() => [...document.querySelectorAll('[data-act="rfnow"]')].map(b => b.getAttribute('data-v')));
+      let rfReq = 0; const rfCount = req => { if (/a=run_now/.test(req.postData() || '')) rfReq++; }; page.on('request', rfCount);
+      await page.click('[data-act="rfnow"][data-v="cdn"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+      const rfm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
+      if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
+      await page.waitForTimeout(500); page.off('request', rfCount);
+      check('Şimdi yenile: CDN satırında düğme, pencere kaynağı adıyla açılır, Vazgeç tur başlatmaz', rf0.indexOf('cdn') >= 0 && /CDN arkasındaki siteler/.test(rfm) && rfReq === 0, JSON.stringify(rf0) + ' ' + rfm.slice(0, 160) + ' istek ' + rfReq);
       // kullanıcının kapattığı (eklentinin değil): kart yok
       nbv = { on: 0, cls: 'C', cnt: 4, int: 86400, mine: 0, w: 1 };
       await page.click('.ag-tabs [data-tab="overview"]').catch(() => {}); await sakin(page);

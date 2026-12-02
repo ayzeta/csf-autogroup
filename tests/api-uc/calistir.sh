@@ -102,6 +102,12 @@ if [ -f csf_autogroup.sh ] && grep -q "case 'abuse_key'" "$W/api.php"; then
     ok "bkl: on / off dışı işlem reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_input\"'"
     post "a=bkl&n=SPAMDROP&w=on"
     ok "bkl: CSRF anahtarı olmadan reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"session\"'"
+    # run_now refresh (1.16.21, "Şimdi yenile"): yalnız motorun --refresh kaynakları; bozuk değer tur başlatılmadan reddedilir
+    post "a=run_now&refresh=xyz&csrf=$TOK"
+    ok "run_now: bilinmeyen yenileme kaynağı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_value\"'"
+    post "a=run_now&refresh=cloud%3Bid&csrf=$TOK"
+    ok "run_now: bozuk yenileme kaynağı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_value\"'"
+    ok "run_now: kaynak listesi motorun --refresh listesiyle aynı" "[ \"\$(grep -o \"RF_FORCE\\\" =~ ^([a-z|]*)\" csf_autogroup.sh | sed 's/.*(//')\" = \"\$(grep -o \"preg_match('/^([a-z|]*)\" '$W/api.php' | grep -m1 cloud | sed 's/.*(//')\" ]"
     # events q (1.15.165, Geçmiş araması): tırnak, ters bölü, baştaki "-" (motor seçeneği sanılmasın) ve 64 karakterden uzunu motora
     # gitmeden reddedilir; geçerli arama (boşluk, Türkçe harf, aralık) motora gider
     post "a=events&m=latest&t=0&n=10&q=a%22b&csrf=$TOK"

@@ -382,9 +382,14 @@ switch ($a) {
         if (trim(ag_run(['--busy'], 10)['out']) === 'busy') {
             ag_json(['ok' => false, 'error' => 'busy']);
         }
-        @file_put_contents(AG_RUN_LOG, sprintf("[%s] %s: run now\n", date('Y-m-d H:i:s'), ag_user()));
+        // refresh: Ayarlar → Yenileme tablosunun "Şimdi yenile"si — aynı tur, bu kaynağın zamanı gelmiş sayılır (motor --refresh)
+        $rf = (string) ($_POST['refresh'] ?? '');
+        if ($rf !== '' && !preg_match('/^(cloud|svc|geo|own|imu|cdn|bkl)$/', $rf)) {
+            ag_json(['ok' => false, 'error' => 'bad_value']);
+        }
+        @file_put_contents(AG_RUN_LOG, sprintf("[%s] %s: run now%s\n", date('Y-m-d H:i:s'), ag_user(), $rf !== '' ? " (refresh $rf)" : ''));
         @chmod(AG_RUN_LOG, 0600);
-        ag_spawn('/bin/bash ' . escapeshellarg($script), AG_RUN_LOG);
+        ag_spawn('/bin/bash ' . escapeshellarg($script) . ($rf !== '' ? ' --refresh ' . escapeshellarg($rf) : ''), AG_RUN_LOG);
         ag_json(['ok' => true]);
 
     case 'run_log':

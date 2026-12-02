@@ -1777,12 +1777,12 @@ gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' 'CC_DENY_PORTS = "AS64500
 gkur geof 40 4; quiet; kok_on && run --config get --json > "$W/out/geof.cfg" 2>/dev/null
 mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ve 4 gündür deneniyor (uyarı süresi 3) → Geçmiş olayı ve bildirim (kaç günlük olduğuyla)" \
     "grep -q '\"type\":\"geo_fail\",\"days\":40' \"\$(EVF)\" && mtext | grep -q 'ASN verisi (ip2asn) 40 günlük'"
-mcheck "yenilenemeyen kaynak: ASN verisi — panelin Yenileme tablosu aynı ölçümü alır (rf.geo.over 40)" "grep -q '\"geo\":{\"t\":[0-9]*,\"over\":40}' '$W/out/geof.cfg'"
+mcheck "yenilenemeyen kaynak: ASN verisi — panelin Yenileme tablosu aynı ölçümü alır (rf.geo.over 40)" "grep -q '\"geo\":{\"t\":[0-9]*,\"over\":40,' '$W/out/geof.cfg'"
 quiet
 mcheck "yenilenemeyen kaynak: ASN verisi — aynı gün ikinci turda yinelenmez" "[ \$(grep -c '\"type\":\"geo_fail\"' \"\$(EVF)\") = 1 ]"
 gkur geook 40; quiet; kok_on && run --config get --json > "$W/out/geook.cfg" 2>/dev/null
 mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ama İLK KEZ deneniyor → bildirim yok, tabloda uyarı yok (süre ilk denemeden sayılır; ilk deneme anı yazılır)" \
-    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0}' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0' ]"
+    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0' ]"
 # sahip bilgisi: DNS aracı cevap vermiyor (taklit dig / host hata döner); listede duran bloğun kaydı 40 günlük (süre 30 + uyarı 3)
 okur() { mkm "$1" 1; kok_on || return 0; single 151.80.7.1 sshd; printf '151.80.7|16276|FR|OVH|%s|151.80.0.0/20\n' "$(( NOW - $2 * 86400 ))" >> "$R/var/lib/csf_autogroup/owners"
     mkdir -p "$R/bin"; for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done
@@ -1808,6 +1808,31 @@ mcheck "yenilenemeyen kaynak: Imunify360 listesi 4 gündür alınamıyor (uyarı
 ikur imuok; quiet; quiet
 mcheck "yenilenemeyen kaynak: Imunify360 listesi İLK KEZ alınamıyor → bildirim yok, ilk an yazılır" \
     "! grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/imunify.fail0' ]"
+# 1.16.21: CDN arkasındaki siteler de aynı kuralda (önce taranamadığı hiç bilinmiyordu: araç önkoşul yoksa 0 dönüyordu). Tarama aracı
+# taklit: $OUT.ok varsa tarar (#t satırı), yoksa sebebini yazıp 3 döner; her çağrı $OUT.calls'a
+ckur() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/app/tools"
+    printf '%s\n' '#!/bin/bash' 'date +%s >> "$OUT.calls"' 'if [ -e "$OUT.ok" ]; then printf "#t|%s\n" "$(date +%s)" > "$OUT"; exit 0; fi' \
+        'echo "web günlükleri bulunamadı (DOMLOGS)" >&2; exit 3' > "$R/app/tools/cdn-sites.sh"
+    [ -n "${2:-}" ] && echo $(( NOW - $2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites.fail0"; return 0; }
+ckur cdnf 4; quiet; kok_on && run --config get --json > "$W/out/cdnf.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: CDN arkasındaki siteler 4 gündür taranamıyor (uyarı süresi 3) → Geçmiş olayı, sebepli bildirim, panel ölçümü" \
+    "grep -q '\"type\":\"cdn_fail\",\"days\":4,\"err\":\"web günlükleri bulunamadı (DOMLOGS)\"' \"\$(EVF)\" && mtext | grep -q '4 gündür yapılamıyor: web günlükleri bulunamadı' && grep -q '\"cdn\":{\"n\":0,\"t\":0,\"over\":4,\"e\":\"web günlükleri bulunamadı (DOMLOGS)\"}' '$W/out/cdnf.cfg'"
+ckur cdnok; quiet
+mcheck "yenilenemeyen kaynak: CDN taraması İLK KEZ yapılamıyor → bildirim yok, ilk an ve sebebi yazılır" \
+    "! grep -q '\"type\":\"cdn_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && grep -q DOMLOGS '$R/var/lib/csf_autogroup/cdn_sites.err'"
+kok_on && { echo $(( NOW - 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites.fail0"; echo eski > "$R/var/lib/csf_autogroup/cdn_sites.err"   # kayıt elle: motor yazmasa da silinmesi sınanır
+    touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; quiet; }
+mcheck "yenilenemeyen kaynak: CDN taraması olunca ilk an ve sebep silinir, tur kaydında iş" \
+    "[ ! -e '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/cdn_sites.err' ] && grep -q '\"jobs\":\"[^\"]*cdn' \"\$(EVF)\""
+# süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
+ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
+    printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi
+mcheck "CDN taraması: 2 günlük tarama, süre 3 gün → bu turda taranmaz" "[ ! -e '$R/var/lib/csf_autogroup/cdn_sites.calls' ]"
+kok_on && { quiet --refresh cdn; }
+mcheck "Şimdi yenile (--refresh cdn): tur çalışır ve süre dolmadan taranır" "[ \$(grep -c . '$R/var/lib/csf_autogroup/cdn_sites.calls' 2>/dev/null) = 1 ] && [ \$(grep -c '\"type\":\"run\"' \"\$(EVF)\") = 2 ]"
+kok_on && { run --refresh dns > "$W/out/rfbad.out" 2>&1; echo "rc=$?" >> "$W/out/rfbad.out"; }
+mcheck "--refresh bilinmeyen kaynakla tur çalışmaz, desteklenenleri yazar (çıkış 2)" \
+    "grep -q 'rc=2' '$W/out/rfbad.out' && grep -q -- '--refresh SOURCE' '$W/out/rfbad.out' && [ \$(grep -c '\"type\":\"run\"' \"\$(EVF)\") = 2 ]"
 # ── 1.16.16: DURUM DİZİNİNİN BAKIMI — yalnız büyüyen ya da artık kalan dosyalar turda budanır; deneme turu hiçbir şey silmez ──────
 # (kardeş tutarsızlığı taraması, "dosya bakımı" ailesi: netblock.seen, Slack kuyruğu, AbuseIPDB önbelleği, kaldırılan listelerin
 # dosyaları, süresi dolmuş susturmalar, yarıda kalmış yazımlar). Eski motorla her kural düşer: dosya budanmadığı için kalır

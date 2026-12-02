@@ -13,7 +13,8 @@ const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LANG = l; }, cfg: function (c) { CFG = c; DRAFT = {}; },
   itemState: itemState, itemMenu: itemMenu, objItems: objItems, ignored: ignored, settingsSections: settingsSections,
   failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
-  asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null };\n` + src.slice(tail);
+  asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null,
+  osTable: typeof osTable === 'function' ? osTable : null };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -42,6 +43,15 @@ for (const lang of ['tr', 'en']) {
     chk(`${lang}: kayıt penceresi eklenen sağlayıcının adını ve kuralını söyler`, /Example Hosting GmbH/.test(df) && /Web|80, 443/.test(df), df);
     chk(`${lang}: sağlayıcı ban penceresi "bütün ağı" demez`, !/bütün ağı|whole network/i.test(AG.t('m_asn_b0', 'X')), AG.t('m_asn_b0', 'X'));
   } else chk(`${lang}: asnInfo / asnB / cfgListDiff dışa açık`, false);
+  // ayar tablosunun özel hücresi (çözücü) de varsayılandan farklıyken "varsayılan …" der, öteki hücreler gibi (1.16.20 canlıda eksikti)
+  if (AG.osTable) {
+    const base = { defaults: { CYMRU_DNS: '', OWNER_SOURCES: 'cymru,ripestat' }, schema: {}, rf: { own: { src: [{ k: 'cymru', on: true }, { k: 'ripestat', on: true }] } } };
+    AG.cfg(Object.assign({ values: { CYMRU_DNS: '1.1.1.1', OWNER_SOURCES: 'cymru,ripestat', LOOKUP: '1' } }, base));
+    const d = AG.t('default_v', AG.t('os_dns_ph')).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]), h1 = AG.osTable({});
+    AG.cfg(Object.assign({ values: { CYMRU_DNS: '', OWNER_SOURCES: 'cymru,ripestat', LOOKUP: '1' } }, base));
+    const h0 = AG.osTable({});
+    chk(`${lang}: çözücü varsayılandan farklıyken hücre "${d}" der, varsayılandayken demez`, h1.indexOf(d) >= 0 && h0.indexOf(d) < 0, h1.indexOf(d) + ' / ' + h0.indexOf(d));
+  } else chk(`${lang}: osTable dışa açık`, false);
   const menuOf = c => acts(AG.itemMenu(c, { ips: [] }, AG.itemState(c)));
   // Banı değiştir: kalıcı elle tam ve kısmi banın her aralık genişliğinde; geçici elle bandaysa yok (kendi süresi biter)
   for (const c of ['198.16.0.0/12', '198.32.0.0/12', '10.0.0.0/8', '192.0.2.0/24']) chk(`${lang}: ${c} banının menüsünde "Banı değiştir"`, /(^|,)chg(,|$)/.test(menuOf(c)), menuOf(c));

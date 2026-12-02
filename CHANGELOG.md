@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.21 — 2026-12-02
+
+- **Refresh now.** Every row of Settings → Sources and refresh → the refresh
+  table (rented-server lists, allowed services, CSF's ASN data, owner data,
+  Imunify360 list, sites behind a CDN) has a "Refresh now" button: a run starts
+  and refreshes that source as if its time had come. From the command line:
+  `csf_autogroup.sh --refresh cloud|svc|geo|own|imu|cdn|bkl`.
+- **Sites behind a CDN** have their own row: how often they are checked
+  (`CDN_REFRESH_DAYS`, before a fixed day) and when a failing check is reported
+  (`CDN_FAIL_DAYS`). The check used to stop silently when the web logs or
+  `getent` were missing; the reason is now reported like any source that can't
+  be refreshed.
+- The resolver box of the owner sources says its default ("the server's
+  resolver") when it is changed, like the other settings in the table.
+
 ## 1.16.20 — 2026-12-02
 
 - Owner lookups have **sources you choose and order**: Team Cymru (DNS) and

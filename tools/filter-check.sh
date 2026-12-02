@@ -23,7 +23,7 @@ x-oci-fra|$OCI|j:region=eu-frankfurt-1&tags=OCI
 x-do-de|https://digitalocean.com/geo/google.csv|t:%2CDE%2C
 x-cf|https://www.cloudflare.com/ips/|-|www.cloudflare.com/ips-v4"
 SRC="$SRC" NOAPPLY=1 CACHE="$T" LOG_FILE="$T/log" bash "$D/cloud-ban.sh" >/dev/null 2>&1
-n() { [ -s "$T/$1.txt" ] && grep -c . "$T/$1.txt" || echo 0; }
+n() { local c; c=$(grep -c . "$T/$1.txt" 2>/dev/null); echo "${c:-0}"; }   # grep -c sıfırda "0" basıp 1 döner: "|| echo 0" iki satır yazıyordu
 echo "perl: $(perl -MJSON::PP -e 'print "JSON::PP $JSON::PP::VERSION"' 2>&1)"
 echo "== A) hazır kutu ↔ elle kurulan kopyası"
 for p in "aws x-aws-kopya" "azure x-az-kopya"; do set -- $p

@@ -23,6 +23,7 @@
 # Usage:
 #   csf_autogroup.sh                      normal run (what cron does)
 #   csf_autogroup.sh --dry-run            show what a run WOULD do; changes nothing
+#   csf_autogroup.sh --refresh SOURCE     normal run that refreshes SOURCE now (cloud svc geo own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    groups, watched blocks, items to review
 #   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
@@ -69,7 +70,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.20"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.21"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -347,6 +348,8 @@ CFG_SCHEMA=(
     'OWNER_TTL_DAYS|1-180|30|'
     'GEO_FAIL_DAYS|1-30|3|'                                                                # CSF'in ASN verisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'OWNER_FAIL_DAYS|1-30|3|'                                                              # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
+    'CDN_REFRESH_DAYS|1-30|1|'                                                             # CDN arkasındaki siteler bu kadar günde bir taranır
+    'CDN_FAIL_DAYS|1-30|3|'                                                                # CDN arkasındaki siteler bu kadar gündür taranamıyorsa bildirilir
     'IMUNIFY_FAIL_DAYS|1-30|3|'                                                            # Imunify360 listesi bu kadar gündür alınamıyorsa bildirilir
     'IMUNIFY_REFRESH_MIN|10-1440|60|'                                                      # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
     'BLOCK_ACTIVE_DAYS|1-365|30|'                                                          # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
@@ -506,10 +509,12 @@ NL=$'\n'
 
 usage_list() { sed -n '/^# Usage:/,/^# =====/p' "$0" | sed '$d; s/^# \{0,1\}//'; }   # dosya başındaki "Usage:" bölümü (--help'in argüman listesi)
 # ── Command line ────────────────────────────────────────────────────────────
-MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""
+MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""; RF_FORCE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
+        --refresh) RF_FORCE="${2:-}"; shift   # panelin "Şimdi yenile"si: normal tur, bu kaynağın yenileme zamanı gelmiş sayılır
+                   [[ "$RF_FORCE" =~ ^(cloud|svc|geo|own|imu|cdn|bkl)$ ]] || { echo "unknown source for --refresh: $RF_FORCE" >&2; usage_list >&2; exit 2; } ;;
         --status)  MODE=status ;;
         --lookup)  MODE=lookup ;;
         --events)  MODE=events ;;
@@ -835,6 +840,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_IMU_FAIL_SUBJ="Imunify360 listesi alınamıyor (%s gündür)"
   M_IMU_FAIL_BODY="Imunify360'ın listeleri (imunify360-agent ip-list) %s gündür alınamıyor; son alınan liste kullanılıyor. Imunify360 izin listesi ban kararlarında okunur: eski listeyle yeni izinli adresler görülmez. imunify360-agent'ın çalıştığı denetlenmeli (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 listesi yeniden alınabiliyor"
+  M_CDN_FAIL_SUBJ="CDN arkasındaki siteler taranamıyor (%s gündür)"
+  M_CDN_FAIL_BODY="CDN arkasındaki sitelerin taraması (tools/cdn-sites.sh) %s gündür yapılamıyor: %s. Son tarama kullanılıyor: yeni ya da CDN'e taşınan sitenin istekleri Etkisini ölç'te ve ban altında ihlal kararında CDN'den gelen istek olarak ayrılamaz."
+  M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
       M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (ASN banı: %s)"
@@ -1165,6 +1173,9 @@ else
   M_IMU_FAIL_SUBJ="Imunify360 list can't be fetched (%s days)"
   M_IMU_FAIL_BODY="Imunify360's lists (imunify360-agent ip-list) have not been fetched for %s days; the last fetched list is used. The Imunify360 allow list is read for ban decisions: newly allowed addresses are not seen with an old list. Check that imunify360-agent works (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 list is fetched again"
+  M_CDN_FAIL_SUBJ="Sites behind a CDN can't be scanned (%s days)"
+  M_CDN_FAIL_BODY="The scan of sites behind a CDN (tools/cdn-sites.sh) has not run for %s days: %s. The last scan is used: requests to a new site, or to one moved behind a CDN, cannot be told apart as coming from the CDN in Measure impact and in violations under a ban."
+  M_CDN_FAIL_OK="Sites behind a CDN are scanned again"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
       M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (ASN ban: %s)"
@@ -1606,7 +1617,7 @@ EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
 EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock"
 #   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (health_fail ya da kaynağın kendi türü), düzeldi (health_ok)
-EV_HEALTH_TYPES="health_fail|health_ok|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|svcx_fail"
+EV_HEALTH_TYPES="health_fail|health_ok|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|cdn_fail|svcx_fail"
 ev_ips_of() {    # CIDR → REPLY = olay kaydında o aralığın banını koyduran son kaydın IP listesi (JSON dizisi "[…]", yoksa boş). Ban kaldırılırken
     # kaldırma olayına kopyalanır: asıl ban kaydı, ban artık durmadığı için saklama süresinde silinir; "neden banlanmıştı"
     # sorusunun cevabı kaldırma kaydında kalsın. JSON dizgileri içindeki köşeli parantez ve kaçışlar sayılmaz.
@@ -1996,6 +2007,7 @@ declare -A HR_DEF=(
     [GeoFail]="SOURCE geo_fail 1 0 GEO_FAIL ms d warn"
     [OwnFail]="SOURCE own_fail 1 0 OWN_FAIL ms d warn"
     [ImuFail]="SOURCE imu_fail 1 0 IMU_FAIL ms d warn"
+    [CdnFail]="SOURCE cdn_fail 1 0 CDN_FAIL ms d warn"
     [SvcxFail]="SVCX svcx_fail 1 0 - ms d warn"
     [MailFail]="FIREWALL health_fail 1 0 MAIL_FAIL s d bad"
     [SlackFail]="FIREWALL health_fail 1 0 SLACK_FAIL m d warn"
@@ -2722,6 +2734,8 @@ backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BAC
         [ "$DRY" = 1 ] || : > "$OWNERS_FILE.stale"
         order=$(printf '%s\n%s\n' "$stale" "$order" | awk 'NF && !s[$0]++')
     fi
+    # "Şimdi yenile": bilinen bloklar da eskimiş sayılır (sıra listelerdekiler önce; tur başına BACKFILL_MAX)
+    rf_forced own && for p in $order; do [ -n "${OWN_L[$p]+x}" ] && OWN_OLD[$p]=1; done
     # sıra: sahibinin değiştiği görülenler, hiç bilinmeyenler, süresi geçmiş olanlar (gösterilmeye devam ederler; burada tazelenir)
     local OWN_REFRESH=1 p2
     for p2 in st new old; do
@@ -7557,6 +7571,14 @@ geo_health() {
 # yazılıyordu — oysa izin listesi ban kararında okunur
 imu_over() { REPLY=""; [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 1
     local f0; f0=$(cat "$IMUNIFY_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1; REPLY=$(( $(date +%s) - f0 )); }
+# CDN arkasındaki siteler: taranamadığı İLK an cdn_sites.fail0, sebebi .err (refresh_tasks); taranınca ikisi silinir (1.16.21)
+cdn_over() { REPLY=""; local f0; f0=$(cat "$CDN_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1; REPLY=$(( $(date +%s) - f0 )); }
+cdn_health() {
+    local o=0 d=0 bad=0 e; e=$(head -n 1 "$CDN_FILE.err" 2>/dev/null)
+    cdn_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && bad=1; }
+    jstr "${e:-?}"
+    health_rec CdnFail "$bad" "$(m "$M_CDN_FAIL_SUBJ" "$d")" "$(m "$M_CDN_FAIL_BODY" "$d" "${e:-?}")" "$M_CDN_FAIL_OK" "days=$d" "err=$REPLY"
+}
 imu_health() {
     local o=0 d=0 bad=0
     imu_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && bad=1; }
@@ -8342,6 +8364,7 @@ rf_mark() {      # TÜR DURUM_DOSYASI → RF_JOBS'a "tür:indirilen/toplam". Öl
     local k; k=$(awk -F'|' -v t0="$RUN_T0" 'NF >= 4 { n++; if ($4 == "" && $3 + 0 >= t0) k++ } END { print k + 0 "/" n + 0 }' "$2" 2>/dev/null)
     RF_JOBS+="${RF_JOBS:+,}$1:${k:-0/0}"
 }
+rf_forced() { [ "$RF_FORCE" = "$1" ]; }   # panelin "Şimdi yenile"si bu kaynak için mi (--refresh KAYNAK)
 due_at() {       # EPOCH GÜN → 0: yenileme zamanı geldi. REFRESH_HOUR saatse (0–23): son yenilemenin gününden bu yana GÜN takvim
     # günü geçti ve saat REFRESH_HOUR'u geçti; o saat kaçtıysa (sunucu kapalıydı, bir gün daha geçti) saat beklenmez. "off":
     # son yenilemeden tam GÜN×24 saat sonra (eski davranış; yenileme turu her gün bir tur kayıyordu)
@@ -8367,35 +8390,49 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
     rf_retry_due() { local r; r=$(cat "$1.retry" 2>/dev/null); [[ "$r" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - r )) -ge 3600 ]; }
     rf_retry_set() { if awk -F'|' -v t0="$RUN_T0" 'NF >= 4 && ($4 != "" || $3 + 0 < t0) { f = 1 } END { exit !f }' "$2" 2>/dev/null
                      then date +%s > "$1.retry"; else rm -f "$1.retry"; fi; }
-    if [ "$SVC_ALLOW" = 1 ] && { refresh_due "$sref" "$SVC_REFRESH_DAYS" || rf_retry_due "$sref"; }; then
+    if [ "$SVC_ALLOW" = 1 ] && { rf_forced svc || refresh_due "$sref" "$SVC_REFRESH_DAYS" || rf_retry_due "$sref"; }; then
         svc_enforce 1; svc_export; mkdir -p "$(dirname "$sref")"; date +%s > "$sref"; rf_mark svc "$(dirname "$sref")/status"; rf_retry_set "$sref" "$(dirname "$sref")/status"; fi
-    if [ "$CLOUD_BAN" = 1 ] && { refresh_due "$cref" "$CLOUD_REFRESH_DAYS" || rf_retry_due "$cref"; }; then
+    if [ "$CLOUD_BAN" = 1 ] && { rf_forced cloud || refresh_due "$cref" "$CLOUD_REFRESH_DAYS" || rf_retry_due "$cref"; }; then
         cloud_enforce 1 && { cloud_probe; rf_mark cloud "$CLOUD_DIR/status"; date +%s > "$cref"; rf_retry_set "$cref" "$CLOUD_DIR/status"; }; fi
     # CDN arkasındaki siteler: istekleri güvenlik duvarına CDN'den gelir, ziyaretçinin IP'si görünmez (Etkisini ölç ve ban-leak ayırır).
     # Dosyanın ilk satırı "#t|EPOCH" (son tarama); saat ayarlıysa zamanı due_at verir, araç her çağrıda tarar
     if [ -r "$SELF_DIR/tools/cdn-sites.sh" ]; then
+        local cdue=1 crc=0 cerr=""
         c0=$(head -n 1 "$CDN_FILE" 2>/dev/null)
-        if [[ "$REFRESH_HOUR" =~ ^[0-9]+$ ]]; then
-            [[ "$c0" =~ ^#t\|([0-9]+)$ ]] && ! due_at "${BASH_REMATCH[1]}" 1 ||
-                OUT="$CDN_FILE" LOG_FILE="$LOG_FILE" timeout 600 bash "$SELF_DIR/tools/cdn-sites.sh" >/dev/null 2>&1
-        else OUT="$CDN_FILE" LOG_FILE="$LOG_FILE" timeout 600 bash "$SELF_DIR/tools/cdn-sites.sh" --if-older 1 >/dev/null 2>&1; fi
-        c1=$(head -n 1 "$CDN_FILE" 2>/dev/null); [ "$c1" != "$c0" ] && RF_JOBS+="${RF_JOBS:+,}cdn"
+        # süre CDN_REFRESH_DAYS (1.16.21; önce sabit 1 gün); saat ayarlıysa zamanı due_at verir
+        if ! rf_forced cdn && [[ "$c0" =~ ^#t\|([0-9]+)$ ]]; then
+            local ct="${BASH_REMATCH[1]}"      # önce saklanır: başarısız bir =~ (aşağıda REFRESH_HOUR) BASH_REMATCH'i siler
+            if [[ "$REFRESH_HOUR" =~ ^[0-9]+$ ]]; then due_at "$ct" "$CDN_REFRESH_DAYS" || cdue=0
+            else [ $(( $(date +%s) - ct )) -ge $(( CDN_REFRESH_DAYS * 86400 - 3600 )) ] || cdue=0; fi
+        fi
+        if [ "$cdue" = 1 ] && [ "$DRY" != 1 ]; then
+            cerr=$(OUT="$CDN_FILE" LOG_FILE="$LOG_FILE" timeout 600 bash "$SELF_DIR/tools/cdn-sites.sh" 2>&1 >/dev/null); crc=$?
+            c1=$(head -n 1 "$CDN_FILE" 2>/dev/null)
+            # tarama olmadıysa (web günlükleri yok, getent yok, zaman aşımı): ilk başarısız an ve sebebi; olunca ikisi silinir
+            if [ "$c1" != "$c0" ] && [ "$crc" = 0 ]; then RF_JOBS+="${RF_JOBS:+,}cdn"; rm -f "$CDN_FILE.fail0" "$CDN_FILE.err"
+            else
+                [ "$crc" = 124 ] && cerr=timeout; cerr="${cerr%%$'\n'*}"
+                [ -s "$CDN_FILE.fail0" ] || date +%s > "$CDN_FILE.fail0"; printf '%s\n' "${cerr:-?}" > "$CDN_FILE.err"
+                RF_JOBS+="${RF_JOBS:+,}cdn:0/1"
+            fi
+        fi
     fi
     # CSF blok listelerinin yoklaması (panelde her listenin kaynağı ne veriyor): yenileme saatinde, listeler 24 saatte bir
     if [ -r "$CSF_DIR/csf.blocklists" ]; then
         local bref="$BKL_PROBE_DIR/.refreshed"
-        refresh_due "$bref" 1 || bref=""
+        rf_forced bkl || refresh_due "$bref" 1 || bref=""
         [ -n "$bref" ] && { bkl_probe "" zorla && { mkdir -p "$BKL_PROBE_DIR"; date +%s > "$BKL_PROBE_DIR/.refreshed"; RF_JOBS+="${RF_JOBS:+,}bkl"; }; }
     fi
     return 0
 }
+geo_asns() { REPLY=$( { conf_val CC_DENY; echo ","; conf_val CC_DENY_PORTS; } | tr ',' '\n' | grep -iE '^AS[0-9]+$' | paste -sd, -); }   # ASN banı (CSF verisini lfd indirir)
 geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayardaki günden (GEO_REFRESH_DAYS) eskiyse kenara alınır ve lfd
     # yeniden başlatılır, lfd güncel veriyi indirip setleri yeniden doldurur. Önce günlük işlerin içindeydi (günde bir, günün ilk
     # turunda): süre gün içinde dolunca ertesi günü bekliyordu, 25 gün ayarında veri 26–27 günlük oluyordu. Dosyanın tarihine
     # bakmak her turda bedava. lfd 12 saatte yenisini indiremezse eski veri geri konur ve 12 saat yeniden denenmez (her turda
     # lfd yeniden başlatılmasın).
     local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" asn now gmt age mv0 tr0
-    asn=$( { conf_val CC_DENY; echo ","; conf_val CC_DENY_PORTS; } | tr ',' '\n' | grep -iE '^AS[0-9]+$' | paste -sd, -)
+    geo_asns; asn="$REPLY"
     [ -n "$asn" ] || return 0
     now=$(date +%s)
     mv0=$(cat "$geo.moved" 2>/dev/null); [[ "$mv0" =~ ^[0-9]+$ ]] || mv0=0
@@ -8406,9 +8443,9 @@ geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayarda
     [ -e "$geo" ] && rm -f "$geo.moved"
     # ilk deneme anı (geo_over / geo_health): veri tazeyken silinir, eskiyken ilk denemede yazılır — "N gündür denendiği hâlde alınamıyor"
     gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] && [ $(( now - gmt )) -lt $(( GEO_REFRESH_DAYS * 86400 )) ] && rm -f "$geo.fail0"
-    tr0=$(cat "$geo.tried" 2>/dev/null); [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
+    tr0=$(cat "$geo.tried" 2>/dev/null); ! rf_forced geo && [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
     gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] || return 0
-    [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0
+    rf_forced geo || [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0
     age=$(( ( now - gmt ) / 86400 ))
     [ -e "$geo.fail0" ] || echo "$now" > "$geo.fail0"
     if mv -f "$geo" "$geo.old" && echo "$now" > "$geo.moved" && lfd_restart; then
@@ -9441,7 +9478,7 @@ imunify_refresh() {
     last=$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | awk 'NR == 1')
     # 2 dk pay: liste turun birkaç saniye içinde alınır; payın yokluğunda süre sonraki turda birkaç saniye eksik kalıyor,
     # yenileme bir tur kayıyordu (60 dk ayarı, 15 dk'lık turlarla 75 dk'da bir; sunucuda ölçüldü 2026-11-08)
-    if [[ "$last" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - last )) -lt $(( IMUNIFY_REFRESH_MIN * 60 - 120 )) ]; then
+    if ! rf_forced imu && [[ "$last" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - last )) -lt $(( IMUNIFY_REFRESH_MIN * 60 - 120 )) ]; then
         IM_R=fresh; IM_AGE=$(( ($(date +%s) - last) / 60 )); return 0
     fi
     IM_R=fail
@@ -9900,7 +9937,7 @@ do_config() {
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
                 [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -10208,7 +10245,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
+pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; cdn_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 

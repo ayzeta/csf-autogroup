@@ -27,8 +27,8 @@ case "${1:-}" in
 esac
 
 dir=""; for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { dir="$d"; break; }; done
-[ -n "$dir" ] || { log "web günlükleri bulunamadı"; exit 0; }
-command -v getent >/dev/null 2>&1 || { log "getent yok"; exit 0; }
+[ -n "$dir" ] || { log "web günlükleri bulunamadı"; echo "web günlükleri bulunamadı (DOMLOGS)" >&2; exit 3; }
+command -v getent >/dev/null 2>&1 || { log "getent yok"; echo "getent yok" >&2; exit 3; }
 
 # son 30 günde yazılmış günlüklerin site adları (alanadı ve alanadı-ssl_log aynı site)
 sites=$(find -L "$dir" -maxdepth 2 -type f -mtime -30 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' ! -name '*.bkup' 2>/dev/null |

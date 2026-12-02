@@ -497,7 +497,9 @@ its own:
   rented-server and allowed-service lists are downloaded again and after how
   many failed days it is reported; how old CSF's ASN data
   may get; how often Imunify360's lists (block list and whitelist) are read
-  (default 60 minutes). The
+  (default 60 minutes); how often the sites behind a CDN are checked. Each
+  source is one row of the refresh table with its last refresh, and a **Refresh
+  now** button starts a run that refreshes that source at once. The
   Providers cards link here.
 - **Server** — version and update, CSF's list limits (read-only, with how full
   each list is), a **Server requirements** card listing the tools CSF
@@ -790,7 +792,10 @@ visitor. The report is also saved to `/root/ban-leak-DATE.txt`.
 (QUIC.cloud, Cloudflare…) or another address instead of this server, its
 visitors reach the firewall through the CDN, so a CSF ban can not cut them; the
 place to block them is the CDN's panel. `tools/cdn-sites.sh` finds these sites
-once a day by DNS (the plugin runs it; `--show` lists them). The web logs don't
+by DNS every `CDN_REFRESH_DAYS` days (default 1; the plugin runs it; `--show`
+lists them). When the check cannot run (no web logs, no `getent`, timeout) for
+`CDN_FAIL_DAYS` days (default 3) it is reported with the reason, like a list that
+cannot be downloaded. The web logs don't
 say which name a request came to, so if one of a site's names goes through a
 CDN, that site's requests are treated as possibly behind it.
 
