@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.16.17 — 2026-12-02
+
+- **Failing lists, one rule everywhere.** Settings → Sources → Refresh now
+  marks the rented-server and allowed-service rows when a list has failed for
+  longer than its "Warn if it fails" period, like the ASN, owner and
+  Imunify360 rows. The Providers layer card uses the same rule (before, the
+  rented-server card warned on any single failed download).
+- **Dry runs show failing-source notices** (rented-server lists, allowed
+  services, the combined services file, ASN data, owner data, Imunify360)
+  without writing events, counters or "already reported" marks.
+- **Muted items.** "Change duration" and "Unmute" are offered wherever the
+  item appears: the Muted list, History, the range card and the IP card.
+- **"Change ban"** is offered for manual and partial range bans of any width
+  from /8 to /24 (before, only /16 to /24).
+- **Small fixes:** the run-time tooltip names the CSF blocklist check; the
+  record-retention table shows the oldest ban-history entry; the Sources
+  section marker reacts to the "Warn if it fails" settings.
+
 ## 1.16.16 — 2026-12-02
 
 - **State directory housekeeping.** Each run now removes files that only

@@ -1815,6 +1815,23 @@ mcheck "bakım: deneme turu hiçbir şey silmez" \
 nbk dpnb; nbl 151.80.7.0/24; quiet; sed -i '/NETBLOCK/d' "$D"; quiet; nbl 151.80.7.0/24; quiet
 mcheck "bakım: lfd ağ banı kalkınca işareti düşer; aynı aralık yeniden banlanınca Geçmiş'e yeni lfd_netblock olayı" \
     "[ \$(grep -c '\"type\":\"lfd_netblock\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null) = 1 ] && grep -qx '151.80.7.0/24' '$R/var/lib/csf_autogroup/netblock.seen'"
+# ── 1.16.17: YENİLENEMEYEN LİSTE — TEK ÖLÇÜT (lst_over) VE DENEME TURU ──────────────────────────────────────────────────────────────────
+# (kardeş tutarlılık taraması) kiralık listeler ve izinli servisler: uyarı süresini (…_FAIL_DAYS 3) aşan liste sayısı Ayarlar'ın Yenileme
+# tablosuna da gelir (rf.cloud.over / rf.svc.over; önce yalnız ASN / sahip / Imunify satırında vardı); yeni hata (1 gün) sayılmaz.
+# Deneme turu yenilenemeyen kaynak bildirimlerini de gösterir, ama olay / sayaç / svcx.told yazmaz (önce hiç çağırmıyordu)
+lfkur() { mkm "$1" 1; kok_on || return 0; local DS="$R/var/lib/csf_autogroup"; mkdir -p "$DS/cloud" "$DS/services"
+    printf '%s\n' "aws|10|$(( NOW - 5 * 86400 ))|http:404|$(( NOW - 5 * 86400 ))" "gcp|5|$(( NOW - 86400 ))|dns|$(( NOW - 86400 ))" "azure|7|$NOW||" > "$DS/cloud/status"
+    printf '%s\n' "google|30|$(( NOW - 4 * 86400 ))|http:500|$(( NOW - 4 * 86400 ))" "bing|9|$NOW||" > "$DS/services/status"
+    printf '%s\n' CLOUD_BAN=1 CLOUD_SOURCES=aws,gcp,azure SVC_ALLOW=1 SVC_SOURCES=google,bing >> "$R/app/config.env"; }
+lfkur lfover; kok_on && run --config get --json > "$W/out/lfover.cfg" 2>/dev/null
+mcheck "yenilenemeyen liste: Yenileme tablosu kiralık / izinli servis satırına uyarı süresini aşan liste sayısını alır (rf.cloud.over 1, rf.svc.over 1; 1 günlük hata sayılmaz)" \
+    "grep -q '\"cloud\":{\"on\":true,\"n\":3,\"t\":[0-9]*,\"over\":1}' '$W/out/lfover.cfg' && grep -q '\"svc\":{\"on\":true,\"n\":2,\"t\":[0-9]*,\"over\":1}' '$W/out/lfover.cfg'"
+lfkur lfdry; kok_on && { printf '%s\n' SVC_EXPORT=1 >> "$R/app/config.env"; printf '%s 1 x %s\n' "$(( NOW - 600 ))" 'AH00526: hatalı satır' > "$R/var/lib/csf_autogroup/svcx.check"; }
+run --dry-run > "$W/out/lfdry.txt" 2>&1
+mcheck "deneme turu: yenilenemeyen kiralık liste / izinli servis / birleşik dosya bildirimlerini gösterir (sebebiyle)" \
+    "grep -q 'Şu kiralık listeler uyarı süresinden uzun süredir indirilemiyor: aws (sunucu HTTP 404 döndü)' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri uyarı süresinden uzun süredir indirilemiyor: google' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
+mcheck "deneme turu: yenilenemeyen kaynak bildirimini gösterirken olay, günlük sayaç, svcx.told ve mail yazmaz" \
+    "grep -q 'Şu kiralık listeler uyarı süresinden' '$W/out/lfdry.txt' && ! grep -qE '\"type\":\"(cloud|svc|svcx)_fail\"' \"\$(EVF)\" 2>/dev/null && ! grep -qE '^(CLOUD|SVC)_FAIL ' '$R/var/lib/csf_autogroup/counter' 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/svcx.told' ] && [ ! -e '$R/mails/01.eml' ]"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı

@@ -37,6 +37,8 @@ for (const l of code.split('\n')) if (/\.map\(function \(k\) \{ return field\(k/
 // ayar tablosu (setTable, 1.16.14): hücrelerin ayarları satırın cells: ['AYAR', …] dizisinde; açıklama hücrenin ipucunda (t('h_' + k)).
 // hintMore('AYAR'): açıklaması kısa cümle + "Ayrıntı" olan alan
 for (const m of code.matchAll(/cells: \[([^\]]*)\]/g)) for (const x of m[1].matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
+// 1.16.17: tabloların hücreleri tek tanımdan (STB_RF / STB_KEEP; Ayarlar bölüm listesi de oradan)
+for (const m of code.matchAll(/var STB_(?:RF|KEEP) = \{([\s\S]*?)\};/g)) for (const x of m[1].matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);
 for (const m of code.matchAll(/hintMore\('([A-Z][A-Z0-9_]+)'/g)) drawn.add(m[1]);
 // blok banı tablosu (1.15.181): hücrelerin ayarları LD_KEYS dizisinde, açıklamaları hücre ipucunda (t('h_' + k))
 for (const l of code.split('\n')) if (/var (LD_KEYS|LV_KEYS) = \[/.test(l)) for (const x of l.matchAll(/'([A-Z][A-Z0-9_]+)'/g)) drawn.add(x[1]);

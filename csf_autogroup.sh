@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.16"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.17"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -1517,7 +1517,7 @@ temp_added() {   # CIDR → csf -td gerçekten tuttu mu? Sayaç kaydı buna bağ
     # dosya okunamıyorsa CSF'in kendi listesine sorulur (önce "tuttu" sayılıyordu: izleme kaydı yanlış yazılabilirdi)
     [ ! -r "$CSF_VAR/csf.tempban" ] && "$CSF_BIN" -t 2>/dev/null 9>&- | grep -qF " $1 "
 }
-LFD_RN=0; RF_JOBS=""   # turun kaydı (run olayı): lfd yeniden başlatma sayısı, yapılan yenileme işleri (svc, cloud, cdn, geo, imu)
+LFD_RN=0; RF_JOBS=""   # turun kaydı (run olayı): lfd yeniden başlatma sayısı, yapılan yenileme işleri (svc, cloud, cdn, bkl, geo, imu)
 lfd_restart() {  # lfd'yi yeniden başlat; ASN setlerini lfd doldurur (kilit ona geçmesin). Tur süresini uzatır: sayılır
     LFD_RN=$(( LFD_RN + 1 ))
     systemctl restart lfd 2>/dev/null 9>&- || service lfd restart >/dev/null 2>&1 9>&-
@@ -7225,14 +7225,23 @@ bkl_has() {      # IP → 0: etkin bir blok listesinde (REPLY = listenin adı)
     [ "${BKL_MEMO[$1]:--}" = "-" ] && return 1
     REPLY="${BKL_MEMO[$1]}"
 }
-cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeleri → bildirim
-    local st="$CLOUD_DIR/status" n c t e f bad="" badr="" now; now=$(date +%s)
-    [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ] || { ic_track IC_RUN CloudFail 0 "" "" "$M_CLOUD_FAIL_OK"; return 0; }
+# lst_over DURUM_DOSYASI GÜN → REPLY = uyarı süresinden (GÜN) uzun süredir indirilemeyen liste sayısı; LO_BAD adlar, LO_BADR adlar sebepleriyle.
+# Kiralık listelerin ve izinli servislerin TEK ölçütü: bildirim (cloud_health / svc_health), haftalık özet ve Ayarlar'ın Yenileme tablosu
+# (config get "rf" over) buradan. Satır "ad|sayı|zaman|hata|ilk hata"; ilk hata anı bilinmiyorsa (eski sürüm) sayılmaz
+lst_over() {
+    local st="$1" days="$2" n c t e f k=0 now; now=$(date +%s); LO_BAD=""; LO_BADR=""
+    [ -r "$st" ] || { REPLY=0; return 0; }
     while IFS='|' read -r n c t e f; do
         [ -n "$e" ] || continue
         [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -gt 0 ] || continue
-        [ $(( now - f )) -gt $(( CLOUD_FAIL_DAYS * 86400 )) ] && { fe_text "$e"; bad+="${bad:+, }$n"; badr+="${badr:+, }$n ($REPLY)"; }
+        [ $(( now - f )) -gt $(( days * 86400 )) ] && { fe_text "$e"; LO_BAD+="${LO_BAD:+, }$n"; LO_BADR+="${LO_BADR:+, }$n ($REPLY)"; k=$(( k + 1 )); }
     done < "$st"
+    REPLY=$k
+}
+cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeleri → bildirim
+    local st="$CLOUD_DIR/status" bad="" badr=""
+    [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ] || { ic_track IC_RUN CloudFail 0 "" "" "$M_CLOUD_FAIL_OK"; return 0; }
+    lst_over "$st" "$CLOUD_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"
     if [ -n "$bad" ] && ! grep -qF "CLOUD_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
         mail_add "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" bad IE_RUN ic; cnt_add "CLOUD_FAIL $TODAY"
         jstr "$bad"; ev cloud_fail "" "names=$REPLY"; log "$(m "$M_CLOUD_FAIL_BODY" "$badr")"
@@ -8010,13 +8019,9 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     rm -f "$rng" "$lst" "$alw" "$clf" "$clfa" "$bjf"; [ -n "$arcd" ] && rm -rf "$arcd"
 }
 svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → bildirim
-    local st="$(dirname "$SAYAC_FILE")/services/status" n c t e f bad="" badr="" now; now=$(date +%s)
+    local st="$(dirname "$SAYAC_FILE")/services/status" bad="" badr=""
     [ "$SVC_ALLOW" = 1 ] && [ -r "$st" ] || { ic_track IC_RUN SvcFail 0 "" "" "$M_SVC_FAIL_OK"; return 0; }
-    while IFS='|' read -r n c t e f; do
-        [ -n "$e" ] || continue
-        [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -gt 0 ] || continue      # ilk başarısızlık anı bilinmiyorsa (eski sürüm) bekle
-        [ $(( now - f )) -gt $(( SVC_FAIL_DAYS * 86400 )) ] && { fe_text "$e"; bad+="${bad:+, }$n"; badr+="${badr:+, }$n ($REPLY)"; }     # ayar: indirilemezse uyar (gün); sebebiyle
-    done < "$st"
+    lst_over "$st" "$SVC_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"     # ayar: indirilemezse uyar (gün); sebebiyle
     if [ -n "$bad" ] && ! grep -qF "SVC_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
         mail_add "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" bad IE_RUN ic; cnt_add "SVC_FAIL $TODAY"
         jstr "$bad"; ev svc_fail "" "names=$REPLY"; log "$(m "$M_SVC_FAIL_BODY" "$badr")"
@@ -8038,7 +8043,7 @@ svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yenide
     fi
     if [ -n "$key" ] && ! grep -qxF "$key" "$f" 2>/dev/null; then
         mail_add "$subj" "$body" bad IE_SVCX ic
-        echo "$key" > "$f"
+        [ "$DRY" = 1 ] || echo "$key" > "$f"     # deneme turu gösterir, bildirildi işaretini yazmaz
         local k; if [ "${key:0:1}" = c ]; then k=chk; else k=rl; fi
         jstr "${ke:-$re}"; ev svcx_fail "" "k=\"$k\"" "err=$REPLY" "rc=\"${rc//[^0-9]/}\""
     fi
@@ -9382,11 +9387,11 @@ digest_build() { # → DG_SUBJ, DG_BODY
     rule_text all; local pka="$REPLY"
     stf="$(dirname "$SAYAC_FILE")/services/status"
     if [ "$SVC_ALLOW" = 1 ] && [ -r "$stf" ]; then
-        local sn st se sf stot=0 slast=0
-        while IFS='|' read -r sn st se sf hk; do
+        local sn st se stot=0 slast=0
+        while IFS='|' read -r sn st se _; do
             [[ "$st" =~ ^[0-9]+$ ]] && stot=$(( stot + st )); [[ "$se" =~ ^[0-9]+$ ]] && [ "$se" -gt "$slast" ] && slast=$se
-            [ -n "$sf" ] && [[ "$hk" =~ ^[0-9]+$ ]] && [ "$hk" -gt 0 ] && [ $(( now - hk )) -gt $(( SVC_FAIL_DAYS * 86400 )) ] && svf+="${svf:+, }$sn"
         done < "$stf"
+        lst_over "$stf" "$SVC_FAIL_DAYS"; svf="$LO_BAD"
         svl=$(m "$M_H_SVC" "$stot" "$([ "$slast" -gt 0 ] && date -d "@$slast" '+%d.%m %H:%M' || echo '—')")
     fi
     local cll=""
@@ -9616,7 +9621,7 @@ do_config() {
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
                 [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,}},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,}},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -9909,7 +9914,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; [ "$DRY" = 1 ] || { svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; }   # indirilemeyen izinli servis / bulut listesi: bildirim
+pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 

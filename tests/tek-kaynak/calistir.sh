@@ -54,7 +54,10 @@ if [ "$nds" != 2 ]; then echo "DÜŞTÜ: IP kartı ve aralık kartı bölümleri
 if awk '/^  function asnCardBody/ { f = 1 } f && /return drSecs[(]/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J"; then echo "GEÇTİ: sağlayıcı kartı bölümleri drSecs'ten"; else echo "DÜŞTÜ: sağlayıcı kartı bölümleri drSecs'ten değil"; F=$((F + 1)); fi
 kural "AbuseIPDB site bağlantısı yalnız abLink'te" "abuseipdb[.]com/check" "href=\"https://www[.]abuseipdb[.]com/' [+] [(]b === 32"
 kural "sıralama başlığı yalnız ltTh'de" "data-act=\"[a-z]*sort\"" "data-act=\"lsort\" data-k=\"' [+] esc[(]id[)]"
-kural "öğe eylemi düğmesi elle yazılmaz (MI.* + miBtn: menü, aralık kartı, IP kartı aynı öğeler)" 'data-(act|dr)="(unban|promote|forget|rewatch|chg|ban|ban16|ban24|banpfx|banforce)"' 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
+kural "öğe eylemi düğmesi elle yazılmaz (MI.* + miBtn: menü, aralık kartı, IP kartı aynı öğeler)" 'data-(act|dr)="(unban|unignore|promote|forget|rewatch|chg|ban|ban16|ban24|banpfx|banforce)"' 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
+# susturulan öğenin eylemleri (1.16.17): Süreyi değiştir / Susturmayı bitir yalnız MI.ignchg / MI.unignore'da (actsIgn); önce Susturulanlar
+# listesi kendi öğelerini, IP kartı kendi düğmesini yazıyordu, Geçmiş ve aralık kartında hiç yoktu
+kural "susturma eylemleri yalnız MI'de (Süreyi değiştir data-chg, Susturmayı bitir)" "data-chg=\"1\"|act: 'unignore'" "^    (ignchg|unignore): function"
 kural "kapsayan banın adı covName'den: ham CSF ayar adı (CC_DENY …) cümleye eklenmez" "'[ (]*CC_DENY(_PORTS)? '" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
 kural "olay rozetinin adı evName'den (elle ban: türü yazıda da; renk tek başına okunmuyordu)" 'statePill[(]evSt[(]e[)], t[(]' 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
 # uygulama adımı (prov_apply) bitince ayarlar yeniden okunur (1.15.121): kayıttan hemen sonraki okuma uygulamanın yazdıklarını görmüyordu,
@@ -225,7 +228,28 @@ if command -v node >/dev/null 2>&1; then
   ib=$(node "$D/tests/tek-kaynak/iki-ban.js" "$J" 2>&1); [ $? = 0 ] && echo "$ib" | tail -n 1 || { echo "$ib" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
   # BİRİM TÜRÜ (1.16.5): blok / duyurulan aralık / ağ / geniş ağ × rozet adı, ipucu, ban türü ipucu, menü etiketi, izleme kuralı (birim-turu.js)
   bt=$(node "$D/tests/tek-kaynak/birim-turu.js" "$J" 2>&1); [ $? = 0 ] && echo "$bt" | tail -n 1 || { echo "$bt" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
+  # KARDEŞ TUTARLILIĞI (1.16.17): Banı değiştir her aralık genişliğinde, susturma eylemleri tek kaynak, Ayarlar bölümleri çizilen
+  # ayarlardan, uyarı süresi ölçütü tek işlev (kardes.js)
+  kd=$(node "$D/tests/tek-kaynak/kardes.js" "$J" 2>&1); [ $? = 0 ] && echo "$kd" | tail -n 1 || { echo "$kd" | grep -E '✗|DÜŞTÜ' | head -n 15; F=$((F + 1)); }
 fi
+# TUR İŞLERİNİN ADI (1.16.17): motorun turun kaydına yazdığı her iş (RF_JOBS: rf_mark TÜR ya da RF_JOBS+="…TÜR") panelde rj_<TÜR> ile
+# adlanır (TR ve EN); Tur süresi ipucu işi sözlükten tanır, elle liste tutmaz. Önce liste beş işti, blok listesi yoklaması ("bkl") atılıyordu
+rjm=""; for k in $(grep -oE 'rf_mark [a-z]+|RF_JOBS\+="\$\{RF_JOBS:\+,\}[a-z]+' "$SHF" | grep -oE '[a-z]+$' | sort -u); do
+    [ "$(grep -cE "(^|[ ,{])rj_$k: '" "$J")" -ge 2 ] || rjm+=" $k"; done
+rjl=$(grep -cE "\[('[a-z]+', )+'imu'\]\.indexOf\(k\)" "$J")
+if [ -z "$rjm" ] && [ "$rjl" = 0 ]; then echo "GEÇTİ: tur işlerinin adı — motorun her işi panel sözlüğünde (TR + EN), elle iş listesi yok"
+else echo "DÜŞTÜ: tur işlerinin adı — sözlükte (TR + EN) olmayan iş:${rjm:- yok}; elle iş listesi $rjl (0 olmalı)"; F=$((F + 1)); fi
+# AYAR TABLOSUNUN "ŞU AN" SÜTUNU (1.16.17): kayıt satırları aynı alanları taşır (sayı · en eskisi …): ban geçmişinin en eskisi motorda
+# (bl_oldest) vardı, panel göstermiyordu. Kiralık / izinli servis satırı uyarı süresini aşan listeyi söyler (motor rf.*.over; ASN, sahip,
+# Imunify satırları gibi)
+so=$(grep -c "EV.bl_oldest" "$J"); sb=$(grep -cE "stb_bl_now: '[^']*(en eskisi|oldest) \{1\}" "$J"); sl=$(grep -cE "stb_lst_over" "$J"); sw=$(grep -c "warn: lstBad(RF\.\(cloud\|svc\))" "$J")
+if [ "$so" -ge 1 ] && [ "$sb" = 2 ] && [ "$sl" -ge 3 ] && [ "$sw" = 2 ]; then echo "GEÇTİ: ayar tablosunun Şu an sütunu — ban geçmişinin en eskisi, kiralık / izinli servis satırında uyarı süresini aşan liste"
+else echo "DÜŞTÜ: ayar tablosunun Şu an sütunu — EV.bl_oldest $so (≥1), stb_bl_now en eskisiyle $sb (2), stb_lst_over $sl (≥3), lstBad uyarısı $sw (2)"; F=$((F + 1)); fi
+# UYARI SÜRESİ ÖLÇÜTÜ TEK İŞLEV (1.16.17): listenin "uyarı süresinden uzun süredir indirilemiyor" kararı panelde yalnız failOld'da (şerit ve
+# Sağlayıcılar katman kartı); önce katman kartı kiralık listede her hatayı sayıyor, izinli serviste kendi kopyasını yazıyordu
+fo=$(grep -cE 'filter\(function \(x\) \{ return x\.e( &&[^}]*86400)?; \}\)' "$J"); fu=$(grep -cE 'filter\(failOld\(' "$J")
+if [ "$fo" = 0 ] && [ "$fu" -ge 4 ]; then echo "GEÇTİ: uyarı süresi ölçütü tek işlev (failOld, $fu kullanım)"
+else echo "DÜŞTÜ: uyarı süresi ölçütü — kendi ölçütüyle süzen $fo yer (0 olmalı), failOld kullanımı $fu (≥4)"; F=$((F + 1)); fi
 # motor: otomatik aralık banının günlük / bildirim satırları birimin adını parametre alır ("(%s)": aralık, ağ, geniş ağ — unit_word); birim
 # adı yalnız unit_word'den (M_LV_* başka yerde okunmaz). Önce hepsi "aralık banı" yazıyordu
 E=${ENGINE:-$D/csf_autogroup.sh}
