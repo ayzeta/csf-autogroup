@@ -454,7 +454,7 @@ mk tbcnt; printf '%s\n' "$NOW|151.80.7.9|22,80,443|in|3600|lfd: (sshd) Failed SS
 mcheck "geçici liste: doluluk satır sayısı (çok portlu satır bir) — durum ve tur aynı" "run --status --json 2>/dev/null | grep -q '\"temp\":\[2,100\]' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | tail -n 1 | grep -q '\"temp_used\":2'"
 # satır dosyada = ban duruyor (lfd süresi dolanı bir sonraki taramasında kuralla birlikte siler): süresi dolmuş ama duran satır
 # IP kartında "lfd kaldırıyor" der (eksi dakika değil); blok sayımında tur ve IP kartı aynı sayar
-mk tbexp; printf '%s\n' "$(( NOW - 7200 ))|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9" "$NOW|151.80.7.10||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.10" >> "$T"
+mk tbexp; printf '%s\n' "$(( NOW - 7200 ))|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9" "$(date +%s)|151.80.7.10||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.10" >> "$T"   # an: takım uzun sürse de kalan süre doğru
 mcheck "geçici liste: süresi dolmuş ama duran satır IP kartında 'lfd kaldırıyor' (eksi süre değil)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q 'süresi doldu, lfd kaldırıyor'"
 # kalan süre ayrı alan (kart "Kendi banı: Geçici · N kaldı"; 1.15.150): süren banda saniye, süresi dolmuşta alan yok
 mcheck "geçici liste: IP kartı kalan süreyi alan olarak taşır (süren banda var, dolmuşta yok)" "run --lookup 151.80.7.10 --json 2>/dev/null | grep -qE '\"tleft\":(3[0-5][0-9][0-9]|3600)[,}]' && ! run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"tleft\"'"
@@ -539,7 +539,7 @@ mcheck "hiyerarşi: 5 tekil tek aralıkta + başka aralıkta banlı blok → yal
 mk hpfx3; for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201 202; do own 151.80.$p 16276 OVH 151.80.$p.0/24; done
 for x in 7.1 7.2 8.1 8.2 9.1 200.1 200.2 201.1 201.2 202.1; do single 151.80.$x sshd; done; quiet
 mcheck "hiyerarşi: aralıkta 5 + aralığın dışında 3 blokta 5 tekil → aralık uyarısı 5, ağ uyarısı yalnız dışındaki 5 ile (10 değil)" "grep -q '\"type\":\"warnpfx\",\"cidr\":\"151.80.0.0/20\",\"n\":5,' \"\$(EVF)\" && grep -q '\"type\":\"warn16\",\"cidr\":\"151.80.0.0/16\",\"n\":5,' \"\$(EVF)\""
-mk tbexp2; printf '%s\n' "$(( NOW - 7200 ))|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9" "$NOW|151.80.7.10||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.10" >> "$T"
+mk tbexp2; printf '%s\n' "$(( NOW - 7200 ))|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9" "$(date +%s)|151.80.7.10||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.10" >> "$T"   # an: takım uzun sürse de kalan süre doğru
 mcheck "geçici liste: IP kartının blok geçici sayısı duran satırları sayar (tur gibi: 2)" "run --lookup 151.80.7.10 --json 2>/dev/null | grep -q '\"blk\":{[^}]*\"t\":2,'"
 # İzlemeyi yeniden başlat: sayaç satırının tarihi bugün olur, olay yazılır; izlenmeyen blok reddedilir
 mk rewatch; printf '151.80.7 %s\n151.80.9 %s\n' "$(date -d '-10 days' +%F)" "$(date -d '-3 days' +%F)" >> "$C"
@@ -622,6 +622,26 @@ mcheck "tek IP: Banı kaldır kalıcı, geçici ve kısmi tek IP banlarını kal
 # geçicide asıl bitiş lfd süresiyle (süresi dolmadan kaldırıldı); kısmi /32 servis banı tekil ban değil
 quiet; BLF="$R/var/lib/csf_autogroup/banlog"
 mcheck "tek IP: tur görmeden konup kaldırılan elle banlar ban geçmişinde (kalıcı ve geçici, bitişleri kaldırma anı)" "awk -F'|' '\$1 == \"151.80.7.50\" && \$2 == \"p\" && \$4 >= \$3 && \$4 > 0 && \$5 ~ /elle tekil ban \\(root\\)\$/' '$BLF' | grep -q . && awk -F'|' '\$1 == \"151.80.7.51\" && \$2 == \"t\" && \$4 - \$3 < 600 && \$6 - \$3 >= 3590 && \$5 ~ /elle geçici tekil ban/' '$BLF' | grep -q . && ! grep -q '^151.80.7.52|' '$BLF'"
+# 1.16.23 (KARARLAR 5): her geçici banda Kalıcıya al — tek IP (--replace: kalıcı eklenir, geçici kalkar; ölçüldü CSF 16.33) ve her genişlikte
+# aralık (kalıcı elle ban konunca aynı aralığın geçici katmanı kalkar); tek IP banında "her şey, seçilenler hariç" kipi
+mk ip1p; EVF="$R/var/lib/csf_autogroup/events.jsonl"
+quiet --action ban1 151.80.7.61 --ttl 3600; quiet --action ban1 151.80.7.61 --replace
+mcheck "Kalıcıya al (tek IP): geçici ban kalıcı olur, geçici katman kalkar, olayda promoted" "grep -q '^151.80.7.61 # csf_autogroup: elle tekil ban' '$D' && ! grep -q '|151.80.7.61|' '$T' && grep -q '\"type\":\"manual_ban\",\"cidr\":\"151.80.7.61\".*\"promoted\":1' \"\$(EVF)\""
+kok_on && { run --action ban1 151.80.7.62 --ttl 3600 >/dev/null 2>&1; run --action ban1 151.80.7.62 > "$W/out/ip1p.dup" 2>&1; }
+mcheck "Kalıcıya al yalnız --replace ile: geçici banlı IP'ye düz ban yine 'zaten banlı'" "! grep -q '^151.80.7.62 ' '$D' && grep -q '|151.80.7.62|' '$T'"
+quiet --action ban1 151.80.7.63 --mode exc --svc web
+mcheck "tek IP banı 'her şey, seçilenler hariç': kalıcı ban + web için iki yönlü istisna satırları; Banı kaldır istisnaları da siler" "grep -q '^151.80.7.63 # csf_autogroup' '$D' && grep -q '^tcp|in|d=80,443|s=151.80.7.63 # csf_autogroup: exception for 151.80.7.63 \[svc=web\]' '$A' && grep -q '^tcp|out|s=80,443|d=151.80.7.63 ' '$A'"
+quiet --action unban 151.80.7.63
+mcheck "tek IP hariçli ban kaldırılınca istisna satırları da kalkar" "! grep -q '151.80.7.63' '$D' '$A'"
+# 1.16.23: Süreyi değiştir — geçici ban (port, yön ve not aynı) ve geçici izin (--layer allow); geçici kaydı olmayan hedefte hata
+quiet --action ban1 151.80.7.64 --ttl 3600; printf '%s\n' "$(date +%s)|151.80.7.65|22|in|600|lfd: (sshd) Failed SSH login" >> "$T"
+quiet --action chttl 151.80.7.64 --ttl 7200; quiet --action chttl 151.80.7.65 --ttl 86400
+mcheck "Süreyi değiştir (geçici ban): yeni süre, yön ve not aynı; portlu lfd satırı aynı portla" "grep -q '|151.80.7.64||inout|7200|csf_autogroup: elle geçici tekil ban (root)' '$T' && ! grep -q '|151.80.7.64||inout|3600|' '$T' && grep -q '|151.80.7.65|22|in|86400|lfd: (sshd) Failed SSH login' '$T'"
+quiet --action allow1 151.80.7.66 --ttl 3600; quiet --action chttl 151.80.7.66 --ttl 21600 --layer allow
+mcheck "Süreyi değiştir (geçici izin): yeni süre, geçici ban dokunulmaz" "grep -q '|151.80.7.66||inout|21600|' '$R/var/lib/csf/csf.tempallow' && grep -q '|151.80.7.64||inout|7200|' '$T'"
+mcheck "Süreyi değiştir: geçici kaydı olmayan adreste hata (kod 1), olay manual_change ttl" "run --action chttl 151.80.7.99 --ttl 3600 --json 2>/dev/null | grep -q '\"code\":1' && grep -q '\"type\":\"manual_change\",\"cidr\":\"151.80.7.64\".*\"what\":\"ttl\"' \"\$(EVF)\""
+quiet --action ban24 151.80.9 --ttl 3600; kok_on && run --action ban24 151.80.9 > "$W/out/ip1p.r24" 2>&1
+mcheck "Kalıcıya al (aralık): kalıcı elle ban konunca aynı aralığın geçici katmanı kalkar, ileti söyler" "grep -q '^151.80.9.0/24 ' '$D' && ! grep -q '|151.80.9.0/24|' '$T' && grep -q 'geçici ban kalıcıya alındı' '$W/out/ip1p.r24'"
 # Banı değiştir (--replace): tek IP'nin eklenti kısmi banı yeni seçimle değişir (satırlar yeniden yazılır, olay manual_change); --replace
 # olmadan yine "zaten banlı"; kısmi → her şey: kısmi satırlar kalkar, kalıcı tam ban yazılır. Kalıcı tam banı olan IP'de --replace işlemez
 mk ip1r; EVF="$R/var/lib/csf_autogroup/events.jsonl"

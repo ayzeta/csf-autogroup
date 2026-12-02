@@ -1207,7 +1207,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         const ttlAll = m.querySelector('#ag-ttl').style.display !== 'none'; m.querySelector('[data-mode="svc"]').click();
         return { modes, ttlAll, ttlSvc: m.querySelector('#ag-ttl').style.display !== 'none', sure: m.querySelectorAll('[data-ttl]').length, cikis: !!m.querySelector('[data-svc="mout"]'),
           adlar: Array.from(m.querySelectorAll('[data-ttl]')).map(b => b.textContent.trim()) }; });
-      check('tek IP banı: pencere kipleri "Her şey" ve "Seçilen servisler", süre yalnız "Her şey"de, giden servis yok', !!ib && ib.modes === 'all,svc' && ib.ttlAll && !ib.ttlSvc && ib.sure === 5 && !ib.cikis, JSON.stringify(ib));
+      check('tek IP banı: pencere kipleri "Her şey", "Seçilen servisler" ve "Seçilenler hariç" (1.16.23), süre yalnız "Her şey"de, giden servis yok', !!ib && ib.modes === 'all,svc,exc' && ib.ttlAll && !ib.ttlSvc && ib.sure === 5 && !ib.cikis, JSON.stringify(ib));
       // süre adı "1 sa 0 dk" / "168 sa 0 dk" değil: sıfır dakika yazılmaz, tam gün gün olarak
       check('tek IP banı: süre adlarında "0 dk / 0 min" yok, tam gün gün olarak', !!ib && !ib.adlar.some(a => /\b0[\s ](dk|min)\b/.test(a)) && ib.adlar.some(a => /^7[\s ](gün|d)$/.test(a)), ib ? ib.adlar.join(' | ') : '');
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ip-banla', w); }
@@ -1374,7 +1374,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         const ttlAll = m.querySelector('#ag-ttl').style.display !== 'none'; m.querySelector('[data-mode="svc"]').click();
         return { modes, ttlAll, ttlSvc: m.querySelector('#ag-ttl').style.display !== 'none', sure: m.querySelectorAll('[data-ttl]').length, cikis: !!m.querySelector('[data-svc="mout"]'),
           adlar: Array.from(m.querySelectorAll('[data-ttl]')).map(b => b.textContent.trim()) }; });
-      check('tek IP banı: pencere kipleri "Her şey" ve "Seçilen servisler", süre yalnız "Her şey"de, giden servis yok', !!ib && ib.modes === 'all,svc' && ib.ttlAll && !ib.ttlSvc && ib.sure === 5 && !ib.cikis, JSON.stringify(ib));
+      check('tek IP banı: pencere kipleri "Her şey", "Seçilen servisler" ve "Seçilenler hariç" (1.16.23), süre yalnız "Her şey"de, giden servis yok', !!ib && ib.modes === 'all,svc,exc' && ib.ttlAll && !ib.ttlSvc && ib.sure === 5 && !ib.cikis, JSON.stringify(ib));
       check('tek IP banı: süre adlarında "0 dk / 0 min" yok, tam gün gün olarak', !!ib && !ib.adlar.some(a => /\b0[\s ](dk|min)\b/.test(a)) && ib.adlar.some(a => /^7[\s ](gün|d)$/.test(a)), ib ? ib.adlar.join(' | ') : '');
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ip-banla', w); }
       await page.setViewportSize({ width: 1280, height: 900 });

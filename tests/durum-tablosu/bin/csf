@@ -42,6 +42,7 @@ case "$cmd" in
       if awk -v ip="$ip" '$1==ip{f=1} END{exit !f}' "$R/etc/csf/csf.allow"; then echo "csf: $ip is already permanently allowed"; exit 0; fi
       port=""; dir="inout"; while [ $# -gt 0 ]; do case "$1" in -p) port="$2"; shift 2 ;; -d) dir="$2"; shift 2 ;; *) break ;; esac; done
       echo "$(date +%s)|$ip|$port|$dir|$to|$*" >> "$TA"; echo "csf: $ip allowed on port ${port:-*} for $to seconds $dir" ;;
+  -trd) ip="$1"; grep -vF "|$ip|" "$TB" > "$TB.new"; mv "$TB.new" "$TB"; echo "csf: $ip temporary block removed" ;;   # yalnız geçici ban (ölçüldü 16.33)
   -tra) ip="$1"; [ -f "$TA" ] && { grep -vF "|$ip|" "$TA" > "$TA.new"; mv "$TA.new" "$TA"; }; echo "csf: $ip temporary allow removed" ;;
   -t) [ -s "$TB" ] || { echo "csf: There are no temporary IP entries"; exit 0; }
       echo; echo "A/D   IP address                               Port   Dir   Time To Live     Comment"

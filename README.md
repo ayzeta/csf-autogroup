@@ -408,7 +408,7 @@ full one.
 | Ban block (/24) | permanent `/24` ban from the IP card |
 | Change ban | change what a CSF Auto-Group ban blocks (everything / selected services / everything except) |
 | Ban anyway | ban a allow-list-skipped `/24` (overrides the allow list) |
-| Make permanent | make a watched `/24` permanent right away |
+| Make permanent | make a temporary ban permanent right away: an automatic or manual temporary ban of any width, or a single IP's temporary ban (also lfd's); the temporary ban is lifted, the permanent one stays |
 | Stop watching | forget a watched `/24` (it is then treated like any unwatched block) |
 | Restart watch | start a watched `/24`'s watch period again from today (**⋯** in Watched and the IP card) |
 | Remove | lift a block ban (`do not delete` blocks too; `csf.deny` is backed up first) |

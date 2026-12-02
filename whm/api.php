@@ -229,7 +229,7 @@ switch ($a) {
         $target = trim((string) ($_POST['target'] ?? ''));
         $re = [
             'ban1' => AG_RE_IP, 'allow1' => AG_RE_IP, 'unallow1' => AG_RE_IP, 'ban16' => AG_RE_16, 'ban24' => AG_RE_24, 'banpfx' => '/^([0-9]{1,3}\.){3}[0-9]{1,3}\/([89]|1[0-5]|1[7-9]|2[0-3])$/', 'forget' => AG_RE_WATCH,
-            'rewatch' => AG_RE_WATCH,
+            'rewatch' => AG_RE_WATCH, 'chttl' => AG_RE_CIDR,
             'unban' => AG_RE_CIDR, 'ignore' => AG_RE_CIDR, 'unignore' => AG_RE_CIDR,
             'expire' => '/^[0-9]{2,4}$/',          // hedef: arayüzün gördüğü "eski" gün sayısı
         ];
@@ -260,10 +260,13 @@ switch ($a) {
         if ($name === 'unban' && in_array($_POST['layer'] ?? '', ['perm', 'temp'], true)) {   // aynı aralıkta iki ban: hangisi
             array_push($args, '--layer', (string) $_POST['layer']);
         }
-        if (in_array($name, ['ban1', 'ban16', 'ban24', 'banpfx', 'allow1'], true)) {   // süre (saniye, en çok 30 gün; 0 = kalıcı); banda yalnız "Her şey" ile
+        if (in_array($name, ['ban1', 'ban16', 'ban24', 'banpfx', 'allow1', 'chttl'], true)) {   // süre (saniye, en çok 30 gün; 0 = kalıcı); banda yalnız "Her şey" ile
             $ttl = (int) ($_POST['ttl'] ?? 0);
             if ($ttl < 0 || $ttl > 2592000) { ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_ttl']); }
             if ($ttl > 0) { array_push($args, '--ttl', (string) $ttl); }
+        }
+        if ($name === 'chttl' && ($_POST['layer'] ?? '') === 'allow') {   // geçici iznin süresi (yoksa geçici banın)
+            array_push($args, '--layer', 'allow');
         }
         if ($name === 'allow1') {                // izin satırının notu (motor da denetler)
             $note = trim((string) ($_POST['note'] ?? ''));

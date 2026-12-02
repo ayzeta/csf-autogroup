@@ -30,7 +30,7 @@ const chk = (ad, ok, det) => { N++; if (!ok) { F++; console.log(`  ✗ ${ad}${de
 const acts = a => (a || []).map(i => i.act + (/data-chg="1"/.test(i.attrs || '') ? '+chg' : '')).filter(x => !/^(toggle|ipcard|goto)$/.test(x)).sort().join(',');
 const S0 = { config: {}, review: [], pending: [], usage: {}, owners: {},
   groups: [{ cidr: '198.16.0.0/12', kind: 'partial', svc: 'web' }, { cidr: '198.32.0.0/12', kind: 'manual' }, { cidr: '10.0.0.0/8', kind: 'manual' },
-    { cidr: '198.48.0.0/12', kind: 'manual', ttl: 3600 }, { cidr: '192.0.2.0/24', kind: 'manual' }],
+    { cidr: '198.48.0.0/12', kind: 'manual', ttl: 3600 }, { cidr: '192.0.2.0/24', kind: 'manual' }, { cidr: '198.51.100.9', kind: 'manual', ttl: 600 }],
   ignored: [{ cidr: '203.0.113.0/24', until: '9999-12-31', by: 'root' }, { cidr: '198.51.100.7', until: '2026-12-31', by: 'root' }, { cidr: '192.0.2.0/24', until: '2026-12-31', by: 'root' }] };
 for (const lang of ['tr', 'en']) {
   AG.set(JSON.parse(JSON.stringify(S0)), lang);
@@ -56,6 +56,10 @@ for (const lang of ['tr', 'en']) {
   // Banı değiştir: kalıcı elle tam ve kısmi banın her aralık genişliğinde; geçici elle bandaysa yok (kendi süresi biter)
   for (const c of ['198.16.0.0/12', '198.32.0.0/12', '10.0.0.0/8', '192.0.2.0/24']) chk(`${lang}: ${c} banının menüsünde "Banı değiştir"`, /(^|,)chg(,|$)/.test(menuOf(c)), menuOf(c));
   chk(`${lang}: geçici elle aralık banında "Banı değiştir" yok`, !/(^|,)chg(,|$)/.test(menuOf('198.48.0.0/12')), menuOf('198.48.0.0/12'));
+  // 1.16.23: her geçici banda "Kalıcıya al" (önce yalnız otomatik geçici /24): elle geçici aralık her genişlikte ve geçici tek IP
+  chk(`${lang}: elle geçici /12 banında "Kalıcıya al"`, /(^|,)promote(,|$)/.test(menuOf('198.48.0.0/12')), menuOf('198.48.0.0/12'));
+  chk(`${lang}: geçici aralık ve tek IP banında "Süreyi değiştir"`, /(^|,)chttl(,|$)/.test(menuOf('198.48.0.0/12')) && /(^|,)chttl(,|$)/.test(menuOf('198.51.100.9')), menuOf('198.48.0.0/12') + ' / ' + menuOf('198.51.100.9'));
+  chk(`${lang}: geçici tek IP banında "Kalıcıya al"`, /(^|,)promote1(,|$)/.test(menuOf('198.51.100.9')), menuOf('198.51.100.9'));
   // susturulan öğe: Geçmiş menüsü (itemMenu) ve aralık kartı (objItems) Süreyi değiştir + Susturmayı bitir; Susturulanlar menüsü aynı
   const L = {}; globalThis.__MENU = (k, items) => { L[k] = items; }; try { AG.ignored(); } catch (e) { chk(`${lang}: Susturulanlar çizilir`, false, e.message); }
   globalThis.__MENU = null;

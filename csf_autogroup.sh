@@ -37,9 +37,10 @@
 #     ban16|ban24 … --mode exc --svc web,ssh,ftp,cp,smtp,mread,dns,mout,wout [--ports …]  full ban, these stay open
 #     ban16|ban24 … --replace   change the mode of an existing CSF Auto-Group ban
 #     ban16|ban24|banpfx … --ttl SECONDS   temporary ban (everything)
-#   csf_autogroup.sh --action ban1 IP [--mode svc --svc …] [--ttl SECONDS]   ban one IP
+#   csf_autogroup.sh --action ban1 IP [--mode svc|exc --svc …] [--ttl SECONDS]   ban one IP (--replace: make its temp ban permanent)
 #   csf_autogroup.sh --action allow1 IP [--ttl SECONDS] [--note TEXT]        allow one IP (csf.allow / temporary)
 #   csf_autogroup.sh --action unallow1 IP                    remove that allow (its own csf.allow line or temporary allow)
+#   csf_autogroup.sh --action chttl IP|CIDR --ttl SECONDS [--layer allow]   new duration for a temporary ban (or temporary allow)
 #   csf_autogroup.sh --action NAME TARGET [DAYS] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | forget A.B.C | unban CIDR
 #        ignore CIDR [DAYS] | unignore CIDR          (used by the WHM plugin)
@@ -70,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.22"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.23"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -767,6 +768,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AR_TCOMMENT="csf_autogroup: elle geçici /%s ban (%s)"
   M_AR_TBANNED="%s geçici banlandı (%s); içindeki banlar yerinde kaldı"
   M_AR_TEXISTS="%s zaten geçici banlı (önce mevcut ban kaldırılmalı)"
+  M_A_TPROM="%s; geçici ban kalıcıya alındı"
+  M_TT_NONE="%s için geçici kayıt yok"; M_TT_FAIL="%s süresi değiştirilemedi: %s"; M_TT_OK="%s: yeni süre %s (şimdiden)"
   M_AL_COMMENT="csf_autogroup: elle izin (%s)%s"
   M_AL_TCOMMENT="csf_autogroup: elle geçici izin (%s)%s"
   M_AL_DONE="%s izin listesine eklendi (csf.allow)"
@@ -1101,6 +1104,8 @@ else
   M_AR_TCOMMENT="csf_autogroup: manual temporary /%s ban (%s)"
   M_AR_TBANNED="%s temporarily banned (%s); the bans inside were left in place"
   M_AR_TEXISTS="%s already has a temporary ban (remove it first)"
+  M_A_TPROM="%s; the temporary ban was made permanent"
+  M_TT_NONE="%s has no temporary entry"; M_TT_FAIL="could not change the duration of %s: %s"; M_TT_OK="%s: new duration %s (from now)"
   M_AL_COMMENT="csf_autogroup: manual allow (%s)%s"
   M_AL_TCOMMENT="csf_autogroup: manual temporary allow (%s)%s"
   M_AL_DONE="%s added to the allow list (csf.allow)"
@@ -8486,13 +8491,18 @@ do_action() {    # NAME TARGET [DAYS]
                 svc) [ "$BTTL" -gt 0 ] && { act_out 2 "$M_A1_TSVC"; return; }
                      split_ports "$BPORTS" || { act_out 2 "$(m "$M_A_BADPORTS" "$BPORTS")"; return; }
                      part_ports || { act_out 2 "$M_A_NOSVC"; return; }; pp="$REPLY" ;;
+                exc) [ "$BTTL" -gt 0 ] && { act_out 2 "$M_A1_TSVC"; return; }   # her şey, seçilenler hariç (1.16.23; aralık banıyla aynı satırlar)
+                     split_ports "$BPORTS" || { act_out 2 "$(m "$M_A_BADPORTS" "$BPORTS")"; return; }
+                     exc_lines "$t" || { act_out 2 "$M_A_NOSVC"; return; } ;;
                 *)   act_out 2 "$(m "$M_BAD_TARGET" "$BMODE")"; return ;;
             esac
             self_overlap "$lo" "$hi" && { act_out 1 "$(m "$M_A_SELF" "$t" "$SELF_HIT")"; return; }
             # Banı değiştir (--replace): IP'nin eklentiye ait kısmi banı (csf.deny "…|s=IP # csf_autogroup:") yeni seçimle değişir.
             # Yalnız o varken: IP'nin kalıcı / geçici tam banı ya da eklentinin olmayan kısmi satırı varsa yine "zaten banlı"
-            local rp1=0
-            if [ "$REPLACE" = 1 ] && grep -qF "|s=$t # csf_autogroup:" "$DENY_FILE" 2>/dev/null && ! deny_has "$t" &&
+            local rp1=0 tpr=0
+            if [ "$REPLACE" = 1 ] && [ "$BTTL" = 0 ] && [ "$BMODE" != svc ] && tb_present "$t" && ! deny_has "$t" &&
+               ! grep -qF "|s=$t # " "$DENY_FILE" 2>/dev/null; then tpr=1      # Kalıcıya al: yalnız geçici banı olan IP
+            elif [ "$REPLACE" = 1 ] && grep -qF "|s=$t # csf_autogroup:" "$DENY_FILE" 2>/dev/null && ! deny_has "$t" &&
                ! grep -F "|s=$t # " "$DENY_FILE" 2>/dev/null | grep -qvF "# csf_autogroup:" &&
                ! tb_present "$t"; then rp1=1
             elif deny_has "$t" || grep -qF "|s=$t # " "$DENY_FILE" 2>/dev/null || tb_present "$t"; then
@@ -8521,17 +8531,26 @@ do_action() {    # NAME TARGET [DAYS]
                     act_out 1 "$(m "$M_A_BANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
                 cm="$(m "$M_A1_TBANNED" "$t" "$(dur_text "$BTTL")")"
             else
+                local xn1=0
+                if [ "$BMODE" = exc ]; then
+                    file_append_locked "$CSF_DIR/csf.allow" "$EXC_LINES" || { act_out 1 "$(m "$M_A_BANFAIL" "$t" "csf.allow")"; return; }
+                    xn1=$(grep -c . <<< "$EXC_LINES")
+                fi
                 csf_run -d "$t" "$(m "$M_A1_COMMENT" "$AG_BY")"
                 deny_has "$t" || { [ -n "$old1" ] && file_append_locked "$DENY_FILE" "$old1"$'\n'
+                    [ "$BMODE" = exc ] && file_drop_locked "$CSF_DIR/csf.allow" "csf_autogroup: exception for $t ["
                     act_out 1 "$(m "$M_A_BANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
                 cm="$(m "$M_A1_BANNED" "$t")"
+                [ "$BMODE" = exc ] && { csf_run -r; cm="$(m "$M_A_EXC" "$cm" "$xn1")"; }   # istisna satırları izin listesine yeni yazıldı
+                [ "$tpr" = 1 ] && { csf_run -tr "$t"; cm="$(m "$M_A_TPROM" "$cm")"; }       # geçici katman kalkar (kalıcı yerinde)
             fi
             [ -n "$old1" ] && csf_run -r
             jstr "$WL_HIT"; jw="$REPLY"
             owners_load; inside_owner "${t%.*}" "$t"; owner_kv
             log "$(m "$M_A_LOG" "$AG_BY" "$cm")"
             ev "$([ "$rp1" = 1 ] && echo manual_change || echo manual_ban)" "$t" "by=\"$AG_BY\"" "kind=\"ip\"" "wl=$jw" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" \
-               "mode=\"$BMODE\"" "ttl=$BTTL" $([ "$BMODE" = svc ] && echo "svc=\"$BSVC\" extra=\"$BPORTS\" ports=\"$pp\"")
+               "mode=\"$BMODE\"" "ttl=$BTTL" $([ "$BMODE" = svc ] && echo "svc=\"$BSVC\" extra=\"$BPORTS\" ports=\"$pp\"") \
+               $([ "$BMODE" = exc ] && echo "open=\"$BSVC\" extra=\"$BPORTS\"") $([ "$tpr" = 1 ] && echo "promoted=1")
             act_out 0 "$cm" ;;
         allow1)
             # tek IP'ye izin: süresiz csf -a ya da süreli csf -ta (iki yönlü, bütün portlar). Ölçüldü (CSF 16.33): csf -a IP'nin
@@ -8660,16 +8679,38 @@ do_action() {    # NAME TARGET [DAYS]
                 rm -f "$rf"; act_out 1 "$(m "$M_A_BANFAIL" "$cidr" "${CSF_OUT%%$NL*}")"; return
             fi
             [ "$BMODE" = exc ] && csf_run -r              # istisna satırları izin listesine yeni yazıldı
+            local tpr=0; tb_present "$cidr" && { csf_run -tr "$cidr"; tpr=1; }
             jstr "$WL_HIT"; jw="$REPLY"
             owners_load; inside_owner "${t%.*}" "$t"; owner_kv
             log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_BANNED" "$cidr")")"
             ev manual_ban "$cidr" "by=\"$AG_BY\"" "wl=$jw" "restorable=0" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" "${OKV[@]}" "${wlpkv[@]}" \
                "mode=\"$BMODE\"" $([ "$BMODE" = exc ] && echo "open=\"$BSVC\" extra=\"$BPORTS\"") \
-               "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]"
+               "total=$IN_EVN" "ips=[$(IFS=,; echo "${IN_EVJ[*]}")]" $([ "$tpr" = 1 ] && echo "promoted=1")
             msg="$(m "$M_A_BANNED" "$cidr")"
             [ "$xn" -gt 0 ] && msg="$(m "$M_A_EXC" "$msg" "$xn")"
+            [ "$tpr" = 1 ] && msg="$(m "$M_A_TPROM" "$msg")"
             [ "$wlpn" -gt 0 ] && msg="$(m "$M_A_WLP" "$msg" "$wlpn")"
             act_out 0 "$msg" ;;
+        chttl)    # geçici banın (--layer yoksa) ya da geçici iznin (--layer allow) süresini değiştir: yeni süre şimdiden; port, yön ve not
+            # aynı kalır (1.16.23). Ölçüldü (CSF 16.33, 2026-12-02): satır "zaman|IP|port|yön|süre|not"; csf -trd yalnız banı, csf -tra yalnız
+            # izni kaldırır (csf -tr ikisini birden); csf -td IP SÜRE -p PORT -d YÖN "not" aynı satırı kurar. Aynı adresin her satırı (port başına)
+            [[ "$t" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$t")"; return; }
+            [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] && [ "$BTTL" -gt 0 ] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
+            local tf="$CSF_VAR/csf.tempban" trm=-trd tadd=-td tw=ban lns ln tport tdir tcm n0=0 n1=0
+            [ "$BLAYER" = allow ] && { tf="$CSF_VAR/csf.tempallow"; trm=-tra; tadd=-ta; tw=allow; }
+            lns=$(awk -F'|' -v x="$t" '$2 == x' "$tf" 2>/dev/null)
+            [ -n "$lns" ] || { act_out 1 "$(m "$M_TT_NONE" "$t")"; return; }
+            csf_run "$trm" "$t"
+            while IFS='|' read -r _ _ tport tdir _ tcm; do
+                n0=$((n0 + 1))
+                if [ -n "$tport" ]; then csf_run "$tadd" "$t" "$BTTL" -p "$tport" -d "${tdir:-in}" "$tcm"
+                else csf_run "$tadd" "$t" "$BTTL" -d "${tdir:-inout}" "$tcm"; fi
+            done <<< "$lns"
+            n1=$(awk -F'|' -v x="$t" '$2 == x' "$tf" 2>/dev/null | grep -c .)
+            [ "$n1" -ge "$n0" ] || { act_out 1 "$(m "$M_TT_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_TT_OK" "$t" "$(dur_text "$BTTL")")")"
+            ev manual_change "$t" "by=\"$AG_BY\"" "what=\"ttl\"" "layer=\"$tw\"" "ttl=$BTTL"
+            act_out 0 "$(m "$M_TT_OK" "$t" "$(dur_text "$BTTL")")" ;;
         forget|rewatch)   # hedef = izleme anahtarı: blok öneki (a.b.c) ya da izlenen aralığın CIDR'i (/8 … /23; 1.16.5). rewatch: izleme süresi
             # baştan — sayaç satırının tarihi bugün olur (kalan süre = birimin izleme süresi)
             local wn

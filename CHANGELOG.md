@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.16.23 — 2026-12-02
+
+- **Make permanent** on every temporary ban: automatic and manual temporary
+  range bans of any width (before only the automatic `/24`) and a single IP's
+  temporary ban, also one lfd added. The temporary ban is lifted once the
+  permanent one is in place, so the range is no longer listed twice until the
+  temporary one expires.
+- Banning a single IP offers **Everything except** too (the services picked
+  stay open, with the same two-way allow lines as a range ban); removing the ban
+  removes them.
+- **Change duration** on temporary bans and temporary allows: the new duration
+  counts from now; the port, direction and note stay.
+- Weekly summary card: day and hour are the same kind of field, both showing
+  their default; the summary's contents are the card's lead text. Select fields
+  have one width everywhere.
+
 ## 1.16.22 — 2026-12-02
 
 - Values that were fixed in the code are settings now, each where it belongs,

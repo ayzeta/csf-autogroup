@@ -177,7 +177,7 @@ k1=$(grep -cE "drSub\('(ip|rg|asn)', " "$J"); [ "$(grep -c "ownerHtml(o, null, f
 k2=$(grep -c "fact(t('l_owner'), mixH)" "$J"); k2b=$(grep -c "fact(t('l_owner')" "$J")
 k3=$(grep -c "if (watchHeld(k)) return \[MI.forget(k)\];" "$J")   # k = izleme anahtarı (blok öneki ya da aralığın CIDR adresi; 1.16.5)
 k4=$(grep -c "t('ab_rep'\|t('ab_rep_w'" "$J"); k4b=$(grep -c "abRep(a)" "$J")
-k5=$(grep -c "label: tempAt(pfx3 + '.0/24') ? t('promote') : t('ban24_perm')" "$J")
+k5=$(grep -c "label: tempAt(cid) ? t('promote') : t('ban24_perm')" "$J")   # 1.16.23: her genişlikte (cid = blokta a.b.c.0/24, ötekilerde CIDR)
 k6=$(grep -c "Object.keys(A).filter(function (k) { return !manualOnly(k); })" "$J"); grep -q "return /^csf_autogroup:/.test(x.why || ''); }));" "$J" || k6=x
 # (7) sağlayıcı kartı: başlık öteki kartlar gibi (ülke adıyla), servis dağılımı bir kez, port listesi uyarısı yalnız banlıyken
 k7=$(grep -c "k = t('asc_kind'); o = { me: 1, cc: ai.cc, name: ai.name }" "$J"); k7b=$(grep -c "(top.svc ? '<div>' + esc(t('p_svc'" "$J")
