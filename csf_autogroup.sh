@@ -69,7 +69,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.14"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.15"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -340,6 +340,7 @@ CFG_SCHEMA=(
     'OWNER_TTL_DAYS|1-180|30|'
     'GEO_FAIL_DAYS|1-30|3|'                                                                # CSF'in ASN verisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'OWNER_FAIL_DAYS|1-30|3|'                                                              # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
+    'IMUNIFY_FAIL_DAYS|1-30|3|'                                                            # Imunify360 listesi bu kadar gündür alınamıyorsa bildirilir
     'IMUNIFY_REFRESH_MIN|10-1440|60|'                                                      # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
     'BLOCK_ACTIVE_DAYS|1-365|30|'                                                          # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
     # Birleşik servis dosyası (1.15.119): izinli servislerin CSF'e giden son adresleri (hariç tutulanlar dışında) tek dosyada, satır başına bir
@@ -804,6 +805,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
   M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde uyarı süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sorgu DNS ile Team Cymru'ya yapılır: sunucunun DNS çözümlemesi (dig / host) denetlenmeli. Örnek bloklar: %s"
   M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
+  M_IMU_FAIL_SUBJ="Imunify360 listesi alınamıyor (%s gündür)"
+  M_IMU_FAIL_BODY="Imunify360'ın listeleri (imunify360-agent ip-list) %s gündür alınamıyor; son alınan liste kullanılıyor. Imunify360 izin listesi ban kararlarında okunur: eski listeyle yeni izinli adresler görülmez. imunify360-agent'ın çalıştığı denetlenmeli (imunify360-agent ip-list local list --purpose white)."
+  M_IMU_FAIL_OK="Imunify360 listesi yeniden alınabiliyor"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
       M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (ASN banı: %s)"
@@ -1119,6 +1123,9 @@ else
   M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
   M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the warning period; the old data is used. The lookup goes to Team Cymru over DNS: check the server's DNS resolution (dig / host). Example blocks: %s"
   M_OWN_FAIL_OK="Owner data refreshes again"
+  M_IMU_FAIL_SUBJ="Imunify360 list can't be fetched (%s days)"
+  M_IMU_FAIL_BODY="Imunify360's lists (imunify360-agent ip-list) have not been fetched for %s days; the last fetched list is used. The Imunify360 allow list is read for ban decisions: newly allowed addresses are not seen with an old list. Check that imunify360-agent works (imunify360-agent ip-list local list --purpose white)."
+  M_IMU_FAIL_OK="Imunify360 list is fetched again"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
       M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (ASN ban: %s)"
@@ -7177,16 +7184,31 @@ geo_over() {
     f0=$(cat "$geo.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
     REPLY="$(( ( now - gmt ) / 86400 )) $(( now - f0 ))"
 }
+# src_fail SINIF(GEO|OWN|IMU) SORUN(0|1) KONU GÖVDE DÜZELDİ [olay alanı…] — yenilenemeyen kaynağın bildirimi TEK İŞLEV: e-posta (IE_RUN) +
+# Slack parçası, günde bir (sayaç "<SINIF>_FAIL gün"), Geçmiş olayı <sınıf>_fail, günlük; Slack'e başlayınca ve düzelince birer kez (ic_track).
+# Yeni bir kaynak eklenince yalnız ölçümü (…_over) ve metinleri yazılır
+src_fail() {
+    local K="$1" bad="$2" subj="$3" body="$4" okm="$5" t="${1,,}_fail"; shift 5
+    if [ "$bad" = 1 ] && ! grep -qF "${K}_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
+        mail_add "$subj" "$body" bad IE_RUN ic; cnt_add "${K}_FAIL $TODAY"; ev "$t" "" "$@"; log "$body"
+    fi
+    ic_track IC_RUN "${K}Fail" "$bad" "$subj" "$body" "$okm"
+    return 0
+}
 geo_health() {
     local d="" o=0 bad=0
     geo_over && read -r d o <<< "$REPLY"
     [ -n "$d" ] && [ "$o" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && bad=1
-    if [ "$bad" = 1 ] && ! grep -qF "GEO_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
-        mail_add "$(m "$M_GEO_FAIL_SUBJ" "$d")" "$(m "$M_GEO_FAIL_BODY" "$d" "$GEO_REFRESH_DAYS")" bad IE_RUN ic; cnt_add "GEO_FAIL $TODAY"
-        ev geo_fail "" "days=$d"; log "$(m "$M_GEO_FAIL_BODY" "$d" "$GEO_REFRESH_DAYS")"
-    fi
-    ic_track IC_RUN GeoFail "$bad" "$(m "$M_GEO_FAIL_SUBJ" "${d:-0}")" "$(m "$M_GEO_FAIL_BODY" "${d:-0}" "$GEO_REFRESH_DAYS")" "$M_GEO_FAIL_OK"
-    return 0
+    src_fail GEO "$bad" "$(m "$M_GEO_FAIL_SUBJ" "${d:-0}")" "$(m "$M_GEO_FAIL_BODY" "${d:-0}" "$GEO_REFRESH_DAYS")" "$M_GEO_FAIL_OK" "days=${d:-0}"
+}
+# Imunify360 listesi: turun sonunda alınır (imunify_refresh); alınamadığı İLK an imunify.fail0'da, alınınca silinir. Önce yalnız günlüğe
+# yazılıyordu — oysa izin listesi ban kararında okunur
+imu_over() { REPLY=""; [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 1
+    local f0; f0=$(cat "$IMUNIFY_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1; REPLY=$(( $(date +%s) - f0 )); }
+imu_health() {
+    local o=0 d=0 bad=0
+    imu_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && bad=1; }
+    src_fail IMU "$bad" "$(m "$M_IMU_FAIL_SUBJ" "$d")" "$(m "$M_IMU_FAIL_BODY" "$d")" "$M_IMU_FAIL_OK" "days=$d"
 }
 # sahip bilgisi: turun sonundaki sorgu (backfill_owners) bitince, sorulacaklar listesinde olup süresi + uyarı süresi geçtiği hâlde hâlâ
 # eski kalan bloklar owners.overdue'ya yazılır ("sayı örnek…"); bildirim sonraki turun başında bu ölçümden (posta turun ortasında gider)
@@ -7195,12 +7217,8 @@ own_over() { REPLY=""; [ "$LOOKUP" != 0 ] || return 1; local f="$OWNERS_FILE.ove
 own_health() {
     local n=0 x="" bad=0
     own_over && { read -r n x <<< "$REPLY"; bad=1; }
-    if [ "$bad" = 1 ] && ! grep -qF "OWN_FAIL $TODAY" "$SAYAC_FILE" 2>/dev/null; then
-        mail_add "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" bad IE_RUN ic; cnt_add "OWN_FAIL $TODAY"
-        jstr "${x//,/, }"; ev own_fail "" "n=$n" "names=$REPLY"; log "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")"
-    fi
-    ic_track IC_RUN OwnFail "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK"
-    return 0
+    jstr "${x//,/, }"
+    src_fail OWN "$bad" "$(m "$M_OWN_FAIL_SUBJ" "$n")" "$(m "$M_OWN_FAIL_BODY" "$n" "$OWNER_TTL_DAYS" "${x//,/, }")" "$M_OWN_FAIL_OK" "n=$n" "names=$REPLY"
 }
 prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarlar okunduktan sonra)
     local inc=0 d p a="" x
@@ -9527,7 +9545,7 @@ do_config() {
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
                 [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,}},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,}},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)}}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,}},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,}},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0)},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -9820,7 +9838,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; [ "$DRY" = 1 ] || { svc_health; cloud_health; svcx_health; geo_health; own_health; }   # indirilemeyen izinli servis / bulut listesi: bildirim
+pa "turn günlük işler"; [ "$DRY" = 1 ] || { svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; }   # indirilemeyen izinli servis / bulut listesi: bildirim
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 
@@ -10206,9 +10224,9 @@ st=$(date +%s); backfill_owners; own_measure
 [ "$BF_N" -gt 0 ] && logr "$(m "$M_STEP_OWN" "$BF_N" "$(( $(date +%s) - st ))")"
 st=$(date +%s); imunify_refresh
 case "$IM_R" in   # alındığı tur uzun sürer (imunify360-agent her çağrıda ~2,5 sn): run olayı "jobs" → panel ipucu
-    ok)    RF_JOBS+="${RF_JOBS:+,}imu"; logr "$(m "$M_STEP_IM" "$IM_N" "$(( $(date +%s) - st ))")" ;;
+    ok)    rm -f "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu"; logr "$(m "$M_STEP_IM" "$IM_N" "$(( $(date +%s) - st ))")" ;;
     fresh) logr "$(m "$M_STEP_IMFRESH" "$IM_AGE" "$IMUNIFY_REFRESH_MIN")" ;;
-    fail)  RF_JOBS+="${RF_JOBS:+,}imu:0/1"; log "$(m "$M_STEP_IMFAIL" "$(( $(date +%s) - st ))")" ;;
+    fail)  [ -e "$IMUNIFY_FILE.fail0" ] || date +%s > "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu:0/1"; log "$(m "$M_STEP_IMFAIL" "$(( $(date +%s) - st ))")" ;;
 esac
 st=$(date +%s); backfill_imunify
 [ "$BF_N" -gt 0 ] && logr "$(m "$M_STEP_IMOWN" "$BF_N" "$(( $(date +%s) - st ))")"

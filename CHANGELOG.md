@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.15 — 2026-12-02
+
+- **Warn if it fails** for the Imunify360 list too (`IMUNIFY_FAIL_DAYS`,
+  default 3 days): email, Slack, History and the Refresh table, as for the
+  other sources. Before, a failed fetch was only written to the log, although
+  the Imunify360 allow list is read for ban decisions. The Refresh table row
+  shows the number of addresses and the last fetch.
+
 ## 1.16.14 — 2026-12-02
 
 - Settings → Sources and refresh: one **Refresh** table instead of separate

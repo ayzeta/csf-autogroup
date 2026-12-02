@@ -1770,6 +1770,16 @@ mcheck "yenilenemeyen kaynak: sahip bilgisi — panelin Yenileme tablosu aynı �
 okur ownok 40; quiet; quiet
 mcheck "yenilenemeyen kaynak: sahip bilgisi eski (40 günlük) ama İLK KEZ sorulup alınamıyor → ölçüm 0, bildirim yok (süre ilk başarısız sorgudan; anı yazılır)" \
     "grep -q '^0 ' '$R/var/lib/csf_autogroup/owners.overdue' && ! grep -q '\"type\":\"own_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '^151.80.7 [0-9]' '$R/var/lib/csf_autogroup/owners.stale0'"
+# 1.16.15: Imunify360 listesi de aynı kuralda (ajan hata dönüyor; alınamadığı ilk an imunify.fail0)
+ikur() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/bin"; printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/imunify360-agent"; chmod +x "$R/bin/imunify360-agent"
+    printf '%s\n' "IMUNIFY_BIN=$R/bin/imunify360-agent" >> "$R/app/config.env"
+    [ -n "${2:-}" ] && echo $(( NOW - $2 * 86400 )) > "$R/var/lib/csf_autogroup/imunify.fail0"; return 0; }
+ikur imuf 4; quiet; kok_on && run --config get --json > "$W/out/imuf.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: Imunify360 listesi 4 gündür alınamıyor (uyarı süresi 3) → Geçmiş olayı, bildirim, panel ölçümü" \
+    "grep -q '\"type\":\"imu_fail\",\"days\":4' \"\$(EVF)\" && mtext | grep -q '4 gündür alınamıyor' && grep -q '\"imu\":{\"n\":[0-9]*,\"t\":[0-9]*,\"over\":4}' '$W/out/imuf.cfg'"
+ikur imuok; quiet; quiet
+mcheck "yenilenemeyen kaynak: Imunify360 listesi İLK KEZ alınamıyor → bildirim yok, ilk an yazılır" \
+    "! grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/imunify.fail0' ]"
 # ── 1.16.5: ARALIK BİRİMLERİNDE İZLEME, TEKRAR, SİLİNMEZ İŞARETİ (sayaç anahtarı CIDR; süre hücrenin RULE_.._WATCH'ı) ───────────────
 TD=$(date +%F)
 uwp() { grep -o '"pending":\[.*' "$W/out/$1.izst" | grep -o '"prefix":""[^}]*"cidr":"151.80.0.0/20"'; }   # İzlenenler'deki aralık satırı
