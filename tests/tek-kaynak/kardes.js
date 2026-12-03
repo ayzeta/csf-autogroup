@@ -96,11 +96,25 @@ for (const lang of ['tr', 'en']) {
       out[ad] = h;
       chk(`${lang}: ${ad} listesi ortak bileşenle (sıralanır başlık, ag-lb-${ad})`, h.indexOf('data-act="lsort" data-k="' + ad + '"') >= 0 && h.indexOf('id="ag-lb-' + ad + '"') >= 0, h.slice(0, 200));
     }
+    // 1.16.29: Elle izinler'in bitiş sütunu kendi adıyla (önce Susturulanlar'ın "Susturma bitişi" metniydi; canlıda görüldü)
+    chk(`${lang}: Elle izinler başlığı Susturulanlar'ın metnini taşımaz`, out.alw.indexOf(AG.t('col_until')) < 0 && out.alw.indexOf(AG.t('col_alw_until')) >= 0, AG.t('col_until'));
     let p = ''; try { p = AG.pendingRows(); } catch (e) { p = 'HATA ' + e.message; }
     chk(`${lang}: İzlenenler satırında yeni noktası ve sıralanır Şu an`, /ag-newdot/.test(p) && p.indexOf('data-k="p" data-s="now"') >= 0, p.slice(0, 200));
     AG.seen(null); AG.set(JSON.parse(JSON.stringify(S0)), lang);
   }
   chk(`${lang}: banlı ve susturulan aralıkta Banı kaldır da kalır`, /unban/.test(menuOf('192.0.2.0/24')), menuOf('192.0.2.0/24'));
+}
+// 1.16.29 (KARARLAR 7, bulgu 100): ayar geçmişi aranır (ortak ltSearch); Geçmiş'in grup satırı açılınca her adres Şu an ve menüsüyle
+{
+  const gr = (/function grpRow\(g\) \{[\s\S]*?\n    \}/.exec(src) || [''])[0];
+  chk('ayar geçmişi arama kutusu (ltSearch cev)', /ltSearch\('cev'/.test(src) && /function cfgHay\(/.test(src), '');
+  // bulgu 96: her kaynak arızası (sağlık kaydının SOURCE / SVCX sınıfı) Genel bakış çubuğunda — HR_DEF'teki kaynak anahtarları panelde
+  const sb = (/function svcFailBar\(\) \{[\s\S]*?\n  \}/.exec(src) || [''])[0];
+  const mot = fs.readFileSync(path.join(__dirname, '../../csf_autogroup.sh'), 'utf8');
+  const srcK = (mot.match(/\[([A-Za-z]+)\]="(SOURCE|SVCX) /g) || []).map(x => x.slice(1, x.indexOf(']'))).filter(k => !/^(SvcFail|CloudFail)$/.test(k));
+  const eks = srcK.filter(k => sb.indexOf(k) < 0);
+  chk('Genel bakış çubuğu her kaynak arızasını gösterir (HR_DEF SOURCE / SVCX)', srcK.length >= 5 && !eks.length, eks.join(', '));
+  chk('Geçmiş grup satırında adres başına Şu an ve menü', /nowChip\(x\.cidr/.test(gr) && /itemMenu\(x\.cidr/.test(gr), gr.slice(0, 120));
 }
 // Ayarlar bölümleri: çizilen her ayar (field / seg / tablo satırının hücreleri) bir bölümün anahtar listesinde
 {

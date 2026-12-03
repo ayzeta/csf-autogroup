@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.16.29 — 2026-12-03
+
+- **The settings history is searchable** (setting name, its label, old and new
+  value, who changed it) once it is longer than a page.
+- **History's grouped rows** (several clean-ups in the same minute) list each
+  address on its own line with its *Now* state and its menu, like a single row.
+- **Every source problem gets the Overview bar**: ASN data, owner data, the
+  Imunify360 list, sites behind a CDN and the combined allowed-service file now
+  show the same bar as the allowed-service and rented-server lists, with a button
+  to *Settings → Sources and refresh*. Before, they were only a status chip
+  whose details were in a tooltip.
+- *Manual allows*: the end column is called *Allowed until* (it said *Muted
+  until*).
+
 ## 1.16.28 — 2026-12-03
 
 - **Needs review works like Active bans**: sortable column headers (repeating

@@ -1355,7 +1355,9 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-activity .ag-card-h .ag-grow { flex: 1; }
 .ag-activity .ag-period { margin: 0; }
 .ag-ev-n { font-weight: 650; font-size: 13px; }
-.ag-grp-l { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 20px 12px 66px; font-size: 12.5px; }
+.ag-grp-l { display: flex; flex-direction: column; gap: 4px; padding: 4px 20px 12px 66px; font-size: 12.5px; }
+.ag-grp-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; }   /* adres · Şu an · menü (1.16.29) */
+.ag-grp-r .ag-menu-wrap { margin-left: auto; }
 .ag-grp-l .ag-cidr { cursor: pointer; }
 
 /* tablo: durum tek rozet (tek satır, kesilmez), kapsama etiketi sahip sütununda */
