@@ -1356,8 +1356,12 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-activity .ag-period { margin: 0; }
 .ag-ev-n { font-weight: 650; font-size: 13px; }
 .ag-grp-l { display: flex; flex-direction: column; gap: 4px; padding: 4px 20px 12px 66px; font-size: 12.5px; }
-.ag-grp-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 30px; }   /* adres · Şu an · menü (1.16.29) */
-.ag-grp-r .ag-menu-wrap { margin-left: auto; }
+/* adres · Şu an · menü (1.16.29); dar ekranda adres · menü / Şu an (1.16.30: menü tek başına satıra düşüyordu, canlıda görüldü) */
+.ag-grp-r { display: grid; grid-template-columns: max-content minmax(0, 1fr) 32px; grid-template-areas: "a n m"; align-items: center; column-gap: 10px; min-height: 30px; }
+.ag-grp-r > .ag-cidr { grid-area: a; }
+.ag-grp-r > .ag-now { grid-area: n; min-width: 0; }
+.ag-grp-r > .ag-menu-wrap { grid-area: m; }
+@media (max-width: 600px) { .ag-grp-l { padding-left: 20px; } .ag-grp-r { grid-template-areas: "a . m" "n n n"; row-gap: 2px; } }
 .ag-grp-l .ag-cidr { cursor: pointer; }
 
 /* tablo: durum tek rozet (tek satır, kesilmez), kapsama etiketi sahip sütununda */
@@ -1585,3 +1589,4 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-hd > summary { text-decoration: none; } .ag-hd > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
 .ag-hd[open] > summary::before { content: "▾"; }
 .ag-stb-n.warn { color: var(--ag-warn); font-weight: 600; }
+.ag-ip-t td.ag-ipt-now, .ag-ip-t th.ag-ipt-now { white-space: nowrap; }   /* IP tablosunun Şu an sütunu (1.16.30) */

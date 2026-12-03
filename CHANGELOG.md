@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.30 — 2026-12-03
+
+- **IP lists show each IP's current state** (*Now* column, the same wording as
+  the source details table) and page by 12 like the other lists; a ban event
+  with hundreds of IPs no longer opens as one long table.
+- **Providers tab**: the event card uses the History row (new dot, *Now*, menu,
+  IP list), and the "no longer needed bans" rows offer the item's own actions in
+  their menu instead of a single *Remove ban* button.
+
 ## 1.16.29 — 2026-12-03
 
 - **The settings history is searchable** (setting name, its label, old and new

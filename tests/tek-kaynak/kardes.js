@@ -114,6 +114,13 @@ for (const lang of ['tr', 'en']) {
   const srcK = (mot.match(/\[([A-Za-z]+)\]="(SOURCE|SVCX) /g) || []).map(x => x.slice(1, x.indexOf(']'))).filter(k => !/^(SvcFail|CloudFail)$/.test(k));
   const eks = srcK.filter(k => sb.indexOf(k) < 0);
   chk('Genel bakış çubuğu her kaynak arızasını gösterir (HR_DEF SOURCE / SVCX)', srcK.length >= 5 && !eks.length, eks.join(', '));
+  // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
+  // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir
+  const evIc = (src.match(/class="ag-ev-ic /g) || []).length, evFn = /function evRowHtml\(e, i, o\)/.test(src);
+  chk('olay satırı tek işlevde (evRowHtml + grpRow)', evFn && evIc === 2, 'ag-ev-ic ' + evIc + ', evRowHtml ' + evFn);
+  // bulgu 94: IP tablosunda Şu an sütunu ve ortak sayfa çubuğu
+  const ipt = (/function ipTable\(ips, total, id\) \{[\s\S]*?\n  \}/.exec(src) || [''])[0];
+  chk('IP tablosu Şu an sütunu ve ltPage', /stText\(nowRec\(/.test(ipt) && /ltPage\('ipt:'/.test(ipt), ipt.slice(0, 80));
   chk('Geçmiş grup satırında adres başına Şu an ve menü', /nowChip\(x\.cidr/.test(gr) && /itemMenu\(x\.cidr/.test(gr), gr.slice(0, 120));
 }
 // Ayarlar bölümleri: çizilen her ayar (field / seg / tablo satırının hücreleri) bir bölümün anahtar listesinde

@@ -1156,8 +1156,14 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     (extra || []).forEach(function (e) { if (e) L.push('<div class="ag-muted">' + e + '</div>'); });
     return L.join('');
   }
-  function ipTable(ips, total) {
+  function ipTable(ips, total, id) {   // id: açılan satırın anahtarı (sayfa durumu LS('ipt:' + id))
     if (!ips || !ips.length) return '';
+    // KARARLAR 7 (1.16.30, bulgu 94): uzun tablo öteki listelerin sayfa çubuğuyla (12'şer); her IP'nin bugünkü hâli "Şu an" sütununda
+    // (kaynak ayrıntısı tablosuyla aynı tek durum kaydı ve söz, stText). Önce sütun yoktu, 256 IP'lik olay tek tabloda açılıyordu
+    var all = ips, IPG = ltPage('ipt:' + (id || (ips[0].ip + ':' + ips.length)), all, 12); ips = IPG.shown;
+    nowFetch(ips.map(function (i) { return i.ip; }));
+    var nows = ips.map(function (i) { return stText(nowRec(i.ip)) || ''; });
+    var nowSame = nows.every(function (x) { return x === nows[0]; }), nowCol = !nowSame || nows[0];
     var owns = ips.map(function (i) {
       // sahip satırda yoksa (blok banı olaylarında IP'ler sahipsiz yazılır: hepsi aynı blokta; 40'tan sonraki IP'ler) sahip haritasından:
       // önce bu tablolarda sütun boş kalıyordu, aynı IP başka olayın tablosunda sahibiyle görünürken
@@ -1171,12 +1177,14 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var alp = i.al != null && i.bk ? statePill('warn', t('ab_' + ak), t('ab_' + ak + (ak === 'y' && !i.al ? '_n0' : '_n'), ak === 's' ? i.ip : i.al || t('ab_src_none')), 'ag-pill-xs') + ' ' : '';
       return '<tr><td>' + cidrLink(i.ip) + (i.host ? '<div class="ag-muted ag-ip-host" title="' + esc(i.host) + '">' + esc(i.host) + '</div>' : '') + '</td>' +
         (oneOwn ? '' : '<td>' + owns[k] + '</td>') +
-        '<td>' + alp + (i.ub ? ubPillXs() + ' ' : '') + ipWhyCell(i, i.acct || (S.accts || {})[i.ip]) + '</td></tr>';
+        '<td>' + alp + (i.ub ? ubPillXs() + ' ' : '') + ipWhyCell(i, i.acct || (S.accts || {})[i.ip]) + '</td>' +
+        (nowCol ? '<td class="ag-ipt-now">' + esc(nows[k] || '—') + '</td>' : '') + '</tr>';
     }).join('');
     var more = total && total > ips.length ? '<div class="ag-muted ag-ip-more">' + esc(t('and_more', num(total - ips.length))) + '</div>' : '';
     return '<div class="ag-ips">' + (oneOwn ? '<div class="ag-ip-own"><span class="ag-muted">' + esc(t('col_owner')) + ':</span> ' + owns[0] + '</div>' : '') +
-      '<table class="ag-im-t ag-ip-t' + (oneOwn ? ' own1' : '') + '"><thead><tr><th>' + esc(t('col_ip')) + '</th>' + (oneOwn ? '' : '<th>' + esc(t('col_owner')) + '</th>') + '<th>' + esc(t('rg_c_svcwhy')) + '</th></tr></thead><tbody>' +
-      rows + '</tbody></table>' + more + '</div>';
+      '<table class="ag-im-t ag-ip-t' + (oneOwn ? ' own1' : '') + '"><thead><tr><th>' + esc(t('col_ip')) + '</th>' + (oneOwn ? '' : '<th>' + esc(t('col_owner')) + '</th>') + '<th>' + esc(t('rg_c_svcwhy')) + '</th>' +
+      (nowCol ? '<th class="ag-ipt-now">' + esc(t('col_now')) + '</th>' : '') + '</tr></thead><tbody>' +
+      rows + '</tbody></table>' + IPG.pager + more + '</div>';
   }
 
   // Kontrol edilecekler satırının (şüpheli ağ, atlandı) bilgisi: Neden sütunu (meta), not satırları (det), sağlayıcı notu (pnote),
@@ -1293,7 +1301,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '<div class="ag-td ag-td-act">' + menu('rm:' + e.cidr, mitems) + '</div></div>' +
         '<div class="ag-tr-note">' + (ow.o.asn ? '<span class="ag-own-n">' + ow.h + '</span>' : '') + (note ? '<div>' + note + '</div>' : '') + xLines(e) +
           (rvDrop(e) ? '<div class="ag-muted">' + esc(rvDrop(e)) + '</div>' : '') + '</div>' +   // ne zaman kendiliğinden düşer
-        (open && ips ? ipTable(ubIps(e), ubTotal(e)) : '') + '</div>';
+        (open && ips ? ipTable(ubIps(e), ubTotal(e), key) : '') + '</div>';
     }
     // İzinli ama saldırıyor: tek IP (ban işlemiyor / lfd yoksaydı) ya da bir izin kaydının aralığından birden çok IP
     function abRow(e) {
@@ -1366,7 +1374,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '<div class="ag-tr-note">' +
           (o.asn || owner ? '<span class="ag-own-n">' + ownH + '</span>' : '') + (det.length ? '<div>' + det.join(' · ') + '</div>' : '') + pnote + xLines(e) +
           (rvDrop(e) ? '<div class="ag-muted">' + esc(rvDrop(e)) + '</div>' : '') + '</div>' +
-        (open ? ipTable(ubIps(e), ubTotal(e)) : '') + '</div>';
+        (open ? ipTable(ubIps(e), ubTotal(e), key) : '') + '</div>';
     }).join('');
     nowFetch(RP.shown.map(function (e) { return e.cidr; }));   // durum çıktısında kaydı olmayan satırlar için tek durum kaydı (Geçmiş gibi)
     // Bulgu sütunu (önce "Durum": satırın bulgusu, nesnenin durumu değil) · Şu an sütunu (nowChip; Faz B)
@@ -1456,7 +1464,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '<div class="ag-td ag-num-c' + (g.n ? '' : ' ag-num-0') + '">' + (g.n ? num(grpN(g)) + '<span class="ag-mob"> ' + esc(t('singles_s')) + ' · ' + when + '</span>' : '—') + '</div>' +
         '<div class="ag-td ag-when">' + when + '</div>' +
         '<div class="ag-td ag-td-act">' + menu('gm:' + g.cidr, items) + '</div></div>' +
-        (open && ev ? ipTable(ev.ips, ev.total) : '') + '</div>';
+        (open && ev ? ipTable(ev.ips, ev.total, key) : '') + '</div>';
     }).join('');
     return '<div class="ag-thead">' + ltTh('g', 'cidr', t('col_unit'), 'ag-td-main') + ltTh('g', 'kind', t('col_now')) + ltTh('g', 'owner', t('col_owner'), 'ag-td-own') +
       ltTh('g', 'n', t('col_singles'), 'ag-num-c ag-th-r', -1) + ltTh('g', 'added', t('col_added'), 'ag-when', -1) + '<span></span></div>' + rows + GP.pager;
@@ -1720,6 +1728,36 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function evPill(e) { return statePill(evSt(e), evName(e), evTip(evKey(e), e)); }
   function evIcon(e) { return [EV_ICON[e.type] || (/^manual_/.test(e.type) ? 'sliders' : 'list'), ST_ICO[evSt(e)] || 'n']; }
   /* Geçmiş sekmesi: eklentinin işleri · Ayarlar sekmesi (cfg): ayar değişiklikleri, test maili, özet */
+  /* Geçmiş satırı TEK İŞLEV (KARARLAR 7, 1.16.30): Geçmiş ve Sağlayıcılar olay kartı aynı satırı çizer — yeni noktası, adres, rozet, Şu an,
+     menü, açılır IP tablosu, telefonda saat metnin sonunda. Önce Sağlayıcılar kartı satırı elle kuruyordu (menü, IP listesi, yeni noktası yoktu).
+     o.cfg: ayar geçmişi; o.seen: Şu an notu adresin yalnız en yeni satırında (çağıranın tek nesnesi) */
+  function evRowHtml(e, i, o) {
+    o = o || {}; o.seen = o.seen || {};
+    // geniş kapsamanın (sağlayıcı / ülke / kiralık liste) ban altında ihlali aralık taşımaz, IP'leri ips'te: tek IP satırın adresi olur
+    // (1.15.149; önce satır adressiz ve menüsüzdü — canlıda Oracle kiralık liste satırı)
+    if (!e.cidr && e.type === 'under_ban' && e.ips && e.ips.length === 1 && e.ips[0].ip) e = Object.assign({}, e, { cidr: e.ips[0].ip });
+    var key = 'e:' + e.t + ':' + e.type + ':' + (e.cidr || i);
+    var open = UI.open[key], has = e.ips && e.ips.length;
+    // bugünkü durum ve eylemler: kayıt eski olsa da öğenin şu anki hâline göre (not yalnız en yeni satırda)
+    // "Şu an" alanı (nowChip) adresin en yeni satırında, olay rozetinin ardında kendi yerinde (Faz B)
+    var st = !o.cfg && e.cidr ? itemState(e.cidr) : null, now = '';
+    if (!o.cfg && e.cidr && !o.seen[e.cidr]) { o.seen[e.cidr] = 1; now = nowChip(e.cidr, st); }
+    var mitems = st ? itemMenu(e.cidr, e, st) : null;
+    var ic = evIcon(e);
+    // zaman ve aç/kapa, başlık satırının sağında (rozetin yanında): ayrı sütun telefonda satırı bir satır uzatıyordu
+    // telefonda (ag-ev-tm2) ayrıntının sonunda metin olarak: başlıkta sığmayınca tek başına satıra düşüyordu
+    // aç/kapa işaretinin yeri her satırda ayrılır (IP listesi yoksa boş): tarih rakamları satırdan satıra kaymasın
+    var tmi = stamp(e.t) + '<span class="ag-chev">' + (has ? (open ? '▾' : '▸') : '') + '</span>', tmt = ' title="' + esc(fmtDT(e.t)) + '"';
+    var tm = '<span class="ag-ev-time"' + tmt + '>' + tmi + '</span>', tm2 = '<span class="ag-ev-tm2"' + tmt + '>' + tmi + '</span>';
+    return '<div class="ag-item"><div class="ag-ev' + (has ? ' clickable" data-act="toggle" aria-expanded="' + !!open + '" data-key="' + esc(key) : '') + '">' +
+      '<div class="ag-ev-ic ' + ic[1] + '">' + IC[ic[0]] + '</div>' +
+      '<div class="ag-ev-b"><div class="ag-ev-t">' + newDot(evIn('new', e.type) ? e.t : 0) +
+      // adres de IP kartını açsın (diğer tablolar gibi): tek IP kendisi, blok/ağ için ilk kayıtlı IP ya da ağın .1'i
+      (e.cidr ? cidrLink(e.cidr) : '') + evPill(e) + now + tm + '</div>' +
+      '<div class="ag-ev-d">' + evDetail(e, '', tm2) + '</div></div>' +
+      '<div class="ag-ev-m">' + (mitems ? menu('hm:' + key, mitems) : '<span class="ag-ev-m0"></span>') + '</div></div>' +   // menüsüz satırda yer tutucu: zaman sütunu kaymasın
+      (open ? ipTable(e.ips, e.total, key) : '') + '</div>';
+  }
   var CFG_TYPES = ['config', 'test_mail', 'digest'];
   function cfgHay(e) {
     return (JSON.stringify(e) + ' ' + (e.changes || []).map(function (c) { var k = 'k_' + c.key; return DICT[LANG][k] ? t(k) : ''; }).join(' ')).toLowerCase();
@@ -1786,32 +1824,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       return g.length === 1 ? [g[0].cidr] : UI.open['eg:' + g[0].t + ':' + g[0].type] ? g.map(function (x) { return x.cidr || ''; }) : [];
     })));
     var rows = comp.map(function (g, i) { return g.length > 1 ? grpRow(g) : evRow(g[0], i); }).join('');
-    function evRow(e, i) {
-      // geniş kapsamanın (sağlayıcı / ülke / kiralık liste) ban altında ihlali aralık taşımaz, IP'leri ips'te: tek IP satırın adresi olur
-      // (1.15.149; önce satır adressiz ve menüsüzdü — canlıda Oracle kiralık liste satırı)
-      if (!e.cidr && e.type === 'under_ban' && e.ips && e.ips.length === 1 && e.ips[0].ip) e = Object.assign({}, e, { cidr: e.ips[0].ip });
-      var key = 'e:' + e.t + ':' + e.type + ':' + (e.cidr || i);
-      var open = UI.open[key], has = e.ips && e.ips.length;
-      // bugünkü durum ve eylemler: kayıt eski olsa da öğenin şu anki hâline göre (not yalnız en yeni satırda)
-      // "Şu an" alanı (nowChip) adresin en yeni satırında, olay rozetinin ardında kendi yerinde (Faz B)
-      var st = !cfg && e.cidr ? itemState(e.cidr) : null, now = '';
-      if (!cfg && e.cidr && !seenC[e.cidr]) { seenC[e.cidr] = 1; now = nowChip(e.cidr, st); }
-      var mitems = st ? itemMenu(e.cidr, e, st) : null;
-      var ic = evIcon(e);
-      // zaman ve aç/kapa, başlık satırının sağında (rozetin yanında): ayrı sütun telefonda satırı bir satır uzatıyordu
-      // telefonda (ag-ev-tm2) ayrıntının sonunda metin olarak: başlıkta sığmayınca tek başına satıra düşüyordu
-      // aç/kapa işaretinin yeri her satırda ayrılır (IP listesi yoksa boş): tarih rakamları satırdan satıra kaymasın
-      var tmi = stamp(e.t) + '<span class="ag-chev">' + (has ? (open ? '▾' : '▸') : '') + '</span>', tmt = ' title="' + esc(fmtDT(e.t)) + '"';
-      var tm = '<span class="ag-ev-time"' + tmt + '>' + tmi + '</span>', tm2 = '<span class="ag-ev-tm2"' + tmt + '>' + tmi + '</span>';
-      return '<div class="ag-item"><div class="ag-ev' + (has ? ' clickable" data-act="toggle" aria-expanded="' + !!open + '" data-key="' + esc(key) : '') + '">' +
-        '<div class="ag-ev-ic ' + ic[1] + '">' + IC[ic[0]] + '</div>' +
-        '<div class="ag-ev-b"><div class="ag-ev-t">' + newDot(evIn('new', e.type) ? e.t : 0) +
-        // adres de IP kartını açsın (diğer tablolar gibi): tek IP kendisi, blok/ağ için ilk kayıtlı IP ya da ağın .1'i
-        (e.cidr ? cidrLink(e.cidr) : '') + evPill(e) + now + tm + '</div>' +
-        '<div class="ag-ev-d">' + evDetail(e, '', tm2) + '</div></div>' +
-        '<div class="ag-ev-m">' + (mitems ? menu('hm:' + key, mitems) : '<span class="ag-ev-m0"></span>') + '</div></div>' +   // menüsüz satırda yer tutucu: zaman sütunu kaymasın
-        (open ? ipTable(e.ips, e.total) : '') + '</div>';
-    }
+    function evRow(e, i) { return evRowHtml(e, i, { cfg: cfg, seen: seenC }); }   // satır tek işlevde (Sağlayıcılar olay kartı da)
     var hasNext = from + EVP < list.length || MORE;
     var more = UI[pk] > 0 || hasNext ? pagerHtml('evpage', pk, from, shown.length, list.length, UI[pk] > 0, hasNext && !BUSY, MORE, BUSY) : '';
     // arama kutusu: öteki listelerle aynı kural (liste bir sayfadan uzunsa ya da arama sürüyorsa)
@@ -2049,7 +2062,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '<div class="ag-td ag-when ag-td-since">' + esc(dayStr(p.since)) + '</div>' +
         '<div class="ag-td ag-td-left"><div class="ag-left' + urg + '"><div class="ag-days"><i style="width:' + pct + '%"></i></div><span>' + (left > 0 ? '<span class="ag-dsk">' + esc(t('c_days', num(left))) + '</span><span class="ag-mob">' + esc(t('left_short', t('c_days', num(left)))) + (p.since ? ' · ' + esc(t('col_since') + ' ' + dayStr(p.since)) : '') + '</span>' : t('c_days0')) + '</span></div></div>' +   // "0 gün" bitmiş gibi okunuyordu
         '<div class="ag-td ag-td-act">' + menu('pm:' + pKey(p), pitems.concat(objActs(itemState(cidr)), [MI.ipcard(first)])) + '</div></div>' +
-        (open && ev ? ipTable(ev.ips, ev.total) : '') + '</div>';
+        (open && ev ? ipTable(ev.ips, ev.total, key) : '') + '</div>';
     }).join('');
     nowFetch(shown.map(pCidr));   // tek durum kaydı (durum çıktısında yoksa)
     return '<div class="ag-thead ag-tr-p">' + ltTh('p', 'cidr', t('col_unit')) + ltTh('p', 'now', t('col_now'), 'ag-td-now') + ltTh('p', 'owner', t('col_owner')) +
@@ -2602,12 +2615,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     ASN_ROW_ACT = true; var top = topAsn(); ASN_ROW_ACT = false;
     var evAll = evList().filter(function (e) { return e.type === 'provider' || e.type !== 'health_fail' && evIn('fail', e.type); }).sort(function (a, b) { return b.t - a.t; });
     var EP = ltPage('pev', evAll, 5);
-    var ev = EP.shown.map(function (e) {
-      var ic = evIcon(e);
-      return '<div class="ag-ev"><div class="ag-ev-ic ' + ic[1] + '">' + IC[ic[0]] + '</div><div class="ag-ev-b"><div class="ag-ev-t">' + (e.cidr ? cidrLink(e.cidr) : '') +
-        evPill(e) + '</div><div class="ag-ev-d">' + evDetail(e) + '</div></div>' +
-        '<div class="ag-ev-time" title="' + esc(fmtDT(e.t)) + '">' + stamp(e.t) + '</div></div>';
-    }).join('');
+    var pseen = {}, ev = EP.shown.map(function (e, i) { return evRowHtml(e, 'pev' + i, { seen: pseen }); }).join('');   // Geçmiş satırıyla aynı işlev
     var evc = '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.list + esc(t('pv_ev_t')) + '</h2>' + (evAll.length ? countBadge(num(evAll.length)) : '') + '</div><div class="ag-card-b">' +
       (ev || '<div class="ag-empty ag-empty-sm">' + esc(t('pv_ev_none')) + '</div>') + EP.pager + '</div></section>';
     var cov = (S.groups || []).filter(grpCov);   // daha geniş aralık banı, sağlayıcı, kiralık liste ya da ülke banının içinde (tek karar)
@@ -2617,21 +2625,23 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       return shortName(n);
     }
     var ccl = true;               // başlık ve açıklama üç engeli birden anar
+    var CP = ltPage('cov', cov, 3);   // önce aynı çizimde iki kez çağrılıyordu
     var covc = cov.length ? '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.shield + esc(t(ccl ? 'pv_cov_t2' : 'pv_cov_t')) + '</h2>' + countBadge(num(cov.length)) +
       '<span class="ag-hint" style="width:100%">' + esc(t(ccl ? 'pv_cov_h2' : 'pv_cov_h')) + '</span></div><div class="ag-card-b">' +
-      ltPage('cov', cov, 3).shown.map(function (g) {
+      CP.shown.map(function (g) {
         var what = g.kind === 'partial' ? t('kind_partial') + ' · ' + grpRule(g) : t('kind_' + g.kind);
         var gc = grpCov(g), an = g.pcov ? provName(g.pcov) : '', first = firstIp(g.cidr);
         // aralık kartını, AS rozeti sağlayıcı kartını açar (her yerdeki gibi)
+        // eylemler öğenin menüsünde (öteki listelerle aynı objActs; önce yalnız tek "Banı kaldır" düğmesi vardı)
         return '<div class="ag-cov-r">' + cidrLink(g.cidr) +
-          miBtn(MI.unban(g), 'ag-btn-ghost') +
+          menu('cv:' + g.cidr, objActs(itemState(g.cidr)).concat([MI.ipcard(first)])) +
           '<div class="ag-cov-m"><span>' + esc(what) + (g.dnd ? ' · ' + t('dnd_s') : '') + '</span>' +
           (gc.k === 'geo' ? '<span class="ag-cov-a"><span class="ag-org">' + esc(gc.a) + '</span></span>' :
           !g.pcov ? '<span class="ag-cov-a"><span class="ag-org">' + addrHtml(t('cov_under', g.under)) + '</span></span>' :
           /^cloud:/.test(g.pcov) ? '<span class="ag-cov-a"><span class="ag-org">' + esc(an) + '</span></span>' :
           '<span class="ag-cov-a">' + asnB(g.pcov, an) + (an ? '<span class="ag-org">' + esc(an) + '</span>' : '') + '</span>') + '</div></div>';
       }).join('') +
-      ltPage('cov', cov, 3).pager + (cov.length > 1 ? '<div class="ag-card-f"><button class="ag-btn ag-btn-sm ag-btn-danger" data-act="pcovall">' + esc(t('pv_cov_all', num(cov.length))) + '</button></div>' : '') + '</div></section>' : '';
+      CP.pager + (cov.length > 1 ? '<div class="ag-card-f"><button class="ag-btn ag-btn-sm ag-btn-danger" data-act="pcovall">' + esc(t('pv_cov_all', num(cov.length))) + '</button></div>' : '') + '</div></section>' : '';
     return provLayers() + '<div class="ag-grid ag-provtab"><div class="ag-col">' + provView(errs) + '</div><div class="ag-col">' + top + covc + evc + '</div></div>' +
       '<div id="ag-savebar-slot">' + saveBar() + '</div>';
   }
