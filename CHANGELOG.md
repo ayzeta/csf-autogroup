@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.16.35 — 2026-12-03
+
+- The short command `csf-autogroup` knows every engine option and passes the
+  options on: `status --json`, `dry-run --set …`, `action ban1 IP --ttl 3600`,
+  `config get`, `events latest`, `digest --send`. Before, `status --json` quietly
+  printed text and `dry-run --set` ignored the settings. `csf-autogroup help`
+  lists it all.
+- `csf-autogroup run` exits 3 when another run holds the lock (it used to look
+  successful); a skipped cron run still exits 0.
+- Every tool in `tools/` answers `--help`, and an unknown argument does nothing,
+  prints the usage to standard error and exits 2 (`ban-leak.sh` used to read a
+  wrong value as 24 hours).
+- The engine's `--help` lists every action and `--config` sub-command (rewatch,
+  expire, test-slack, abuse-key, blocklist, netblock were missing) and the exit
+  code table.
+
 ## 1.16.34 — 2026-12-03
 
 - Country bans in CSF (`CC_DENY`, `CC_DENY_PORTS`) are a read-only layer on the

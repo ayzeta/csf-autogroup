@@ -9,6 +9,8 @@
 #   C) aynı yöntemle yayımlayan başka sağlayıcılar: Google Cloud bölgesi, Oracle (bölge + etiket), DigitalOcean CSV satırı,
 #      Cloudflare sayfasındaki (göreli) bağlantı — sağlayıcının dosyasındaki aynı dilimin bağımsız sayımıyla
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: bash $0   (argüman almaz; yalnız okur)" '' "$@"
 D="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 CUR="${CUR:-/var/lib/csf_autogroup/cloud}"
 AZ='https://www.microsoft.com/en-us/download/details.aspx?id=56519'; AZL='download.microsoft.com/*ServiceTags_Public_*.json'

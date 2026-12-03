@@ -24,8 +24,8 @@
 # zaman bütün listelerin birleşimi: eklentinin sayım ve "bu IP listede mi" sorusu ondan okur)
 set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
-case "${1:-}" in ""|--apply|--check|--sync|--remove) ;; *) echo "bilinmeyen argüman: $1" >&2
-    echo "kullanım: $0 [--apply | --sync | --check | --remove]   (argümansız: listeleri indirir ve uygular)" >&2; exit 2 ;; esac
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: $0 [--apply | --sync | --check | --remove]   (argümansız: listeleri indirir ve uygular)" '--apply|--sync|--check|--remove' "$@"
 CACHE="${CACHE:-/var/lib/csf_autogroup/cloud}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 CSF_VAR="${CSF_VAR:-/var/lib/csf}"

@@ -16,6 +16,8 @@
 #   block-hits.sh --read     paket görülen aralıklar: "CIDR PAKET" satırları
 #   block-hits.sh --remove   kuralı, kümeyi ve csfpost.sh satırını kaldır
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: $0 --sync | --apply | --read | --remove" '--sync|--apply|--read|--remove' "$@"
 DENY="${DENY:-/etc/csf/csf.deny}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"

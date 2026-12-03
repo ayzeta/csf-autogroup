@@ -168,23 +168,29 @@ else
         echo '  update)    exec bash "$REPO/update.sh" ;;'
         echo '  check)     exec bash "$REPO/update.sh" --check ;;'
         echo '  reinstall) exec bash "$REPO/install.sh" --yes ;;'
-        echo '  run)       exec "$SCRIPT" ;;'
-        echo '  dry-run)   exec "$SCRIPT" --dry-run ;;'
-        echo '  status)    exec "$SCRIPT" --status ;;'
-        echo '  lookup)    shift; exec "$SCRIPT" --lookup "$@" ;;'
+        # every engine mode is a sub-command: "csf-autogroup WORD …" runs "csf_autogroup.sh --WORD …" with all options passed on
+        # (status --json, dry-run --set …, action ban1 IP --ttl 3600, config get, events latest, digest --send, inside CIDR …).
+        # A new engine mode needs no change here; an unknown word gets the engine's own "unknown option" and exit 2 (1.16.35)
+        echo '  run)       shift; AG_MANUAL=1 exec "$SCRIPT" "$@" ;;'
         echo '  log)       L=$(logf); exec tail -n 50 -f "${L:-/var/log/csf_autogroup.log}" ;;'
         echo '  version)   echo "CSF Auto-Group $("$SCRIPT" --version) ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo "no git")) — $REPO" ;;'
-        echo '  *) echo "Usage: csf-autogroup {update|check|reinstall|run|dry-run|status|lookup IP|log|version}"'
+        echo '  ""|help|-h|--help)'
+        echo '     echo "Usage: csf-autogroup COMMAND [OPTIONS]"'
         echo '     echo "  update     pull from GitHub if it is ahead, then reinstall with the saved settings"'
-        echo '     echo "  check      only tell whether an update is available"'
+        echo '     echo "  check      only tell whether an update is available (exit 10: there is one)"'
         echo '     echo "  reinstall  reinstall the current version (cron, WHM plugin, log rotation)"'
-        echo '     echo "  run        one run now            dry-run  one run that changes nothing"'
-        echo '     echo "  status     current state          lookup IP  who is this IP, what covers it"'
+        echo '     echo "  run        one run now (exit 3: another run is in progress)"'
         echo '     echo "  log        follow the log         version  installed version and commit"'
-        echo '     [ -z "${1:-}" ] || exit 1 ;;'
+        echo '     echo "  any engine option without its dashes, with its arguments:"'
+        echo '     echo "    dry-run [--set K=V]   status [--json]   lookup IP   events latest   inside CIDR   digest [--send]"'
+        echo '     echo "    action ban1|ban24|unban|allow1|unallow1|ignore|forget|… TARGET   config get|set K=V|test-mail"'
+        echo '     echo'
+        echo '     "$SCRIPT" --help | sed -n "/^Usage:/,\$p" ;;'
+        echo '  -*) exec "$SCRIPT" "$@" ;;'
+        echo '  *)  w="$1"; shift; exec "$SCRIPT" "--$w" "$@" ;;'
         echo 'esac'
     } > "$WRAPPER.new.$$" && chmod 0755 "$WRAPPER.new.$$" && mv -f "$WRAPPER.new.$$" "$WRAPPER" \
-        && CMD="$WRAPPER   (csf-autogroup update · check · status · lookup IP · log · version)" \
+        && CMD="$WRAPPER   (csf-autogroup help: update · check · run · status · lookup IP · action … · config … · log · version)" \
         || { rm -f "$WRAPPER.new.$$"; CMD="failed to write $WRAPPER"; }
 fi
 

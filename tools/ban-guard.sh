@@ -25,6 +25,8 @@
 # Eklenti her turda --check ile kuralı ve kaynakların (csf.deny, csf.conf, izin listeleri) değişmediğini denetler.
 #   ban-guard.sh --apply | --sync | --check | --remove
 set -u
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: $0 --apply | --sync | --check | --remove" '--apply|--sync|--check|--remove' "$@"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 CSF_VAR="${CSF_VAR:-/var/lib/csf}"
 LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
@@ -157,5 +159,5 @@ case "${1:-}" in
     --check) have "$CHAIN" || exit 1; grep -qF "$MARK" "$POST" 2>/dev/null || exit 1; order_fix || exit 1
              [ "$(cat "$STATE" 2>/dev/null)" = "$(src_sum)" ] || exit 3; exit 0 ;;
     --remove) rules_del; hook_del; rm -f "$STATE"; log "kaldırıldı"; exit 0 ;;
-    *) echo "kullanım: $0 --apply | --sync | --check | --remove"; exit 2 ;;
+    *) echo "kullanım: $0 --apply | --sync | --check | --remove" >&2; exit 2 ;;   # argümansız: kullanım stderr (eskiden stdout)
 esac

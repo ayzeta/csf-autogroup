@@ -86,10 +86,22 @@ csf-autogroup lookup 1.2.3.4
 csf-autogroup run           # one run now (dry-run: one that changes nothing)
 csf-autogroup log           # follow the log
 csf-autogroup version
+csf-autogroup help          # everything below
 ```
+
+Every other engine option works as a word, with its arguments passed on:
+`csf-autogroup status --json`, `csf-autogroup dry-run --set RULE_B24_PERM_N=4`,
+`csf-autogroup action ban1 1.2.3.4 --ttl 3600`, `csf-autogroup action unban 1.2.3.0/24`,
+`csf-autogroup config get`, `csf-autogroup events latest`, `csf-autogroup digest --send`.
+An unknown word does nothing and lists the supported options.
 
 It lives in `/usr/sbin`, next to CSF's own `csf`, so `sudo csf-autogroup …`
 works too.
+
+Exit codes are the same for the engine, the short command and the tools in
+`tools/`: 0 done · 1 failed · 2 wrong usage or input · 3 busy (another run
+holds the lock; a skipped cron run still exits 0) · 4 needs confirmation
+(`--force`) · 10 update available (`check`). Every tool answers `--help`.
 
 Only `root` and WHM accounts with the `all` privilege can open the plugin.
 Resellers can't.

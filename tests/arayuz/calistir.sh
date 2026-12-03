@@ -45,6 +45,9 @@ printf '{"version":"%s","commit":"%s","repo":"%s","installed":"%s"}\n' "$(sed -n
     "$(git -C "$REPO" rev-parse --short HEAD 2>/dev/null)" "$REPO" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$W/panel/version.json"
 [ -f "$REPO/config.env" ] || { cp "$REPO/config.env.example" "$REPO/config.env"; sed -i 's/^MSG_LANG=.*/MSG_LANG=tr/' "$REPO/config.env"; }
 mkdir -p /var/cpanel/csf_autogroup
+# port başka bir sunucuda açıksa test o sunucuyu sınar (2026-12-03: elle açılmış bir deneme paneli 8098'de kalmıştı; test kendi panelini
+# kuramadı, başka verinin 23 "hatasını" raporladı) — açıkça durur
+if curl -s --noproxy '*' -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/"; then echo "port $PORT dolu (başka bir sunucu açık): PORT=… ile başka port ver ya da onu kapat" >&2; exit 2; fi
 ( cd "$W/panel" && REMOTE_USER=root exec php -S "127.0.0.1:$PORT" -t "$W/panel" >"$W/php.log" 2>&1 ) &
 PHPPID=$!
 for i in $(seq 1 30); do curl -s --noproxy '*' -o /dev/null "http://127.0.0.1:$PORT/index.php" && break; sleep 0.5; done

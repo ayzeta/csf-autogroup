@@ -53,9 +53,15 @@ if [ -n "$SU" ] && [ -d "$SU/modules/addons/csf_selfunblock" ]; then
     ok "WHMCS deposu: sayaç kümesini adıyla yok sayıyor (ag_hits)" "grep -q \"'ag_hits'\" \"$L/GrepParser.php\""
 else echo "  · WHMCS deposu yanımızda değil: çapraz karşılaştırma atlandı (yerel kurallar koştu)"; fi
 # 2
-for w in update check reinstall run dry-run status lookup log version; do
-    ok "kısa komut: csf-autogroup $w" "grep -qE \"echo '  $w\\)\" install.sh"
+# 1.16.35: kısa komut install.sh'ın yazım bloğundan kurulup taklit motorla ÇALIŞTIRILIR (önce install.sh'ta sözcüğün geçtiğine
+# bakılıyordu; dry-run / status / lookup artık genel geçişle "--WORD" olarak motora gider). Belgelerde geçen her sözcük aynı işe gider
+KT=$(mktemp -d); K=$(bash tests/komut-satiri/kisa-kur.sh "$KT")
+for x in "update|update.sh:" "check|update.sh:--check" "reinstall|install.sh:--yes" "run|ARGS: MANUAL:1" "dry-run|ARGS:--dry-run" \
+         "status|ARGS:--status" "lookup 1.2.3.4|ARGS:--lookup 1.2.3.4" "version|CSF Auto-Group 9.9.9"; do
+    ok "kısa komut: csf-autogroup ${x%%|*}" "[ -n '$K' ] && bash '$K' ${x%%|*} 2>/dev/null | grep -qF -- '${x#*|}'"
 done
+ok "kısa komut: log günlüğü izler (tail -f)" "grep -qE \"echo '  log\\)\" install.sh"
+rm -rf "$KT"
 # 3
 ok "birleşik servis dosyası: varsayılan yol /opt/csf-autogroup/services-all.txt" "grep -q 'SVCX_FILE=\"\${SVCX_FILE:-/opt/csf-autogroup/services-all.txt}\"' csf_autogroup.sh"
 ok "birleşik servis dosyası: tek adres /32'siz yazılır" "awk '/^svc_export\\(\\) \\{/ { f = 1 } f { print } f && /^\\}/ { exit }' csf_autogroup.sh | grep -q '/32'"

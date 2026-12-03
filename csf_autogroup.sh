@@ -42,12 +42,25 @@
 #   csf_autogroup.sh --action unallow1 IP                    remove that allow (its own csf.allow line or temporary allow)
 #   csf_autogroup.sh --action chttl IP|CIDR --ttl SECONDS [--layer allow]   new duration for a temporary ban (or temporary allow)
 #   csf_autogroup.sh --action NAME TARGET [DAYS] [--force] [--json]
-#        ban16 A.B | ban24 A.B.C | forget A.B.C | unban CIDR
-#        ignore CIDR [DAYS] | unignore CIDR          (used by the WHM plugin)
-#   csf_autogroup.sh --config get|test-mail [--json]
+#        ban16 A.B | ban24 A.B.C | unban CIDR
+#        forget KEY | rewatch KEY                    stop / restart watching a block (A.B.C) or a watched range (CIDR)
+#        expire DAYS                                 lift automatic block bans older than DAYS (must equal BLOCK_EXPIRE_DAYS)
+#        ignore CIDR [DAYS] | unignore CIDR          mute / unmute an IP or range on the review list
+#   csf_autogroup.sh --config get|test-mail|test-slack [--json]
 #   csf_autogroup.sh --config set KEY=VALUE ... [--json]   validated, config.env + cron
+#   csf_autogroup.sh --config abuse-key           AbuseIPDB key from standard input (an empty line removes it)
+#   csf_autogroup.sh --config blocklist NAME on|off   turn one CSF blocklist on or off (csf.blocklists, then csf -ra)
+#   csf_autogroup.sh --config netblock off|on     turn lfd's network ban (LF_NETBLOCK) off, or back on
 #   csf_autogroup.sh --dry-run --set RULE_B24_PERM_N=4 ...    try settings without saving
 #   csf_autogroup.sh --digest [--send]    weekly summary: print it (or email it now)
+#   csf_autogroup.sh --version | --help
+#   Used by the WHM plugin and the tools:
+#     --asn-impact KEY [--states IP,…]  --src-ips KEY  --obj-state  --restore-plan CIDR  --abuse-block CIDR
+#     --prov-apply  --busy  --logrotate  --keep (ignored, kept for old callers)
+#
+# Exit codes (the engine, the short command and the tools):
+#   0 done · 1 failed · 2 wrong usage or input · 3 busy (another run holds the lock; a cron run that is skipped exits 0)
+#   4 needs confirmation (--force) · 10 update available (update.sh --check)
 #
 # Config : optional config.env in the same dir (see config.env.example).
 # Cron   : e.g.  */10 * * * * /path/csf_autogroup.sh >/dev/null 2>&1
@@ -71,7 +84,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.34"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.35"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -10301,7 +10314,9 @@ lock_stuck() {
     health_rec LockStuck 1 "$M_HR_LOCK_SUBJ" "$(m "$M_HR_LOCK_BODY" "$info")" "$M_HR_LOCK_OK"
     mail_flush
 }
-take_lock || { [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null; log "$M_LOCKED"; lock_stuck; exit 0; }
+# Kilit alınamazsa (önceki tur sürüyor): cron'da 0 (atlanan tur hata değil), elle başlatılanda (terminal ya da kısa komut "run",
+# AG_MANUAL=1) 3 = meşgul — 1.16.35 öncesi her durumda 0'dı, "csf-autogroup run" meşgulken başarılı görünüyordu (bulgu 114)
+take_lock || { [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null; log "$M_LOCKED"; lock_stuck; { [ -t 0 ] || [ "${AG_MANUAL:-}" = 1 ]; } && exit 3; exit 0; }
 # Tur işareti betiğin başında yazıldı (run_mark_set); yazılamadıysa (önceki turun işareti duruyordu, o tur artık yok) şimdi.
 # Kilit yoklanmaz: kilidi bir an tutan yoklama cron'un flock -n'ine denk gelirse tur atlanır (yukarıdaki satır).
 [ "$RUN_MARK_OWN" = 1 ] || run_mark_set

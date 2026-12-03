@@ -3,7 +3,9 @@
 # başına farklı adres, dakikadaki en çok istek, tarayıcı kimliği ve kaç IP paylaştığı, en çok istenen sayfalar, siteler. Salt okur:
 # Apache erişim günlükleri (domlogs) ve CSF'in ASN verisi (Etkisini ölç ile aynı kaynaklar).
 #   bash tools/asn-profile.sh 9009      (GEO, DIRS ortamdan değiştirilebilir)
-A="${1#AS}"; A="${A#as}"; [[ "$A" =~ ^[0-9]+$ ]] || { echo "kullanım: bash tools/asn-profile.sh 9009" >&2; exit 2; }
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: bash $0 ASN   (ör. 9009 ya da AS9009)" '([Aa][Ss])?[0-9]+' "$@"
+A="${1#AS}"; A="${A#as}"; [[ "$A" =~ ^[0-9]+$ ]] || { echo "kullanım: bash $0 ASN   (ör. 9009 ya da AS9009)" >&2; exit 2; }
 GEO="${GEO:-/var/lib/csf/Geo/ip2asn-combined.tsv}"
 [ -r "$GEO" ] || { echo "CSF'in ASN verisi yok: $GEO" >&2; exit 1; }
 TMPF=$(mktemp) && TMPR=$(mktemp) || exit 1; trap 'rm -f "$TMPF" "$TMPR"' EXIT

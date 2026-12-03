@@ -13,8 +13,8 @@
 #   bash tools/cdn-sites.sh --if-older 1    dosya 1 günden yeniyse dokunma
 #   bash tools/cdn-sites.sh --show          dosyayı okunur yaz
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
-case "${1:-}" in ""|--show|--if-older) ;; *) echo "bilinmeyen argüman: $1" >&2
-    echo "kullanım: $0 [--show | --if-older GÜN]   (argümansız: siteleri yeniden tarar)" >&2; exit 2 ;; esac
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: $0 [--show | --if-older GÜN]   (argümansız: siteleri yeniden tarar)" '--show|--if-older' "$@"
 OUT="${OUT:-/var/lib/csf_autogroup/cdn_sites}"
 LOG_FILE="${LOG_FILE:-}"
 log() { [ -n "$LOG_FILE" ] && printf '[%s] cdn-sites: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null; }

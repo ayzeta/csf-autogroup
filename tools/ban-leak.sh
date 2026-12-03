@@ -13,7 +13,9 @@
 # listenin ne zamandan beri yürürlükte olduğu bilinmez, şu anki içerikleriyle bütün pencere boyunca var sayılır.
 # Web günlüğünde bağlantı portu yazmaz: -ssl_log dosyaları 443, diğerleri 80 sayılır.
 set -u
-H="${1:-24}"; [[ "$H" =~ ^[0-9]+$ ]] || H=24
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: bash $0 [SAAT]   (son SAAT saatin web günlükleri; varsayılan 24)" '[0-9]+' "$@"   # geçersiz sayı artık sessizce 24 sayılmaz
+H="${1:-24}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"; CSF_VAR="${CSF_VAR:-/var/lib/csf}"; LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 NOW=$(date +%s); SINCE=$(( NOW - H * 3600 )); SKEY=$(date -d "@$SINCE" +%Y%m%d%H%M%S)

@@ -22,8 +22,8 @@
 # bir adres, JSON ya da düz metin). Tek tek adres: "ad|1.2.3.4" ya da "ad|1.2.3.0/24".
 set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
-case "${1:-}" in ""|--check|--remove) ;; *) echo "bilinmeyen argüman: $1" >&2
-    echo "kullanım: $0 [--check | --remove]   (argümansız: listeleri günceller)" >&2; exit 2 ;; esac
+. "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
+ag_args "kullanım: $0 [--check | --remove]   (argümansız: listeleri günceller)" '--check|--remove' "$@"
 OUT="${OUT:-/etc/csf/csf_autogroup.services.allow}"
 ALLOW="${ALLOW:-/etc/csf/csf.allow}"
 EXTRA="${EXTRA:-/etc/csf/csf_autogroup.services.extra}"
