@@ -894,6 +894,10 @@ mcheck "kaynak ayrıntısı: hatalı anahtar reddedilir" "run --src-ips 'cl:../x
 # 1.16.31 (KARARLAR 7): izinli servis kutusunun ayrıntısı (svc:ad, birden çok kaynak +) — listedeki adreslerden ihlal edenler, aynı yol
 kok_on && { mkdir -p "$R/var/lib/csf_autogroup/services"; printf '# yorum\n151.80.7.0/24\n' > "$R/var/lib/csf_autogroup/services/google.txt"; printf '151.80.9.20\n' > "$R/var/lib/csf_autogroup/services/bing.txt"; }
 mcheck "kaynak ayrıntısı: izinli servis kutusu (svc:google+bing) listedeki ihlal eden IP'leri verir, liste dışındakini vermez" "SV=\$(run --src-ips svc:google+bing --json 2>/dev/null); printf '%s' \"\$SV\" | grep -q '\"151.80.7.10\"' && printf '%s' \"\$SV\" | grep -q '\"151.80.9.20\"' && ! printf '%s' \"\$SV\" | grep -q '198.51.100.5' && run --src-ips svc:yok --json 2>/dev/null | grep -q '\"ok\":false'"
+# 1.16.34 (bulgu 92): ülke banı (cc:XX) aynı yolda — CSF'in bölge dosyasından; verisi olmayan ülke "veri yok"; durum çıktısında ülke katmanı
+# (kip, bölge dosyasının aralık sayısı); ölçüm anahtarı kabul edilir (önce src_rng / desenler cc: bilmiyordu)
+kok_on && printf 'CC_DENY = "FR"\nCC_DENY_PORTS = "DE,AS16276"\n' >> "$R/etc/csf/csf.conf"
+mcheck "kaynak ayrıntısı: ülke banı (cc:FR) bölge dosyasındaki ihlal eden IP'leri verir; verisi olmayan ülke veri yok; durumda ülke katmanı" "SC=\$(run --src-ips cc:FR --json 2>/dev/null); printf '%s' \"\$SC\" | grep -q '\"151.80.7.10\"' && ! printf '%s' \"\$SC\" | grep -q '198.51.100.5' && run --src-ips cc:DE --json 2>/dev/null | grep -q no_asn_data && run --src-ips cc:fr --json 2>/dev/null | grep -q bad_key && run --status --json 2>/dev/null | grep -q '\"cc\":\[{\"c\":\"FR\",\"m\":\"all\",\"n\":-\?[0-9]*,\"z\":1},{\"c\":\"DE\",\"m\":\"ports\",\"n\":-\?[0-9]*,\"z\":-1}\]' && ! run --asn-impact cc:FR --json 2>/dev/null | grep -q bad_asn"
 
 # Imunify360 8.15 "port bilen" beyaz listesi (v3/imunify360-csf.txt, csf.allow'a Include ile): satırlar tek yönlü ve tek portlu
 # (sunucuda ölçüldü 2026-11-01: 224 × tcp|out|d=443|d=IP, 18 × tcp|out|d=8883, 5 × tcp|in|d=22|s=IP, 1 × udp|out|d=53). Ban altında tek

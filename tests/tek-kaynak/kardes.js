@@ -118,8 +118,17 @@ for (const lang of ['tr', 'en']) {
   const srb = (/\nsrc_rng\(\) \{[\s\S]*?\n\}/.exec(mot) || [''])[0];
   const lt = (srb.match(/\n        ([a-z]+):\*\)/g) || []).map(x => x.trim().replace(/:\*\)$/, '')).filter(x => x !== 'net');
   const isClRe = (/var isCl = \/\^\(([a-z|]+)\):\//.exec(src) || ['', ''])[1].split('|');
-  const ltEks = lt.filter(x => isClRe.indexOf(x) < 0);
-  chk('Etkisini ölç her liste türünü liste diliyle çizer (src_rng türleri ⊂ isCl)', lt.length >= 3 && !ltEks.length, 'eksik: ' + ltEks.join(', ') + ' / isCl: ' + isClRe.join('|'));
+  // 1.16.34: ülke banı (cc) liste değil, kendi diliyle (im_lead_cc …): tür ya isCl'de ya kendi giriş cümlesiyle çizilir — sağlayıcı
+  // dilinde ("bu sağlayıcının adreslerinden", "banlanırsa ne değişir") kalan tür olmaz
+  const ltEks = lt.filter(x => isClRe.indexOf(x) < 0 && src.indexOf("'im_lead_" + x + "'") < 0);
+  chk('Etkisini ölç her kaynak türünü kendi diliyle çizer (src_rng türleri ⊂ isCl ∪ kendi metni)', lt.length >= 4 && !ltEks.length, 'eksik: ' + ltEks.join(', ') + ' / isCl: ' + isClRe.join('|'));
+  // 1.16.34 (bulgu 92): CSF'teki her geniş kapsama türünün (kapsama defteri: asn, cc, cl, bk) Sağlayıcılar sekmesinde katmanı ve
+  // ayrıntısı — ülke banı yalnız IP kartının bir satırındaydı (kaç adres yüklü, o ülkeden ihlal, ban işliyor mu sorulamıyordu)
+  const layIds = ['ag-cloud-card', 'ag-prov-card', 'ag-cc-card', 'ag-bkl-card'];
+  const plb = (/function provLayers\(\) \{[\s\S]*?\n  \}/.exec(src) || [''])[0];
+  const layEks = layIds.filter(id => plb.indexOf("lay('" + id + "'") < 0 || src.indexOf("pc('" + id + "'") < 0);
+  chk('Sağlayıcılar sekmesinde her CSF kapsama türünün katmanı ve kartı (sağlayıcı, ülke, kiralık liste, blok listesi)', !layEks.length, layEks.join(', '));
+  chk('Ülke banının ayrıntısı ve ölçümü (detBtn cc:)', /detBtn\(k\)[\s\S]{0,200}UI\.srcd === k \? srcDetailHtml\(k, lbl, \{ cc: true/.test(src) && /var k = 'cc:' \+ x\.c/.test(src), 'ülke satırında Ayrıntı yok');
   chk('Genel bakış çubuğu her kaynak arızasını gösterir (HR_DEF SOURCE / SVCX)', srcK.length >= 5 && !eks.length, eks.join(', '));
   // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
   // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir

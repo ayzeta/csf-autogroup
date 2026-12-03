@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.34 — 2026-12-03
+
+- Country bans in CSF (`CC_DENY`, `CC_DENY_PORTS`) are a read-only layer on the
+  *Providers* tab: a summary tile and a card per country with its rule and the
+  ranges CSF has loaded. "Details" lists the offending IPs from that country
+  (from CSF's zone file) and runs *Measure impact*, which checks whether the
+  ban is cutting requests. Before, a country ban only showed as one line in the
+  IP card.
+- *Measure impact*: the list of bans in the measured addresses no longer says
+  "this provider" for a rented-server list or a country.
+
 ## 1.16.33 — 2026-12-03
 
 - *Measure impact* for an allowed-service box speaks about the list's

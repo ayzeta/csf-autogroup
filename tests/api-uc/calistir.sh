@@ -113,6 +113,11 @@ if [ -f csf_autogroup.sh ] && grep -q "case 'abuse_key'" "$W/api.php"; then
     ok "src_ips: izinli servis kutusu anahtarı (svc:) uçtan geçer" "! printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
     post "a=src_ips&asn=svc%3A..%2Fx&csrf=$TOK"
     ok "src_ips: bozuk svc: anahtarı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
+    # 1.16.34: ülke banı anahtarı (cc:XX, büyük harf iki harf) geçer, başka biçim reddedilir
+    post "a=asn_impact&asn=cc%3AFR&csrf=$TOK"
+    ok "asn_impact: ülke anahtarı (cc:FR) uçtan geçer" "! printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
+    post "a=src_ips&asn=cc%3Afra&csrf=$TOK"
+    ok "src_ips: bozuk cc: anahtarı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
     # events q (1.15.165, Geçmiş araması): tırnak, ters bölü, baştaki "-" (motor seçeneği sanılmasın) ve 64 karakterden uzunu motora
     # gitmeden reddedilir; geçerli arama (boşluk, Türkçe harf, aralık) motora gider
     post "a=events&m=latest&t=0&n=10&q=a%22b&csrf=$TOK"

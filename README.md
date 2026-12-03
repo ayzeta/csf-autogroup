@@ -695,6 +695,18 @@ ranges) and says in the row when a source is empty, does not open or would
 also cut local networks. "Details" opens the same window as for providers:
 the offending IPs in the list and Measure impact.
 
+### Country bans
+
+Countries in CSF's `CC_DENY` (everything) and `CC_DENY_PORTS` (the shared port
+list, the same one the provider ban uses) appear on the *Providers* tab as a
+read-only layer: a summary tile and a card with one row per country, its rule,
+and how many ranges CSF has loaded. The plugin does not add or remove countries;
+that stays in CSF's own settings. "Details" opens the same window as for
+providers: the offending IPs from that country (taken from CSF's zone file) with
+their current state, and Measure impact, which checks whether requests still
+reach the sites from the country's addresses after the ban was first seen. A
+country whose zone file lfd has not written yet is shown as having no data.
+
 ### With lfd's network ban (LF_NETBLOCK)
 
 CSF has its own block ban: with `LF_NETBLOCK = "1"`, lfd bans a whole block

@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.33"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.34"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -7917,8 +7917,21 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     prof prov_cloudpot
     local CL_SSH CL_FTP; ssh_ports; CL_SSH="$REPLY"; ftp_passive; CL_FTP="$REPLY"   # kip penceresinin servis çipleri (SSH portu, FTP pasif aralığı)
     jstr "$CLOUD_EXTRA"; o+=",\"cloud\":{\"extra\":$REPLY,\"pot\":$cpot,\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"sources\":\"$CLOUD_SOURCES\",\"tcp\":\"$CLOUD_TCP\",\"udp\":\"$CLOUD_UDP\",\"modes\":\"$CLOUD_MODES\",\"ssh\":\"$CL_SSH\",\"ftp_pasv\":\"$CL_FTP\",\"urls\":\"$CLOUD_URLS\",\"src\":[$cs],\"cat\":{$ccat},\"fcat\":{$cflt},\"lcat\":{$clnk},\"n\":$cn}"
+    # ülke banı (1.16.34, salt okunur: ülke kodunu CSF'in ayarında kullanıcı yazar, eklenti dokunmaz): CC_DENY (her şey) ve
+    # CC_DENY_PORTS (port listesi) içindeki iki harfli kodlar; n = CSF'in yüklediği aralık (cc_xx kümesi; -1 bilinmiyor), z = bölge
+    # dosyasındaki aralık (-1 dosya yok: lfd henüz indirmedi)
+    local ccj="" cc ck2 cz
+    for ck2 in CC_DENY CC_DENY_PORTS; do
+        for cc in $(conf_val "$ck2" | LC_ALL=C tr '[:lower:],' '[:upper:] '); do
+            [[ "$cc" =~ ^[A-Z]{2}$ ]] || continue
+            [[ "$ccj" == *"\"c\":\"$cc\""* ]] && continue      # iki listede birden: CSF her şeyi uygular (CC_DENY önce)
+            asn_setn "$cc"; cz=-1; [ -r "$CSF_VAR/zone/${cc,,}.zone" ] && cz=$(grep -cE '^[0-9]' "$CSF_VAR/zone/${cc,,}.zone")
+            [[ "$cz" =~ ^-?[0-9]+$ ]] || cz=-1                    # num() eksi işaretini atar: -1 (dosya yok) 0'a dönüyordu
+            ccj+="${ccj:+,}{\"c\":\"$cc\",\"m\":\"$([ "$ck2" = CC_DENY ] && echo all || echo ports)\",\"n\":$REPLY,\"z\":$cz}"
+        done
+    done
     jstr "${ASN_MSG:-}"                     # yukarıdaki döngüler REPLY'yi ezdi: sağlayıcı banı iletisi burada hazırlanır
-    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"all\":\"$ASN_ALL\",\"mode\":\"$ASN_MODE\",\"tcp\":\"$ASN_TCP\",\"udp\":\"$ASN_UDP\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true)}}"
+    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"all\":\"$ASN_ALL\",\"mode\":\"$ASN_MODE\",\"tcp\":\"$ASN_TCP\",\"udp\":\"$ASN_UDP\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true)},\"cc\":[$ccj]}"
     REPLY="$o"
 }
 asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aralıklarına düşen csf.deny banları ve şu anki kapsamları
@@ -7982,6 +7995,12 @@ src_rng() {      # ANAHTAR DOSYA → DOSYA'ya sıralı "lo hi" aralıkları: sa�
             [ "${#fs[@]}" -gt 0 ] || return 4
             awk -F'[./]' '$1 ~ /^[0-9]+$/ && NF >= 4 { b = (NF >= 5 ? $5 + 0 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "${fs[@]}" |
                 sort -n -k1,1 > "$2" ;;
+        cc:*) f="$CSF_VAR/zone/$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<< "${k#cc:}").zone"   # ülke banı (1.16.34): CSF'in bölge dosyası;
+            # lfd onu yalnız CC_DENY / CC_DENY_PORTS'taki kodlar için yazar (öteki ülkenin verisi yok: 3)
+            [[ "${k#cc:}" =~ ^[A-Z]{2}$ ]] || return 2
+            [ -r "$f" ] || return 3
+            awk -F'[./]' '$1 ~ /^[0-9]+$/ && NF >= 4 { b = (NF >= 5 ? $5 + 0 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$f" |
+                sort -n -k1,1 > "$2" ;;
         bk:*) local nm="${k#bk:}"; f="$CSF_VAR/csf.block.$nm"
             [ -s "$f" ] || { f="$BKL_PROBE_DIR/$nm.txt"; [ -s "$f" ] || { bkl_probe "$nm" zorla >/dev/null 2>&1; [ -s "$f" ] || { [ -r "$BKL_PROBE_DIR/$nm.st" ] && return 5; return 4; }; }; }
             awk -F'[./]' 'NF >= 4 { b = (NF >= 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$f" |
@@ -7994,7 +8013,7 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
     # (zaman, nereden, sebep, servis) ve şu anki durumu: tekil kalıcı ban, geçici ban, ya da onu kapsayan aralık banı (csf.deny /
     # geçici listedeki CIDR). En yeni 500 satır; "n" hepsinin sayısı.
     local k="$1" rng svm rc
-    [[ "$k" =~ ^(AS[0-9]{1,10}|(cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]] || { echo '{"ok":false,"error":"bad_key"}'; return 2; }
+    [[ "$k" =~ ^(AS[0-9]{1,10}|(cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25}|cc:[A-Z]{2})$ ]] || { echo '{"ok":false,"error":"bad_key"}'; return 2; }
     rng=$(mktemp) || return 1
     src_rng "$k" "$rng"; rc=$?
     if [ "$rc" -ne 0 ]; then rm -f "$rng"; case "$rc" in 3) echo '{"ok":false,"error":"no_asn_data"}' ;; 5) echo '{"ok":false,"error":"no_v4"}' ;; *) echo '{"ok":false,"error":"no_list"}' ;; esac; return 1; fi
@@ -8134,7 +8153,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
         local nb="${BASH_REMATCH[3]}" na="${BASH_REMATCH[1]}"   # cidr_range kendi eşleşmesiyle BASH_REMATCH'i ezer
         (( nb >= 8 && nb <= 32 )) && cidr_range "${a#net:}" && ip2int "$na" && [ "$R_LO" = "$REPLY" ] ||
             { echo '{"ok":false,"error":"bad_asn"}'; return 2; }   # ağ adresiyle (198.51.100.0/24; 198.51.100.7/24 değil)
-    elif ! [[ "$a" =~ ^((cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]]; then echo '{"ok":false,"error":"bad_asn"}'; return 2; fi   # svc: izinli servis kutusu (1.16.32)
+    elif ! [[ "$a" =~ ^((cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25}|cc:[A-Z]{2})$ ]]; then echo '{"ok":false,"error":"bad_asn"}'; return 2; fi   # svc: izinli servis kutusu (1.16.32)
     for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { dir="$d"; break; }; done
     rng=$(mktemp) || return 1
     src_rng "$a" "$rng"; rc=$?
@@ -8196,6 +8215,17 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
             END { print (on ? b : 0) }')
         [[ "$bsince" =~ ^[0-9]+$ ]] || bsince=0
         [ "$bsince" -gt 0 ] && bkey=$(date -d "@$bsince" +%Y%m%d%H%M%S 2>/dev/null)
+    fi
+    # ülke banı (1.16.34): CSF'te banlıysa sağlayıcı banıyla aynı ölçüm — her şey ya da port listesi; port listesi 80 ve 443'ü kapatıyorsa
+    # sızıntı denetimi. Ülke kodunu eklenti yazmaz (CSF'in kendi ayarı): başlangıç kapsama defterinden (eklentinin banı ilk gördüğü an)
+    if [[ "$a" == cc:* ]]; then
+        cov_conf
+        if cov_gkey "${a#cc:}"; then
+            local ckey="$REPLY"; ban=ports; [ "$CG_ALL" = 1 ] && ban=all
+            { [ "$ban" = all ] || { port_in 80 "$COV_TCP" && port_in 443 "$COV_TCP"; }; } && bweb=1
+            if [ "$bweb" = 1 ]; then cov_load; bsince="${COV_T[$ckey]:-0}"; [[ "$bsince" =~ ^[0-9]+$ ]] || bsince=0
+                [ "$bsince" -gt 0 ] && bkey=$(date -d "@$bsince" +%Y%m%d%H%M%S 2>/dev/null); fi
+        fi
     fi
     # liste açıksa ve web portlarını (80 ve 443) kapatıyorsa sızıntı denetimi sağlayıcı banıyla aynı hesap: listeden "açık" görünen istek
     # liste açıldıktan sonra gelmişse liste onu kesmemiştir (izinli, CDN arkasında değil). Başlangıç kapsama defterinden (eklentinin

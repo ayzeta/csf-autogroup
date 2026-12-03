@@ -1015,9 +1015,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const L = Array.from(document.querySelectorAll('.ag-lay [data-act="laygo"]')).map(b => b.getAttribute('data-v'));
       const rows = c ? Array.from(c.querySelectorAll('.ag-bkl .ag-dep')) : [];
       return c ? { n: rows.length, chip: rows.filter(r => r.querySelectorAll('.ag-chip[data-act="cfgchip"][data-k^="CSF_BLOCKLIST:"]').length === 2).length,
-        m: c.querySelectorAll('[data-act="menu"]').length, tile: !!tl, sira: L.join(','), how: !!c.querySelector('details.ag-how') } : null; });
-    check('Sağlayıcılar: CSF blok listeleri katmanı (özet kutusu üçüncü, kart katman bileşeniyle, her liste bir satır)',
-      !!bk && bk.tile && bk.sira === 'ag-cloud-card,ag-prov-card,ag-bkl-card,ag-svc-card' && bk.how && bk.n > 0, JSON.stringify(bk));
+        m: c.querySelectorAll('[data-act="menu"]').length, tile: !!tl, sira: L.join(','), how: !!c.querySelector('details.ag-how'),
+        kart: Array.from(document.querySelectorAll('section.ag-pc')).map(s => s.id).join(',') } : null; });
+    // 1.16.34: özet kutularının sırası kartların sırasıyla aynı (ülke banı katmanı CSF'te ülke varken araya girer: sağlayıcı banının yanında)
+    check('Sağlayıcılar: CSF blok listeleri katmanı (özet kutuları kartlarla aynı sırada, kart katman bileşeniyle, her liste bir satır)',
+      !!bk && bk.tile && bk.sira === bk.kart && /^ag-cloud-card,ag-prov-card,(ag-cc-card,)?ag-bkl-card,ag-svc-card$/.test(bk.sira) && bk.how && bk.n > 0, JSON.stringify(bk));
     // bekçi: sekmedeki bütün aç / kapa seçimleri tek bileşen — her blok listesi satırında katmanların Açık / Kapalı çipi, ⋯ menüsü yok
     check('Sağlayıcılar: blok listesi aç / kapa öteki katmanlarla aynı bileşen (Açık / Kapalı çipi, menü yok)', !!bk && bk.n > 0 && bk.chip === bk.n && bk.m === 0, JSON.stringify(bk));
     // kapalı listeler katlanmış bölümde (kart 15 satırla uzuyordu); açık listeler doğrudan
