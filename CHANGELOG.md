@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.25 — 2026-12-03
+
+- **Each rule cell that counts permanent single bans has its own period**
+  (`RULE_<LEVEL>_PERM_WIN`, `RULE_<LEVEL>_ALL_WIN`; default 30 days, like the
+  block's). Before, only the block's "permanent singles" cell had the setting and
+  every other cell used it silently. The provider ranking and the ban history
+  retention use the longest of these periods.
+- Provider card: the remove / change windows name the provider by its short name,
+  like the rest of the panel.
+
 ## 1.16.24 — 2026-12-03
 
 - **Manual allows** list on the Overview: the allows given from the panel, with

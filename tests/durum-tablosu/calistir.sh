@@ -1121,6 +1121,14 @@ mk pwnodate; single 151.80.7.1 sshd; single 151.80.7.2 sshd; printf '%s\n' "151.
 mcheck "kalıcı pencere: tarihsiz tekil sayılır (2 yeni + 1 tarihsiz → blok banlanır)" "p24"
 mk pw16; for x in 7.1 8.1 9.1; do single 151.80.$x sshd; done; for x in 10.1 11.1 12.1; do single 151.80.$x sshd "$OLDDT"; done; quiet
 mcheck "kalıcı pencere: /16 uyarısı eski tekilleri saymaz (3 yeni + 3 eski, eşik 5 → uyarı yok)" "! grep -q '\"type\":\"warn16\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null"
+# 1.16.25 (KARARLAR 6): kalıcı tekil sayan her hücrenin kendi dönemi (önce bütün hücreler RULE_B24_PERM_WIN'i sessizce kullanıyordu)
+D45=$(LC_ALL=C date -d '-45 days' '+%a %b %d %H:%M:%S %Y')
+mk pwall; kok_on && printf '%s\n' "RULE_B24_PERM_ON=0" "RULE_B24_ALL_ON=1" "RULE_B24_ALL_BAN=perm" "RULE_B24_ALL_WIN=60" >> "$R/app/config.env"; for x in 1 2 3; do single 151.80.7.$x sshd "$D45"; done; quiet
+mcheck "dönem hücre başına: blok ALL yolu kendi dönemiyle (60 gün) 45 günlük 3 kalıcı tekili sayar, blok banlanır (blok PERM dönemi 30)" "p24"
+mk pwall2; kok_on && printf '%s\n' "RULE_B24_PERM_ON=0" "RULE_B24_ALL_ON=1" "RULE_B24_ALL_BAN=perm" >> "$R/app/config.env"; for x in 1 2 3; do single 151.80.7.$x sshd "$D45"; done; quiet
+mcheck "dönem hücre başına: blok ALL varsayılan 30 gün → 45 günlük tekiller sayılmaz" "! p24"
+mk pwn16; kok_on && echo "RULE_N16_ALL_WIN=60" >> "$R/app/config.env"; for x in 7.1 8.1 9.1 10.1 11.1; do single 151.80.$x sshd "$D45"; done; quiet
+mcheck "dönem hücre başına: ağ ALL yolu kendi dönemiyle 45 günlük tekilleri sayar (blok dönemi 30 iken), ağ uyarısı olur" "grep -q '\"type\":\"warn16\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 mk pw16b; for x in 7.1 8.1 9.1 10.1 11.1; do single 151.80.$x sshd; done; quiet
 mcheck "kalıcı pencere: aynı /16'da 5 yeni tekil → uyarı verilir (karşılaştırma)" "grep -q '\"type\":\"warn16\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 # izinli servis (services.allow, csf.allow'a Include) içinden ihlal: tek IP "izinli" satırı, aynı kayıttan birden çok IP grup satırı;
@@ -2183,11 +2191,14 @@ node "$(wp "$H/render.js")" "$(wp "$REPO/whm/assets/ag.js")" "$(wp "$W/out")" "$
 ilerle "ekran tablosu bitti (çıkış $RC); K7 durum çıktıları"
 # K7 bütün köklerde: liste satırı menüsü = Geçmiş menüsü (menu-esit.js). Yalnız listede satır doğurabilecek kökler (~4 dk)
 mkdir -p "$W/k7"
+# kökler bağımsız (her biri kendi durum dizini; --status yazmaz): işlemci sayısı kadar paralel. Ölçüldü (2026-12-03): sırayla 315 kök
+# ~1,4 sn'den 446 sn, durum tablosunun %28'i
 for R in "$W"/roots/*; do
     grep -q -E 'warn|skip_wl|allow_|part_open|add24|temp24|manual_ban' "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null || [ -s "$R/etc/csf/csf.deny" ] || continue
-    ilerle "K7 ${R##*/}"
-    run --status --json > "$W/k7/${R##*/}.json" 2>/dev/null
-done
+    printf '%s\n' "$R"
+done > "$W/k7.list"
+ilerle "K7 $(grep -c . "$W/k7.list") kök, $(nproc) paralel"
+W="$W" xargs -a "$W/k7.list" -d '\n' -P "$(nproc)" -I{} bash -c 'r="$1"; env SIM_ROOT="$r" PATH="$r/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$r/app/csf_autogroup.sh" --status --json > "$W/k7/${r##*/}.json" 2>/dev/null' _ {}
 ilerle "K7 karşılaştırma (menu-esit.js)"
 node "$(wp "$H/menu-esit.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/k7")" || RC=1   # AG_JS: kuralı eski panelle sınamak için
 ilerle "kapsama adları (kapsama-ad.js)"
