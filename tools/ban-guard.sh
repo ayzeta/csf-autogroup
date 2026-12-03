@@ -26,7 +26,7 @@
 #   ban-guard.sh --apply | --sync | --check | --remove
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: $0 --apply | --sync | --check | --remove" '--apply|--sync|--check|--remove' "$@"
+ag_args "$(tx "kullanım: $0 --apply | --sync | --check | --remove" "usage: $0 --apply | --sync | --check | --remove")" '--apply|--sync|--check|--remove' "$@"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 CSF_VAR="${CSF_VAR:-/var/lib/csf}"
 LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
@@ -78,12 +78,12 @@ order_fix() {
     have "$CHAIN" || return 1
     order_ok && return 0
     while iptables -D INPUT ! -i lo -j "$CHAIN" 2>/dev/null; do :; done                 # eski sürümün yeri (filter)
-    ag_jump_place "$CHAIN" "$(hits_pos)" || { log "mangle PREROUTING zincirine kural eklenemedi"; return 1; }
-    log "kural mangle PREROUTING zincirinin başına alındı"
+    ag_jump_place "$CHAIN" "$(hits_pos)" || { log "$(tx "mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the mangle PREROUTING chain")"; return 1; }
+    log "$(tx "kural mangle PREROUTING zincirinin başına alındı" "rule moved to the top of the mangle PREROUTING chain")"
 }
 apply() {
     command -v iptables >/dev/null 2>&1 && command -v ipset >/dev/null 2>&1 || return 1
-    iptables -L LOCALINPUT -n >/dev/null 2>&1 || { log "CSF yüklü değil (LOCALINPUT yok)"; return 1; }
+    iptables -L LOCALINPUT -n >/dev/null 2>&1 || { log "$(tx "CSF yüklü değil (LOCALINPUT yok)" "CSF is not loaded (no LOCALINPUT chain)")"; return 1; }
     # eski sürümün filter INPUT'taki zinciri kalkar
     while iptables -D INPUT ! -i lo -j "$CHAIN" 2>/dev/null; do :; done; iptables -F "$CHAIN" 2>/dev/null; iptables -X "$CHAIN" 2>/dev/null
     # izin kümesi (boşluksuz takas)
@@ -91,13 +91,13 @@ apply() {
     ipset create "${ASET}_t" hash:net family inet hashsize 4096 maxelem 262144 -exist || return 1
     ipset flush "${ASET}_t"
     local ents; ents=$(ag_allow_entries)
-    printf '%s\n' "$ents" | awk -v s="${ASET}_t" '$1 == "F" { print "add " s " " $2 " -exist" }' | ipset restore -exist || { log "izin kümesi doldurulamadı"; return 1; }
+    printf '%s\n' "$ents" | awk -v s="${ASET}_t" '$1 == "F" { print "add " s " " $2 " -exist" }' | ipset restore -exist || { log "$(tx "izin kümesi doldurulamadı" "could not fill the allow set")"; return 1; }
     ipset swap "${ASET}_t" "$ASET" && ipset destroy "${ASET}_t"
     M -N "$CHAIN" 2>/dev/null; M -F "$CHAIN" || return 1
     # izin (RETURN) kuralları DROP'lardan önce ve hepsi kurulmalı: biri eklenemezse (ör. xtables kilidi) zincir boşaltılır — izinli
     # adres hiçbir durumda kısmi ban / port banında düşmesin. Önce çıkış kodlarına bakılmıyordu: eksik RETURN'le DROP'lar kuruluyor,
     # durum dosyası yazıldığı için --check de düzeltmiyordu (kiralık liste aracı aynı yerde zaten || return 1 kullanıyor)
-    rfail() { M -F "$CHAIN" 2>/dev/null; rm -f "$STATE"; log "izin kuralı eklenemedi; koruma zinciri boşaltıldı (sonraki turda yeniden kurulur)"; }
+    rfail() { M -F "$CHAIN" 2>/dev/null; rm -f "$STATE"; log "$(tx "izin kuralı eklenemedi; koruma zinciri boşaltıldı (sonraki turda yeniden kurulur)" "could not add an allow rule; guard chain flushed (rebuilt on the next run)")"; }
     M -A "$CHAIN" -m conntrack ! --ctstate NEW -j RETURN || { rfail; return 1; }
     M -A "$CHAIN" -m set --match-set "$ASET" src -j RETURN || { rfail; return 1; }
     local pr pa pp
@@ -126,7 +126,7 @@ apply() {
     done
     order_fix || return 1
     # eksik ban kuralı varsa durum dosyası yazılmaz: --check "kaynaklar değişti" der, sonraki tur yeniden kurar
-    if [ "$bad" = 1 ]; then rm -f "$STATE"; log "bazı ban kuralları eklenemedi; sonraki turda yeniden kurulacak"; return 1; fi
+    if [ "$bad" = 1 ]; then rm -f "$STATE"; log "$(tx "bazı ban kuralları eklenemedi; sonraki turda yeniden kurulacak" "some ban rules could not be added; they will be rebuilt on the next run")"; return 1; fi
     src_sum > "$STATE" 2>/dev/null
     return 0
 }
@@ -142,13 +142,13 @@ hook_add() {     # csfpost.sh'a tek satır (kiralık liste satırıyla aynı yö
     if grep -q 'ipset_sync' "$POST"; then
         awk -v l="$line" '!d && /ipset_sync/ { print l; d = 1 } { print }' "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
     else printf '%s\n' "$line" >> "$POST"; fi
-    log "csfpost.sh'a satır eklendi"
+    log "$(tx "csfpost.sh'a satır eklendi" "line added to csfpost.sh")"
 }
 hook_del() {
     [ -n "$POST2" ] && post_strip "$POST2"
     [ -f "$POST" ] && grep -qF "$MARK" "$POST" || return 0
     grep -vF "$MARK" "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
-    log "csfpost.sh'tan satır kaldırıldı"
+    log "$(tx "csfpost.sh'tan satır kaldırıldı" "line removed from csfpost.sh")"
 }
 case "${1:-}" in
     # --apply yalnız csfpost.sh'tan gelir (CSF her yüklemede çalıştırır): zamanı eklentinin "CSF yeniden yüklendi" kaydına
@@ -158,6 +158,6 @@ case "${1:-}" in
     # her turda: kural yerinde ve önde mi (sıra bozulmuşsa düzelt); kaynaklar değiştiyse 3 (yeniden kur)
     --check) have "$CHAIN" || exit 1; grep -qF "$MARK" "$POST" 2>/dev/null || exit 1; order_fix || exit 1
              [ "$(cat "$STATE" 2>/dev/null)" = "$(src_sum)" ] || exit 3; exit 0 ;;
-    --remove) rules_del; hook_del; rm -f "$STATE"; log "kaldırıldı"; exit 0 ;;
-    *) echo "kullanım: $0 --apply | --sync | --check | --remove" >&2; exit 2 ;;   # argümansız: kullanım stderr (eskiden stdout)
+    --remove) rules_del; hook_del; rm -f "$STATE"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
+    *) echo "$(tx "kullanım: $0 --apply | --sync | --check | --remove" "usage: $0 --apply | --sync | --check | --remove")" >&2; exit 2 ;;   # argümansız: kullanım stderr (eskiden stdout)
 esac

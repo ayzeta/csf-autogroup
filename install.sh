@@ -10,19 +10,21 @@ SCRIPT="$SRC/csf_autogroup.sh"
 CONF="$SRC/.install.conf"
 # -y / --yes : non-interactive re-deploy using saved answers (for update.sh).
 AUTO=0
-# An unknown argument does nothing and prints the supported ones (it used to be ignored: the interactive install started)
-case "${1:-}" in -y|--yes) AUTO=1;; "") ;;
-    *) echo "unknown argument: $1" >&2; echo "Usage: bash install.sh [-y|--yes]   (no argument: ask the questions; --yes: reinstall with the saved answers)" >&2; exit 2 ;; esac
-
-[ "$(id -u)" -eq 0 ] || { echo "ERROR: run as root (needs cron + CSF)."; exit 1; }
-[ -f "$SCRIPT" ] || { echo "ERROR: csf_autogroup.sh not found next to install.sh."; exit 1; }
-command -v csf >/dev/null 2>&1 || [ -x /sbin/csf ] || echo "WARNING: csf not found — this tool requires ConfigServer Security & Firewall."
-command -v dig >/dev/null 2>&1 || command -v host >/dev/null 2>&1 || \
-    echo "NOTE: neither 'dig' nor 'host' found — install bind-utils (dnf install bind-utils) for owner/hostname info in emails and CC_IGNORE/csf.rignore checks."
-
-# Defaults (overridden by a previous run)
+# Defaults (overridden by a previous run). Read before anything is printed: every message follows the saved language
+# (tools/args-lib.sh tx / txf, 1.16.36); a first install speaks English until the language question is answered
 MSG_LANG="en"; ALERT_MAIL="whm"; CRON_MIN="*/10"
 [ -f "$CONF" ] && . "$CONF"
+[[ "$MSG_LANG" =~ ^(en|tr)$ ]] || MSG_LANG=en
+. "$SRC/tools/args-lib.sh" || { echo "ERROR: tools/args-lib.sh not found next to install.sh." >&2; exit 1; }   # dil-yok: dil yardımcısı yüklenemedi
+USAGE="$(tx "Kullanım: bash install.sh [-y|--yes]   (argümansız: soruları sorar; --yes: kayıtlı cevaplarla yeniden kurar)" "Usage: bash install.sh [-y|--yes]   (no argument: ask the questions; --yes: reinstall with the saved answers)")"
+# An unknown argument does nothing and prints the supported ones (it used to be ignored: the interactive install started)
+case "${1:-}" in -y|--yes) AUTO=1;; "") ;;
+    *) ag_args "$USAGE" '' "$@" ;; esac
+
+[ "$(id -u)" -eq 0 ] || { tx "HATA: root olarak çalıştırın (cron ve CSF gerekir)." "ERROR: run as root (needs cron + CSF)."; echo; exit 1; }
+[ -f "$SCRIPT" ] || { tx "HATA: install.sh'ın yanında csf_autogroup.sh yok." "ERROR: csf_autogroup.sh not found next to install.sh."; echo; exit 1; }
+command -v csf >/dev/null 2>&1 || [ -x /sbin/csf ] || { tx "UYARI: csf bulunamadı — bu araç ConfigServer Security & Firewall gerektirir." "WARNING: csf not found — this tool requires ConfigServer Security & Firewall."; echo; }
+command -v dig >/dev/null 2>&1 || command -v host >/dev/null 2>&1 || { tx "NOT: 'dig' de 'host' da yok — e-postalardaki sahip / ad bilgisi ve CC_IGNORE / csf.rignore denetimleri için bind-utils kurun (dnf install bind-utils)." "NOTE: neither 'dig' nor 'host' found — install bind-utils (dnf install bind-utils) for owner/hostname info in emails and CC_IGNORE/csf.rignore checks."; echo; }
 
 ask() { local p="$1" d="$2" v; read -r -p "$p [$d]: " v || true; echo "${v:-$d}"; }
 # .install.conf her güncellemede kabukta okunur: yalnız güvenli karakterlere izin verilir.
@@ -41,40 +43,41 @@ ask_valid() {   # KEY PROMPT DEFAULT
     while :; do
         v="$(ask "$2" "$3")"
         valid "$1" "$v" && { echo "$v"; return; }
-        echo "  invalid value: $v" >&2
+        txf "  geçersiz değer: %s\n" "  invalid value: %s\n" "$v" >&2
     done
 }
 
 if [ $AUTO -eq 1 ]; then
     # Non-interactive: reuse saved answers, keep config.env (thresholds/lang) as-is.
-    [ -f "$CONF" ] || { echo "ERROR: no saved config (.install.conf). Run 'bash install.sh' once interactively first."; exit 1; }
+    [ -f "$CONF" ] || { tx "HATA: kayıtlı cevap yok (.install.conf). Önce bir kez soru-cevaplı 'bash install.sh' çalıştırın." "ERROR: no saved config (.install.conf). Run 'bash install.sh' once interactively first."; echo; exit 1; }
     for k in MSG_LANG ALERT_MAIL CRON_MIN; do
-        valid "$k" "${!k}" || { echo "ERROR: invalid $k in .install.conf: ${!k}  — run 'bash install.sh' interactively."; exit 1; }
+        valid "$k" "${!k}" || { txf "HATA: .install.conf'ta geçersiz %s: %s  — soru-cevaplı 'bash install.sh' çalıştırın.\n" "ERROR: invalid %s in .install.conf: %s  — run 'bash install.sh' interactively.\n" "$k" "${!k}"; exit 1; }
     done
-    echo "── Update (non-interactive) ──  lang: $MSG_LANG  alerts: $ALERT_MAIL  cron: $CRON_MIN"
+    txf "── Güncelleme (sorusuz) ──  dil: %s  bildirim: %s  cron: %s\n" "── Update (non-interactive) ──  lang: %s  alerts: %s  cron: %s\n" "$MSG_LANG" "$ALERT_MAIL" "$CRON_MIN"
     [ -f "$SRC/config.env" ] || { cp "$SRC/config.env.example" "$SRC/config.env"
         sed -i -e "s/^MSG_LANG=.*/MSG_LANG=$MSG_LANG/" -e "s#^ALERT_MAIL=.*#ALERT_MAIL=$ALERT_MAIL#" "$SRC/config.env"; }
 else
-    echo "── CSF Auto-Group install ──"
-    MSG_LANG="$(ask_valid MSG_LANG 'Language for logs/emails (en/tr)' "$MSG_LANG")"
-    ALERT_MAIL="$(ask_valid ALERT_MAIL 'Email address for alerts (whm = the contact address set in WHM)' "$ALERT_MAIL")"
-    CRON_MIN="$(ask_valid CRON_MIN 'Cron minute field (e.g. */10)' "$CRON_MIN")"
+    tx "── CSF Auto-Group kurulumu ──" "── CSF Auto-Group install ──"; echo
+    # dil sorusu iki dilde (cevaptan önce hangi dilin seçileceği bilinmez); cevaptan sonraki her metin o dilde
+    MSG_LANG="$(ask_valid MSG_LANG 'Language for logs/emails · Günlük ve e-posta dili (en/tr)' "$MSG_LANG")"   # dil-yok: iki dilde soru
+    ag_lang
+    ALERT_MAIL="$(ask_valid ALERT_MAIL "$(tx "Bildirim e-posta adresi (whm = WHM'deki iletişim adresi)" "Email address for alerts (whm = the contact address set in WHM)")" "$ALERT_MAIL")"
+    CRON_MIN="$(ask_valid CRON_MIN "$(tx "Cron dakika alanı (ör. */10)" "Cron minute field (e.g. */10)")" "$CRON_MIN")"
 
     echo
-    echo "  language : $MSG_LANG"
-    echo "  alerts   : $ALERT_MAIL"
-    echo "  schedule : $CRON_MIN * * * *   ($SCRIPT)"
-    read -r -p "Proceed? [y/N]: " ok; case "${ok:-N}" in y|Y) ;; *) echo "Aborted."; exit 0;; esac
+    txf "  dil      : %s\n" "  language : %s\n" "$MSG_LANG"
+    txf "  bildirim : %s\n" "  alerts   : %s\n" "$ALERT_MAIL"
+    txf "  zamanlama: %s * * * *   (%s)\n" "  schedule : %s * * * *   (%s)\n" "$CRON_MIN" "$SCRIPT"
+    read -r -p "$(tx "Devam edilsin mi? [e/H]: " "Proceed? [y/N]: ")" ok; case "${ok:-N}" in y|Y|e|E) ;; *) tx "Vazgeçildi." "Aborted."; echo; exit 0;; esac
 
-    cat > "$CONF" <<EOF
-MSG_LANG="$MSG_LANG"; ALERT_MAIL="$ALERT_MAIL"; CRON_MIN="$CRON_MIN"
-EOF
+    # motorun install_conf_write'ıyla aynı satır (panelden dil / bildirim / cron değişince o yazar)
+    printf 'MSG_LANG="%s"; ALERT_MAIL="%s"; CRON_MIN="%s"\n' "$MSG_LANG" "$ALERT_MAIL" "$CRON_MIN" > "$CONF"
 
     # config.env (keep any thresholds already customized; only set the two prompts)
     if [ -f "$SRC/config.env" ]; then
         sed -i -e "s/^MSG_LANG=.*/MSG_LANG=$MSG_LANG/" -e "s#^ALERT_MAIL=.*#ALERT_MAIL=$ALERT_MAIL#" "$SRC/config.env"
-        grep -q '^MSG_LANG='  "$SRC/config.env" || echo "MSG_LANG=$MSG_LANG"   >> "$SRC/config.env"
-        grep -q '^ALERT_MAIL=' "$SRC/config.env" || echo "ALERT_MAIL=$ALERT_MAIL" >> "$SRC/config.env"
+        grep -q '^MSG_LANG='  "$SRC/config.env" || echo "MSG_LANG=$MSG_LANG"   >> "$SRC/config.env"     # dil-yok: ayar satırı
+        grep -q '^ALERT_MAIL=' "$SRC/config.env" || echo "ALERT_MAIL=$ALERT_MAIL" >> "$SRC/config.env"   # dil-yok: ayar satırı
     else
         cp "$SRC/config.env.example" "$SRC/config.env"
         sed -i -e "s/^MSG_LANG=.*/MSG_LANG=$MSG_LANG/" -e "s#^ALERT_MAIL=.*#ALERT_MAIL=$ALERT_MAIL#" "$SRC/config.env"
@@ -90,10 +93,10 @@ printf '%s\n%s\n' "$EXISTING" "$CRON_LINE" | crontab -
 # ── Log rotation (logrotate varsa) ──────────────────────────────────
 # Günlük LOG_ROTATE_MB'ı geçince döndürülür, son LOG_ROTATE_KEEP arşiv sıkıştırılmış saklanır. Betik bu dosyayı görünce
 # kendi kırpmasını bırakır; logrotate yoksa LOG_KEEP_DAYS günden eski satırları siler.
-ROTATE="skipped (logrotate not found)"
+ROTATE="$(tx "atlandı (logrotate yok)" "skipped (logrotate not found)")"
 if [ -d /etc/logrotate.d ] && command -v logrotate >/dev/null 2>&1; then
     # boyut ve arşiv sayısı config.env'den (Ayarlar sekmesi): dosyayı betiğin kendisi yazar
-    if R="$("$SCRIPT" --logrotate 2>/dev/null)"; then ROTATE="$R"; else ROTATE="failed (try: $SCRIPT --logrotate)"; fi
+    if R="$("$SCRIPT" --logrotate 2>/dev/null)"; then ROTATE="$R"; else ROTATE="$(txf "başarısız (deneyin: %s --logrotate)" "failed (try: %s --logrotate)" "$SCRIPT")"; fi
 fi
 
 # ── WHM plugin (cPanel servers only) ────────────────────────────────
@@ -102,7 +105,7 @@ fi
 # arriving mid-update never reads a half-written PHP file.
 REGISTER=/usr/local/cpanel/bin/register_appconfig
 CGI=/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup
-PLUGIN="skipped (not a cPanel server)"
+PLUGIN="$(tx "atlandı (cPanel sunucusu değil)" "skipped (not a cPanel server)")"
 if [ -x "$REGISTER" ] && [ -d "$SRC/whm" ]; then
     PHP=""
     for c in /usr/local/cpanel/3rdparty/bin/php /usr/local/bin/php /usr/bin/php; do
@@ -111,13 +114,13 @@ if [ -x "$REGISTER" ] && [ -d "$SRC/whm" ]; then
     LINT_OK=1
     if [ -n "$PHP" ]; then
         for f in "$SRC"/whm/*.php; do
-            if ! "$PHP" -l "$f" >/dev/null 2>&1; then echo "PHP syntax error: $f"; LINT_OK=0; fi
+            if ! "$PHP" -l "$f" >/dev/null 2>&1; then txf "PHP sözdizimi hatası: %s\n" "PHP syntax error: %s\n" "$f"; LINT_OK=0; fi
         done
     fi
     if [ -z "$PHP" ]; then
-        PLUGIN="skipped (PHP not found)"
+        PLUGIN="$(tx "atlandı (PHP yok)" "skipped (PHP not found)")"
     elif [ "$LINT_OK" != 1 ]; then
-        PLUGIN="skipped (PHP syntax check failed — the plugin was left as it was)"
+        PLUGIN="$(tx "atlandı (PHP sözdizimi denetimi başarısız — eklenti olduğu gibi bırakıldı)" "skipped (PHP syntax check failed — the plugin was left as it was)")"
     else
         put() {   # MODE SOURCE TARGET [SHEBANG-PHP]
             local tmp="$3.new.$$"
@@ -144,7 +147,7 @@ if [ -x "$REGISTER" ] && [ -d "$SRC/whm" ]; then
         if "$REGISTER" /var/cpanel/apps/csf_autogroup.conf >/dev/null 2>&1; then
             PLUGIN="WHM → Plugins → CSF Auto-Group"
         else
-            PLUGIN="files installed, but register_appconfig failed"
+            PLUGIN="$(tx "dosyalar kuruldu, ama register_appconfig başarısız" "files installed, but register_appconfig failed")"
         fi
     fi
 fi
@@ -156,7 +159,7 @@ fi
 WRAPPER=/usr/sbin/csf-autogroup
 MARK='# CSF Auto-Group management command'
 if [ -e "$WRAPPER" ] && ! grep -qF "$MARK" "$WRAPPER" 2>/dev/null; then
-    CMD="skipped ($WRAPPER exists and was not written by this installer)"
+    CMD="$(txf "atlandı (%s var ve bu kurulum yazmamış)" "skipped (%s exists and was not written by this installer)" "$WRAPPER")"
 else
     {
         echo '#!/bin/bash'
@@ -174,35 +177,27 @@ else
         echo '  run)       shift; AG_MANUAL=1 exec "$SCRIPT" "$@" ;;'
         echo '  log)       L=$(logf); exec tail -n 50 -f "${L:-/var/log/csf_autogroup.log}" ;;'
         echo '  version)   echo "CSF Auto-Group $("$SCRIPT" --version) ($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo "no git")) — $REPO" ;;'
+        # yardım metni burada yazılmaz: tools/args-lib.sh ag_cmd_usage, her çalışmada o anki dille (1.16.36, KARARLAR 9)
         echo '  ""|help|-h|--help)'
-        echo '     echo "Usage: csf-autogroup COMMAND [OPTIONS]"'
-        echo '     echo "  update     pull from GitHub if it is ahead, then reinstall with the saved settings"'
-        echo '     echo "  check      only tell whether an update is available (exit 10: there is one)"'
-        echo '     echo "  reinstall  reinstall the current version (cron, WHM plugin, log rotation)"'
-        echo '     echo "  run        one run now (exit 3: another run is in progress)"'
-        echo '     echo "  log        follow the log         version  installed version and commit"'
-        echo '     echo "  any engine option without its dashes, with its arguments:"'
-        echo '     echo "    dry-run [--set K=V]   status [--json]   lookup IP   events latest   inside CIDR   digest [--send]"'
-        echo '     echo "    action ban1|ban24|unban|allow1|unallow1|ignore|forget|… TARGET   config get|set K=V|test-mail"'
-        echo '     echo'
-        echo '     "$SCRIPT" --help | sed -n "/^Usage:/,\$p" ;;'
+        echo '     . "$REPO/tools/args-lib.sh" && ag_cmd_usage; echo'
+        echo '     "$SCRIPT" --help | sed -n -E "/^(Usage|Kullanım):/,\$p" ;;'   # dil-tanı: motorun iki yardım bloğunun başlığı
         echo '  -*) exec "$SCRIPT" "$@" ;;'
         echo '  *)  w="$1"; shift; exec "$SCRIPT" "--$w" "$@" ;;'
         echo 'esac'
     } > "$WRAPPER.new.$$" && chmod 0755 "$WRAPPER.new.$$" && mv -f "$WRAPPER.new.$$" "$WRAPPER" \
         && CMD="$WRAPPER   (csf-autogroup help: update · check · run · status · lookup IP · action … · config … · log · version)" \
-        || { rm -f "$WRAPPER.new.$$"; CMD="failed to write $WRAPPER"; }
+        || { rm -f "$WRAPPER.new.$$"; CMD="$(txf "%s yazılamadı" "failed to write %s" "$WRAPPER")"; }
 fi
 
 echo
-echo "── Done ──"
-echo "Installed cron: $CRON_LINE"
-echo "WHM plugin: $PLUGIN"
-echo "Log rotation: $ROTATE"
-echo "Command: $CMD"
-echo "Config: $SRC/config.env   ·   Log: /var/log/csf_autogroup.log"
+tx "── Bitti ──" "── Done ──"; echo
+txf "Kurulan cron: %s\n" "Installed cron: %s\n" "$CRON_LINE"
+txf "WHM eklentisi: %s\n" "WHM plugin: %s\n" "$PLUGIN"
+txf "Günlük döndürme: %s\n" "Log rotation: %s\n" "$ROTATE"
+txf "Komut: %s\n" "Command: %s\n" "$CMD"
+txf "Ayar: %s/config.env   ·   Günlük: /var/log/csf_autogroup.log\n" "Config: %s/config.env   ·   Log: /var/log/csf_autogroup.log\n" "$SRC"
 echo
-echo "⚠️  This auto-bans /24 subnets. Make sure the admin IPs are in csf.allow,"
-echo "    start with high thresholds, and watch the log for a few days:"
-echo "      tail -f /var/log/csf_autogroup.log"
-echo "Test one run now with:  $SCRIPT"
+tx "⚠️  Bu araç /24 aralıklarını kendiliğinden banlar. Yöneticilerin IP'leri csf.allow'da olmalı," "⚠️  This auto-bans /24 subnets. Make sure the admin IPs are in csf.allow,"; echo
+tx "    yüksek eşiklerle başlanmalı ve günlük birkaç gün izlenmeli:" "    start with high thresholds, and watch the log for a few days:"; echo
+echo "      tail -f /var/log/csf_autogroup.log"   # dil-yok: komut
+txf "Şimdi bir tur denemek için:  %s\n" "Test one run now with:  %s\n" "$SCRIPT"

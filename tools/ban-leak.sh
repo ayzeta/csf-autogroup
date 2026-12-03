@@ -14,7 +14,7 @@
 # Web günlüğünde bağlantı portu yazmaz: -ssl_log dosyaları 443, diğerleri 80 sayılır.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: bash $0 [SAAT]   (son SAAT saatin web günlükleri; varsayılan 24)" '[0-9]+' "$@"   # geçersiz sayı artık sessizce 24 sayılmaz
+ag_args "$(tx "kullanım: bash $0 [SAAT]   (son SAAT saatin web günlükleri; varsayılan 24)" "usage: bash $0 [HOURS]   (web logs of the last HOURS hours; default 24)")" '[0-9]+' "$@"   # geçersiz sayı artık sessizce 24 sayılmaz
 H="${1:-24}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"; CSF_VAR="${CSF_VAR:-/var/lib/csf}"; LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
@@ -23,7 +23,19 @@ NOW=$(date +%s); SINCE=$(( NOW - H * 3600 )); SKEY=$(date -d "@$SINCE" +%Y%m%d%H
 OUT="${OUT:-/root/ban-leak-$(date +%Y%m%d-%H%M).txt}"; { : > "$OUT"; } 2>/dev/null || OUT="$W/rapor.txt"
 exec > >(tee "$OUT") 2>&1
 adim() { printf '[%3d sn] %s\n' "$SECONDS" "$*"; }
-echo "Ban sızıntısı denetimi — son $H saat · rapor: $OUT"
+echo "$(txf "Ban sızıntısı denetimi — son %s saat · rapor: %s" "Ban leak check — last %s hours · report: %s" "$H" "$OUT")"
+# rapor etiketleri (awk'a -v ile geçer; katman adı olarak raporda yazılır, başka yerde ayrıştırılmaz)
+L_PERM="$(tx "tekil kalıcı ban" "permanent single ban")"
+L_NET="$(tx "ağ banı (eklenti)" "network ban (plugin)")"
+L_BLK="$(tx "blok banı (eklenti)" "block ban (plugin)")"
+L_RNG="$(tx "aralık banı (elle / başka araç)" "range ban (manual / other tool)")"
+L_PART="$(tx "kısmi ban (portlar)" "partial ban (ports)")"
+L_TMP="$(tx "tekil geçici ban (lfd)" "single temporary ban (lfd)")"
+L_TBLK="$(tx "geçici blok banı" "temporary block ban")"
+L_CCA="$(tx "sağlayıcı / ülke banı (her şey): " "provider / country ban (everything): ")"
+L_CCP="$(tx "sağlayıcı / ülke banı (port listesi): " "provider / country ban (port list): ")"
+L_CLD="$(tx "kiralık liste" "rented-server list")"
+L_NOW="$(tx "şu an kümede" "currently in the set")"
 
 conf() { sed -n "s/^$1 *= *\"\(.*\)\".*/\1/p" "$CSF_DIR/csf.conf" 2>/dev/null | head -n 1 | tr -d ' ' | tr '[:lower:]' '[:upper:]'; }
 CCD=",$(conf CC_DENY),"; CCP=",$(conf CC_DENY_PORTS),"; CCPT=",$(conf CC_DENY_PORTS_TCP),"
@@ -31,36 +43,36 @@ CCD=",$(conf CC_DENY),"; CCP=",$(conf CC_DENY_PORTS),"; CCPT=",$(conf CC_DENY_PO
 # 1) izin listesi: CSF'in içeri aldığı adresler (tools/allow-list.sh, kiralık liste ve ban korumasıyla aynı tanım:
 #    csf.allow + Include, izinli servisler, GLOBAL_ALLOW, DYNDNS, geçici izinler). Web günlüğü yalnız 80/443'ü görür: tek
 #    portluk izinlerden yalnız web portuna (ya da protokolün bütün portlarına) açılanlar izinli sayılır.
-adim "izin listesi okunuyor (csf.allow, izinli servisler, GLOBAL_ALLOW, geçici izinler)"
+adim "$(tx "izin listesi okunuyor (csf.allow, izinli servisler, GLOBAL_ALLOW, geçici izinler)" "reading the allow list (csf.allow, allowed services, GLOBAL_ALLOW, temporary allows)")"
 . "$(cd "$(dirname "$0")" && pwd)/allow-list.sh"
 ag_allow_entries | awk '$1 == "F" { print $2; next }
       $1 == "P" && $2 == "tcp" { if ($4 == "all") { print $3; next }; n = split($4, r, ":"); lo = r[1] + 0; hi = (n == 2 ? r[2] : r[1]) + 0
                                  if ((lo <= 80 && hi >= 80) || (lo <= 443 && hi >= 443)) print $3 }' | sort -u |
   awk -F'[./]' '{ b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' | sort -n -k1,1 > "$W/allow"
 
-adim "izinli aralık: $(grep -c . "$W/allow")"
-adim "banlar okunuyor (csf.deny, lfd günlüğü, csf.tempban)"
+adim "$(txf "izinli aralık: %s" "allowed ranges: %s" "$(grep -c . "$W/allow")")"
+adim "$(tx "banlar okunuyor (csf.deny, lfd günlüğü, csf.tempban)" "reading bans (csf.deny, lfd log, csf.tempban)")"
 # 2) zamanlı banlar: "CIDR|başlangıç|bitiş|katman|portlar"  (portlar boş = bütün portlar)
 # 2a) csf.deny: tarih yorumun sonunda ("- Thu Oct  9 14:02:38 2026")
-awk -v now="$NOW" '
+awk -v now="$NOW" -v L_PERM="$L_PERM" -v L_NET="$L_NET" -v L_BLK="$L_BLK" -v L_RNG="$L_RNG" -v L_PART="$L_PART" '
     function de(s,  a, k, M, i, h) { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); k = split(s, a, /[ \t]+/)
         if (k < 4 || a[k] !~ /^[0-9][0-9][0-9][0-9]$/ || a[k - 1] !~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]$/) return 0
         split(a[k - 1], h, ":"); for (i = 1; i <= 12; i++) if (M[i] == a[k - 3]) return mktime(a[k] " " i " " a[k - 2] " " h[1] " " h[2] " " h[3])
         return 0 }
     /^[[:space:]]*(#|$)/ { next }
     { c = $0; sub(/[ \t]*#.*/, "", c); t = de($0); if (t <= 0) t = -1          # -1: tarih okunamadı
-      if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print c "|" t "|9999999999|tekil kalıcı ban|"; next }
+      if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) { print c "|" t "|9999999999|" L_PERM "|"; next }
       if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/) {
-          k = ($0 ~ /Auto-grouped|csf_autogroup/) ? (c ~ /\/16$/ ? "ağ banı (eklenti)" : "blok banı (eklenti)") : "aralık banı (elle / başka araç)"
+          k = ($0 ~ /Auto-grouped|csf_autogroup/) ? (c ~ /\/16$/ ? L_NET : L_BLK) : L_RNG
           print c "|" t "|9999999999|" k "|"; next }
       if (c ~ /\|s=/ && c ~ /(^|\|)in(\||$)/ || c ~ /^(tcp|udp)\|in\|/) {          # gelişmiş satır: tcp|in|d=80,443|s=CIDR
           s = c; sub(/.*s=/, "", s); sub(/\|.*/, "", s); d = ""; if (match(c, /d=[0-9,_:]+/)) { d = substr(c, RSTART + 2, RLENGTH - 2) }
           split(s, sq, "/"); if (sq[2] != "" && sq[2] + 0 < 8) next      # /8 den geniş kaynak: herkese port kuralı, ban değil
-          if (s ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ && c ~ /^tcp/) print s "|" t "|9999999999|kısmi ban (portlar)|" d } }' "$CSF_DIR/csf.deny" 2>/dev/null > "$W/bans"
+          if (s ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ && c ~ /^tcp/) print s "|" t "|9999999999|" L_PART "|" d } }' "$CSF_DIR/csf.deny" 2>/dev/null > "$W/bans"
 # 2b) geçici banlar lfd günlüğünden: "*Blocked in csf* for N secs"; erken kaldırma ("temporary block removed") bitişi öne çeker
 #     pencereden 1 gün öncesinden beri değişmiş bütün lfd günlükleri, eskiden yeniye (döndürme biçiminden bağımsız:
 #     lfd.log.1, lfd.log-20261012, .gz); geçici ban pencereden önce başlamış olabilir
-while IFS= read -r f; do zcat -f "$f" 2>/dev/null; done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( SINCE - 86400 ))" -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-) | awk -v now="$NOW" '
+while IFS= read -r f; do zcat -f "$f" 2>/dev/null; done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( SINCE - 86400 ))" -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2-) | awk -v now="$NOW" -v L_TMP="$L_TMP" '
     function lt(s,  a, M, i, y, h, t) { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", M, " "); split(s, a, /[ \t]+/); split(a[3], h, ":")
         y = strftime("%Y", now); for (i = 1; i <= 12; i++) if (M[i] == a[1]) { t = mktime(y " " i " " a[2] " " h[1] " " h[2] " " h[3]); if (t > now + 86400) t = mktime((y - 1) " " i " " a[2] " " h[1] " " h[2] " " h[3]); return t }
         return 0 }
@@ -70,14 +82,14 @@ while IFS= read -r f; do zcat -f "$f" 2>/dev/null; done < <(find "$(dirname "$LF
         n = ++N[ip]; S[ip, n] = t; E[ip, n] = t + d; next }
     /Incoming IP [0-9.]+ temporary block removed/ { ip = $0; sub(/.*Incoming IP /, "", ip); sub(/ .*/, "", ip); t = lt($0)
         for (n = N[ip]; n >= 1; n--) if (S[ip, n] <= t) { if (E[ip, n] > t) E[ip, n] = t; break } }
-    END { for (k in S) { split(k, x, SUBSEP); print x[1] "|" S[k] "|" E[k] "|tekil geçici ban (lfd)|" } }' >> "$W/bans"
+    END { for (k in S) { split(k, x, SUBSEP); print x[1] "|" S[k] "|" E[k] "|" L_TMP "|" } }' >> "$W/bans"
 # 2c) şu anki csf.tempban (eklentinin geçici blok banları dahil: aralıklar, portlu geçici banlar)
-awk -F'|' '$2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { k = ($2 ~ /\//) ? "geçici blok banı" : "tekil geçici ban (lfd)"; print $2 "|" $1 "|" ($1 + $5) "|" k "|" $3 }' "$CSF_VAR/csf.tempban" 2>/dev/null >> "$W/bans"
+awk -F'|' -v L_TBLK="$L_TBLK" -v L_TMP="$L_TMP" '$2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { k = ($2 ~ /\//) ? L_TBLK : L_TMP; print $2 "|" $1 "|" ($1 + $5) "|" k "|" $3 }' "$CSF_VAR/csf.tempban" 2>/dev/null >> "$W/bans"
 
 # 3) kümeler (zamansız): sağlayıcı/ülke banları (cc_*) ve kiralık sunucu listesi (ag_cloud; nomatch muaf); Imunify gri listesi (yalnız not)
 # "küme lo hi" (kümeye ve başlangıca göre sıralı) + "küme|tür|portlar" tanımları; kiralık listenin nomatch girdileri ayrı küme
-adim "zamanlı ban: $(grep -c . "$W/bans")"
-adim "kümeler okunuyor (sağlayıcı/ülke, kiralık liste, Imunify gri listesi)"
+adim "$(txf "zamanlı ban: %s" "timed bans: %s" "$(grep -c . "$W/bans")")"
+adim "$(tx "kümeler okunuyor (sağlayıcı/ülke, kiralık liste, Imunify gri listesi)" "reading sets (provider/country, rented-server list, Imunify graylist)")"
 # kiralık liste kümeleri ve web portlarından (80, 443) hangilerini kapattıkları: cloud-ban.sh'ın groups dosyası ("küme kip tcp udp";
 # liste başına kip: svc = yalnız seçilen portlar, all = her şey, exc = seçilenler dışında her şey). Dosya yoksa (eski sürüm) ag_cloud ve
 # ports dosyasının tcp= satırı
@@ -95,32 +107,47 @@ CPT=$(sed -n 's/^tcp=//p' /var/lib/csf_autogroup/cloud/ports 2>/dev/null); [ -n 
 [ -n "$CGR" ] || CGR="ag_cloud=$CPT"
 # kiralık liste kuralının doğru yerde olduğu an (tools/cloud-ban.sh yazar): öncesindeki istekler eski durumdur, sayılmaz
 CSN=$(cat /var/lib/csf_autogroup/cloud/rule.since 2>/dev/null); [[ "$CSN" =~ ^[0-9]+$ ]] || CSN=0
-[ "$CSN" -gt 0 ] && adim "kiralık liste kuralı $(date -d "@$CSN" '+%d.%m %H:%M')'den beri yerinde: öncesindeki istekler sayılmaz"
+[ "$CSN" -gt 0 ] && adim "$(txf "kiralık liste kuralı %s'den beri yerinde: öncesindeki istekler sayılmaz" "rented-server list rule in place since %s: earlier requests are not counted" "$(date -d "@$CSN" '+%d.%m %H:%M')")"
 ipset save 2>/dev/null | grep -E '^add (cc_|ag_cloud |ag_cl[0-9]+ |[^ ]*graylist )' > "$W/ipset"     # yalnız gereken kümeler, bir kez
-awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v df="$W/setdef" '
+awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v df="$W/setdef" -v L_CCA="$L_CCA" -v L_CCP="$L_CCP" -v L_CLD="$L_CLD" '
     function out(k, c,  s, p, b, lo) { split(c, s, "/"); split(s[1], p, "."); b = (s[2] == "" ? 32 : s[2] + 0); lo = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
         printf "%s %.0f %.0f\n", k, lo, lo + 2 ^ (32 - b) - 1 }
     $1 == "add" && $2 ~ /^cc_/ { c = toupper(substr($2, 4))
-        if (index(ccd, "," c ",")) { if (!D[$2]++) print $2 "|sağlayıcı / ülke banı (her şey): " c "|" > df; out($2, $3) }
-        else if (index(ccp, "," c ",")) { if (!D[$2]++) print $2 "|sağlayıcı / ülke banı (port listesi): " c "|" substr(ccpt, 2, length(ccpt) - 2) > df; out($2, $3) } }
+        if (index(ccd, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCA c "|" > df; out($2, $3) }
+        else if (index(ccp, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCP c "|" substr(ccpt, 2, length(ccpt) - 2) > df; out($2, $3) } }
     BEGIN { n = split(cgr, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GP[q[1]] = q[2] } }
     # kural kümeleri (politika tekse ag_cloud, birden çoksa ag_cl1 …; o zaman ag_cloud yalnız birleşim, kural değil)
     $1 == "add" && ($2 in GP) { k = ($4 == "nomatch") ? "ag_cloud_nomatch" : $2
-        if (!D[k]++) print k "|" (k == "ag_cloud_nomatch" ? "muaf" : "kiralık sunucu listesi") "|" (k == "ag_cloud_nomatch" ? "" : GP[$2]) "|" (k == "ag_cloud_nomatch" ? 0 : csn) > df; out(k, $3) }' "$W/ipset" | sort -k1,1 -k2,2n > "$W/sets"
+        if (!D[k]++) print k "|" (k == "ag_cloud_nomatch" ? "muaf" : L_CLD) "|" (k == "ag_cloud_nomatch" ? "" : GP[$2]) "|" (k == "ag_cloud_nomatch" ? 0 : csn) > df; out(k, $3) }' "$W/ipset" | sort -k1,1 -k2,2n > "$W/sets"
 awk '$2 ~ /graylist$/ { print $3 }' "$W/ipset" > "$W/gray"
-adim "küme aralığı: $(grep -c . "$W/sets") · gri listede: $(grep -c . "$W/gray")"
+adim "$(txf "küme aralığı: %s · gri listede: %s" "set ranges: %s · on the graylist: %s" "$(grep -c . "$W/sets")" "$(grep -c . "$W/gray")")"
 
 # 4) web günlükleri: son H saatte değişmiş dosyalar, her istek → ban anında mıydı?
 DIR=""; for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { DIR="$d"; break; }; done
-[ -n "$DIR" ] || { echo "Web günlükleri bulunamadı (domlogs)."; exit 1; }
+[ -n "$DIR" ] || { echo "$(tx "Web günlükleri bulunamadı (domlogs)." "Web logs not found (domlogs).")"; exit 1; }
 find -L "$DIR" -type f -mmin -$(( H * 60 )) ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' 2>/dev/null | sort -u > "$W/files"
 # CDN arkasındaki siteler (motorun günlük taraması; yoksa geçici dosyaya, eklentinin durumuna yazmadan): bu sitelere gelen
 # istekler güvenlik duvarına CDN'den gelir, ziyaretçinin IP'si görünmez → sızıntı değil, ayrı bölüm
 CDNF=/var/lib/csf_autogroup/cdn_sites
-if [ ! -r "$CDNF" ] && [ -r "$(dirname "$0")/cdn-sites.sh" ]; then adim "CDN arkasındaki siteler taranıyor (DNS)"; OUT="$W/cdn" DOMLOGS="$DIR" bash "$(dirname "$0")/cdn-sites.sh" >/dev/null 2>&1; CDNF="$W/cdn"; fi
-adim "web günlükleri taranıyor: $(grep -c . "$W/files") dosya, $(tr '\n' '\0' < "$W/files" | xargs -0 -r stat -L -c %s 2>/dev/null | awk '{ t += $1 } END { printf "%.0f MB", t / 1048576 }')"
+if [ ! -r "$CDNF" ] && [ -r "$(dirname "$0")/cdn-sites.sh" ]; then adim "$(tx "CDN arkasındaki siteler taranıyor (DNS)" "scanning sites behind a CDN (DNS)")"; OUT="$W/cdn" DOMLOGS="$DIR" bash "$(dirname "$0")/cdn-sites.sh" >/dev/null 2>&1; CDNF="$W/cdn"; fi
+adim "$(txf "web günlükleri taranıyor: %s dosya, %s" "scanning web logs: %s files, %s" "$(grep -c . "$W/files")" "$(tr '\n' '\0' < "$W/files" | xargs -0 -r stat -L -c %s 2>/dev/null | awk '{ t += $1 } END { printf "%.0f MB", t / 1048576 }')")"
 
-awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/setdef" -v af="$W/allow" -v gf="$W/gray" -v lf="$W/files" -v cdf="$CDNF" '
+# rapor metinleri (awk'a -v ile geçer; yalnız insan okur)
+F_WIN="$(tx "pencere içindeki istek: %d" "requests in the window: %d")"
+F_UNK1="$(tx "Not: %d istek (%d IP) tarihi okunamayan bir banın içinde; sızıntı sayılmadı. Tam ban (IP ya da aralık) CSF içinde" "Note: %d requests (%d IPs) fall under a ban whose date could not be read; not counted as a leak. A full ban (IP or range) is applied in CSF")"
+T_UNK2="$(tx "iki yönlü uygulandığı için atlatılamaz: bu istekler büyük olasılıkla ban konmadan önce geldi." "in both directions and cannot be bypassed: these requests most likely arrived before the ban was set.")"
+F_CDN1="$(tx "CDN arkasındaki sitelere gelen ve banlı adreslerden görünen istek: %d (sızıntı sayılmadı)" "Requests to sites behind a CDN that appear to come from banned addresses: %d (not counted as a leak)")"
+F_CDN2="$(tx "    %-30s %5d istek, %d IP · %s" "    %-30s %5d requests, %d IPs · %s")"
+T_CDNO="$(tx "başka adres" "other address")"
+T_CDN3="$(tx "  Bu sitelerin (ya da www adlarının) istekleri güvenlik duvarına CDN sunucusundan gelir; ziyaretçinin adresi görünmez," "  Requests to these sites (or their www names) reach the firewall from the CDN server; the visitor's address is not visible,")"
+T_CDN4="$(tx "  CSF banı onları kesemez. Kesmenin yeri CDN panelinin kendisi (IP ya da ASN engeli)." "  so a CSF ban cannot stop them. The place to block them is the CDN panel itself (IP or ASN block).")"
+T_NONE="$(tx "Ban yürürlükteyken siteye ulaşan istek yok." "No request reached a site while a ban was in force.")"
+F_TOT="$(tx "Ban yürürlükteyken siteye ulaşan istek: %d (%d IP)" "Requests that reached a site while a ban was in force: %d (%d IPs)")"
+F_LAY="$(tx "■ %s — %d istek, %d IP (ilk %s, son %s)" "■ %s — %d requests, %d IPs (first %s, last %s)")"
+F_TOPIP="$(tx "    %-15s %5d istek%s · %s" "    %-15s %5d requests%s · %s")"
+T_GRAY="$(tx " · Imunify gri listesinde" " · on the Imunify graylist")"
+T_BAN="$(tx " · ban " " · ban ")"
+awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/setdef" -v af="$W/allow" -v gf="$W/gray" -v lf="$W/files" -v cdf="$CDNF" -v L_NOW="$L_NOW" -v F_WIN="$F_WIN" -v F_UNK1="$F_UNK1" -v T_UNK2="$T_UNK2" -v F_CDN1="$F_CDN1" -v F_CDN2="$F_CDN2" -v T_CDNO="$T_CDNO" -v T_CDN3="$T_CDN3" -v T_CDN4="$T_CDN4" -v T_NONE="$T_NONE" -v F_TOT="$F_TOT" -v F_LAY="$F_LAY" -v F_TOPIP="$F_TOPIP" -v T_GRAY="$T_GRAY" -v T_BAN="$T_BAN" '
     function v4(s,  p) { split(s, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
     function rg(c, r,  s, b) { split(c, s, "/"); b = (s[2] == "" ? 32 : s[2] + 0); r[1] = v4(s[1]); r[2] = r[1] + 2 ^ (32 - b) - 1 }
     function inport(port, list,  n, a, i, x) { if (list == "") return 1; gsub(/_/, ":", list); n = split(list, a, ","); for (i = 1; i <= n; i++) { split(a[i], x, ":"); if (x[2] == "") x[2] = x[1]; if (port >= x[1] + 0 && port <= x[2] + 0) return 1 }; return 0 }
@@ -162,52 +189,52 @@ awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/
       nm = split(HT[ip], hh, " ")
       if (site in CDN) { CQ[site]++; CIP[site, ip] = 1; CDT++; next }    # CDN üzerinden: güvenlik duvarı bu ziyaretçiyi görmez
       for (i = 1; i <= nm; i++) { h = hh[i]; if (h == "") continue
-          if (h ~ /^s:/) { k = substr(h, 3); if (!inport(port, KP[k])) continue; if (KS[k] && ts < KS[k]) continue; lay = KK[k]; st = 0; det = "şu an kümede" }
+          if (h ~ /^s:/) { k = substr(h, 3); if (!inport(port, KP[k])) continue; if (KS[k] && ts < KS[k]) continue; lay = KK[k]; st = 0; det = L_NOW }
           else { k = h + 0; if (!inport(port, BP[k])) continue; if (BS[k] == -1) { UNK++; UNKI[ip] = 1; continue }; if (ts < BS[k] + 5 || ts >= BE[k]) continue; lay = BK[k]; st = BS[k]; det = BC[k] }
           LN[lay]++; LI[lay, ip]++; if (!((lay, ip) in LSEEN)) { LSEEN[lay, ip] = 1; LU[lay]++ }
           if (!(lay in LF) || ts < LF[lay]) LF[lay] = ts; if (ts > LL[lay]) LL[lay] = ts
-          if (!((lay, ip) in EX)) EX[lay, ip] = strftime("%d.%m %H:%M:%S", ts) " " site " " f[1] " " substr(rq, 1, 60) (st ? " · ban " strftime("%d.%m %H:%M", st) : "") " · " det
+          if (!((lay, ip) in EX)) EX[lay, ip] = strftime("%d.%m %H:%M:%S", ts) " " site " " f[1] " " substr(rq, 1, 60) (st ? T_BAN strftime("%d.%m %H:%M", st) : "") " · " det
           TOT++; TIP[ip] = 1
           break } }                           # bir istek tek katmanda sayılır (ilk eşleşen)
     END {
-        printf "\npencere içindeki istek: %d\n\n", LINES
+        printf "\n" F_WIN "\n\n", LINES
         if (UNK) { nu = 0; for (i in UNKI) nu++
-            printf "Not: %d istek (%d IP) tarihi okunamayan bir banın içinde; sızıntı sayılmadı. Tam ban (IP ya da aralık) CSF içinde\n", UNK, nu
-            printf "iki yönlü uygulandığı için atlatılamaz: bu istekler büyük olasılıkla ban konmadan önce geldi.\n\n" }
-        if (CDT) { printf "CDN arkasındaki sitelere gelen ve banlı adreslerden görünen istek: %d (sızıntı sayılmadı)\n", CDT
+            printf F_UNK1 "\n", UNK, nu
+            printf "%s\n\n", T_UNK2 }
+        if (CDT) { printf F_CDN1 "\n", CDT
             for (k in CQ) { n = 0; for (j in CIP) { split(j, x, SUBSEP); if (x[1] == k) n++ }
-                printf "    %-30s %5d istek, %d IP · %s\n", k, CQ[k], n, (CDN[k] == "other" ? "başka adres" : CDN[k]) }
-            printf "  Bu sitelerin (ya da www adlarının) istekleri güvenlik duvarına CDN sunucusundan gelir; ziyaretçinin adresi görünmez,\n"
-            printf "  CSF banı onları kesemez. Kesmenin yeri CDN panelinin kendisi (IP ya da ASN engeli).\n\n" }
-        if (!TOT) { print "Ban yürürlükteyken siteye ulaşan istek yok."; exit }
+                printf F_CDN2 "\n", k, CQ[k], n, (CDN[k] == "other" ? T_CDNO : CDN[k]) }
+            printf "%s\n", T_CDN3
+            printf "%s\n\n", T_CDN4 }
+        if (!TOT) { print T_NONE; exit }
         nt = 0; for (i in TIP) nt++
-        printf "Ban yürürlükteyken siteye ulaşan istek: %d (%d IP)\n\n", TOT, nt
-        for (lay in LN) { printf "■ %s — %d istek, %d IP (ilk %s, son %s)\n", lay, LN[lay], LU[lay], strftime("%d.%m %H:%M", LF[lay]), strftime("%d.%m %H:%M", LL[lay])
+        printf F_TOT "\n\n", TOT, nt
+        for (lay in LN) { printf F_LAY "\n", lay, LN[lay], LU[lay], strftime("%d.%m %H:%M", LF[lay]), strftime("%d.%m %H:%M", LL[lay])
             c = 0; for (k in LI) { split(k, x, SUBSEP); if (x[1] != lay) continue; T[x[2]] = LI[k] }
             while (c < 6) { b = ""; bv = 0; for (ip in T) if (T[ip] > bv) { bv = T[ip]; b = ip }; if (b == "") break
-                printf "    %-15s %5d istek%s · %s\n", b, bv, (b in GRAY ? " · Imunify gri listesinde" : ""), EX[lay, b]; delete T[b]; c++ }
+                printf F_TOPIP "\n", b, bv, (b in GRAY ? T_GRAY : ""), EX[lay, b]; delete T[b]; c++ }
             for (ip in T) delete T[ip]; print "" } }'
 
 # 5) etkisiz banlar: csf.deny'deki tek IP'lerden izin listesinde olanlar (CSF izni bandan önce uygular, ban işlemez)
-echo; echo "Banlı ama izin listesinde (bu banlar etkisiz):"
+echo; echo "$(tx "Banlı ama izin listesinde (bu banlar etkisiz):" "Banned but on the allow list (these bans have no effect):")"
 # izin listesi 1. adımdaki tanımın kendisi (allow-list.sh "F" kayıtları: bütün portlara izin; kiralık liste ve ban korumasıyla ortak).
 # Önce burada ayrı bir okuyucu vardı (yalnız csf.allow, izinli servisler ve bir düzey Include; GLOBAL_ALLOW, geçici izin, DYNDNS yok).
 # İzinli servis kaydının adı raporda kalsın: servis dosyasındaki "csf_autogroup: service AD" yorumundan.
 { awk '{ a = $1; if (match($0, /csf_autogroup: service [A-Za-z0-9_-]+/)) print "N", a, substr($0, RSTART + 23, RLENGTH - 23) }' "$CSF_DIR/csf_autogroup.services.allow" 2>/dev/null
   ag_allow_entries | awk '$1 == "F" { print "F", $2 }'
-  echo "#--"; grep -oE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ' "$CSF_DIR/csf.deny" 2>/dev/null; } | awk '
+  echo "#--"; grep -oE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+ ' "$CSF_DIR/csf.deny" 2>/dev/null; } | awk -v F_SUM="$(tx "  toplam: %d" "  total: %d")" '
     function v4(x,  p) { split(x, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
     !S && $1 == "N" { SV[$2] = $3; next }
     !S { if ($0 == "#--") { S = 1; next }; a = $2; split(a, q, "/"); b = (q[2] == "" ? 32 : q[2] + 0); n++; L[n] = v4(q[1]); H[n] = L[n] + 2 ^ (32 - b) - 1
          N[n] = (a in SV) ? SV[a] " (" a ")" : a; next }
     { ip = $1; v = v4(ip); for (i = 1; i <= n; i++) if (v >= L[i] && v <= H[i]) { c++; if (c <= 20) printf "  %-15s %s\n", ip, N[i]; break } }
-    END { printf "  toplam: %d\n", c + 0 }'
+    END { printf F_SUM "\n", c + 0 }'
 
 # 6) atlatma yolları: CSF'ten (LOCALINPUT) önce adres çeviren ya da kabul eden kurallar
-echo; adim "bitti"
-echo "CSF'ten önce çalışan çeviri/kabul kuralları (CSF banlarını atlatabilir):"
+echo; adim "$(tx "bitti" "done")"
+echo "$(tx "CSF'ten önce çalışan çeviri/kabul kuralları (CSF banlarını atlatabilir):" "Translation/accept rules that run before CSF (they can bypass CSF bans):")"
 iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'DNAT|REDIRECT|-j [A-Za-z_]+' | grep -v '^-P' | sed 's/^/  nat  /'
 iptables -t nat -S 2>/dev/null | grep -E -- '-j (DNAT|REDIRECT)' | grep -vE 'remote_proxy' | awk '{ print "  nat  " $0 }' | head -n 20
 iptables -S INPUT 2>/dev/null | awk '/-j LOCALINPUT/ { exit } /^-A/ { print "  filter  " $0 }'
 iptables -S 2>/dev/null | grep -- '-j ACCEPT' | grep -E 'INPUT_imunify360 ' | sed 's/^/  filter  /' | head -n 20
-echo; echo "Rapor: $OUT"
+echo; echo "$(txf "Rapor: %s" "Report: %s" "$OUT")"

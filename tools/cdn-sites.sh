@@ -14,20 +14,20 @@
 #   bash tools/cdn-sites.sh --show          dosyayı okunur yaz
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: $0 [--show | --if-older GÜN]   (argümansız: siteleri yeniden tarar)" '--show|--if-older' "$@"
+ag_args "$(tx "kullanım: $0 [--show | --if-older GÜN]   (argümansız: siteleri yeniden tarar)" "usage: $0 [--show | --if-older DAYS]   (no argument: scan the sites again)")" '--show|--if-older' "$@"
 OUT="${OUT:-/var/lib/csf_autogroup/cdn_sites}"
 LOG_FILE="${LOG_FILE:-}"
 log() { [ -n "$LOG_FILE" ] && printf '[%s] cdn-sites: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null; }
 
 case "${1:-}" in
-    --show) [ -r "$OUT" ] || { echo "henüz yok: $OUT"; exit 0; }
-            awk -F'|' 'NR == 1 { print "son tarama: " strftime("%d.%m.%Y %H:%M", $2); next } { printf "  %-30s %-34s %-18s %s\n", $1, $2, $4, $3 }' "$OUT"; exit 0 ;;
+    --show) [ -r "$OUT" ] || { txf "henüz yok: %s\n" "not there yet: %s\n" "$OUT"; exit 0; }
+            awk -v lbl="$(tx "son tarama:" "last scan:")" -F'|' 'NR == 1 { print lbl " " strftime("%d.%m.%Y %H:%M", $2); next } { printf "  %-30s %-34s %-18s %s\n", $1, $2, $4, $3 }' "$OUT"; exit 0 ;;
     --if-older) d="${2:-1}"; [[ "$d" =~ ^[0-9]+$ ]] || d=1
             if [ -r "$OUT" ]; then t=$(head -n 1 "$OUT" | cut -d'|' -f2); [[ "$t" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -lt $(( d * 86400 - 3600 )) ] && exit 0; fi ;;
 esac
 
 dir=""; for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { dir="$d"; break; }; done
-[ -n "$dir" ] || { log "web günlükleri bulunamadı"; echo "web günlükleri bulunamadı (DOMLOGS)" >&2; exit 3; }
+[ -n "$dir" ] || { log "$(tx "web günlükleri bulunamadı" "web logs not found")"; echo "$(tx "web günlükleri bulunamadı (DOMLOGS)" "web logs not found (DOMLOGS)")" >&2; exit 3; }
 command -v getent >/dev/null 2>&1 || { log "getent yok"; echo "getent yok" >&2; exit 3; }
 
 # son 30 günde yazılmış günlüklerin site adları (alanadı ve alanadı-ssl_log aynı site)
@@ -65,5 +65,5 @@ n=0; for s in $sites; do
 done
 mkdir -p "$(dirname "$OUT")" 2>/dev/null
 mv -f "$tmp" "$OUT" && chmod 644 "$OUT" 2>/dev/null
-log "$(printf '%s site tarandı, %s ad sunucuya değil başka adrese gidiyor' "$(printf '%s\n' $sites | grep -c .)" "$n")"
+log "$(txf '%s site tarandı, %s ad sunucuya değil başka adrese gidiyor' '%s sites scanned, %s names point to another address, not this server' "$(printf '%s\n' $sites | grep -c .)" "$n")"
 exit 0

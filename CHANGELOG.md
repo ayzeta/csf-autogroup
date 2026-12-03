@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.36 — 2026-12-03
+
+- One language everywhere: the tools in `tools/`, `install.sh`, `update.sh`
+  (and so the panel's update window), the `csf-autogroup` short command and the
+  engine's `--help` and argument errors now follow `MSG_LANG`. Before, the tools
+  always wrote Turkish (an English server got half-Turkish log lines and a
+  Turkish comment in `csf.allow`) and the installer always wrote English.
+- The short command reads the language each time it runs, so a language change
+  in the panel applies to it at once.
+- Text that the plugin reads back (the allowed-services comment in `csf.allow`,
+  the header of its list file, the `csf -r` line counted for the run record) is
+  recognised in both languages, including lines written by older versions.
+
 ## 1.16.35 — 2026-12-03
 
 - The short command `csf-autogroup` knows every engine option and passes the

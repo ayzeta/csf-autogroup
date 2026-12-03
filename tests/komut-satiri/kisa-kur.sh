@@ -5,9 +5,11 @@
 set -u
 REPO_SRC="$(cd "$(dirname "$0")/../.." && pwd)"; T="$1"; mkdir -p "$T/repo"
 for f in update.sh install.sh; do printf '#!/bin/bash\necho "%s:$*"\n' "$f" > "$T/repo/$f"; done
+# kısa komutun yardımı her çalışmada deponun tools/args-lib.sh'ını okur (ag_cmd_usage, dil MSG_LANG'dan; 1.16.36): gerçek dosya
+mkdir -p "$T/repo/tools" && cp "$REPO_SRC/tools/args-lib.sh" "$T/repo/tools/"
 cat_stub='#!/bin/bash
 case "${1:-}" in
-  --help) printf "%s\n" "CSF Auto-Group" "" "Usage:" "  csf_autogroup.sh --status" ; exit 0 ;;
+  --help) if [ "${MSG_LANG:-en}" = tr ]; then printf "%s\n" "CSF Auto-Group" "" "Kullanım:" "  csf_autogroup.sh --status"; else printf "%s\n" "CSF Auto-Group" "" "Usage:" "  csf_autogroup.sh --status"; fi; exit 0 ;;
   --version) echo 9.9.9; exit 0 ;;
   --yok-boyle) echo "unknown option: $1" >&2; exit 2 ;;
 esac

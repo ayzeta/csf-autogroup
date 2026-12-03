@@ -890,7 +890,9 @@ All settings live in `config.env` next to the script (see
 [`config.env.example`](config.env.example)) and can be edited from the Settings
 tab. Key options:
 
-- `MSG_LANG` — `en` or `tr` (plugin, logs, emails and `csf.deny` comments).
+- `MSG_LANG` — `en` or `tr` (plugin, logs, emails, `csf.deny` and `csf.allow`
+  comments, the tools, `install.sh` / `update.sh`, the `csf-autogroup` command
+  and the engine's `--help`).
 - `ALERT_MAIL` — where alert emails go: `whm` (the contact address set in WHM,
   default) or an email address.
 - `IE_FIREWALL`, `IE_LISTFULL`, `IE_RUN`, `IE_SOURCE`, `IE_REVIEW`, `IE_SVCX`, `IE_DIGEST` —

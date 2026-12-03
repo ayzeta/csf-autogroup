@@ -36,7 +36,8 @@ fi
 # kesildi (tests/senaryo/ornek; 2026-11-05, satır biçimi korunarak). Tam dosyalarda genel süzgeç eski ada bağlı awk ile aynı aralıkları
 # verdi (AWS 1904, Azure 2598).
 O="$H/ornek"; SF="$REPO/tools/src-filter.pl"
-UA=test; . "$REPO/tools/fetch-lib.sh"     # indirme kitaplığı (1.15.134: kiralık listeler ve izinli servisler ortak; önce cloud-ban.sh'tan kesiliyordu)
+# metinleri Türkçe sınanır (1.16.36'dan beri araç metni MSG_LANG'la: dil sabitlenir, yoksa kopyadaki config.env'e göre değişirdi)
+MSG_LANG=tr; UA=test; . "$REPO/tools/fetch-lib.sh"     # indirme kitaplığı (1.15.134: kiralık listeler ve izinli servisler ortak; önce cloud-ban.sh'tan kesiliyordu)
 sz() { local exp="$1" lab="$2"; shift 2; N=$((N + 1)); local r; r=$("$@" | ipv4_list 10 | paste -sd' ' -)
        if [ "$r" = "$exp" ]; then echo "  ✓ süzgeç: $lab → $r"; else FAILS=$((FAILS + 1)); echo "  ✗ süzgeç: $lab → «$r» (beklenen «$exp»)"; fi; }
 FAILS=0
@@ -128,7 +129,7 @@ if command -v python3 >/dev/null 2>&1; then
     for i in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TD/port" ] && break; sleep 0.3; done; KS="http://127.0.0.1:$(cat "$TD/port" 2>/dev/null)"
     kes() {   # AD YOL BEKLENEN_SATIR GÜNLÜK_DESENİ
         N=$((N + 1)); for i in $(seq 0 9); do echo "198.51.$((100 + i)).0/24"; done > "$TD/c/g.txt"; : > "$TD/log"
-        SRC="g|$KS/$2" CACHE="$TD/c" LOG_FILE="$TD/log" NOAPPLY=1 bash "$REPO/tools/cloud-ban.sh" >/dev/null 2>&1
+        MSG_LANG=tr SRC="g|$KS/$2" CACHE="$TD/c" LOG_FILE="$TD/log" NOAPPLY=1 bash "$REPO/tools/cloud-ban.sh" >/dev/null 2>&1
         local n; n=$(grep -c . "$TD/c/g.txt")
         if [ "$n" = "$3" ] && { if [ "$4" = - ]; then ! grep -q korunuyor "$TD/log"; else grep -q "$4" "$TD/log"; fi; }; then echo "  ✓ indirme: $1 → liste $n satır"
         else F=$((F + 1)); echo "  ✗ indirme: $1 → liste $n satır (beklenen $3), günlük: $(tr '\n' ' ' < "$TD/log" | cut -c1-160)"; fi
@@ -268,7 +269,8 @@ ua() { N=$((N + 1)); local o rc; o=$(env CACHE="$UD/c" OUT="$UD/o" ALLOW="$UD/a"
     else F=$((F + 1)); echo "  ✗ tanınmayan argüman: $* → çıkış $rc: $(head -n 2 <<< "$o" | tr "\n" " " | cut -c1-160)"; fi; }
 for x in tools/cloud-ban.sh tools/services-allow.sh tools/cdn-sites.sh update.sh install.sh csf_autogroup.sh; do ua bash "$REPO/$x" olmayan; done
 N=$((N + 1)); o=$(env SIM_ROOT="$UD" bash "$REPO/csf_autogroup.sh" lookup 1.2.3.4 2>&1 </dev/null)
-if grep -q "did you mean: .* --lookup 1.2.3.4" <<< "$o"; then echo "  ✓ tanınmayan argüman: kısa komutun sözcüğü motora yazılınca doğru yazım önerilir (--lookup 1.2.3.4)"
+# dil kopyanın config.env'inden (aynı kopyada önce koşan arayüz testi MSG_LANG=tr yazar): iki dil de kabul; dile göre sınama tests/komut-satiri
+if grep -qE "(did you mean|doğru yazım): .* --lookup 1.2.3.4" <<< "$o"; then echo "  ✓ tanınmayan argüman: kısa komutun sözcüğü motora yazılınca doğru yazım önerilir (--lookup 1.2.3.4)"
 else F=$((F + 1)); echo "  ✗ tanınmayan argüman: doğru yazım önerilmedi: $(head -n 2 <<< "$o" | tr "\n" " ")"; fi
 rm -rf "$UD"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

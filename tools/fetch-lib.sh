@@ -4,6 +4,7 @@
 # ediyordu, IPv4 ayıklayıcı iki ayrı sınırla iki kez yazılmıştı ve "liste gerçekten küçüldü" kuralı yalnız izinli serviste vardı
 # (gerçekten küçülen bir kiralık liste hiç güncellenmiyor, her turda "beklenenden az" hatası veriyordu).
 # Kullanan araç önce UA (ve isterse BUA: tam tarayıcı kimliği) tanımlar.
+type tx >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/args-lib.sh"   # tx / txf (araç args-lib'i zaten okumuşsa atlanır)
 
 # IPv4 adres ve aralıkları; EN GENİŞ ÖNEK'ten geniş aralık ve geçersiz sekizli alınmaz (bozuk bir liste her şeyi açmasın / kapatmasın)
 ipv4_list() {     # [EN GENİŞ ÖNEK, varsayılan 16] — kiralık listeler 10, izinli servisler 16 (Microsoft 365 12)
@@ -45,19 +46,19 @@ fetch_to() {     # DOSYA ADRES SÜRE UA → 0 = liste TAMAMEN indi (DOSYA'da); d
     if [ "$rc" != 0 ]; then
         code="${code//[^0-9]/}"
         case "$rc" in
-            22) FETCH_ERR="HTTP ${code:-hatası}"; FETCH_CODE="http:${code:-0}" ;;
-            28) FETCH_ERR="süre aşımı (${3} sn)"; FETCH_CODE="timeout:$3" ;;
-            18) FETCH_ERR="eksik aktarım"; FETCH_CODE="partial" ;;
-            6)  FETCH_ERR="adres çözülemedi (DNS)"; FETCH_CODE="dns" ;;
-            7)  FETCH_ERR="bağlanılamadı"; FETCH_CODE="conn" ;;
-            35|51|58|59|60|77|80|83|90|91) FETCH_ERR="TLS / sertifika hatası (curl $rc)"; FETCH_CODE="tls:$rc" ;;
-            *)  FETCH_ERR="curl çıkış kodu $rc"; FETCH_CODE="curl:$rc" ;;
+            22) FETCH_ERR="HTTP ${code:-$(tx "hatası" "error")}"; FETCH_CODE="http:${code:-0}" ;;
+            28) FETCH_ERR="$(txf "süre aşımı (%s sn)" "timed out (%s s)" "$3")"; FETCH_CODE="timeout:$3" ;;
+            18) FETCH_ERR="$(tx "eksik aktarım" "incomplete transfer")"; FETCH_CODE="partial" ;;
+            6)  FETCH_ERR="$(tx "adres çözülemedi (DNS)" "address could not be resolved (DNS)")"; FETCH_CODE="dns" ;;
+            7)  FETCH_ERR="$(tx "bağlanılamadı" "could not connect")"; FETCH_CODE="conn" ;;
+            35|51|58|59|60|77|80|83|90|91) FETCH_ERR="$(txf "TLS / sertifika hatası (curl %s)" "TLS / certificate error (curl %s)" "$rc")"; FETCH_CODE="tls:$rc" ;;
+            *)  FETCH_ERR="$(txf "curl çıkış kodu %s" "curl exit code %s" "$rc")"; FETCH_CODE="curl:$rc" ;;
         esac
         : > "$f"; return 1
     fi
     if [ "$(head -c 4096 "$f" | tr -d ' \t\r\n' | head -c 1)" = "{" ] || [ "$(head -c 4096 "$f" | tr -d ' \t\r\n' | head -c 1)" = "[" ]; then
         perl -MJSON::PP -e 'local $/; my $s = <STDIN>; JSON::PP->new->decode($s); exit 0' < "$f" 2>/dev/null ||
-            { FETCH_ERR="yarım ya da bozuk JSON"; FETCH_CODE="badjson"; : > "$f"; return 1; }
+            { FETCH_ERR="$(tx "yarım ya da bozuk JSON" "incomplete or malformed JSON")"; FETCH_CODE="badjson"; : > "$f"; return 1; }
     fi
     return 0
 }

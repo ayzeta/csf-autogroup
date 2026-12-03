@@ -68,6 +68,77 @@
 # ⚠️  This script MODIFIES your firewall (auto-bans /24 subnets). Whitelist your
 #     own IPs in csf.allow, start with high thresholds, and watch the log.
 # ============================================================================
+# ===== TR
+# ============================================================================
+# CSF Auto-Group — ihlal eden IP'leri ConfigServer Security & Firewall (CSF) için aralık
+# banlarında toplar; csf.deny satır sınırına dayanmaz.
+#
+# Kurallar — seviye x yol, her hücrenin kendi ayarları (RULE_<SEVİYE>_<YOL>_<ALAN>, aşağıda CFG_SCHEMA):
+#   seviyeler  B24 blok (/24) · PFX duyurulan aralık (/17-/23) · N16 ağ (/16) · WID geniş ağ (/8-/15)
+#   yollar     PERM kalıcı tekil banlar · SAME aynı anda geçici tekil banlar · SLOW dağınık geçici banlar ·
+#              ALL türü fark etmeden tekil banlar
+#   Varsayılanlar: blok 3 kalıcı tekil banda kalıcı banlanır (5'te "do not delete" — silinmez — işaretlenir), 3 geçici
+#   tekil banda (aynı anda ya da 72 saatte 3 farklı IP) geçici banlanır ve izlenir; izlenen blok eşiğe yeniden ulaşınca
+#   kalıcıya alınır. Duyurulan aralık ve ağ yalnız bildirilir (günde bir, yeni IP gelince); her seviye otomatik bana
+#   çevrilebilir. Geniş ağ devre dışı.
+#   Her seviye için tek değerlendirici: yol başına sayım -> birim başına tek karar (en ağır sonuç) -> tek ban yordamı
+#   (lv_unit -> lv_pick -> range_auto). Aralık banının kapsadığı tekil banlar yerinde kalır.
+#   Ban CSF'in izin verdiği bir adresi keserse aralık banlanmaz, bildirilir (csf.ignore, tek yönlü port kuralları,
+#   sunucu IP'leri, CC_IGNORE/CC_ALLOW, csf.rignore, Imunify360'ın beyaz listesi). Ban altında da çalışan izinler
+#   (csf.allow, geçici izinler, çift port kuralları) banı durdurmaz.
+#   Bildirim e-postaları her bloğun sahibini (ASN / kuruluş / ülke), her IP'nin adını ve ban sebebini gösterir
+#   (PTR; sahip kaynakları Team Cymru / RIPEstat; kapatmak için LOOKUP=0).
+#   Ban listesi sınırının LIST_WARN_PCT'sine (varsayılan %80) ulaşınca e-posta gönderilir.
+#
+# Kullanım:
+#   csf_autogroup.sh                      normal tur (cron'un yaptığı)
+#   csf_autogroup.sh --dry-run            turun NE YAPACAĞINI gösterir; hiçbir şeyi değiştirmez
+#   csf_autogroup.sh --refresh KAYNAK     KAYNAK'ı hemen yenileyen normal tur (cloud svc geo own imu cdn bkl)
+#   csf_autogroup.sh --status [--json]    gruplar, izlenen bloklar, kontrol edilecekler
+#   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler)
+#   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   olay kaydından bir sayfa JSON (Geçmiş sekmesi; Q: arama)
+#   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  elle banın neyi kapsayacağı
+#   csf_autogroup.sh --action ban16|ban24 HEDEF            elle ban; içindeki banlar ve izlemeler olduğu gibi kalır
+#   csf_autogroup.sh --action banpfx A.B.C.D/N …             duyurulan aralık için aynısı, /16 dışında /8–/23 (ban16'nın bütün seçenekleri)
+#   csf_autogroup.sh --action unban CIDR [--singles]         banı kaldırır; --singles içindeki tek IP banlarını da kaldırır
+#     unban … --restore   1.15.175'ten önce konan banlar kapsadıklarını siliyordu: onları geri getirir
+#     unban … --layer perm|temp   aralıkta hem csf.deny satırı hem geçici ban varsa hangisi kalksın (verilmezse hiçbiri)
+#     ban16|ban24 … --mode svc --svc web,ssh,ftp,cp,smtp,mread,dns [--ports 8080,…]       yalnız bunları kapatır (gelen)
+#     ban16|ban24 … --mode exc --svc web,ssh,ftp,cp,smtp,mread,dns,mout,wout [--ports …]  tam ban, bunlar açık kalır
+#     ban16|ban24 … --replace   CSF Auto-Group'un var olan banının kipini değiştirir
+#     ban16|ban24|banpfx … --ttl SANİYE   geçici ban (her şey)
+#   csf_autogroup.sh --action ban1 IP [--mode svc|exc --svc …] [--ttl SANİYE]   tek IP banı (--replace: geçici banı kalıcıya alır)
+#   csf_autogroup.sh --action allow1 IP [--ttl SANİYE] [--note METİN]        tek IP'ye izin (csf.allow / geçici)
+#   csf_autogroup.sh --action unallow1 IP                    o izni kaldırır (kendi csf.allow satırı ya da geçici izin)
+#   csf_autogroup.sh --action chttl IP|CIDR --ttl SANİYE [--layer allow]   geçici banın (ya da geçici iznin) yeni süresi
+#   csf_autogroup.sh --action AD HEDEF [GÜN] [--force] [--json]
+#        ban16 A.B | ban24 A.B.C | unban CIDR
+#        forget ANAHTAR | rewatch ANAHTAR            bir bloğun (A.B.C) ya da izlenen aralığın (CIDR) izlenmesini bitirir / yeniden başlatır
+#        expire GÜN                                  GÜN'den eski otomatik blok banlarını kaldırır (BLOCK_EXPIRE_DAYS'e eşit olmalı)
+#        ignore CIDR [GÜN] | unignore CIDR           kontrol listesinde bir IP'yi ya da aralığı susturur / susturmayı bitirir
+#   csf_autogroup.sh --config get|test-mail|test-slack [--json]
+#   csf_autogroup.sh --config set ANAHTAR=DEĞER ... [--json]   denetlenir, config.env + cron
+#   csf_autogroup.sh --config abuse-key           AbuseIPDB anahtarı standart girdiden (boş satır anahtarı siler)
+#   csf_autogroup.sh --config blocklist AD on|off   tek bir CSF blok listesini etkinleştirir / devre dışı bırakır (csf.blocklists, sonra csf -ra)
+#   csf_autogroup.sh --config netblock off|on     lfd'nin ağ banını (LF_NETBLOCK) devre dışı bırakır ya da yeniden etkinleştirir
+#   csf_autogroup.sh --dry-run --set RULE_B24_PERM_N=4 ...    ayarları kaydetmeden dener
+#   csf_autogroup.sh --digest [--send]    haftalık özet: yazar (ya da hemen e-postayla gönderir)
+#   csf_autogroup.sh --version | --help
+#   WHM eklentisi ve araçlar kullanır:
+#     --asn-impact ANAHTAR [--states IP,…]  --src-ips ANAHTAR  --obj-state  --restore-plan CIDR  --abuse-block CIDR
+#     --prov-apply  --busy  --logrotate  --keep (yok sayılır, eski çağıranlar için duruyor)
+#
+# Çıkış kodları (motor, kısa komut ve araçlar):
+#   0 bitti · 1 başarısız · 2 yanlış kullanım ya da girdi · 3 meşgul (kilidi başka tur tutuyor; atlanan cron turu 0 ile çıkar)
+#   4 onay gerekir (--force) · 10 güncelleme var (update.sh --check)
+#
+# Ayar : aynı dizinde isteğe bağlı config.env (bkz. config.env.example).
+# Cron : ör.  */10 * * * * /yol/csf_autogroup.sh >/dev/null 2>&1
+#
+# ⚠️  Bu betik güvenlik duvarını DEĞİŞTİRİR (/24 aralıklarını kendiliğinden banlar). Yöneticilerin IP'leri
+#     csf.allow'a yazılmalı, yüksek eşiklerle başlanmalı ve günlük izlenmeli.
+# ============================================================================
+# ===== TR SON
 set -o pipefail
 # cron'un PATH'i /usr/bin:/bin (cronie; ölçüldü): ipset ve iptables /usr/sbin'de, "command -v" bulamıyordu → cron turlarında
 # kiralık sunucu listesi, sayaç ve koruma kurallarının bakımı sessizce atlanıyordu (yalnız panelden / kabuktan turlarda çalışıyordu)
@@ -84,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.35"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.36"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -411,6 +482,10 @@ for _l in "${CFG_SCHEMA[@]}"; do
     else [ -n "${!_k}" ] || printf -v "$_k" '%s' "$_d"; fi
 done
 unset _l _k _r _d _f
+# Dil (KARARLAR 9, 1.16.36): araçlar dili ortamdan alır (csfpost.sh yolunda motorun ortamı yok: deponun config.env'i); motorun argüman
+# hataları ve --help aynı tx / txf ile (tools/args-lib.sh, tek kaynak). Araç dizini yoksa (eski kopya) İngilizce yedek
+export MSG_LANG
+. "$SELF_DIR/tools/args-lib.sh" 2>/dev/null || { MSG_TR=0; tx() { printf '%s' "$2"; }; txf() { local f="$2"; shift 2; printf -- "$f" "$@"; }; }
 
 # ── Config (overridable via config.env) ─────────────────────────────────────
 WWWACCT_SHADOW="${WWWACCT_SHADOW:-/etc/wwwacct.conf.shadow}"   # WHM'in Slack adresi burada (CONTACTSLACK); eklentide saklanmaz
@@ -530,14 +605,22 @@ cloud_on_calc   # tur, liste uygulandıktan sonra yeniden hesaplar (ilk açılı
 TODAY=$(date '+%Y-%m-%d')
 NL=$'\n'
 
-usage_list() { sed -n '/^# Usage:/,/^# =====/p' "$0" | sed '$d; s/^# \{0,1\}//'; }   # dosya başındaki "Usage:" bölümü (--help'in argüman listesi)
+# dosya başındaki yardım: İngilizce blok (satır 2'den ilk "# =====" satırına) ve Türkçe blok ("# ===== TR" … "# ===== TR SON"); MSG_LANG seçer.
+# usage_list yalnız "Usage:" / "Kullanım:" bölümü (bilinmeyen argümanda basılan liste). İki blok aynı komutları anar (tests/komut-satiri)
+help_text() {
+    if [ "$MSG_TR" = 1 ]; then sed -n '/^# ===== TR$/,/^# ===== TR SON$/p' "$0" | sed '1d; $d; s/^# \{0,1\}//'
+    else sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//'; fi
+}
+usage_list() {
+    if [ "$MSG_TR" = 1 ]; then sed -n '/^# Kullanım:/,/^# =====/p' "$0"; else sed -n '/^# Usage:/,/^# =====/p' "$0"; fi | sed '$d; s/^# \{0,1\}//'
+}
 # ── Command line ────────────────────────────────────────────────────────────
 MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""; RF_FORCE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
         --refresh) RF_FORCE="${2:-}"; shift   # panelin "Şimdi yenile"si: normal tur, bu kaynağın yenileme zamanı gelmiş sayılır
-                   [[ "$RF_FORCE" =~ ^(cloud|svc|geo|own|imu|cdn|bkl)$ ]] || { echo "unknown source for --refresh: $RF_FORCE" >&2; usage_list >&2; exit 2; } ;;
+                   [[ "$RF_FORCE" =~ ^(cloud|svc|geo|own|imu|cdn|bkl)$ ]] || { txf "%s için bilinmeyen kaynak: %s\n" "unknown source for %s: %s\n" --refresh "$RF_FORCE" >&2; usage_list >&2; exit 2; } ;;
         --status)  MODE=status ;;
         --lookup)  MODE=lookup ;;
         --events)  MODE=events ;;
@@ -570,8 +653,8 @@ while [ $# -gt 0 ]; do
         --json)    JSON=1 ;;
         --force)   FORCE=1 ;;
         --version) echo "$VERSION"; exit 0 ;;
-        -h|--help) sed -n '2,/^# =====/p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        -*)        echo "unknown option: $1" >&2; usage_list >&2; exit 2 ;;
+        -h|--help) help_text; exit 0 ;;
+        -*)        txf "bilinmeyen seçenek: %s\n" "unknown option: %s\n" "$1" >&2; usage_list >&2; exit 2 ;;
         *)         ARGS+=("$1") ;;
     esac
     shift
@@ -579,11 +662,11 @@ done
 # Tur argüman almaz: seçeneksiz bir sözcük ("lookup 1.2.3.4", "dry-run", "status" — kısa komutun alt komutları motora yazılınca) eskiden
 # sessizce yok sayılıyor, GERÇEK TUR çalışıyordu. Tanınmayan argümanda tur çalışmaz; desteklenen argümanların listesi basılır
 if [ "$MODE" = run ] && [ "${#ARGS[@]}" -gt 0 ]; then
-    echo "unknown argument: ${ARGS[0]}" >&2
+    txf "bilinmeyen argüman: %s\n" "unknown argument: %s\n" "${ARGS[0]}" >&2
     # kısa komutun sözcüğü motora yazıldıysa doğru yazımı da söyle ("lookup 1.2.3.4" → "--lookup 1.2.3.4")
     case "${ARGS[0]}" in
-        dry-run|status|lookup|events|inside|config|digest|version|help|action) _dm="--${ARGS[*]}"; echo "did you mean: $0 $_dm" >&2 ;;
-        run) echo "a normal run takes no argument: $0" >&2 ;;
+        dry-run|status|lookup|events|inside|config|digest|version|help|action) _dm="--${ARGS[*]}"; txf "doğru yazım: %s %s\n" "did you mean: %s %s\n" "$0" "$_dm" >&2 ;;
+        run) txf "normal tur argüman almaz: %s\n" "a normal run takes no argument: %s\n" "$0" >&2 ;;
     esac
     usage_list >&2; exit 2
 fi
@@ -10815,11 +10898,13 @@ if [ "$DRY" != 1 ]; then
     if [ "$LOOK_INIT" = 1 ] && [ "$LOOK_OK" = 0 ]; then echo "1 ${LOOK_ERR:-?}" > "$DNS_END" 2>/dev/null
     else rm -f "$DNS_END" 2>/dev/null; fi
 fi
+# csfr_t: services-allow'un turda kendi çalıştırdığı csf -r sayısı, günlük satırından. Araç MSG_LANG diliyle yazar (1.16.36): desen iki
+# dili de tanır, dil değiştirilen turda da sayı doğru (tests/metin arac-dil.js: makinenin okuduğu metin iki dilli)
 ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "warn16=$warn16" "warnpfx=$warnpfx" \
     "temp_added=$temp_added24" "promoted=$temp_perm_added24" "temp_warn16=$temp_warn16" "wl_skipped=$wl_skipped" \
     "perm_used=$(num "$current_count")" "perm_limit=$(num "$limit")" "temp_used=$(num "$temp_current")" "temp_limit=$(num "$temp_limit")" \
     "jobs=\"$RF_JOBS\"" "steps=\"$RF_STEPS\"" "csfr=$(num "${CSF_TN[-r]:-0}")" "csfr_ms=$(num "${CSF_TMS[-r]:-0}")" "lfdr=$(num "$LFD_RN")" \
-    "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -c 'services-allow: csf -r çalıştı')")" \
+    "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -cE 'services-allow: csf -r (çalıştı|ran)')")" \
     "warnwid=${warnwid:-0}" "warnb24=${warnb24:-0}" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
 RUN_DUR=$(( $(date +%s) - RUN_T0 ))
 if [ "$EVENTFUL" = 0 ] && [ "$DRY" != 1 ] && [ "$LOG_MODE" = tee ]; then

@@ -25,7 +25,7 @@
 set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: $0 [--apply | --sync | --check | --remove]   (argümansız: listeleri indirir ve uygular)" '--apply|--sync|--check|--remove' "$@"
+ag_args "$(tx "kullanım: $0 [--apply | --sync | --check | --remove]   (argümansız: listeleri indirir ve uygular)" "usage: $0 [--apply | --sync | --check | --remove]   (no argument: download the lists and apply them)")" '--apply|--sync|--check|--remove' "$@"
 CACHE="${CACHE:-/var/lib/csf_autogroup/cloud}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 CSF_VAR="${CSF_VAR:-/var/lib/csf}"
@@ -55,7 +55,7 @@ fetch() {        # DOSYA ADRES [DESEN] → 0 = tam liste DOSYA'da (FETCH_ERR'e b
     # bağlantı indirilir (Microsoft Service Tags her hafta yeni adla yayımlanır; sabit olan indirme sayfası — hazır Azure kutusu da böyle)
     local u="$2"
     if [ -n "${3:-}" ]; then
-        page_link "$u" "$3" || { FETCH_ERR="sayfada bağlantı bulunamadı"; FETCH_CODE="nolink"; : > "$1"; return 1; }
+        page_link "$u" "$3" || { FETCH_ERR="$(tx "sayfada bağlantı bulunamadı" "no matching link on the page")"; FETCH_CODE="nolink"; : > "$1"; return 1; }
         fetch_to "$1" "$REPLY" 120 "$BUA"; return
     fi
     fetch_to "$1" "$u" 60 "$UA"
@@ -72,14 +72,14 @@ hook_add() {     # csfpost.sh'a tek satır: CSF yeniden başlayınca kural geri 
     if grep -q 'ipset_sync' "$POST"; then
         awk -v l="$line" '!d && /ipset_sync/ { print l; d = 1 } { print }' "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
     else printf '%s\n' "$line" >> "$POST"; fi
-    log "csfpost.sh'a satır eklendi"
+    log "$(tx "csfpost.sh'a satır eklendi" "line added to csfpost.sh")"
 }
 hook_del() {
     [ -n "$POST2" ] && post_strip "$POST2"
     [ -f "$POST" ] && grep -qF "$MARK" "$POST" || return 0
     cp -p "$POST" "$POST.autogroup.bak" 2>/dev/null
     grep -vF "$MARK" "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
-    log "csfpost.sh'tan satır kaldırıldı"
+    log "$(tx "csfpost.sh'tan satır kaldırıldı" "line removed from csfpost.sh")"
 }
 M() { iptables -t mangle "$@"; }
 jump_del() {     # bütün atlamalar: mangle PREROUTING (şimdiki), eski sürümlerin filter INPUT'u ve LOCALINPUT'u
@@ -118,9 +118,9 @@ order_fix() {
     while iptables -D INPUT ! -i lo -j "$CHAIN" 2>/dev/null; do :; done                 # eski sürümlerin yerleri (filter)
     while iptables -D LOCALINPUT ! -i lo -j "$CHAIN" 2>/dev/null; do :; done
     iptables -F "$CHAIN" 2>/dev/null; iptables -X "$CHAIN" 2>/dev/null
-    ag_jump_place "$CHAIN" "$(hits_pos)" || { log "mangle PREROUTING zincirine kural eklenemedi"; return 1; }
+    ag_jump_place "$CHAIN" "$(hits_pos)" || { log "$(tx "mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the mangle PREROUTING chain")"; return 1; }
     date +%s > "$CACHE/rule.since"
-    log "kural mangle PREROUTING zincirinin başına alındı"
+    log "$(tx "kural mangle PREROUTING zincirinin başına alındı" "rule moved to the top of the mangle PREROUTING chain")"
 }
 # İzin listesi (allow-list.sh, ban korumasıyla ortak): kural CSF'in izin listesinden ÖNCE çalıştığı için CSF'in içeri
 # aldığı adresler burada da geçer. Bütün portlara izinli adres kümede muaf (nomatch); tek portluk izin yalnız o portta
@@ -128,7 +128,7 @@ order_fix() {
 allow_sum() { ag_allow_sum; }
 apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa da boşluk olmadan: ipset swap)
     local names tcp="" udp="" list n s k v pk pt pu g gk
-    command -v ipset >/dev/null 2>&1 && command -v iptables >/dev/null 2>&1 || { log "ipset ya da iptables yok"; return 1; }
+    command -v ipset >/dev/null 2>&1 && command -v iptables >/dev/null 2>&1 || { log "$(tx "ipset ya da iptables yok" "ipset or iptables is missing")"; return 1; }
     names=$(cat "$CACHE/active" 2>/dev/null)
     # politika: liste başına "p AD KİP TCP UDP" (boş "-"); eski biçim (tcp=… / udp=…) bütün listeler için "svc" kipi
     local -A PK=() PT=() PU=() GI=(); local -a GK=() GL=()
@@ -182,7 +182,7 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
         { for x in $2; do cat "$CACHE/$x.txt" 2>/dev/null; done | grep -E '^[0-9.]+(/[0-9]+)?$' | sort -u | al_cut | awk -v s="${S}_t" 'NF { print "add " s " " $1 " -exist" }'
           for x in $(cat "$CACHE/self" 2>/dev/null); do [[ "$x" =~ ^[0-9.]+$ ]] && echo "add ${S}_t $x/32 nomatch -exist"; done
           for x in $allow; do [[ "$x" == */* ]] || x="$x/32"; echo "add ${S}_t $x nomatch -exist"; done
-        } | ipset restore -exist || { log "ipset doldurulamadı ($S)"; return 1; }
+        } | ipset restore -exist || { log "$(txf "ipset doldurulamadı (%s)" "could not fill the ipset (%s)" "$S")"; return 1; }
         ipset swap "${S}_t" "$S" && ipset destroy "${S}_t"
     }
     local all_l=""; for g in "${!GK[@]}"; do all_l+="${all_l:+ }${GL[g]}"; done
@@ -237,7 +237,7 @@ case "${1:-}" in
     --check) M -L "$CHAIN" -n >/dev/null 2>&1 || exit 1; order_fix || exit 1
              [ "$(cat "$CACHE/.allowsum" 2>/dev/null)" = "$(allow_sum)" ] || exit 3; exit 0 ;;
     --sync) hook_add; apply; exit $? ;;          # eklenti: indirmeden csfpost satırı + kural (portlar ya da kaynak seçimi değişti)
-    --remove) rules_del; hook_del; rm -f "$CACHE/status" "$CACHE/active"; log "kaldırıldı"; exit 0 ;;
+    --remove) rules_del; hook_del; rm -f "$CACHE/status" "$CACHE/active"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
 esac
 
 # indir: her etkin kaynak "ad|adres[|süzgeç]" (SRC, satır satır); indirilemezse ya da yarıdan çok küçülürse önceki liste korunur
@@ -258,7 +258,7 @@ while IFS= read -r s; do
     if ! list_accept "$CACHE" "$name" "$n" "$prev"; then
         # indi ama içinden aralık çıkmadıysa ya da yarıdan fazla küçüldüyse sebep o (panel ve bildirim "neden" der)
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
-        log "$name: liste alınamadı ya da beklenenden az (${FETCH_ERR:+$FETCH_ERR; }$n, önceki $prev; $FETCH_CODE); önceki liste korunuyor"
+        log "$(txf "%s: liste alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: list not received or smaller than expected (%s%s, previous %s; %s); the previous list is kept" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"
         n=$prev; err="$FETCH_CODE"
         [ -s "$CACHE/$name.fail" ] || date +%s > "$CACHE/$name.fail"
     else
@@ -273,5 +273,5 @@ printf '%s' "$st" > "$CACHE/status.tmp" && mv -f "$CACHE/status.tmp" "$CACHE/sta
 [ "${NOAPPLY:-0}" = 1 ] && exit 0          # yalnız indir (eklentinin yoklaması: seçili olmayan listeler, CSF'e yazılmaz)
 hook_add
 apply || exit 1
-log "uygulandı: $(ipset list -t "$SET" 2>/dev/null | awk -F': ' '/^Number of entries/ { print $2 }') aralık"
+log "$(txf "uygulandı: %s aralık" "applied: %s ranges" "$(ipset list -t "$SET" 2>/dev/null | awk -F': ' '/^Number of entries/ { print $2 }')")"
 exit 0

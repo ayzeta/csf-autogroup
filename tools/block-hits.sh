@@ -17,7 +17,7 @@
 #   block-hits.sh --remove   kuralı, kümeyi ve csfpost.sh satırını kaldır
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: $0 --sync | --apply | --read | --remove" '--sync|--apply|--read|--remove' "$@"
+ag_args "$(tx "kullanım: $0 --sync | --apply | --read | --remove" "usage: $0 --sync | --apply | --read | --remove")" '--sync|--apply|--read|--remove' "$@"
 DENY="${DENY:-/etc/csf/csf.deny}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"
 LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
@@ -57,14 +57,14 @@ hook_add() {     # csfpost.sh'a tek satır (kiralık liste aracıyla aynı kalı
     if grep -q 'ipset_sync' "$POST"; then
         awk -v l="$line" '!d && /ipset_sync/ { print l; d = 1 } { print }' "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
     else printf '%s\n' "$line" >> "$POST"; fi
-    log "csfpost.sh'a satır eklendi"
+    log "$(tx "csfpost.sh'a satır eklendi" "line added to csfpost.sh")"
 }
 hook_del() {
     [ -n "$POST2" ] && post_strip "$POST2"
     [ -f "$POST" ] && grep -qF "$MARK" "$POST" || return 0
     cp -p "$POST" "$POST.autogroup.bak" 2>/dev/null
     grep -vF "$MARK" "$POST" > "$POST.ag.tmp" && cat "$POST.ag.tmp" > "$POST"; rm -f "$POST.ag.tmp"
-    log "csfpost.sh'tan satır kaldırıldı"
+    log "$(tx "csfpost.sh'tan satır kaldırıldı" "line removed from csfpost.sh")"
 }
 apply() {        # csf.deny'deki IPv4 aralıklarıyla (ana dosya, düz satır) kümeyi yeniden kur; kural LOCALINPUT'un başında
     have || return 1
@@ -74,23 +74,23 @@ apply() {        # csf.deny'deki IPv4 aralıklarıyla (ana dosya, düz satır) k
       awk '{ t = $1 } t ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/(1[6-9]|2[0-9]|3[0-2])$/ { print "add '"${SET}_t"' " t " -exist" }' "$DENY" 2>/dev/null
     } > "$tmp"
     n=$(grep -c '^add ' "$tmp")
-    ipset restore < "$tmp" 2>/dev/null || { rm -f "$tmp"; ipset destroy "${SET}_t" 2>/dev/null; log "küme kurulamadı"; return 1; }
+    ipset restore < "$tmp" 2>/dev/null || { rm -f "$tmp"; ipset destroy "${SET}_t" 2>/dev/null; log "$(tx "küme kurulamadı" "could not build the set")"; return 1; }
     rm -f "$tmp"
     ipset create "$SET" hash:net counters -exist 2>/dev/null
     ipset swap "${SET}_t" "$SET" && ipset destroy "${SET}_t" 2>/dev/null
     rule_first
-    log "uygulandı: $n aralık"
+    log "$(txf "uygulandı: %s aralık" "applied: %s ranges" "$n")"
 }
 remove() {
     while M -D "${RULE[@]}" 2>/dev/null; do :; done
     while iptables -D LOCALINPUT ! -i lo -m set --match-set "$SET" src 2>/dev/null; do :; done
     ipset destroy "$SET" 2>/dev/null; ipset destroy "${SET}_t" 2>/dev/null
-    hook_del; log "kaldırıldı"
+    hook_del; log "$(tx "kaldırıldı" "removed")"
 }
 case "${1:-}" in
     --apply)  apply ;;
     --sync)   apply && hook_add ;;
     --read)   have && ipset list "$SET" 2>/dev/null | awk '$2 == "packets" && $3 > 0 { print $1, $3 }' ;;
     --remove) remove ;;
-    *) echo "kullanım: $0 --sync | --apply | --read | --remove" >&2; exit 2 ;;
+    *) echo "$(tx "kullanım: $0 --sync | --apply | --read | --remove" "usage: $0 --sync | --apply | --read | --remove")" >&2; exit 2 ;;
 esac

@@ -23,7 +23,7 @@
 set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-ag_args "kullanım: $0 [--check | --remove]   (argümansız: listeleri günceller)" '--check|--remove' "$@"
+ag_args "$(tx "kullanım: $0 [--check | --remove]   (argümansız: listeleri günceller)" "usage: $0 [--check | --remove]   (no argument: update the lists)")" '--check|--remove' "$@"
 OUT="${OUT:-/etc/csf/csf_autogroup.services.allow}"
 ALLOW="${ALLOW:-/etc/csf/csf.allow}"
 EXTRA="${EXTRA:-/etc/csf/csf_autogroup.services.extra}"
@@ -90,13 +90,13 @@ if [ "${1:-}" = "--remove" ]; then
     if grep -qE "^Include[[:space:]]+$OUT([[:space:]]|$)" "$ALLOW" 2>/dev/null; then
         live_apply "$OUT" /dev/null || lv=0                    # kümeden önce: Include satırı silinince "öteki kaynak" hesabı doğru kalır
         cp -p "$ALLOW" "$ALLOW.autogroup.bak" 2>/dev/null
-        grep -vE "^Include[[:space:]]+$OUT([[:space:]]|$)|^# CSF Auto-Group: yayımlanmış servis adresleri" "$ALLOW" > "$ALLOW.tmp" && cat "$ALLOW.tmp" > "$ALLOW"; rm -f "$ALLOW.tmp"; ch=1
+        grep -vE "^Include[[:space:]]+$OUT([[:space:]]|$)|^# CSF Auto-Group: (yayımlanmış servis adresleri|published service addresses)" "$ALLOW" > "$ALLOW.tmp" && cat "$ALLOW.tmp" > "$ALLOW"; rm -f "$ALLOW.tmp"; ch=1   # dil-tanı
     fi
     [ -e "$OUT" ] && { rm -f "$OUT"; ch=1; }
     rm -f "$CACHE/status"
     if [ "$ch" = 1 ]; then
-        if [ "$lv" = 1 ]; then log "kaldırıldı (Include satırı ve liste; izin kümesinden ${LIVE_MSG:-}, csf -r gerekmedi)"
-        else "$CSF_BIN" -r >/dev/null 2>&1; log "kaldırıldı (Include satırı ve liste)"; fi
+        if [ "$lv" = 1 ]; then log "$(txf "kaldırıldı (Include satırı ve liste; izin kümesinden %s, csf -r gerekmedi)" "removed (Include line and list; %s taken out of the allow set, csf -r not needed)" "${LIVE_MSG:-}")"
+        else "$CSF_BIN" -r >/dev/null 2>&1; log "$(tx "kaldırıldı (Include satırı ve liste)" "removed (Include line and list)")"; fi
     fi
     exit 0
 fi
@@ -119,7 +119,7 @@ for s in "${SOURCES[@]}"; do
         mn=16; [[ "$name" == microsoft365* ]] && mn=12
         FETCH_ERR=""; FETCH_CODE=""
         if [ -n "$lnk" ]; then           # sayfada desene uyan ilk bağlantı
-            if page_link "$src" "$lnk"; then src="$REPLY"; else src=""; FETCH_ERR="sayfada bağlantı bulunamadı"; FETCH_CODE="nolink"; fi
+            if page_link "$src" "$lnk"; then src="$REPLY"; else src=""; FETCH_ERR="$(tx "sayfada bağlantı bulunamadı" "no matching link on the page")"; FETCH_CODE="nolink"; fi
         fi
         raw="$CACHE/$name.dl.$$"; new=""
         if [[ "$src" == https://* ]] && fetch_to "$raw" "$src" 60 "$UA"; then
@@ -135,7 +135,7 @@ for s in "${SOURCES[@]}"; do
     if ! list_accept "$CACHE" "$name" "$n" "$prev" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
-        log "$name: geçerli adres alınamadı ya da beklenenden az (${FETCH_ERR:+$FETCH_ERR; }$n, önceki $prev; $FETCH_CODE); önceki liste korunuyor"
+        log "$(txf "%s: geçerli adres alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: no valid addresses received or fewer than expected (%s%s, previous %s; %s); keeping the previous list" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"
         new=$(cat "$old" 2>/dev/null); n=$prev; err="$FETCH_CODE"
         # ilk başarısızlık anı (bildirim 3 günü buradan sayar; hiç başarılı indirme olmasa da)
         [ "$CHECK" = 0 ] && [ ! -s "$CACHE/$name.fail" ] && date +%s > "$CACHE/$name.fail"
@@ -146,34 +146,34 @@ for s in "${SOURCES[@]}"; do
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
     st+="$name|$n|$ot|$err|$ff"$'\n'
-    printf '%-20s %5s IP / aralık\n' "$name" "$n"
+    printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
     total=$(( total + n ))
 done
 
-if [ -s "$OUT" ] && [ "$(grep -v '^# güncellendi' "$OUT")" = "${body%$'\n'}" ]; then changed=0; else changed=1; fi
-printf 'toplam %s IP / aralık · %s\n' "$total" "$([ "$changed" = 1 ] && echo "değişecek" || echo "değişiklik yok")"
+if [ -s "$OUT" ] && [ "$(grep -vE '^# (güncellendi|updated) ' "$OUT")" = "${body%$'\n'}" ]; then changed=0; else changed=1; fi   # dil-tanı
+printf '%s\n' "$(txf "toplam %s IP / aralık · %s" "total %s IPs / ranges · %s" "$total" "$([ "$changed" = 1 ] && tx "değişecek" "will change" || tx "değişiklik yok" "no change")")"
 [ "$CHECK" = 1 ] && exit 0
 printf '%s' "$st" > "$CACHE/status.tmp" 2>/dev/null && mv -f "$CACHE/status.tmp" "$CACHE/status"
-[ "$total" -gt 0 ] || { log "hiç adres yok, dosyaya dokunulmadı"; exit 1; }
+[ "$total" -gt 0 ] || { log "$(tx "hiç adres yok, dosyaya dokunulmadı" "no addresses, file left untouched")"; exit 1; }
 
 inc=0
 if ! grep -qE "^Include[[:space:]]+$OUT([[:space:]]|$)" "$ALLOW" 2>/dev/null; then
     cp -p "$ALLOW" "$ALLOW.autogroup.bak" 2>/dev/null
-    printf '\n# CSF Auto-Group: yayımlanmış servis adresleri (tools/services-allow.sh)\nInclude %s\n' "$OUT" >> "$ALLOW" || exit 1
-    inc=1; log "csf.allow'a Include satırı eklendi: $OUT"
+    printf '\n# CSF Auto-Group: %s (tools/services-allow.sh)\nInclude %s\n' "$(tx "yayımlanmış servis adresleri" "published service addresses")" "$OUT" >> "$ALLOW" || exit 1
+    inc=1; log "$(txf "csf.allow'a Include satırı eklendi: %s" "Include line added to csf.allow: %s" "$OUT")"
 fi
 prevf=""
 if [ "$changed" = 1 ]; then
     prevf=$(mktemp) && { cat "$OUT" > "$prevf" 2>/dev/null || :; }   # fark için eski hâl (yoksa boş)
-    { printf '# güncellendi %s — elle düzenlemeyin, tools/services-allow.sh yeniden yazar\n' "$(date '+%Y-%m-%d %H:%M')"; printf '%s' "$body"; } > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || { rm -f "$prevf"; exit 1; }
-    log "izin listesi güncellendi: $total IP / aralık"
+    { printf '%s\n' "$(txf '# güncellendi %s — elle düzenlemeyin, tools/services-allow.sh yeniden yazar' '# updated %s - do not edit by hand, tools/services-allow.sh rewrites it' "$(date '+%Y-%m-%d %H:%M')")"; printf '%s' "$body"; } > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || { rm -f "$prevf"; exit 1; }
+    log "$(txf "izin listesi güncellendi: %s IP / aralık" "allow list updated: %s IPs / ranges" "$total")"
 fi
 # Include satırı yeni eklendiyse CSF dosyayı ancak yeniden yüklemede okur (ilk kurulum); yalnız içerik değiştiyse fark kümeye uygulanır
-if [ "$inc" = 1 ]; then "$CSF_BIN" -r >/dev/null 2>&1 && log "csf -r çalıştı"
+if [ "$inc" = 1 ]; then "$CSF_BIN" -r >/dev/null 2>&1 && log "$(tx "csf -r çalıştı" "csf -r ran")"
 elif [ "$changed" = 1 ]; then
-    if live_apply "$prevf" "$OUT"; then log "izin kümesine uygulandı ($LIVE_MSG), csf -r gerekmedi"
-    else "$CSF_BIN" -r >/dev/null 2>&1 && log "csf -r çalıştı"; fi
+    if live_apply "$prevf" "$OUT"; then log "$(txf "izin kümesine uygulandı (%s), csf -r gerekmedi" "applied to the allow set (%s), csf -r not needed" "$LIVE_MSG")"
+    else "$CSF_BIN" -r >/dev/null 2>&1 && log "$(tx "csf -r çalıştı" "csf -r ran")"; fi
 fi
 rm -f "$prevf"
 exit 0
