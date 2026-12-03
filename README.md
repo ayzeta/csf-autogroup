@@ -144,7 +144,7 @@ settings, with no prompts. `config.env` is left untouched.
   Changes in the summary boxes (▲ / ▼) carry no colour.
   Actions (ban, remove, allow, mute, settings) and routine events carry no
   colour; indigo marks only things to click. *Terms* has a *Colours* section.
-- **Needs review** — suspicious ranges, suspicious networks and allow-list-skipped blocks from the review
+- **Needs review** — suspicious ranges, suspicious networks and allow-list-skipped blocks and ranges from the review
   period (*Days kept in the list*, `REVIEW_DAYS`, default 7 days), as a table: why it was flagged (how many IPs hit which services),
   owner, when, and the narrowest ban that would do; clicking the IP count lists
   every IP's hostname, owner and ban reason, with what it tried in the review
@@ -646,7 +646,9 @@ with real traffic through CSF):
   `1:65535`; the reply is dropped in the other direction), the Imunify360
   whitelist (its rule returns to CSF instead of accepting), or one of this
   server's own addresses. Nothing is banned and you get one email a day naming
-  the entry; the block is listed as *Skipped*.
+  the entry; the block is listed as *Skipped*. The levels above the block
+  (announced range, network, wider network) follow the same rule when they would
+  ban automatically: the range is not banned and is listed as *Skipped*.
 
 The checked sources:
 
@@ -899,7 +901,7 @@ tab. Key options:
   range (`RULE_PFX_ALL_*`) and network, /16 (`RULE_N16_ALL_*`), each with `ON`, `N`, `SUB` (from at
   least how many sub-units), `ACT` (`warn` = report only, the default; `ban` = ban automatically),
   `BAN` (`temp` / `perm`) and `DUR`. An automatic ban never covers one of the server's own IPs and
-  never cuts an allowed address (such a range is reported instead); the single bans inside stay; after
+  never cuts an allowed address (such a range is listed as *Skipped*, like a block); the single bans inside stay; after
   a temp ban ends the range is banned again only once a new single ban has arrived.
   `RULE_PFX_WIDEST` (17–23, default 17) is the widest announced range handled as a range. Both levels
   also have the paths of the block, off by default: `PERM` (permanent single bans only), `SAME`

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.26 — 2026-12-03
+
+- **A range the automatic ban can't take is listed as *Skipped*, like a block.**
+  When an announced range, a network or a wider network set to ban
+  automatically would cut an allowed address or contains one of this server's
+  own addresses, it now gets the block's treatment: a *Skipped* row in Needs
+  review, a History entry and the daily "skipped" notice (once a day). Before,
+  the reason was only a line inside the level's notification and nothing was
+  listed. The row's menu offers a ban of the range itself, not of a `/24`.
+
 ## 1.16.25 — 2026-12-03
 
 - **Each rule cell that counts permanent single bans has its own period**

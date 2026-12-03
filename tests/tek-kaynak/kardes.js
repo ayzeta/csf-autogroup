@@ -28,7 +28,7 @@ const AG = globalThis.__AG;
 let F = 0, N = 0;
 const chk = (ad, ok, det) => { N++; if (!ok) { F++; console.log(`  ✗ ${ad}${det ? ' → ' + det : ''}`); } };
 const acts = a => (a || []).map(i => i.act + (/data-chg="1"/.test(i.attrs || '') ? '+chg' : '')).filter(x => !/^(toggle|ipcard|goto)$/.test(x)).sort().join(',');
-const S0 = { config: {}, review: [], pending: [], usage: {}, owners: {},
+const S0 = { config: {}, review: [{ type: 'skip_wl', cidr: '198.18.0.0/20', lv: 'pfx', path: 'all', n: 5, t: 1 }, { type: 'skip_wl', cidr: '198.19.0.0/16', n: 6, t: 1 }], pending: [], usage: {}, owners: {},
   groups: [{ cidr: '198.16.0.0/12', kind: 'partial', svc: 'web' }, { cidr: '198.32.0.0/12', kind: 'manual' }, { cidr: '10.0.0.0/8', kind: 'manual' },
     { cidr: '198.48.0.0/12', kind: 'manual', ttl: 3600 }, { cidr: '192.0.2.0/24', kind: 'manual' }, { cidr: '198.51.100.9', kind: 'manual', ttl: 600 }],
   ignored: [{ cidr: '203.0.113.0/24', until: '9999-12-31', by: 'root' }, { cidr: '198.51.100.7', until: '2026-12-31', by: 'root' }, { cidr: '192.0.2.0/24', until: '2026-12-31', by: 'root' }] };
@@ -68,6 +68,11 @@ for (const lang of ['tr', 'en']) {
     chk(`${lang}: susturulan ${c}: menüde Süreyi değiştir ve Susturmayı bitir`, /ignore\+chg/.test(h) && /unignore/.test(h), h);
     chk(`${lang}: susturulan ${c}: "Sustur" yeniden sunulmaz`, !/(^|,)ignore(,|$)/.test(h), h);
     chk(`${lang}: susturulan ${c}: Susturulanlar menüsü = öğenin menüsü (aralık kartı / Geçmiş)`, l && l === o && o === h, `liste [${l}] kart [${o}] Geçmiş [${h}]`);
+  }
+  // 1.16.26: üst seviyede atlanan birim (skip_wl) — ban önerisi birimin kendisi; önce pfx() /20'yi /24'e indirip "Yine de banla" bloğu sunuyordu
+  for (const [c, a] of [['198.18.0.0/20', 'banpfx'], ['198.19.0.0/16', 'ban16']]) {
+    const it = AG.itemMenu(c, { ips: [] }, AG.itemState(c)), b = (it || []).filter(x => /^ban/.test(x.act));
+    chk(`${lang}: atlanan ${c}: ban önerisi birimin kendisi (${a}), bloğa inmez`, b.length === 1 && b[0].act === a && !/\.0\/24|data-t="198\.1[89]\.0"/.test(b[0].attrs || ''), acts(it) + ' ' + (b[0] && b[0].attrs));
   }
   chk(`${lang}: banlı ve susturulan aralıkta Banı kaldır da kalır`, /unban/.test(menuOf('192.0.2.0/24')), menuOf('192.0.2.0/24'));
 }

@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.25"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.26"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -671,8 +671,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
   M_RNG_SELF="ATLANDI aralık banı: %s sunucunun kendi IP'sini (%s) içeriyor; bildirildi"
   M_RNG_WL="ATLANDI aralık banı: %s izinli adresi kesecekti (%s); bildirildi"
-  M_NB_SELF="   Otomatik ban konmadı: sunucunun kendi IP'sini (%s) içeriyor (elle ban da reddedilir)."
-  M_NB_WL="   Otomatik ban konmadı: izinli adresi kesecekti (%s)."
   M_NB_FAIL="   Otomatik ban konmadı: csf komutu başarısız oldu (eklenti günlüğünde ayrıntısı)."
   M_RNG_RETRY="ATLANDI aralık banı: %s izin denetimi doğrulanamadı; sonraki turda yeniden denenir"
   M_RNG_OLD="ATLANDI aralık banı: %s son karardan beri yeni tekil ban yok"
@@ -710,8 +708,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WL_RETRY="ATLANDI %s: izin listesi (%s) DNS hatası nedeniyle doğrulanamadı, sonraki turda tekrar denenecek"
   M_WL_B="%s -> %s tekil ban, banlanmadı, izin listesinde: %s"
   M_WL_NOTE="   Not: içinde izin listesinde kayıt var (%s)"
-  M_MAILWL_BODY="Aşağıdaki bloklar ban eşiğine ulaştı ama CSF izin listeleriyle çakıştığı için banlanmadı.\nTekil banlar yerinde duruyor:"
-  M_MAILWL_SUBJ="%s blok atlandı (izin listesi)"
+  M_MAILWL_BODY="Aşağıdaki birimler (blok, aralık, ağ) ban eşiğine ulaştı ama CSF izin listeleriyle ya da sunucunun kendi adresiyle çakıştığı için banlanmadı.\nTekil banlar yerinde duruyor:"
+  M_MAILWL_SUBJ="%s birim atlandı (izin listesi)"
   M_CC_NOLOOKUP="UYARI: csf.rignore tanımlı ama DNS sorgusu yapılamıyor (LOOKUP=0 ya da dig/host yok); ters DNS denetimi atlandı"
   M_LOOKUP_OFF="UYARI: DNS sorguları art arda başarısız oldu (%s), bu turda devre dışı bırakıldı"
   M_OSRC_OFF="UYARI: %s sorguları art arda başarısız oldu (%s); bu turda sorulmuyor, sıradaki sahip kaynağı deneniyor; sahip ve ülke CSF verisinden, önbellekteki aralıklar korunuyor"
@@ -1010,8 +1008,6 @@ else
   M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
   M_RNG_SELF="SKIPPED range ban: %s contains the server's own IP (%s); reported instead"
   M_RNG_WL="SKIPPED range ban: %s would cut an allowed address (%s); reported instead"
-  M_NB_SELF="   No automatic ban: it contains the server's own IP (%s) (a manual ban is refused too)."
-  M_NB_WL="   No automatic ban: it would cut an allowed address (%s)."
   M_NB_FAIL="   No automatic ban: the csf command failed (details in the plugin log)."
   M_RNG_RETRY="SKIPPED range ban: the allow check for %s could not be verified; tried again next run"
   M_RNG_OLD="SKIPPED range ban: %s has no new single ban since its last decision"
@@ -1047,8 +1043,8 @@ else
   M_WL_RETRY="SKIPPED %s: allow list (%s) could not be verified (DNS failure), will retry next run"
   M_WL_B="%s -> %s single bans, not banned, allowed: %s"
   M_WL_NOTE="   Note: contains a allow list entry (%s)"
-  M_MAILWL_BODY="The following blocks reached the ban threshold but were NOT banned because they overlap a CSF allow list.\nThe single bans stay in place:"
-  M_MAILWL_SUBJ="%s block(s) skipped (allow list)"
+  M_MAILWL_BODY="The following units (block, range, network) reached the ban threshold but were NOT banned because they overlap a CSF allow list or this server's own address.\nThe single bans stay in place:"
+  M_MAILWL_SUBJ="%s unit(s) skipped (allow list)"
   M_CC_NOLOOKUP="WARNING: csf.rignore is set but DNS lookups are unavailable (LOOKUP=0 or no dig/host); the reverse DNS check was skipped"
   M_LOOKUP_OFF="WARNING: DNS lookups failed repeatedly (%s), disabled for this run"
   M_OSRC_OFF="WARNING: %s lookups failed repeatedly (%s); not asked this run, the next owner source is tried; provider and country come from CSF data, cached ranges are kept"
@@ -3289,12 +3285,12 @@ wl_check() {     # PREFIX24 "IP IP ..." → 0 = banlama (WL_HIT dolu; WL_RETRY=1
     fi
     return 1
 }
-wl_skip() {      # CIDR COUNT PREFIX24 "IPS" KIND — doğrulanamadıysa yalnız log, yoksa rapor
+wl_skip() {      # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — doğrulanamadıysa yalnız log, yoksa rapor (işaret blokta önek, üst seviyede CIDR)
     if [ "$WL_RETRY" = 1 ]; then log "$(m "$M_WL_RETRY" "$1" "$WL_HIT")"; DNS_RETRY=$((DNS_RETRY + 1)); return; fi   # sayı: sağlık kaydı (DnsFail)
     wl_report "$@"
 }
 wl_skip_body=""; wl_skipped=0
-wl_report() {    # CIDR COUNT PREFIX24 "IPS" KIND — günde bir kez maile ekle
+wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir kez maile ekle
     # panelde yoksayılan aralık: Kontrol edilecekler'de olduğu gibi olay ve bildirim de yok (yalnız günlükte)
     if ign_covers "$1"; then logr "$(m "$M_WL_SKIPD" "$1" "$WL_HIT")"; return; fi
     if grep -qF "WLSKIP_$3 $TODAY" "$SAYAC_FILE"; then logr "$(m "$M_WL_SKIPD" "$1" "$WL_HIT")"; return; fi
@@ -3305,7 +3301,8 @@ wl_report() {    # CIDR COUNT PREFIX24 "IPS" KIND — günde bir kez maile ekle
     ip_lines "$4" "$5" 0; wl_skip_body+="$REPLY"
     wl_skipped=$((wl_skipped + 1))
     owner_kv; jstr "$WL_HIT"     # OWN_* yukarıdaki owner_line'dan (ip_lines sahip sorgusu yapmadı)
-    ev skip_wl "$1" "n=$2" "wl=$REPLY" "kind=\"$5\"" "${OKV[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
+    local lvkv=(); [ -n "${6:-}" ] && lvkv=("lv=\"${6,,}\"" "path=\"${7,,}\"")   # birim türü ve yol (1.16.26; eski kayıtta yok: panel genişlikten)
+    ev skip_wl "$1" "n=$2" "wl=$REPLY" "kind=\"$5\"" "${OKV[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${lvkv[@]}"
 }
 
 # ── Read csf.deny: singles (grouping) + CIDRs (coverage) ────────────────────
@@ -4948,7 +4945,7 @@ do_status() {
                 WARN16_*)      ty=warn16;  c="${k#WARN16_}.0.0/16" ;;
                 WARNPFX_*)     ty=warnpfx; c="${k#WARNPFX_}" ;;
                 WARN_TEMP16_*) ty=warn16t; c="${k#WARN_TEMP16_}.0.0/16" ;;
-                WLSKIP_*)      ty=skip_wl; c="${k#WLSKIP_}.0/24" ;;
+                WLSKIP_*)      ty=skip_wl; c="${k#WLSKIP_}"; [[ "$c" == */* ]] || c="$c.0/24" ;;
                 *) continue ;;
             esac
             [[ "$c" =~ $CIDR4_RE ]] || continue
@@ -5140,7 +5137,7 @@ do_status() {
                    if (k ~ /^WARN16_/)           { sub(/^WARN16_/, "", k);      print k ".0.0/16" }
                    else if (k ~ /^WARNPFX_/)     { print substr(k, 9) }
                    else if (k ~ /^WARN_TEMP16_/) { sub(/^WARN_TEMP16_/, "", k); print k ".0.0/16" }
-                   else if (k ~ /^WLSKIP_/)      { sub(/^WLSKIP_/, "", k);      print k ".0/24" } }' "$SAYAC_FILE"; } | sort -u | grep -c .
+                   else if (k ~ /^WLSKIP_/)      { sub(/^WLSKIP_/, "", k);      print k (index(k, "/") ? "" : ".0/24") } }' "$SAYAC_FILE"; } | sort -u | grep -c .
     }
     local rprev rwin="" wd
     rprev=$(rv_win $(( now - 2 * REVIEW_DAYS * 86400 )) $(( now - REVIEW_DAYS * 86400 )))
@@ -5249,7 +5246,7 @@ do_status() {
             else if ($1 ~ /^WARN16_/)      put("W1", substr($1, 8) ".0.0/16", d)
             else if ($1 ~ /^WARNPFX_/)     put("W1", substr($1, 9), d)
             else if ($1 ~ /^WARN_TEMP16_/) put("W2", substr($1, 13) ".0.0/16", d)
-            else if ($1 ~ /^WLSKIP_/)      put("S", substr($1, 8) ".0/24", d)
+            else if ($1 ~ /^WLSKIP_/)      put("S", substr($1, 8) (index($1, "/") ? "" : ".0/24"), d)
             next
         }
         NF == 3 { put($2 == "promoted" ? "P" : "A", $3, int(($1 - s) / 86400)) }   # grup: eklenme tür cidr
@@ -10421,7 +10418,7 @@ level_warn() {
         b+="$(m "$M_WARN16_B" "${c%.0.0/16}" "$n" "$np" "$nt" "$ns")$NL"
     fi
     # otomatik ban seçiliydi ama konamadı (lv_unit → range_auto): neden bildirimde ve olayda ("nb" / "nbw"; panel aynı sözü yazar)
-    case "${LW_NOBAN:-}" in self) b+="$(m "$M_NB_SELF" "$LW_NOBANW")$NL" ;; wl) b+="$(m "$M_NB_WL" "$LW_NOBANW")$NL" ;; fail) b+="$M_NB_FAIL$NL" ;; esac
+    [ "${LW_NOBAN:-}" = fail ] && b+="$M_NB_FAIL$NL"   # izinli adres / sunucunun kendi adresi 1.16.26'dan beri "Atlandı" kaydı (wl_skip)
     WL_HIT=""; wl_overlap "$lo" "$hi" && b+="$(m "$M_WL_NOTE" "$WL_HIT")$NL"
     if part_note "$lo" "$hi"; then local pnc="${REPLY%%|*}"; svc_names "${REPLY#*|}"; rule_text svc "$REPLY"; b+="$(m "$M_PART_NOTE" "$pnc" "$REPLY")$NL"; fi
     if [ "$L" = B24 ]; then owner_line "${ips# }"; b+="$REPLY"; ip_lines "$ips" mix 0; else ip_lines "$ips" mix 1; fi
@@ -10472,15 +10469,17 @@ range_auto() {
             [ "$fresh" -ge "$need" ] || { logr "$(m "$M_RNG_OLD" "$c")"; return 2; }
         fi
     fi
-    # izinli adres: blokta izni kesen kayıt varsa blok atlanır ve "Atlandı" olarak bildirilir (wl_skip: günde bir, Kontrol edilecekler);
-    # üst seviyelerde banlanamama nedeni bildirimin içinde (RA_NOBAN). Sunucunun kendi adresi blokta izin kaydı olarak aynı yoldan atlatır
+    # izinli adres ya da sunucunun kendi adresi: birim atlanır ve "Atlandı" olarak bildirilir (wl_skip: olay skip_wl, Kontrol edilecekler
+    # satırı, günde bir). 1.16.26'dan beri her seviyede aynı; önce üst seviyelerde neden yalnız seviye bildiriminin metnindeydi (RA_NOBAN)
     if [ "$L" = B24 ]; then
-        if wl_check "$pre" "$ips"; then wl_skip "$c" "$n" "$pre" "$ips" "$([ "$P" = PERM ] && echo perm || echo temp)"; return 2; fi
+        if wl_check "$pre" "$ips"; then wl_skip "$c" "$n" "$pre" "$ips" "$([ "$P" = PERM ] && echo perm || echo temp)" "$L" "$P"; return 2; fi
     else
-        if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; RA_NOBAN="self"; RA_NOBANW="$SELF_HIT"; return 1; fi
+        local nia skk; nia=$(wc -w <<< "$ips"); skk=temp; [ "$P" = PERM ] && skk=perm
+        if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; WL_HIT="$M_WL_SELF: $SELF_HIT"; WL_RETRY=0
+            wl_skip "$c" "$nia" "$c" "$ips" "$skk" "$L" "$P"; return 2; fi
         WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"
         if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; DNS_RETRY=$((DNS_RETRY + 1)); return 2; fi
-        if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; RA_NOBAN="wl"; RA_NOBANW="$WL_HIT"; return 1; fi
+        if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; wl_skip "$c" "$nia" "$c" "$ips" "$skk" "$L" "$P"; return 2; fi
     fi
     wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
     # SONUÇ — her seviyede aynı: kalıcı ban (hücrenin ban türü) · izlenen birimde RULE_.._REP. otomatik geçici banda kalıcıya alma · geçici

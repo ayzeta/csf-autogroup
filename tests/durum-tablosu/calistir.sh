@@ -1696,7 +1696,15 @@ mcheck "otomatik aralık banı: kalıcı seçiliyse csf.deny'ye yazılır (otoma
 rp ustdur; printf '%s\n' RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_DUR=6 >> "$R/app/config.env"; quiet
 mcheck "otomatik aralık banı: seviyenin kendi süresi (6 sa)" "grep -q '|151.80.0.0/20||in|21600|' '$T'"
 rp ustign; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; kok_on && printf '151.80.7.50 # müşteri\n' >> "$R/etc/csf/csf.ignore"; quiet
-mcheck "otomatik aralık banı: ban izinli adresi kesecekse (csf.ignore) aralık BANLANMAZ, bildirilir" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ] && [ \$(evn warnpfx 151.80.0.0/20) = 1 ]"
+# 1.16.26 (KARARLAR 6): banlanamadı tek model — üst seviye de bloğun "Atlandı" kaydını kullanır (olay skip_wl, Kontrol edilecekler satırı,
+# günde bir); seviye bildirimi yok. Önce neden yalnız seviye bildiriminin metnindeydi (warnpfx + nb)
+mcheck "otomatik aralık banı: ban izinli adresi kesecekse (csf.ignore) aralık BANLANMAZ, 'Atlandı' kaydı (olay skip_wl, Kontrol satırı), seviye bildirimi yok" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ] && [ \$(evn skip_wl 151.80.0.0/20) = 1 ] && [ \$(evn warnpfx 151.80.0.0/20) = 0 ] && rvrow '151\\.80\\.0\\.0/20' | grep -q '\"type\":\"skip_wl\"'"
+quiet
+mcheck "atlanan aralık: aynı gün ikinci turda yeniden bildirilmez (WLSKIP_<CIDR> işareti)" "[ \$(evn skip_wl 151.80.0.0/20) = 1 ] && grep -q '^WLSKIP_151.80.0.0/20 ' '$C'"
+# sunucunun kendi adresini (taklit 203.0.113.10) içeren aralık: aynı "Atlandı" kaydı, nedeni sunucu IP'si; olay birim türünü taşır
+mk ustself; kok_on && { for p in 112 113 114; do own 203.0.$p 64500 TEST 203.0.112.0/20; done
+    for x in 112.1 112.2 113.1 113.2 114.1; do single 203.0.$x sshd; done; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
+mcheck "otomatik aralık banı: sunucunun kendi adresini içeren aralık BANLANMAZ, 'Atlandı' kaydı (neden sunucu IP'si, lv pfx), seviye bildirimi yok" "! grep -q '|203.0.112.0/20|' '$T' && grep '\"type\":\"skip_wl\",\"cidr\":\"203.0.112.0/20\"' \"\$(EVF)\" | grep -q '203.0.113.10.*\"lv\":\"pfx\",\"path\":\"all\"' && [ \$(evn warnpfx 203.0.112.0/20) = 0 ]"
 # geçici ban bittikten sonra: son karardan (bandan) beri yeni tekil yoksa yeniden banlanmaz; yeni tekil gelince banlanır
 rp ustold "$(LC_ALL=C date -d '-2 days' '+%a %b %d %H:%M:%S %Y')"; kok_on && { echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"
     printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","ttl":43200}\n' "$(( NOW - 86400 ))" >> "$(EVF)"; }; quiet
