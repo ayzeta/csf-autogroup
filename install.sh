@@ -53,7 +53,7 @@ if [ $AUTO -eq 1 ]; then
     for k in MSG_LANG ALERT_MAIL CRON_MIN; do
         valid "$k" "${!k}" || { txf "HATA: .install.conf'ta geçersiz %s: %s  — soru-cevaplı 'bash install.sh' çalıştırın.\n" "ERROR: invalid %s in .install.conf: %s  — run 'bash install.sh' interactively.\n" "$k" "${!k}"; exit 1; }
     done
-    txf "── Güncelleme (sorusuz) ──  dil: %s  bildirim: %s  cron: %s\n" "── Update (non-interactive) ──  lang: %s  alerts: %s  cron: %s\n" "$MSG_LANG" "$ALERT_MAIL" "$CRON_MIN"
+    txf "── Güncelleme (sorusuz) ──  dil: %s  bildirim: %s  cron: %s\n" "── Update (non-interactive) ──  lang: %s  notifications: %s  cron: %s\n" "$MSG_LANG" "$ALERT_MAIL" "$CRON_MIN"
     [ -f "$SRC/config.env" ] || { cp "$SRC/config.env.example" "$SRC/config.env"
         sed -i -e "s/^MSG_LANG=.*/MSG_LANG=$MSG_LANG/" -e "s#^ALERT_MAIL=.*#ALERT_MAIL=$ALERT_MAIL#" "$SRC/config.env"; }
 else
@@ -61,12 +61,12 @@ else
     # dil sorusu iki dilde (cevaptan önce hangi dilin seçileceği bilinmez); cevaptan sonraki her metin o dilde
     MSG_LANG="$(ask_valid MSG_LANG 'Language for logs/emails · Günlük ve e-posta dili (en/tr)' "$MSG_LANG")"   # dil-yok: iki dilde soru
     ag_lang
-    ALERT_MAIL="$(ask_valid ALERT_MAIL "$(tx "Bildirim e-posta adresi (whm = WHM'deki iletişim adresi)" "Email address for alerts (whm = the contact address set in WHM)")" "$ALERT_MAIL")"
+    ALERT_MAIL="$(ask_valid ALERT_MAIL "$(tx "Bildirim e-posta adresi (whm = WHM'deki iletişim adresi)" "Email address for notifications (whm = the contact address set in WHM)")" "$ALERT_MAIL")"
     CRON_MIN="$(ask_valid CRON_MIN "$(tx "Cron dakika alanı (ör. */10)" "Cron minute field (e.g. */10)")" "$CRON_MIN")"
 
     echo
     txf "  dil      : %s\n" "  language : %s\n" "$MSG_LANG"
-    txf "  bildirim : %s\n" "  alerts   : %s\n" "$ALERT_MAIL"
+    txf "  bildirim : %s\n" "  notify   : %s\n" "$ALERT_MAIL"
     txf "  zamanlama: %s * * * *   (%s)\n" "  schedule : %s * * * *   (%s)\n" "$CRON_MIN" "$SCRIPT"
     read -r -p "$(tx "Devam edilsin mi? [e/H]: " "Proceed? [y/N]: ")" ok; case "${ok:-N}" in y|Y|e|E) ;; *) tx "Vazgeçildi." "Aborted."; echo; exit 0;; esac
 

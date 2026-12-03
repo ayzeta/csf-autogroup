@@ -193,7 +193,7 @@ mcheck "IE_RUN=0, IE_LISTFULL=1: liste doluyor uyarısı tek mailde gider, blok 
 # o gün bir daha denenmiyordu)
 mkm mailq 1; printf '%s\n' '#!/bin/bash' 'cat >/dev/null; echo "sendmail: bağlantı reddedildi" >&2; exit 75' > "$R/sm-fail"; chmod +x "$R/sm-fail"
 echo "SENDMAIL_BIN=$R/sm-fail" >> "$R/app/config.env"; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
-mcheck "mail kuyruğu: gönderilemeyen mail kuyrukta, günlükte sebebiyle" "ls '$R/var/lib/csf_autogroup/mailq/'*.s >/dev/null 2>&1 && grep -q 'Mail gönderilemedi (sendmail: bağlantı reddedildi)' '$R/autogroup.log'"
+mcheck "mail kuyruğu: gönderilemeyen mail kuyrukta, günlükte sebebiyle" "ls '$R/var/lib/csf_autogroup/mailq/'*.s >/dev/null 2>&1 && grep -q 'E-posta gönderilemedi (sendmail: bağlantı reddedildi)' '$R/autogroup.log'"
 echo "SENDMAIL_BIN=$W/bin/sendmail" >> "$R/app/config.env"; quiet
 mcheck "mail kuyruğu: sonraki tur bekleyen maili gönderir, kuyruk boşalır" "! ls '$R/var/lib/csf_autogroup/mailq/'*.s >/dev/null 2>&1 && mtext | grep -q '151.80.7.0/24'"
 # uzun süren tur sebebini söyler: 2 saniyeyi aşan bölüm run olayına "steps" (yavaş mail gönderimi → "notify:N"), durum çıktısının
@@ -1943,9 +1943,9 @@ mcheck "yenilenemeyen liste: Yenileme tablosu kiralık / izinli servis satırın
 lfkur lfdry; kok_on && { printf '%s\n' SVC_EXPORT=1 >> "$R/app/config.env"; printf '%s 1 x %s\n' "$(( NOW - 600 ))" 'AH00526: hatalı satır' > "$R/var/lib/csf_autogroup/svcx.check"; }
 run --dry-run > "$W/out/lfdry.txt" 2>&1
 mcheck "deneme turu: yenilenemeyen kiralık liste / izinli servis / birleşik dosya bildirimlerini gösterir (sebebiyle)" \
-    "grep -q 'Şu kiralık listeler uyarı süresinden uzun süredir indirilemiyor: aws (sunucu HTTP 404 döndü)' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri uyarı süresinden uzun süredir indirilemiyor: google' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
+    "grep -q 'Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: aws (sunucu HTTP 404 döndü)' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri bildirim süresinden uzun süredir indirilemiyor: google' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
 mcheck "deneme turu: yenilenemeyen kaynak bildirimini gösterirken olay, günlük sayaç, svcx.told ve mail yazmaz" \
-    "grep -q 'Şu kiralık listeler uyarı süresinden' '$W/out/lfdry.txt' && ! grep -qE '\"type\":\"(cloud|svc|svcx)_fail\"' \"\$(EVF)\" 2>/dev/null && ! grep -qE '^(CLOUD|SVC)_FAIL ' '$R/var/lib/csf_autogroup/counter' 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/svcx.told' ] && [ ! -e '$R/mails/01.eml' ]"
+    "grep -q 'Şu kiralık listeler bildirim süresinden' '$W/out/lfdry.txt' && ! grep -qE '\"type\":\"(cloud|svc|svcx)_fail\"' \"\$(EVF)\" 2>/dev/null && ! grep -qE '^(CLOUD|SVC)_FAIL ' '$R/var/lib/csf_autogroup/counter' 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/svcx.told' ] && [ ! -e '$R/mails/01.eml' ]"
 # ── 1.16.18: SAĞLIK KAYDI — her arıza tek kayıttan (health_rec): Geçmiş olayı (başladı / düzeldi), e-posta, Slack, panel ("hrec") ─────────
 # Önce güvenlik duvarı ve liste doluluğu Geçmiş'e yazılmıyor, "düzeldi" yalnız Slack'e gidiyordu; e-posta / Slack gönderimi, durum dizini,
 # tur kilidi, CSF dosyası, DNS ve kurallar yalnız günlükteydi. Slack taklidi: WHM'in adresi + curl (gönderilen mesaj slack/NN.json;

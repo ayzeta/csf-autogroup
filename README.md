@@ -18,7 +18,7 @@ these levels can be switched to automatic bans in *Settings → Ban rules*.
 - **Automatic** — a cron job does the grouping every few minutes; the plugin is
   where you watch it and step in.
 - **Who is it?** — every block and IP comes with its owner (ASN, organisation,
-  country) and hostname, in the page and in alert emails.
+  country) and hostname, in the page and in notification emails.
 - **Safe by default** — never bans a range when the ban would cut off an
   address CSF allows, and every manual action asks for confirmation.
 - **Email and Slack** — one HTML email per run with everything it did (block
@@ -70,7 +70,7 @@ cd csf-autogroup
 sudo bash install.sh
 ```
 
-The installer asks for the language (`en`/`tr`), alert email (`whm` = the
+The installer asks for the language (`en`/`tr`), notification email (`whm` = the
 contact address set in WHM, the default) and cron interval,
 writes `config.env`, installs the root cron job and, on cPanel, the plugin under
 **WHM → Plugins → CSF Auto-Group**. Re-run it any time.
@@ -264,7 +264,7 @@ settings, with no prompts. `config.env` is left untouched.
   can block or allow an address: `csf.deny` (single IPs, ranges, port lines),
   `csf.tempban` (a line with ports is a partial ban), country and provider bans
   (`CC_DENY` blocks everything, `CC_DENY_PORTS` only its ports), rented-server
-  lists with their rule, CSF block lists, the allow lists (an allow comes before
+  lists with their rule, CSF blocklists, the allow lists (an allow comes before
   any ban, so an allowed and banned address is *allowed* and the ban is shown as
   not working), watched blocks and muting. Imunify360 is read from the rules it
   has actually installed, not from its settings, so every way of running it
@@ -594,7 +594,7 @@ Each run sends at most one email; its subject sums up the run, e.g.
 are HTML (cards and tables that also work in desktop Outlook) with a plain-text
 part for clients that don't show HTML.
 
-![An alert email](docs/email.png)
+![A notification email](docs/email.png)
 
 The plain-text part looks like this:
 
@@ -638,7 +638,7 @@ Lookups are plain DNS queries (`dig` or `host`) with a short timeout. Set
 (suspicious range and network counts go by owner and announced range), and
 `csf.rignore` can't be checked, so blocks it would protect are banned too.
 `CC_IGNORE` and `CC_ALLOW` don't need DNS: they are checked against CSF's own
-data (see the table below). Alert emails end with a link to the plugin
+data (see the table below). Notification emails end with a link to the plugin
 (`https://server:2087/ → Plugins → CSF Auto-Group`).
 
 ### Allow lists
@@ -852,7 +852,7 @@ table.
 | `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
-| Rented-server list, allowed-service list, CSF's ASN data, owner data, Imunify360 list not refreshed for longer than its warning period | at once | source problems |
+| Rented-server list, allowed-service list, CSF's ASN data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
 
 ## Without cPanel
@@ -893,7 +893,7 @@ tab. Key options:
 - `MSG_LANG` — `en` or `tr` (plugin, logs, emails, `csf.deny` and `csf.allow`
   comments, the tools, `install.sh` / `update.sh`, the `csf-autogroup` command
   and the engine's `--help`).
-- `ALERT_MAIL` — where alert emails go: `whm` (the contact address set in WHM,
+- `ALERT_MAIL` — where notification emails go: `whm` (the contact address set in WHM,
   default) or an email address.
 - `IE_FIREWALL`, `IE_LISTFULL`, `IE_RUN`, `IE_SOURCE`, `IE_REVIEW`, `IE_SVCX`, `IE_DIGEST` —
   which events go by email; `IC_FIREWALL`, `IC_LISTFULL`, `IC_RUN`, `IC_SOURCE`, `IC_REVIEW`,
@@ -1138,7 +1138,7 @@ off leaves the file as it is.
 
 The card shows when the lists were last downloaded and where each one comes
 from; a built-in source's address can be changed there if the provider moves
-it. A source that can't be downloaded for the warning period (default 3 days)
+it. A source that can't be downloaded for the notification period (default 3 days)
 is reported (mail, Slack, Overview, History) until it works again. The rented-
 server lists have the same two settings in their card.
 

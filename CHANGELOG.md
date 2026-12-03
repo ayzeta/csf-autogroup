@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.16.37 — 2026-12-03
+
+- One word per idea, in the panel, the emails, Slack and the log:
+  "notification" (not "alert" / "warning") for what the plugin sends, "email"
+  for the channel (the Turkish texts mixed "mail" and "e-posta" on the same
+  card), "test" for the dry run in Turkish ("deneme"), and "Imunify360 block
+  list" for Imunify's own list (it was also called "blacklist").
+- Settings that report a failed source now say where: in the selected
+  notification channels and in the panel (they said "by email" though the
+  notification also goes to Slack).
+- The subject of an automatic ban email uses the panel's name ("block / range
+  ban"), and each manual action keeps one verb from button to History (allow,
+  stop muting, change ban, remove ban).
+- The IP card's "Registry" row is "Kayıt kurumu" in Turkish (it was "Kayıt",
+  the same word as a stored record), and the log's per-level steps are
+  "steps", not "runs", in Turkish.
+- The test email reports `sendmail`'s answer by name.
+
 ## 1.16.36 — 2026-12-03
 
 - One language everywhere: the tools in `tools/`, `install.sh`, `update.sh`
