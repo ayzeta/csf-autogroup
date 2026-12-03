@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.16.27 — 2026-12-03
+
+- **lfd's network ban is reported like the plugin's block bans.** A new
+  `LF_NETBLOCK` ban is now sent with the run notifications (block, lfd's reason,
+  owner, IPs), counted in the "since your last visit" bar, and counted as a
+  block ban in the weekly summary and its "new bans" list. Before, it was only
+  written to History.
+- **Problems are "new" too.** A problem starting (a list or source that can't be
+  refreshed, and the other health problems) gets the "new" dot in History and is
+  counted in the "since your last visit" bar.
+- The Providers tab's event card lists every source problem (ASN data, owner
+  data, the combined allowed-service file, Imunify360 list, sites behind a CDN),
+  not only the allowed-service and rented-server lists.
+- Terms: a *Source not refreshing* entry names the problem badges, *Watched*
+  names the "removed outside the plugin" badge, and *Skipped* covers ranges.
+- The "skipped" notification names the unit's kind on each line, like the
+  automatic ban notifications (`198.18.80.0/20 (range) -> …`); the plugin log no
+  longer writes a second "reported" line for a skipped range on later runs of the
+  same day.
+- The range ban window's *Owner* line lists every owner of the range's blocks
+  (the same source as the card header). Before, a range with blocks of two
+  providers showed only the owner of one block inside it.
+- A History ban entry with no IPs on record (an lfd network ban whose bans the
+  plugin never saw) no longer says "0 IPs".
+
 ## 1.16.26 — 2026-12-03
 
 - **A range the automatic ban can't take is listed as *Skipped*, like a block.**

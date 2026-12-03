@@ -327,7 +327,9 @@ async function layoutChecks(page, label, width) {
     const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1; }).map(e => (e.className || e.tagName) + ': ' + (e.textContent || '').trim().slice(0, 30)), width);
   check(`${label} · ${width} px · sağdan taşan öğe yok`, over.length === 0, over.slice(0, 4).join(' | '));
   // tutarlılık: tablo başlığının sütun sayısı satırın hücre sayısına eşit (başlık, altındaki satırla örtüşmeli)
-  const mism = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-thead')).map(h => {
+  // görünmeyen başlık (telefonda tablo kart düzenine geçer, .ag-thead gizli) karşılaştırılmaz: 0 tekilli aralık banı satırında tekil
+  // hücresi gizli, zaman tam genişlik — kural önce bunu "başlık 6 / satır 5" sayıyordu (1.16.27, gerçek CSF'te lfd ağ banıyla görüldü)
+  const mism = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-thead')).filter(h => getComputedStyle(h).display !== 'none').map(h => {
     const row = h.parentElement && h.parentElement.querySelector('.ag-tr'); if (!row) return null;
     // bütün genişliği kaplayan alt satır (Susturulanlar'ın sahip satırı, grid-column 1 / -1) sütun değil
     const cols = Array.from(row.children).filter(c => { const s = getComputedStyle(c); return !(s.gridColumnStart === '1' && s.gridColumnEnd === '-1'); }).length;

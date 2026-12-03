@@ -87,7 +87,7 @@ if [ -z "$m" ] || [ -n "$miss" ] || [ "$nf" -lt 2 ]; then echo "DÜŞTÜ: indiri
 mb=$(grep -m1 '^EV_BAN_TYPES=' "$SHF" | sed 's/^EV_BAN_TYPES="//; s/".*//' | tr '|' '\n' | sort | tr '\n' ' ')
 pl=$(grep -cE "var (BAN_TYPES|BAN_IPS_TYPES|NEW_TYPES) = \[|'manual_unban', 'expire', 'limit_gone'|(BAN_TYPES|BAN_IPS_TYPES|NEW_TYPES)\.indexOf" "$J")
 ow=$(grep -c "evIn('ips', e.type)) o.ev = e" "$J")
-ej=$(grep -c '"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s"}' "$SHF")   # health: sağlık kaydı (1.16.18)
+ej=$(grep -c '"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s","fail":"%s"}' "$SHF")   # health: sağlık kaydı (1.16.18), fail: arıza başlangıcı (1.16.27)
 mw=$(grep -v '^EV_WARN_TYPES=' "$SHF" | grep -v '^\s*#' | grep -c 'warnpfx|warn16|warn16t|skip_wl')
 if [ -z "$mb" ] || [ "$pl" != 0 ] || [ "$ow" != 1 ] || [ "$ej" != 1 ] || [ "$mw" != 0 ]; then echo "DÜŞTÜ: olay türü kümeleri tek tanımda değil (panelde liste $pl, OWNERS.ev süzgeci $ow, durum evtypes $ej, motorda uyarı kopyası $mw)"; F=$((F + 1)); else echo "GEÇTİ: olay türü kümeleri motorda tek tanım, panel evtypes'tan ($mb)"; fi
 # "servis kapalı mı" kararının UDP portları (1.15.134): yalnız svcLiveUdp'de (motorun svc_uports'u); başka yerde web için sabit UDP 443
@@ -329,7 +329,7 @@ hk=$(awk '/^declare -A HR_DEF=\(/ { f = 1; next } f && /^\)/ { exit } f && match
 hx=""; for k in $hk; do [ "$(grep -o "hr_$k: '" "$J" | wc -l)" = 2 ] || hx+=" hr_$k"; done
 for k in ev_health_fail evh_health_fail ev_health_ok evh_health_ok e_health ic_source ic_source_w k_IE_SOURCE k_IC_SOURCE; do [ "$(grep -o "[ {]$k: '" "$J" | wc -l)" = 2 ] || hx+=" $k"; done
 hc=$(grep -c "health_fail: 'alert', health_ok: 'check'" "$J"); ht=$(grep -o "\['Sorun başladı / sorun düzeldi'\|\['Problem started / problem resolved'" "$J" | wc -l)
-hv=$(grep -cE "^EV_HEALTH_TYPES=\"health_fail\|health_ok" "$SHF"); hp=$(grep -c "evIn('health', e.type)" "$J")
+hv=$(grep -cF 'EV_HEALTH_TYPES="$EV_FAIL_TYPES|health_ok"' "$SHF"); grep -q '^EV_FAIL_TYPES="health_fail|' "$SHF" || hv=0; hp=$(grep -c "evIn('health', e.type)" "$J")
 if [ -z "$hi" ] && [ -z "$hm" ] && [ "$(echo $hk | wc -w)" -ge 16 ] && [ -z "$hx" ] && [ "$hc" = 1 ] && [ "$ht" = 2 ] && [ "$hv" = 1 ] && [ "$hp" = 1 ]; then
     echo "GEÇTİ: sağlık kaydı tek işlev (health_rec), $(echo $hk | wc -w) arızanın adı TR + EN, olay türleri, simge, Terimler, süzgeç"
 else echo "DÜŞTÜ: sağlık kaydı — health_rec dışında ic_track: ${hi:-yok}; dışında kırmızı mail_add: ${hm:-yok}; tablo $(echo $hk | wc -w) arıza (≥16); eksik metin:${hx:- yok}; simge $hc (1), Terimler $ht (2), EV_HEALTH_TYPES $hv (1), süzgeç $hp (1)"; F=$((F + 1)); fi
@@ -343,5 +343,14 @@ else echo "DÜŞTÜ: sahip kaynakları — işlevleri dışında sorgu: ${osx:-y
 pg=$(grep -c "UI.tab = 'prov'; history.replaceState(null, '', '#prov')" "$J"); pk=$(grep -c "data-act=\\\"asnop\\\"" "$J"); pb=$(grep -c "asc_ban_h: '[^']*bütün ağı" "$J")
 if [ "$pg" = 1 ] && grep -q "^  function provGo(op) {" "$J" && [ "$pk" -ge 1 ] && [ "$pb" = 0 ]; then echo "GEÇTİ: Sağlayıcılar sekmesine geçiş tek yol (provGo), banlı kartta kaldır / kural değiştir"
 else echo "DÜŞTÜ: sağlayıcı kartı eylemleri — sekmeye elle geçiş $pg (1 olmalı), asnop düğmesi $pk, 'bütün ağı' ipucu $pb"; F=$((F + 1)); fi
+# 1.16.27: "yeni" sayılan her olay türü (EV_NEW_TYPES) son ziyaret şeridinde bir sayaca girer: SN haritasında ya da arıza kümesinde
+# (EV_FAIL_TYPES, panel evIn('fail')). Önce lfd_netblock "yeni" noktası alıyor ama şeritte sayılmıyordu
+enf=$(sed -n 's/^EV_FAIL_TYPES="\([^"]*\)".*/\1/p' "$SHF")
+enw=$(sed -n 's/^EV_WARN_TYPES="\([^"]*\)".*/\1/p' "$SHF")
+enn=$(sed -n 's/^EV_NEW_TYPES="\([^"]*\)".*/\1/p' "$SHF" | sed "s/\$EV_WARN_TYPES/$enw/; s/\$EV_FAIL_TYPES/$enf/")
+sn=$(grep -m1 '    var SN = {' "$J")
+snx=$(for x in ${enn//|/ }; do case "|$enf|" in *"|$x|"*) grep -q "evIn('fail', e.type)" <<< "$(awk '/^  function sinceBar\(\)/ { p = 1 } p { print } p && /^  }/ { exit }' "$J")" || echo "$x" ;; *) grep -q "[ {]$x: '" <<< "$sn" || echo "$x" ;; esac; done)
+if [ -n "$enn" ] && [ -n "$sn" ] && [ -z "$snx" ]; then echo "GEÇTİ: 'yeni' sayılan her olay türü son ziyaret şeridinde sayılır"
+else echo "DÜŞTÜ: son ziyaret şeridinde sayılmayan 'yeni' tür: ${snx:-?} (EV_NEW_TYPES ${enn:-yok})"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

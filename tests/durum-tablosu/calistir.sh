@@ -1564,6 +1564,14 @@ nbk nbev; nbl 151.80.7.0/24; quiet
 mcheck "lfd ağ banı: ilk tur duranı Geçmiş'e yazmaz (güncelleme anı)" "! grep -q '\"lfd_netblock\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null"
 nbl 151.80.8.0/24; quiet
 mcheck "lfd ağ banı: sonradan konan Geçmiş'e bir kez lfd_netblock olarak" "[ \$(grep -c '\"type\":\"lfd_netblock\",\"cidr\":\"151.80.8.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl') = 1 ] && ! grep -q '\"lfd_netblock\",\"cidr\":\"151.80.7' '$R/var/lib/csf_autogroup/events.jsonl' && quiet && [ \$(grep -c '\"lfd_netblock\"' '$R/var/lib/csf_autogroup/events.jsonl') = 1 ]"
+# 1.16.27: lfd'nin yeni ağ banı tur bildirimine de girer (önce yalnız Geçmiş'te); satır = blok, lfd'nin sebebi, IP'ler; ilk tur duranı bildirilmez
+allm() { local f; for f in "$R"/mails/*.eml; do [ -e "$f" ] && awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' "$f" | base64 -d 2>/dev/null; done; }
+mkm nbmail 1; kok_on && printf '%s\n' 'LF_NETBLOCK = "1"' 'LF_NETBLOCK_COUNT = "4"' 'LF_NETBLOCK_INTERVAL = "86400"' 'LF_NETBLOCK_CLASS = "C"' >> "$R/etc/csf/csf.conf"
+nbl 151.80.7.0/24; quiet; nbl 151.80.8.0/24; quiet
+mcheck "lfd ağ banı: yeni konan tur bildiriminde (blok, lfd'nin sebebi); ilk tur duranı bildirilmez" "allm | grep -q '151.80.8.0/24 -> (NETBLOCK) has had more than 4 blocks' && ! allm | grep -q '151.80.7.0/24 -> '"
+# haftalık özet grafikle aynı sınıfla sayar (evcls): lfd'nin ağ banı blok banı, "yeni banlar" listesinde kendi adıyla (önce ikisinde de yoktu)
+kok_on && run --digest > "$W/out/nbmail.dg" 2>&1
+mcheck "lfd ağ banı: haftalık özette blok banı sayılır ve yeni banlar listesinde" "grep -qE '(^|[^0-9])1 blok / aralık banı' '$W/out/nbmail.dg' && grep -q '151.80.8.0/24' '$W/out/nbmail.dg'"
 nbk nboff
 mcheck "lfd ağ banı: Ayarlar verisi açık, eklentinin değil" "run --config get --json 2>/dev/null | grep -q '\"netblock\":{\"on\":1,\"cls\":\"C\",\"cnt\":4,\"int\":86400,\"mine\":0'"
 mcheck "lfd ağ banı: kapatma csf.conf'u değiştirir, lfd yeniden başlar, ayar geçmişine yazılır" "run --config netblock off >/dev/null 2>&1 && grep -q '^LF_NETBLOCK = \"0\"' '$R/etc/csf/csf.conf' && grep -q 'restart lfd' '$R/systemctl.log' && grep '\"type\":\"config\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'CSF_NETBLOCK' && run --config get --json 2>/dev/null | grep -q '\"netblock\":{\"on\":0,[^}]*\"mine\":1'"
@@ -1705,6 +1713,10 @@ mcheck "atlanan aralık: aynı gün ikinci turda yeniden bildirilmez (WLSKIP_<CI
 mk ustself; kok_on && { for p in 112 113 114; do own 203.0.$p 64500 TEST 203.0.112.0/20; done
     for x in 112.1 112.2 113.1 113.2 114.1; do single 203.0.$x sshd; done; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "otomatik aralık banı: sunucunun kendi adresini içeren aralık BANLANMAZ, 'Atlandı' kaydı (neden sunucu IP'si, lv pfx), seviye bildirimi yok" "! grep -q '|203.0.112.0/20|' '$T' && grep '\"type\":\"skip_wl\",\"cidr\":\"203.0.112.0/20\"' \"\$(EVF)\" | grep -q '203.0.113.10.*\"lv\":\"pfx\",\"path\":\"all\"' && [ \$(evn warnpfx 203.0.112.0/20) = 0 ]"
+# 1.16.27 (gerçek CSF'te görüldü): bildirim satırı birimin türünü söyler (otomatik ban bildirimleriyle aynı "CIDR (tür) -> …")
+mkm ustmail 1; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for x in 7.1 7.2 8.1 8.2 9.1; do single 151.80.$x sshd; done
+    echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; printf '151.80.7.50 # müşteri\n' >> "$R/etc/csf/csf.ignore"; }; quiet
+mcheck "atlanan aralık: bildirim satırında birimin türü" "allm | grep -q '^151.80.0.0/20 (aralık) -> 5 tekil ban, banlanmadı'"
 # geçici ban bittikten sonra: son karardan (bandan) beri yeni tekil yoksa yeniden banlanmaz; yeni tekil gelince banlanır
 rp ustold "$(LC_ALL=C date -d '-2 days' '+%a %b %d %H:%M:%S %Y')"; kok_on && { echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"
     printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","ttl":43200}\n' "$(( NOW - 86400 ))" >> "$(EVF)"; }; quiet

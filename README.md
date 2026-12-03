@@ -705,8 +705,9 @@ default.
 
 The plugin works with it on: an lfd network ban shows in *Active bans* as
 *lfd network ban* (always permanent, not a plugin ban), and it is written to
-History when lfd adds it (bans that were already there when the plugin was
-updated are not). The removal window says how many bans lfd still keeps for
+History and sent with the run notifications when lfd adds it (bans that were
+already there when the plugin was updated are not); the Activity chart and the
+weekly summary count it as a block ban. The removal window says how many bans lfd still keeps for
 that block: removing the ban does not clear lfd's counter, so lfd may ban the
 block again.
 

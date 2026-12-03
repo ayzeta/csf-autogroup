@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.26"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.27"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -669,8 +669,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WARNPFX_B="%s -> %s IP (%s kalıcı, %s geçici), %s farklı bloktan"
   M_MAILPFX_SUBJ="%s şüpheli aralık"
   M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
-  M_RNG_SELF="ATLANDI aralık banı: %s sunucunun kendi IP'sini (%s) içeriyor; bildirildi"
-  M_RNG_WL="ATLANDI aralık banı: %s izinli adresi kesecekti (%s); bildirildi"
   M_NB_FAIL="   Otomatik ban konmadı: csf komutu başarısız oldu (eklenti günlüğünde ayrıntısı)."
   M_RNG_RETRY="ATLANDI aralık banı: %s izin denetimi doğrulanamadı; sonraki turda yeniden denenir"
   M_RNG_OLD="ATLANDI aralık banı: %s son karardan beri yeni tekil ban yok"
@@ -690,6 +688,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AVK_b="ban işlemiyor"; M_AVK_i="lfd yoksaydı"; M_AVK_y="yoksayılıyor"; M_AVK_s="sunucu IP'si"
   M_POPEN_SUBJ="%s açık servis"; M_POPEN_BODY="Kısmi banın açık bıraktığı servislere eşik kadar ihlal geldi; ban değiştirilip onlar da kapatılabilir:"; M_POPEN_L="%s · açık servislere bandan sonra %s IP ihlal etti"
   M_UNDER="Ban altında ihlal (Geçmiş'e yazıldı): %s altında %s yeni IP"
+  M_LFDNB_SUBJ="%s lfd ağ banı"; M_LFDNB_BODY="lfd, CSF'in LF_NETBLOCK ayarıyla aşağıdaki blokları kendisi kalıcı banladı (eklentinin kararı değil; Ayarlar → Ban kuralları'nda kapatılması önerilir):"
+  M_LFDNB_L="%s -> %s"
   M_UNDER_SUBJ="%s ban altında ihlal"; M_UNDER_BODY="Bir ban ihlal edilen servisi kapatırken lfd'nin sonradan banladığı IP'ler (eşiklere sayılmaz); ban başına günde bir kez, yalnız yeni IP'ler:"
   M_UNDER_L="%s · %s tarihinden beri yürürlükte -> %s yeni IP"; M_UNDER_CSFR="   %s IP: banından önceki %s dk içinde CSF yeniden yüklendi (en son %s); yüklenirken güvenlik duvarı birkaç saniye açık kalır%s"
   M_UNDER_CSFR_CL="; kiralık liste kuralı yalnız yeni bağlantıyı keser, o arada açılan bağlantı sürer"
@@ -931,7 +931,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_WEEK="Haftalık özet"; M_H_NONE="Bu hafta yok."
   M_H_CNT="blok / aralık banı|geçici blok / aralık banı|kalıcıya alındı|şüpheli birim|atlandı|elle işlem|ayar değişikliği"
   M_H_NEWT="Yeni blok ve aralık banları"; M_H_BLOCK="Blok / aralık"; M_H_OWNER="Sahip"; M_H_STATE="Durum"
-  M_H_K_add24="kalıcı"; M_H_K_promote="tekrar gelen"; M_H_K_manual_ban="elle"
+  M_H_K_add24="kalıcı"; M_H_K_promote="tekrar gelen"; M_H_K_manual_ban="elle"; M_H_K_lfd_netblock="lfd ağ banı"
   M_H_TOPT="En çok engellenen sağlayıcılar"; M_H_TOPS="csf.deny'deki blok banlarına ve tekil banlara göre · banlı sağlayıcılar hariç"
   M_H_PBT="Banlı sağlayıcılar"; M_H_PBS="Bu sağlayıcılar CSF'te banlı; sıralamalarda gösterilmez"; M_H_PBK="Kural"; M_H_PBR="Aralık"
   M_H_PBNL="CSF henüz yüklemedi"
@@ -1006,8 +1006,6 @@ else
   M_WARNPFX_B="%s -> %s IPs (%s permanent, %s temp) across %s distinct blocks"
   M_MAILPFX_SUBJ="%s suspicious range(s)"
   M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
-  M_RNG_SELF="SKIPPED range ban: %s contains the server's own IP (%s); reported instead"
-  M_RNG_WL="SKIPPED range ban: %s would cut an allowed address (%s); reported instead"
   M_NB_FAIL="   No automatic ban: the csf command failed (details in the plugin log)."
   M_RNG_RETRY="SKIPPED range ban: the allow check for %s could not be verified; tried again next run"
   M_RNG_OLD="SKIPPED range ban: %s has no new single ban since its last decision"
@@ -1025,6 +1023,8 @@ else
   M_AVK_b="ban not working"; M_AVK_i="ignored by lfd"; M_AVK_y="ignored"; M_AVK_s="server IP"
   M_POPEN_SUBJ="%s open services"; M_POPEN_BODY="The services a partial ban leaves open took violations up to the threshold; change the ban to close them too:"; M_POPEN_L="%s · %s IPs hit the open services since the ban"
   M_UNDER="Violation under a ban (recorded in History): under %s, %s new IPs"
+  M_LFDNB_SUBJ="%s lfd network ban(s)"; M_LFDNB_BODY="lfd banned the following blocks permanently on its own through CSF's LF_NETBLOCK setting (not the plugin's decision; turning it off under Settings → Ban rules is recommended):"
+  M_LFDNB_L="%s -> %s"
   M_UNDER_SUBJ="%s violations under a ban"; M_UNDER_BODY="IPs lfd banned later although a ban already closed the service they hit (not counted towards thresholds); once per ban per day, new IPs only:"
   M_UNDER_L="%s · in force since %s -> %s new IPs"; M_UNDER_CSFR="   %s IPs: CSF was reloaded in the %s min before their ban (last at %s); the firewall is open for a few seconds while it reloads%s"
   M_UNDER_CSFR_CL="; the rented-server rule cuts new connections only, so a connection opened meanwhile stays up"
@@ -1264,7 +1264,7 @@ else
   M_H_WEEK="Weekly summary"; M_H_NONE="None this week."
   M_H_CNT="block / range bans|temp block / range bans|made permanent|suspicious units|skipped|manual actions|settings changes"
   M_H_NEWT="New block and range bans"; M_H_BLOCK="Block / range"; M_H_OWNER="Owner"; M_H_STATE="State"
-  M_H_K_add24="permanent"; M_H_K_promote="repeat offender"; M_H_K_manual_ban="manual"
+  M_H_K_add24="permanent"; M_H_K_promote="repeat offender"; M_H_K_manual_ban="manual"; M_H_K_lfd_netblock="lfd network ban"
   M_H_TOPT="Most blocked providers"; M_H_TOPS="by block bans and single bans in csf.deny · banned providers left out"
   M_H_PBT="Banned providers"; M_H_PBS="These providers are banned in CSF; the rankings leave them out"; M_H_PBK="Rule"; M_H_PBR="Ranges"
   M_H_PBNL="not loaded by CSF yet"
@@ -1625,9 +1625,12 @@ EV_BAN_TYPES="add24|promote|temp24|manual_ban|manual_change|lfd_netblock"   # lf
 #   EV_NEW_TYPES  panelin "yeni" noktası (son ziyaretten beri gelen ban / tespit)
 EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
-EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock"
-#   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (health_fail ya da kaynağın kendi türü), düzeldi (health_ok)
-EV_HEALTH_TYPES="health_fail|health_ok|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|cdn_fail|svcx_fail"
+#   EV_FAIL_TYPES  arıza başladı (health_fail ya da kaynağın kendi türü); 1.16.27'den beri "yeni" sayılır (önce Geçmiş'te dikkat işaretli
+#                  olduğu hâlde ne yeni noktası ne son ziyaret şeridinde sayısı vardı)
+EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|cdn_fail|svcx_fail"
+EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock|$EV_FAIL_TYPES"
+#   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (EV_FAIL_TYPES), düzeldi (health_ok)
+EV_HEALTH_TYPES="$EV_FAIL_TYPES|health_ok"
 ev_ips_of() {    # CIDR → REPLY = olay kaydında o aralığın banını koyduran son kaydın IP listesi (JSON dizisi "[…]", yoksa boş). Ban kaldırılırken
     # kaldırma olayına kopyalanır: asıl ban kaydı, ban artık durmadığı için saklama süresinde silinir; "neden banlanmıştı"
     # sorusunun cevabı kaldırma kaydında kalsın. JSON dizgileri içindeki köşeli parantez ve kaçışlar sayılmaz.
@@ -2677,7 +2680,7 @@ deny_prefixes() {   # csf.deny'deki grupların ve tekillerin /24 önekleri (tekr
 # aralık / ağ, S atlandı; öteki olaylar "". Elle ban yalnız aralıksa blok banıdır (tek IP banı değil). Panelin Etkinlik grafiği (durum
 # çıktısı "daily") ve haftalık özet aynı işlevi ve aynı tekilleştirmeyi (sınıf + adres + gün) kullanır: önce özet ham olay sayıyordu,
 # aynı hafta için mail ile grafik farklı sayı veriyordu.
-AWK_EVC='function evcls(ty, c) { return (ty == "add24" || (ty == "manual_ban" && index(c, "/"))) ? "A" : ty == "promote" ? "P" : ty == "temp24" ? "T" : (ty == "warn16" || ty == "warnpfx") ? "W1" : ty == "warn16t" ? "W2" : ty == "skip_wl" ? "S" : "" }'
+AWK_EVC='function evcls(ty, c) { return (ty == "add24" || ty == "lfd_netblock" || (ty == "manual_ban" && index(c, "/"))) ? "A" : ty == "promote" ? "P" : ty == "temp24" ? "T" : (ty == "warn16" || ty == "warnpfx") ? "W1" : ty == "warn16t" ? "W2" : ty == "skip_wl" ? "S" : "" }'
 listed_prefixes() { # tekil ve csf.deny aralıkları dışında listelerde görünen satırların /24 önekleri → stdout: kısmi banlar (elle /32
     # dahil; csf.deny gelişmiş satırları), geçici aralık banları (csf.tempban), susturulanlar. Sahip sorgusu (backfill_owners) ve durum
     # çıktısının sahip haritası aynı listeyi kullanır: önce ikisi de bunları atlıyordu, Aktif aralık banları / Susturulanlar'da "—"
@@ -3296,7 +3299,8 @@ wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir k
     if grep -qF "WLSKIP_$3 $TODAY" "$SAYAC_FILE"; then logr "$(m "$M_WL_SKIPD" "$1" "$WL_HIT")"; return; fi
     log "$(m "$M_WL_SKIP" "$1" "$WL_HIT")"
     cnt_add "WLSKIP_$3 $TODAY"
-    wl_skip_body+="$(m "$M_WL_B" "$1" "$2" "$WL_HIT")$NL"
+    local disp="$1"; [ -n "${6:-}" ] && { unit_word "$6"; disp="$1 ($REPLY)"; }
+    wl_skip_body+="$(m "$M_WL_B" "$disp" "$2" "$WL_HIT")$NL"
     owner_line "$4"; wl_skip_body+="$REPLY"
     ip_lines "$4" "$5" 0; wl_skip_body+="$REPLY"
     wl_skipped=$((wl_skipped + 1))
@@ -5306,7 +5310,7 @@ do_status() {
             "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)" "$(num "$LIST_WARN_PCT")"   # spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
-        jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES"
+        jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s","fail":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES" "$EV_FAIL_TYPES"
         local wq=0; web_quic && wq=1       # panelin "Web kapalı mı" kararı motorla aynı ölçütle (UDP 443 yalnız HTTP/3 dinleniyorsa)
         # servis → TCP portları TEK TANIMDAN (svc_ports; T-2, 1.15.148): panelin kendi port tablosu (SVC_TCP) kalktı, bütün servisler
         # buradan. ssh / smtp / mread sunucudan okunur (sshd -T, Exim / Dovecot'un dinlediği portlar); eski anahtarlar (min, sync, mout,
@@ -7332,8 +7336,12 @@ nb_events() {    # tur: her YENİ lfd ağ banı satırını Geçmiş'e bir kez y
         # (short_reason "(NETBLOCK)"da kesiyordu). Tetikleyen son IP'yi lfd tekil banlamaz, günlüğe de adını yazmaz (ölçüldü) → IP'ler banlananlar
         w="${line#*has had }"; [[ "$w" =~ $RE_DCUT ]] && w="${BASH_REMATCH[1]}"; [ "$w" != "$line" ] && w="(NETBLOCK) has had $w" || w="(NETBLOCK)"
         jstr "$w"; why="$REPLY"
+        # bildirim satırı (deneme turu da gösterir; ilk tur duranlar için yazılmaz: yukarıda işaretlenip geçildi): birim, sahip, IP'ler
+        NB_MAIL+="$(m "$M_LFDNB_L" "$c" "$w")$NL"; NB_N=$((NB_N + 1))
+        owner_line "${c%/*}"; NB_MAIL+="$REPLY"
         owner_lookup "${c%/*}"; owner_kv
         ip_lines "$ipl" mix 0
+        NB_MAIL+="$REPLY"
         if [ "$DRY" = 1 ]; then log "      [dry-run] lfd_netblock $c"; continue; fi
         ev lfd_netblock "$c" "why=$why" "${OKV[@]}" "n=${IPS_TOTAL:-0}" "ips=$IPS_J"
         printf '%s\n' "$c" >> "$NB_SEEN"
@@ -9768,7 +9776,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
             hr+="<tr$([ $((n % 2)) = 0 ] && echo ' bgcolor="#f7f8fa" style="background:#f7f8fa;"')><td style=\"padding:8px 8px 8px 18px;font-family:$H_MONO;font-weight:600;\">$cidr</td><td style=\"padding:8px;color:#4b5563;\">$REPLY</td><td align=\"right\" style=\"padding:8px 18px 8px 8px;\"><span style=\"$hcls;border-radius:10px;padding:2px 8px;font-size:11.5px;font-weight:600;white-space:nowrap;\">${!hv:-$hk}</span></td></tr>"
         done < <(awk -v s="$since" "$AWK_EVC"'
             match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0 } t < s { next }
-            /"type":"(add24|promote|manual_ban)"/ {
+            /"type":"(add24|promote|manual_ban|lfd_netblock)"/ {
                 c = ""; o = ""
                 if (match($0, /"cidr":"[0-9.\/]+"/)) c = substr($0, RSTART + 8, RLENGTH - 9)
                 if (match($0, /"type":"[a-z0-9_]+"/) && evcls(substr($0, RSTART + 8, RLENGTH - 9), c) == "") next     # sayımla aynı küme: elle tek IP banı blok banı değil
@@ -10475,11 +10483,11 @@ range_auto() {
         if wl_check "$pre" "$ips"; then wl_skip "$c" "$n" "$pre" "$ips" "$([ "$P" = PERM ] && echo perm || echo temp)" "$L" "$P"; return 2; fi
     else
         local nia skk; nia=$(wc -w <<< "$ips"); skk=temp; [ "$P" = PERM ] && skk=perm
-        if self_overlap "$lo" "$hi"; then logr "$(m "$M_RNG_SELF" "$c" "$SELF_HIT")"; WL_HIT="$M_WL_SELF: $SELF_HIT"; WL_RETRY=0
+        if self_overlap "$lo" "$hi"; then WL_HIT="$M_WL_SELF: $SELF_HIT"; WL_RETRY=0
             wl_skip "$c" "$nia" "$c" "$ips" "$skk" "$L" "$P"; return 2; fi
         WL_HIT=""; WL_RETRY=0; WL_PASS=""; wl_range16 "${c%.*.*}" "$lo" "$hi"
         if [ "${WL_RETRY:-0}" = 1 ]; then logr "$(m "$M_RNG_RETRY" "$c")"; DNS_RETRY=$((DNS_RETRY + 1)); return 2; fi
-        if [ -n "$WL_HIT" ]; then logr "$(m "$M_RNG_WL" "$c" "$WL_HIT")"; wl_skip "$c" "$nia" "$c" "$ips" "$skk" "$L" "$P"; return 2; fi
+        if [ -n "$WL_HIT" ]; then wl_skip "$c" "$nia" "$c" "$ips" "$skk" "$L" "$P"; return 2; fi
     fi
     wlp="$WL_PASS"; [ -n "$wlp" ] && { jstr "$wlp"; wlpkv=("wlp=$REPLY"); }
     # SONUÇ — her seviyede aynı: kalıcı ban (hücrenin ban türü) · izlenen birimde RULE_.._REP. otomatik geçici banda kalıcıya alma · geçici
@@ -10571,7 +10579,9 @@ for prefix in $(printf '%s\n' "${!count24[@]}" "${!ipsold24[@]}" "${!temp_count2
 logr "$(m "$M_24_DONE" "$added24")"
 logr "$(m "$M_T24_DONE" "$temp_added24" "$temp_perm_added24")"
 
-nb_events             # lfd'nin yeni ağ banları Geçmiş'e (1.15.178)
+NB_MAIL=""; NB_N=0
+nb_events             # lfd'nin yeni ağ banları Geçmiş'e (1.15.178) ve bildirime (1.16.27; önce yalnız Geçmiş'te)
+[ "$NB_N" -gt 0 ] && mail_add "$(m "$M_LFDNB_SUBJ" "$NB_N")" "$M_LFDNB_BODY$NL$NL$NB_MAIL"
 prof "turn /24 geçici gruplama"
 # ── /16: şüpheli ağ, kalıcı ve geçici tekiller birlikte; yalnız uyarı, günde bir kez ──────────────
 # Aynı ağdan gelen saldırı, LFD'nin onu hangi listeye koyduğuna bakılmadan görülsün: bir IP bir kez sayılır

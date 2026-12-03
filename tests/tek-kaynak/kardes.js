@@ -14,7 +14,7 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   itemState: itemState, itemMenu: itemMenu, objItems: objItems, ignored: ignored, settingsSections: settingsSections,
   failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
   asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null,
-  osTable: typeof osTable === 'function' ? osTable : null };\n` + src.slice(tail);
+  osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -73,6 +73,15 @@ for (const lang of ['tr', 'en']) {
   for (const [c, a] of [['198.18.0.0/20', 'banpfx'], ['198.19.0.0/16', 'ban16']]) {
     const it = AG.itemMenu(c, { ips: [] }, AG.itemState(c)), b = (it || []).filter(x => /^ban/.test(x.act));
     chk(`${lang}: atlanan ${c}: ban önerisi birimin kendisi (${a}), bloğa inmez`, b.length === 1 && b[0].act === a && !/\.0\/24|data-t="198\.1[89]\.0"/.test(b[0].attrs || ''), acts(it) + ' ' + (b[0] && b[0].attrs));
+  }
+  // 1.16.27 (gerçek CSF'te görüldü): ban penceresinin sahip satırı aralığın bütün sahipleri (kart başlığıyla aynı kaynak, rgOwners);
+  // motorun "bilinen ilk /24"ü karışık sahipli aralıkta içerideki başka bloğun sahibini gösteriyordu
+  if (AG.insideHtml) {
+    const keep = globalThis.__AG; const S1 = JSON.parse(JSON.stringify(S0));
+    S1.owners = { '198.18.81': ['64501', 'NL', 'Ornek A'], '198.18.90': ['64502', 'FR', 'Ornek B'] }; AG.set(S1, lang);
+    const h = AG.insideHtml({ blocks: [], others: ['198.18.90.0/24'], singles: 4, singles_dnd: 0, temps: 0, watched: [], own_partial: [], ports: [], owner: 'AS64502 Ornek B, FR' }, 20, '198.18.80.0/20');
+    chk(`${lang}: ban penceresi karışık sahipli aralıkta iki sahibi de söyler`, /64501/.test(h) && /64502/.test(h), h.slice(-400));
+    AG.set(JSON.parse(JSON.stringify(S0)), lang); void keep;
   }
   chk(`${lang}: banlı ve susturulan aralıkta Banı kaldır da kalır`, /unban/.test(menuOf('192.0.2.0/24')), menuOf('192.0.2.0/24'));
 }
