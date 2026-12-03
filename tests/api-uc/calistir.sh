@@ -108,6 +108,11 @@ if [ -f csf_autogroup.sh ] && grep -q "case 'abuse_key'" "$W/api.php"; then
     post "a=run_now&refresh=cloud%3Bid&csrf=$TOK"
     ok "run_now: bozuk yenileme kaynağı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_value\"'"
     ok "run_now: kaynak listesi motorun --refresh listesiyle aynı" "[ \"\$(grep -o \"RF_FORCE\\\" =~ ^([a-z|]*)\" csf_autogroup.sh | sed 's/.*(//')\" = \"\$(grep -o \"preg_match('/^([a-z|]*)\" '$W/api.php' | grep -m1 cloud | sed 's/.*(//')\" ]"
+    # src_ips (1.16.31): izinli servis kutusunun anahtarı (svc:a+b) ucu geçer; yolu karıştıran anahtar reddedilir
+    post "a=src_ips&asn=svc%3Agoogle%2Bbing&csrf=$TOK"
+    ok "src_ips: izinli servis kutusu anahtarı (svc:) uçtan geçer" "! printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
+    post "a=src_ips&asn=svc%3A..%2Fx&csrf=$TOK"
+    ok "src_ips: bozuk svc: anahtarı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_asn\"'"
     # events q (1.15.165, Geçmiş araması): tırnak, ters bölü, baştaki "-" (motor seçeneği sanılmasın) ve 64 karakterden uzunu motora
     # gitmeden reddedilir; geçerli arama (boşluk, Türkçe harf, aralık) motora gider
     post "a=events&m=latest&t=0&n=10&q=a%22b&csrf=$TOK"

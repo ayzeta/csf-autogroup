@@ -120,7 +120,7 @@ for (const lang of ['tr', 'en']) {
   chk('olay satırı tek işlevde (evRowHtml + grpRow)', evFn && evIc === 2, 'ag-ev-ic ' + evIc + ', evRowHtml ' + evFn);
   // bulgu 94: IP tablosunda Şu an sütunu ve ortak sayfa çubuğu
   const ipt = (/function ipTable\(ips, total, id\) \{[\s\S]*?\n  \}/.exec(src) || [''])[0];
-  chk('IP tablosu Şu an sütunu ve ltPage', /stText\(nowRec\(/.test(ipt) && /ltPage\('ipt:'/.test(ipt), ipt.slice(0, 80));
+  chk('IP tablosu Şu an sütunu ve ltPage', /nowRec\(i\.ip\)/.test(ipt) && /stText\(/.test(ipt) && /ltPage\('ipt:'/.test(ipt), ipt.slice(0, 80));
   chk('Geçmiş grup satırında adres başına Şu an ve menü', /nowChip\(x\.cidr/.test(gr) && /itemMenu\(x\.cidr/.test(gr), gr.slice(0, 120));
 }
 // Ayarlar bölümleri: çizilen her ayar (field / seg / tablo satırının hücreleri) bir bölümün anahtar listesinde

@@ -888,6 +888,9 @@ printf '%s\n' "151.80.7.10 # ofis" "tcp|in|d=22|s=151.80.7.11" >> "$A"
 SI=$(run --src-ips cl:gcp --json 2>/dev/null)
 mcheck "kaynak ayrıntısı: bütün portlara izinli IP'nin banı 'izinli' (IP kartı: ban işlemiyor); tek portluk izin banı bozmaz" "printf '%s' '$SI' | grep -q '\"151.80.7.10\",[^]]*,{\"e\":\"alw\"' && printf '%s' '$SI' | grep -q '\"151.80.7.11\",[^]]*,{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\"' && run --lookup 151.80.7.10 --json 2>/dev/null | grep -q '\"wl\":\"csf.allow: 151.80.7.10'"
 mcheck "kaynak ayrıntısı: hatalı anahtar reddedilir" "run --src-ips 'cl:../x' --json 2>/dev/null | grep -q bad_key"
+# 1.16.31 (KARARLAR 7): izinli servis kutusunun ayrıntısı (svc:ad, birden çok kaynak +) — listedeki adreslerden ihlal edenler, aynı yol
+kok_on && { mkdir -p "$R/var/lib/csf_autogroup/services"; printf '# yorum\n151.80.7.0/24\n' > "$R/var/lib/csf_autogroup/services/google.txt"; printf '151.80.9.20\n' > "$R/var/lib/csf_autogroup/services/bing.txt"; }
+mcheck "kaynak ayrıntısı: izinli servis kutusu (svc:google+bing) listedeki ihlal eden IP'leri verir, liste dışındakini vermez" "SV=\$(run --src-ips svc:google+bing --json 2>/dev/null); printf '%s' \"\$SV\" | grep -q '\"151.80.7.10\"' && printf '%s' \"\$SV\" | grep -q '\"151.80.9.20\"' && ! printf '%s' \"\$SV\" | grep -q '198.51.100.5' && run --src-ips svc:yok --json 2>/dev/null | grep -q '\"ok\":false'"
 
 # Imunify360 8.15 "port bilen" beyaz listesi (v3/imunify360-csf.txt, csf.allow'a Include ile): satırlar tek yönlü ve tek portlu
 # (sunucuda ölçüldü 2026-11-01: 224 × tcp|out|d=443|d=IP, 18 × tcp|out|d=8883, 5 × tcp|in|d=22|s=IP, 1 × udp|out|d=53). Ban altında tek

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.31 — 2026-12-03
+
+- **Allowed-service boxes have a Details button**, like the rented-server
+  lists: it lists the IPs from that service's addresses that violated, their
+  service, last record and current state. CSF allows these addresses before
+  any ban, so the details say so and point to excluding an abused address.
+- IP lists: an IP whose state is known and not banned says *not banned* in the
+  *Now* column (it showed a dash).
+
 ## 1.16.30 — 2026-12-03
 
 - **IP lists show each IP's current state** (*Now* column, the same wording as

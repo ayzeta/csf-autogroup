@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.30"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.31"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -7977,6 +7977,11 @@ src_rng() {      # ANAHTAR DOSYA → DOSYA'ya sıralı "lo hi" aralıkları: sa�
             awk -F'[./]' 'NF >= 4 { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "${fs[@]}" |
                 sort -n -k1,1 > "$2" ;;
         net:*) cidr_range "${k#net:}" || return 2; printf '%s %s\n' "$R_LO" "$R_HI" > "$2" ;;   # tek IP (/32) ya da aralık (IP / aralık kartı)
+        svc:*) local x fs=() sd="$(dirname "$SAYAC_FILE")/services"   # izinli servis kutusu (1.16.31, KARARLAR 7): indirilen listeleri
+            local IFS='+'; for x in ${k#svc:}; do f="$sd/$x.txt"; [ -r "$f" ] && fs+=("$f"); done; unset IFS
+            [ "${#fs[@]}" -gt 0 ] || return 4
+            awk -F'[./]' '$1 ~ /^[0-9]+$/ && NF >= 4 { b = (NF >= 5 ? $5 + 0 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "${fs[@]}" |
+                sort -n -k1,1 > "$2" ;;
         bk:*) local nm="${k#bk:}"; f="$CSF_VAR/csf.block.$nm"
             [ -s "$f" ] || { f="$BKL_PROBE_DIR/$nm.txt"; [ -s "$f" ] || { bkl_probe "$nm" zorla >/dev/null 2>&1; [ -s "$f" ] || { [ -r "$BKL_PROBE_DIR/$nm.st" ] && return 5; return 4; }; }; }
             awk -F'[./]' 'NF >= 4 { b = (NF >= 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$f" |
@@ -7989,7 +7994,7 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
     # (zaman, nereden, sebep, servis) ve şu anki durumu: tekil kalıcı ban, geçici ban, ya da onu kapsayan aralık banı (csf.deny /
     # geçici listedeki CIDR). En yeni 500 satır; "n" hepsinin sayısı.
     local k="$1" rng svm rc
-    [[ "$k" =~ ^(AS[0-9]{1,10}|cl:[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]] || { echo '{"ok":false,"error":"bad_key"}'; return 2; }
+    [[ "$k" =~ ^(AS[0-9]{1,10}|(cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]] || { echo '{"ok":false,"error":"bad_key"}'; return 2; }
     rng=$(mktemp) || return 1
     src_rng "$k" "$rng"; rc=$?
     if [ "$rc" -ne 0 ]; then rm -f "$rng"; case "$rc" in 3) echo '{"ok":false,"error":"no_asn_data"}' ;; 5) echo '{"ok":false,"error":"no_v4"}' ;; *) echo '{"ok":false,"error":"no_list"}' ;; esac; return 1; fi
