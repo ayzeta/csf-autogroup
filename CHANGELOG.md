@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.33 — 2026-12-03
+
+- *Measure impact* for an allowed-service box speaks about the list's
+  addresses, like the rented-server lists: no "what changes if banned" question
+  and no "this provider" wording (it is an allow, not a ban).
+
 ## 1.16.32 — 2026-12-03
 
 - Fix: *Measure impact* in an allowed-service box's details failed with "not a

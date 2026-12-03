@@ -3344,7 +3344,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   }
   // a: ASnnn (sağlayıcı), cl: / bk: (liste) ya da net:CIDR (IP / aralık kartı; ctx.cov = adres daha geniş bir tam banın içinde)
   function impactHtml(d, a, isAll, nm, inDet, ctx) {
-    var isCl = /^(cl|bk):/.test(a), isNet = /^net:/.test(a), isIp = /\/32$/.test(a), addr = a.slice(4).replace(/\/32$/, '');
+    // liste dili (soru ve ban önerisi yok, "bu listenin adreslerinden"): kiralık liste, blok listesi ve izinli servis kutusu (svc:, 1.16.33 —
+    // 1.16.32 canlıda sağlayıcı diliyle "banlanırsa ne değişir" diyordu)
+    var isCl = /^(cl|bk|svc):/.test(a), isSvc = /^svc:/.test(a), isNet = /^net:/.test(a), isIp = /\/32$/.test(a), addr = a.slice(4).replace(/\/32$/, '');
     var hasB = !!(d && d.bans && d.bans.n), hist = inDet ? '' : (hasB ? impBans(d.bans) : '') + (isCl || isNet ? '' : impHist(a, hasB));
     var who = inDet ? '' : '<span class="ag-im-who">' + esc(a) + (nm ? ' · ' + esc(shortName(nm)) : '') + '</span>';
     if (d === 'wait') return '<div class="ag-impact ag-im"><span class="ag-spin ag-spin-sm"></span> ' + esc(t('pv_imp_wait')) +
@@ -3370,7 +3372,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         ((A.ex || []).length ? '<ul class="ag-im-l">' + A.ex.map(function (x) { return '<li><span>' + esc(impTk(x[0])) + ' · <span class="ag-mono ag-iplink" data-ip="' + esc(x[1]) + '">' + esc(x[1]) + '</span> · ' + esc(x[2] + ' · ' + x[3]) + '</span><b>' + esc(x[4]) + '</b></li>'; }).join('') + '</ul>' : '') + '</div>';
     }
     if (!tot) return h + '<p class="ag-im-lead">' + esc(t(isNet ? (isIp ? 'pv_imp_none_ni' : 'pv_imp_none_nr') : isCl ? 'pv_imp_none_cl' : 'pv_imp_none')) + '</p>' + hist + impAgain(a) + '</div>';
-    h += '<p class="ag-im-lead">' + esc(t(isNet ? (isIp ? 'im_lead_ni' : 'im_lead_nr') : isCl ? 'im_lead_cl' : 'im_lead', num(tot))) + (al * 2 > tot ? ' ' + esc(t('im_lead_al')) : '') + '</p>';
+    h += '<p class="ag-im-lead">' + esc(t(isNet ? (isIp ? 'im_lead_ni' : 'im_lead_nr') : isCl ? 'im_lead_cl' : 'im_lead', num(tot))) + (al * 2 > tot && !isSvc ? ' ' + esc(t('im_lead_al')) : '') + '</p>';   // izinli serviste hepsi izinli: cümle yinelenmez
     function pc(n) { return tot ? Math.max(n ? 0.8 : 0, n * 100 / tot) : 0; }
     h += '<div class="ag-im-bar" aria-hidden="true"><i class="d" style="width:' + pc(cd) + '%"></i><i class="g" style="width:' + pc(al) + '%"></i><i class="c" style="width:' + pc(cl) + '%"></i><i class="o" style="width:' + pc(op) + '%"></i></div>';
     // izinli servisler: hangi servis kaç istek (aynı kaynağın alt listeleri toplanır)

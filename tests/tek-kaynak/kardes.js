@@ -113,6 +113,13 @@ for (const lang of ['tr', 'en']) {
   const mot = fs.readFileSync(path.join(__dirname, '../../csf_autogroup.sh'), 'utf8');
   const srcK = (mot.match(/\[([A-Za-z]+)\]="(SOURCE|SVCX) /g) || []).map(x => x.slice(1, x.indexOf(']'))).filter(k => !/^(SvcFail|CloudFail)$/.test(k));
   const eks = srcK.filter(k => sb.indexOf(k) < 0);
+  // 1.16.33: motorun src_rng'sinin tanıdığı her liste türü (cl, bk, svc; AS ve net değil) Etkisini ölç'te liste diliyle (isCl) — izinli
+  // servis kutusu sağlayıcı diliyle "banlanırsa ne değişir" diyordu (canlıda görüldü)
+  const srb = (/\nsrc_rng\(\) \{[\s\S]*?\n\}/.exec(mot) || [''])[0];
+  const lt = (srb.match(/\n        ([a-z]+):\*\)/g) || []).map(x => x.trim().replace(/:\*\)$/, '')).filter(x => x !== 'net');
+  const isClRe = (/var isCl = \/\^\(([a-z|]+)\):\//.exec(src) || ['', ''])[1].split('|');
+  const ltEks = lt.filter(x => isClRe.indexOf(x) < 0);
+  chk('Etkisini ölç her liste türünü liste diliyle çizer (src_rng türleri ⊂ isCl)', lt.length >= 3 && !ltEks.length, 'eksik: ' + ltEks.join(', ') + ' / isCl: ' + isClRe.join('|'));
   chk('Genel bakış çubuğu her kaynak arızasını gösterir (HR_DEF SOURCE / SVCX)', srcK.length >= 5 && !eks.length, eks.join(', '));
   // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
   // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir
