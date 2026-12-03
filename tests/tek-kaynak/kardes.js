@@ -14,7 +14,8 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   itemState: itemState, itemMenu: itemMenu, objItems: objItems, ignored: ignored, settingsSections: settingsSections,
   failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
   asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null,
-  osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null };\n` + src.slice(tail);
+  osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null,
+  review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -82,6 +83,22 @@ for (const lang of ['tr', 'en']) {
     const h = AG.insideHtml({ blocks: [], others: ['198.18.90.0/24'], singles: 4, singles_dnd: 0, temps: 0, watched: [], own_partial: [], ports: [], owner: 'AS64502 Ornek B, FR' }, 20, '198.18.80.0/20');
     chk(`${lang}: ban penceresi karışık sahipli aralıkta iki sahibi de söyler`, /64501/.test(h) && /64502/.test(h), h.slice(-400));
     AG.set(JSON.parse(JSON.stringify(S0)), lang); void keep;
+  }
+  // 1.16.28 (KARARLAR 7): nesne listeleri aynı liste bileşeni — sıralanır başlık (ltTh) ve gövde / sayı kimliği (aramada yalnız onlar
+  // çizilir); İzlenenler'de "yeni" noktası. Önce Kontrol edilecekler, Susturulanlar ve Elle izinler yalnız sayfalıydı
+  {
+    const S2 = JSON.parse(JSON.stringify(S0));
+    S2.allows = [{ ip: '198.51.100.20', k: 'perm', by: 'root' }]; S2.pending = [{ cidr: '198.51.100.0/24', prefix: '198.51.100', since: 2000000000, days_left: 100 }];
+    AG.set(S2, lang); AG.seen(1000);
+    const out = {};
+    for (const [ad, fn] of [['rv', AG.review], ['ign', AG.ignored], ['alw', AG.allows]]) {
+      let h = ''; try { h = fn ? fn() : ''; } catch (e) { h = 'HATA ' + e.message; }
+      out[ad] = h;
+      chk(`${lang}: ${ad} listesi ortak bileşenle (sıralanır başlık, ag-lb-${ad})`, h.indexOf('data-act="lsort" data-k="' + ad + '"') >= 0 && h.indexOf('id="ag-lb-' + ad + '"') >= 0, h.slice(0, 200));
+    }
+    let p = ''; try { p = AG.pendingRows(); } catch (e) { p = 'HATA ' + e.message; }
+    chk(`${lang}: İzlenenler satırında yeni noktası ve sıralanır Şu an`, /ag-newdot/.test(p) && p.indexOf('data-k="p" data-s="now"') >= 0, p.slice(0, 200));
+    AG.seen(null); AG.set(JSON.parse(JSON.stringify(S0)), lang);
   }
   chk(`${lang}: banlı ve susturulan aralıkta Banı kaldır da kalır`, /unban/.test(menuOf('192.0.2.0/24')), menuOf('192.0.2.0/24'));
 }

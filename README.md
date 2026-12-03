@@ -146,7 +146,9 @@ settings, with no prompts. `config.env` is left untouched.
   colour; indigo marks only things to click. *Terms* has a *Colours* section.
 - **Needs review** — suspicious ranges, suspicious networks and allow-list-skipped blocks and ranges from the review
   period (*Days kept in the list*, `REVIEW_DAYS`, default 7 days), as a table: why it was flagged (how many IPs hit which services),
-  owner, when, and the narrowest ban that would do; clicking the IP count lists
+  owner, when, and the narrowest ban that would do. Like *Active bans*, the column headers sort it (repeating rows first by default),
+  chips filter by finding (the History filter names) and a list longer than one page gets a search box; *Muted* and *Manual
+  allows* sort and search the same way. Clicking the IP count lists
   every IP's hostname, owner and ban reason, with what it tried in the review
   period when the logs show it: mail accounts, SSH users, FTP accounts,
   cPanel / WHM / Webmail logins, web password users, and the sites and

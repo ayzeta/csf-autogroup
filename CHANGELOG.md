@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.28 — 2026-12-03
+
+- **Needs review works like Active bans**: sortable column headers (repeating
+  rows first, as before, until you pick a column), finding chips with the
+  History filter names, and a search box once the list is longer than a page.
+  *Muted* and *Manual allows* get sortable headers and a search box too.
+- **Watched**: the "new" dot for units watched since your last visit, the *Now*
+  column sorts, the start date shows on phones too, and going to a watched row
+  from a card opens its IP list like the other lists.
+
 ## 1.16.27 — 2026-12-03
 
 - **lfd's network ban is reported like the plugin's block bans.** A new

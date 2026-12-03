@@ -92,7 +92,7 @@
       n_ip: '{0} IP', n_subnets: '{0} farklı blok', from_temp: 'geçici banlardan', from_perm: 'kalıcı banlardan',
       until: '{0} tarihine kadar', by: '{0} tarafından', wl: 'izin kaydı: {0}', and_more: '+{0} IP daha',
       no_review: 'Göz atılacak bir şey yok.', no_groups: 'Aktif ban yok.', no_pending: 'İzlenen blok ya da aralık yok.',
-      no_events: 'Henüz kayıt yok. İlk turdan sonra burada görünecek.', no_match: 'Eşleşen kayıt yok.',
+      no_events: 'Henüz kayıt yok. İlk turdan sonra burada görünecek.', no_match: 'Eşleşen kayıt yok.', rv_rk: 'Önce tekrar edenler',
       c_days: '{0} gün', c_days0: '1 günden az', c_forever: 'Süresiz', ign_change: 'Süreyi değiştir', rewatch: 'İzlemeyi yeniden başlat', m_rewatch_t: '{0} izlemesi yeniden başlasın mı?', m_rewatch_b: 'İzleme süresi bugünden itibaren yeniden sayılır (Ayarlar → Ban kuralları → İzleme süresi kadar).', w_rewatch: 'İzleme yeniden başlatılıyor…', ev_manual_rewatch: 'İzleme yeniden başladı', ign_forever: 'süresiz', ign_who: '{0} susturdu, {1}', ign_forever_l: 'süresiz susturuldu', st_ign_f: 'susturuldu (süresiz)', 
       now: 'az önce', min_ago: '{0} dk önce', h_ago: '{0} sa önce', d_ago: '{0} gün önce', dur_h: '{0} sa {1} dk', dur_h0: '{0} sa', dur_d: '{0} gün', dur_dh: '{0} gün {1} sa', dur_m: '{0} dk', dur_s: '{0} sn',
       cancel: 'Vazgeç', confirm: 'Onayla', close: 'Kapat', reload: 'Sayfayı yenile', type_to_confirm: 'Onay için kutuya {0} yazılır',
@@ -211,7 +211,7 @@ ip_unban_lfd: 'Bu banı lfd koymuş; kaldırınca lfd aynı ihlali yeniden gör�
       n_ip: '{0} IPs', n_subnets: '{0} distinct blocks', from_temp: 'from temp bans', from_perm: 'from permanent bans',
       until: 'until {0}', by: 'by {0}', wl: 'allow entry: {0}', and_more: '+{0} more IPs',
       no_review: 'Nothing to review.', no_groups: 'No active bans.', no_pending: 'No watched blocks or ranges.',
-      no_events: 'Nothing recorded yet. Runs will show up here.', no_match: 'No matching entries.',
+      no_events: 'Nothing recorded yet. Runs will show up here.', no_match: 'No matching entries.', rv_rk: 'Repeating first',
       c_days: '{0} days', c_days0: 'under a day', c_forever: 'Indefinitely', ign_change: 'Change duration', rewatch: 'Restart the watch', m_rewatch_t: 'Restart the watch on {0}?', m_rewatch_b: 'The watch period starts again from today (the watch period under Settings → Ban rules → Watching).', w_rewatch: 'Restarting the watch…', ev_manual_rewatch: 'Watch restarted', ign_forever: 'no end date', ign_who: '{0} muted it {1}', ign_forever_l: 'muted indefinitely', st_ign_f: 'muted (indefinitely)', 
       now: 'just now', min_ago: '{0} min ago', h_ago: '{0} h ago', d_ago: '{0} d ago', dur_h: '{0} h {1} min', dur_h0: '{0} h', dur_d: '{0} d', dur_dh: '{0} d {1} h', dur_m: '{0} min', dur_s: '{0} s',
       cancel: 'Cancel', confirm: 'Confirm', close: 'Close', reload: 'Reload page', type_to_confirm: 'Type {0} to confirm',
@@ -1329,8 +1329,13 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var whyH = '<button class="ag-link" data-act="toggle" data-key="' + esc(key) + '" aria-expanded="' + !!UI.open[key] + '">' + esc(t('n_ip', num(e.n))) + '</button> · ' + esc(countList(sv));
       return rvRow(e, evPill(e), whyH, ubNote(e).map(esc).join('</div><div>'), true);   // menü: actsUb
     }
-    // uzun listede 20'şer sayfa (en önemliler önde: tekrar edenler, sonra en yeni)
-    var RP = ltPage('rv', reviewSorted(), 20);
+    // KARARLAR 7 (1.16.28): Aktif banlar ile aynı liste bileşeni — bulgu türü çipi (Geçmiş'in süzgeç adlarıyla), arama, sıralanır başlık,
+    // dar ekran seçimi; aramada yalnız gövde ve sayı yeniden çizilir (LT_BODY / LT_CNT). Önce sıra sabitti, arama ve süzgeç yoktu.
+    // Uzun listede 20'şer sayfa; ilk sıra en önemliler önde (tekrar edenler, sonra en yeni)
+    function body() {
+    var RL = reviewList();
+    if (!RL.length) return empty('inbox', t('no_match'));
+    var RP = ltPage('rv', RL, 20);
     var items = RP.shown.map(function (e) {
       if (e.type === 'allow_ban' || e.type === 'allow_grp') return abRow(e);
       if (e.type === 'part_open') return poRow(e);
@@ -1365,18 +1370,41 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     }).join('');
     nowFetch(RP.shown.map(function (e) { return e.cidr; }));   // durum çıktısında kaydı olmayan satırlar için tek durum kaydı (Geçmiş gibi)
     // Bulgu sütunu (önce "Durum": satırın bulgusu, nesnenin durumu değil) · Şu an sütunu (nowChip; Faz B)
-    var head = '<div class="ag-thead ag-tr-r"><span class="ag-th ag-td-main">' + esc(t('col_net')) + '</span><span class="ag-th">' + esc(t('col_find')) + '</span>' +
+    var head = '<div class="ag-thead ag-tr-r">' + ltTh('rv', 'cidr', t('col_net'), 'ag-td-main') + ltTh('rv', 'find', t('col_find')) +
       '<span class="ag-th ag-td-now">' + esc(t('col_now')) + '</span>' +
-      '<span class="ag-th">' + esc(t('col_why')) + '</span><span class="ag-th ag-td-own">' + esc(t('col_owner')) + '</span>' +
-      '<span class="ag-th ag-when" title="' + esc(t('col_marked_h')) + '">' + esc(t('col_marked')) + '</span><span></span></div>';
+      '<span class="ag-th">' + esc(t('col_why')) + '</span>' + ltTh('rv', 'owner', t('col_owner'), 'ag-td-own') +
+      ltTh('rv', 't', t('col_marked'), 'ag-when', -1, t('col_marked_h')) + '<span></span></div>';
+    return head + items + RP.pager;
+    }
+    LT_BODY.rv = body; LT_CNT.rv = reviewCount;
+    var chips = RV_F.map(function (f) {
+      var n = S.review.filter(function (e) { return f === 'all' || rvKind(e) === f; }).length;
+      if (f !== 'all' && (!n || n === S.review.length) && UI.rf !== f) return '';   // boş ya da Tümü ile aynı süzgeç görünmez (Aktif banlar kuralı)
+      return '<button class="ag-chip' + (rvF() === f ? ' on' : '') + (n ? '' : ' zero') + '" data-act="rvf" data-f="' + f + '">' + t('e_' + f) +
+        '<span class="ag-chip-n" title="' + esc(t('t_chipn')) + '">' + num(n) + '</span></button>';
+    }).join('');
+    if (chips.split('data-act="rvf"').length <= 2) chips = '';   // tek tür: çip satırı yok
+    var tools = (chips ? '<div class="ag-chips">' + chips + '</div>' : '') + (S.review.length > 20 ? ltSearch('rv', t('g_search')) +
+      ltSel('rv', [['rk', -1, t('rv_rk')], ['t', -1, t('col_marked') + ' ↓'], ['t', 1, t('col_marked') + ' ↑'], ['cidr', 1, t('col_net')], ['find', 1, t('col_find')], ['owner', 1, t('col_owner')]]) : '');
     return '<section class="ag-card" id="ag-sec-review"><div class="ag-card-h"><h2>' + IC.alert + t('s_review') + '</h2>' +
-      countBadge(num(S.review.length), 'warn') + '' +
-      '<span class="ag-hint">' + t('s_review_h') + '</span></div>' +
-      '<div class="ag-card-b ag-tbl">' + head + items + RP.pager + '</div></section>';
+      countBadge(reviewCount(), 'warn', 'ag-lc-rv') +
+      '<span class="ag-hint ag-hint-l">' + t('s_review_h') + '</span>' + (tools ? '<div class="ag-tools">' + tools + '</div>' : '') + '</div>' +
+      '<div class="ag-card-b ag-tbl" id="ag-lb-rv">' + body() + '</div></section>';
   }
   function repOf(e) { return (e.rep || 0) >= (S.repeat_min || 3) ? 1 : 0; }
   function rvNow(e) { return '<div class="ag-td ag-td-now">' + (nowChip(e.cidr, itemState(e.cidr)) || '<span class="ag-muted">—</span>') + '</div>'; }
-  function reviewSorted() { return S.review.slice().sort(function (a, b) { return (repOf(b) - repOf(a)) || (b.t - a.t); }); }
+  // bulgu türü: Geçmiş'in süzgeç grupları ve adlarıyla (e_warn, e_skip, e_aviol, e_po, e_ub)
+  var RV_F = ['all', 'warn', 'skip', 'aviol', 'po', 'ub'];
+  function rvKind(e) { return /^warn/.test(e.type) ? 'warn' : e.type === 'skip_wl' ? 'skip' : /^allow_/.test(e.type) ? 'aviol' : e.type === 'part_open' ? 'po' : e.type === 'under_ban' ? 'ub' : 'skip'; }
+  function rvF() { return RV_F.indexOf(UI.rf) > 0 ? UI.rf : 'all'; }
+  var RV_SORT = { rk: function (e) { return repOf(e) * 1e11 + (e.t || 0); }, t: function (e) { return e.t || 0; }, cidr: function (e) { return ipNum(e.cidr); },
+                  find: function (e) { return RV_F.indexOf(rvKind(e)); }, owner: function (e) { return ownKey(e.cidr); } };
+  function reviewList() {
+    var f = rvF();
+    return ltSort('rv', ltFind('rv', S.review.filter(function (e) { return f === 'all' || rvKind(e) === f; }), function (e) {
+      return ownHay(e.cidr) + ' ' + (e.owner || '') + ' ' + (e.ips || []).map(function (i) { return i.ip + ' ' + (i.owner || ''); }).join(' '); }), RV_SORT);
+  }
+  function reviewCount() { return ltCount(reviewList().length, S.review.length); }
 
   /* Aktif grup banları: sıralanabilir, sayfalı tablo */
   var PAGE = 10;       // iki tablo da (gruplar, izlenenler) aynı sayfa boyunda
@@ -1823,7 +1851,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
      "Daha fazla / Hepsini göster / Daralt" (Kontrol edilecekler, Susturulanlar, sağlayıcı listeleri, kart içi listeler); arama ve sıralama
      yalnız Aktif aralık banlarında, kendi kopyasıyla. Sayfa boyu listenin yerine göre (yan sütun kartı kısa), çubuk ve davranış aynı. */
   var LT_BODY = {}, LT_CNT = {};
-  var LT_DEF = { g: ['added', -1], p: ['left', 1] };   // sıralanan listelerin ilk sıralaması (durum hangi yoldan oluşursa oluşsun)
+  var LT_DEF = { g: ['added', -1], p: ['left', 1], rv: ['rk', -1] };   // sıralanan listelerin ilk sıralaması (durum hangi yoldan oluşursa oluşsun)
   function LS(id) { UI.L = UI.L || {}; var d = LT_DEF[id] || ['', -1]; return UI.L[id] || (UI.L[id] = { q: '', s: d[0], d: d[1], p: 0 }); }
   function ltFind(id, list, hay) {
     var q = String(LS(id).q || '').trim().toLowerCase();
@@ -1843,9 +1871,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function ltGo(id, listFn, match, size) {   // satıra git: aramayı temizler, o satırın sayfasını açar (listFn arama temizlendikten sonra)
     var st = LS(id), i; st.q = ''; i = listFn().findIndex(match); if (i >= 0) st.p = Math.floor(i / (size || PAGE));
   }
-  function ltTh(id, key, label, cls, d0) {   // sıralanabilir başlık; d0: ilk tıklamada yön (-1 büyükten küçüğe)
+  function ltTh(id, key, label, cls, d0, tip) {   // sıralanabilir başlık; d0: ilk tıklamada yön (-1 büyükten küçüğe); tip: başlığın ipucu
     var st = LS(id), on = st.s === key;
-    return '<button class="ag-th' + (on ? ' on' : '') + (cls ? ' ' + cls : '') + '" data-act="lsort" data-k="' + esc(id) + '" data-s="' + esc(key) + '" data-d0="' + (d0 || 1) + '">' + esc(label) +
+    return '<button class="ag-th' + (on ? ' on' : '') + (cls ? ' ' + cls : '') + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + ' data-act="lsort" data-k="' + esc(id) + '" data-s="' + esc(key) + '" data-d0="' + (d0 || 1) + '">' + esc(label) +
       '<span class="ag-sort">' + (on ? (st.d > 0 ? '↑' : '↓') : '') + '</span></button>';
   }
   function ltSearch(id, ph) {
@@ -1985,6 +2013,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   }
   function pOf(c) { return (S.pending || []).filter(function (o) { return pCidr(o) === c; })[0] || null; }
   var P_SORT = { left: function (p) { return p.days_left; }, since: function (p) { return p.since || 0; },
+                 now: function (p) { var g = (itemState(pCidr(p)) || {}).g; return g ? (KIND_ORD[g.kind] || 9) : 10; },   // banlı önce, banlı olmayan sonda
                  cidr: function (p) { return ipNum(pCidr(p).split('/')[0]); }, owner: function (p) { return ownKey(pCidr(p)); } };
   function pendingSorted() { return ltSort('p', ltFind('p', S.pending, function (p) { return ownHay(pCidr(p)); }), P_SORT); }
   function pendingCount() { return ltCount(pendingSorted().length, S.pending.length); }
@@ -2000,35 +2029,41 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var urg = left < 30 ? ' warn' : '';   // izleme bitiyor: dikkat (amber); kırmızı yalnız engel, koyu turuncu ciddi sorun
       var first = firstIp(cidr, ev && ev.ips);
       return '<div class="ag-item" data-row="' + esc(cidr) + '"><div class="ag-tr ag-tr-p">' +
-        '<div class="ag-td ag-td-stack">' + cidrLink(cidr) + '</div>' +
+        '<div class="ag-td ag-td-stack">' + newDot(p.since) + cidrLink(cidr) + '</div>' +
         // ŞU AN sütunu (Faz B, nowChip): geçici blok banı kalan süresiyle, kapsayan geniş ban, ya da banlı değil. Önce adresin altında
         // "geçici ban · 5 sa kaldı" yazısı ve kapsayan etiketi. "izleniyor" eki yok (liste zaten izlenenler)
         '<div class="ag-td ag-td-now">' + (nowChip(cidr, Object.assign({}, itemState(cidr) || {}, { p: null })) || '<span class="ag-muted">—</span>') + '</div>' +
         '<div class="ag-td ag-td-own">' + ownerHtml(o) + '</div>' +
         '<div class="ag-td ag-when ag-td-since">' + esc(dayStr(p.since)) + '</div>' +
-        '<div class="ag-td ag-td-left"><div class="ag-left' + urg + '"><div class="ag-days"><i style="width:' + pct + '%"></i></div><span>' + (left > 0 ? '<span class="ag-dsk">' + esc(t('c_days', num(left))) + '</span><span class="ag-mob">' + esc(t('left_short', t('c_days', num(left)))) + '</span>' : t('c_days0')) + '</span></div></div>' +   // "0 gün" bitmiş gibi okunuyordu
+        '<div class="ag-td ag-td-left"><div class="ag-left' + urg + '"><div class="ag-days"><i style="width:' + pct + '%"></i></div><span>' + (left > 0 ? '<span class="ag-dsk">' + esc(t('c_days', num(left))) + '</span><span class="ag-mob">' + esc(t('left_short', t('c_days', num(left)))) + (p.since ? ' · ' + esc(t('col_since') + ' ' + dayStr(p.since)) : '') + '</span>' : t('c_days0')) + '</span></div></div>' +   // "0 gün" bitmiş gibi okunuyordu
         '<div class="ag-td ag-td-act">' + menu('pm:' + pKey(p), pitems.concat(objActs(itemState(cidr)), [MI.ipcard(first)])) + '</div></div>' +
         (open && ev ? ipTable(ev.ips, ev.total) : '') + '</div>';
     }).join('');
     nowFetch(shown.map(pCidr));   // tek durum kaydı (durum çıktısında yoksa)
-    return '<div class="ag-thead ag-tr-p">' + ltTh('p', 'cidr', t('col_unit')) + '<span class="ag-th ag-td-now">' + esc(t('col_now')) + '</span>' + ltTh('p', 'owner', t('col_owner')) +
+    return '<div class="ag-thead ag-tr-p">' + ltTh('p', 'cidr', t('col_unit')) + ltTh('p', 'now', t('col_now'), 'ag-td-now') + ltTh('p', 'owner', t('col_owner')) +
       ltTh('p', 'since', t('col_since'), 'ag-td-since', -1) + ltTh('p', 'left', t('col_left'), 'ag-th-r') + '<span></span></div>' + rows + PP.pager;
   }
   function pending() {
     LT_BODY.p = pendingRows; LT_CNT.p = pendingCount;
     // arama ve sıralama yalnız liste bir sayfadan uzunsa (kısa listede boş araç çubuğu kalabalık)
     var tools = S.pending.length > PAGE ? '<div class="ag-tools">' + ltSearch('p', t('g_search')) +
-      ltSel('p', [['left', 1, t('col_left') + ' ↑'], ['since', -1, t('col_since') + ' ↓'], ['cidr', 1, t('col_unit')], ['owner', 1, t('col_owner')]]) + '</div>' : '';
+      ltSel('p', [['left', 1, t('col_left') + ' ↑'], ['since', -1, t('col_since') + ' ↓'], ['cidr', 1, t('col_unit')], ['now', 1, t('col_now')], ['owner', 1, t('col_owner')]]) + '</div>' : '';
     return '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.hour + t('s_pending') + '</h2>' + countBadge(pendingCount(), '', 'ag-lc-p') + tools +
       '<span class="ag-hint" style="width:100%">' + esc(t('s_pending_h')) + '</span></div>' +
       '<div class="ag-card-b ag-tbl" id="ag-lb-p">' + pendingRows() + '</div></section>';
   }
 
+  var IGN_SORT = { cidr: function (g) { return ipNum(g.cidr); }, until: function (g) { return String(g.until || ''); } };
+  var ALW_SORT = { cidr: function (g) { return ipNum(g.ip); }, until: function (g) { return g.k === 'temp' ? (g.left || 0) : 1e12; } };   // süresiz en sonda
   function ignored() {
     if (!S.ignored.length) return '';
     // kart dar sütunda: satır başına iki satır (aralık ····· Yoksaymayı kaldır / bitiş · yoksayan); dört sütunlu düzen
     // kartın dışına taşıp düğmeyi gizliyordu
-    var IP = ltPage('ign', S.ignored, 10);
+    // KARARLAR 7 (1.16.28): öteki listelerle aynı bileşen — arama (bir sayfadan uzunsa), sıralanır başlık; önce yalnız sayfalıydı
+    function body() {
+    var L = ltSort('ign', ltFind('ign', S.ignored, function (g) { return ownHay(/\//.test(g.cidr) ? g.cidr : g.cidr + '/32') + ' ' + (g.by || ''); }), IGN_SORT);
+    if (!L.length) return empty('inbox', t('no_match'));
+    var IP = ltPage('ign', L, 10);
     var rows = IP.shown.map(function (g) {   // uzun listede 10'ar sayfa
       var until = ignUntil(g);
       // işlemler ⋯ menüsünde (öteki kartlarla aynı): iki düğme dar sütuna sığmıyordu. Öğeler öğenin menüsüyle aynı (objItems)
@@ -2046,17 +2081,25 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '</div></div>';
     }).join('');
     nowFetch(IP.shown.map(function (g) { return g.cidr; }));   // tek durum kaydı (durum çıktısında yoksa)
-    var head = '<div class="ag-thead ag-tr-i"><span class="ag-th">' + esc(t('col_net')) + '</span><span class="ag-th">' + esc(t('col_until')) + '</span><span></span></div>';
-    return '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.mute + t('s_ignored') + '</h2>' + countBadge(num(S.ignored.length)) +
+    var head = '<div class="ag-thead ag-tr-i">' + ltTh('ign', 'cidr', t('col_net')) + ltTh('ign', 'until', t('col_until')) + '<span></span></div>';
+    return head + rows + IP.pager;
+    }
+    LT_BODY.ign = body; LT_CNT.ign = function () { return ltCount(ltFind('ign', S.ignored, function (g) { return ownHay(/\//.test(g.cidr) ? g.cidr : g.cidr + '/32') + ' ' + (g.by || ''); }).length, S.ignored.length); };
+    return '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.mute + t('s_ignored') + '</h2>' + countBadge(LT_CNT.ign(), '', 'ag-lc-ign') +
+      (S.ignored.length > 10 ? '<div class="ag-tools">' + ltSearch('ign', t('g_search')) + '</div>' : '') +
       '<span class="ag-hint" style="width:100%">' + esc(t('s_ignored_h')) + '</span></div>' +
-      '<div class="ag-card-b ag-tbl">' + head + rows + IP.pager + '</div></section>';
+      '<div class="ag-card-b ag-tbl" id="ag-lb-ign">' + body() + '</div></section>';
   }
 
   // ELLE İZİNLER (1.16.24): panelden verilen izinler (durum çıktısı "allows"; csf.allow ve csf.tempallow'daki eklenti satırları). Önce hiçbir
   // listede yoktu: verilen izin yalnız o IP'nin kartından görülüyordu
   function allows() {
     var A = S.allows || []; if (!A.length) return '';
-    var AP = ltPage('alw', A, 10);
+    function hay(g) { return ownHay(g.ip + '/32') + ' ' + (g.note || '') + ' ' + (g.by || ''); }
+    function body() {
+    var L = ltSort('alw', ltFind('alw', A, hay), ALW_SORT);
+    if (!L.length) return empty('inbox', t('no_match'));
+    var AP = ltPage('alw', L, 10);
     var rows = AP.shown.map(function (g) {
       var items = (g.k === 'temp' ? [MI.chttla(g.ip)] : []).concat([MI.unallow(g.ip), MI.ipcard(g.ip)]);
       return '<div class="ag-item" data-row="' + esc(g.ip) + '"><div class="ag-tr ag-tr-i"><div class="ag-td ag-td-main">' + cidrLink(g.ip) + '</div>' +
@@ -2066,10 +2109,14 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         (function () { var o = ownerOf(g.ip + '/32'); return o.asn ? '<div class="ag-td ag-own-s">' + ownerHtml(o) + '</div>' : ''; })() +
         '</div></div>';
     }).join('');
-    var head = '<div class="ag-thead ag-tr-i"><span class="ag-th">' + esc(t('col_net')) + '</span><span class="ag-th">' + esc(t('col_until')) + '</span><span></span></div>';
-    return '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.check + t('s_allows') + '</h2>' + countBadge(num(A.length)) +
+    var head = '<div class="ag-thead ag-tr-i">' + ltTh('alw', 'cidr', t('col_net')) + ltTh('alw', 'until', t('col_until')) + '<span></span></div>';
+    return head + rows + AP.pager;
+    }
+    LT_BODY.alw = body; LT_CNT.alw = function () { return ltCount(ltFind('alw', A, hay).length, A.length); };
+    return '<section class="ag-card"><div class="ag-card-h"><h2>' + IC.check + t('s_allows') + '</h2>' + countBadge(LT_CNT.alw(), '', 'ag-lc-alw') +
+      (A.length > 10 ? '<div class="ag-tools">' + ltSearch('alw', t('g_search')) + '</div>' : '') +
       '<span class="ag-hint" style="width:100%">' + esc(t('s_allows_h')) + '</span></div>' +
-      '<div class="ag-card-b ag-tbl">' + head + rows + AP.pager + '</div></section>';
+      '<div class="ag-card-b ag-tbl" id="ag-lb-alw">' + body() + '</div></section>';
   }
 
   /* ── Ayarlar sekmesi ───────────────────────────────────────────── */
@@ -4929,6 +4976,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     },
     toggle: function (el) { var k = el.getAttribute('data-key'); UI.open[k] = !UI.open[k]; render(); },
     gf: function (el) { UI.gf = el.getAttribute('data-f'); LS("g").p = 0; render(); },
+    rvf: function (el) { UI.rf = el.getAttribute('data-f'); LS('rv').p = 0; render(); },
     evpage: function (el) {      // Geçmiş / ayar geçmişi sayfası; gerekirse olay kaydından bir önceki parça yüklenir, liste başına kaydırılır
       var k = el.getAttribute('data-k'), d = +el.getAttribute('data-d');
       UI[k] = Math.max(0, UI[k] + d);
@@ -6631,9 +6679,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var inReview = S.review.some(function (e) { return e.cidr === f; });
     var inGroups = S.groups.some(function (g) { return g.cidr === f; });
     // satırın sayfası açılır (aramayı temizler; ortak ltGo)
-    if (inReview) { UI.open['r:' + f] = true; ltGo('rv', reviewSorted, function (e) { return e.cidr === f; }, 20); }
+    if (inReview) { UI.open['r:' + f] = true; UI.rf = 'all'; ltGo('rv', reviewList, function (e) { return e.cidr === f; }, 20); }
     else if (inGroups) { UI.open['g:' + f] = true; UI.gf = 'all'; ltGo('g', groupSorted, function (g) { return g.cidr === f; }); }
-    else ltGo('p', pendingSorted, function (p) { return pCidr(p) === f; });
+    else { UI.open['p:' + f] = true; ltGo('p', pendingSorted, function (p) { return pCidr(p) === f; }); }   // satırın IP listesi açılır (öteki listeler gibi)
     render();
     var el = document.querySelector('#ag-app [data-row="' + f + '"]');
     if (el) {

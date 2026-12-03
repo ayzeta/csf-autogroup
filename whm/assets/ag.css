@@ -444,8 +444,8 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 /* "tekrar ediyor" rozeti not satırının başında; dar kartta sahip aynı satırda yanında */
 .ag-tbl > .ag-item:nth-child(odd) > .ag-tr-note { background: var(--ag-zebra); }
 .ag-tbl > .ag-item:hover > .ag-tr, .ag-tbl > .ag-item:hover > .ag-tr-note { background: var(--ag-row-hover); }
-.ag-thead.ag-tr-r .ag-th { cursor: default; }
-.ag-thead.ag-tr-r .ag-th:hover { color: var(--ag-text-3); }
+.ag-thead.ag-tr-r span.ag-th { cursor: default; }   /* sıralanmayan sütun (Şu an, Neden); öteki başlıklar ltTh düğmesi (1.16.28) */
+.ag-thead.ag-tr-r span.ag-th:hover { color: var(--ag-text-3); }
 .ag-td-why { font-size: 12.5px; color: var(--ag-text-2); min-width: 0; }
 .ag-td-why .ag-link { font-size: inherit; }
 .ag-td-why .ag-row-n { margin-top: 3px; }
