@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.32 — 2026-12-03
+
+- Fix: *Measure impact* in an allowed-service box's details failed with "not a
+  valid AS number". The measurement now accepts the allowed-service source and
+  counts its requests as allowed.
+
 ## 1.16.31 — 2026-12-03
 
 - **Allowed-service boxes have a Details button**, like the rented-server

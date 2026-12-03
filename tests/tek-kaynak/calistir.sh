@@ -352,5 +352,15 @@ sn=$(grep -m1 '    var SN = {' "$J")
 snx=$(for x in ${enn//|/ }; do case "|$enf|" in *"|$x|"*) grep -q "evIn('fail', e.type)" <<< "$(awk '/^  function sinceBar\(\)/ { p = 1 } p { print } p && /^  }/ { exit }' "$J")" || echo "$x" ;; *) grep -q "[ {]$x: '" <<< "$sn" || echo "$x" ;; esac; done)
 if [ -n "$enn" ] && [ -n "$sn" ] && [ -z "$snx" ]; then echo "GEÇTİ: 'yeni' sayılan her olay türü son ziyaret şeridinde sayılır"
 else echo "DÜŞTÜ: son ziyaret şeridinde sayılmayan 'yeni' tür: ${snx:-?} (EV_NEW_TYPES ${enn:-yok})"; F=$((F + 1)); fi
+# 1.16.32: kaynak anahtarı türleri tek yerde — src_rng'nin tanıdığı her önek (cl:, svc:, bk:) ayrıntı (do_src_ips), ölçüm (do_asn_impact)
+# ve api.php deseninde de; önce svc: yalnız ayrıntıda vardı, ölçüm "geçerli bir AS numarası değil" diyordu (canlıda görüldü)
+SR=$(awk '/^src_rng\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF" | grep -oE '^        [a-z]+:\*\)' | grep -oE '[a-z]+' | grep -v '^net$' | sort -u)
+SRX=$(for p in $SR; do
+    awk '/^do_src_ips\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF" | grep -E '=~ \^\(' | grep -qE "(^|[(|])$p(:|[|)])" || echo "do_src_ips:$p"
+    awk '/^do_asn_impact\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF" | grep -E 'bad_asn' | grep -qE "(^|[(|])$p(:|[|)])" || echo "do_asn_impact:$p"
+    grep -E "case 'src_ips':" -A8 "$D/whm/api.php" | grep -qE "(^|[(|])$p(:|[|)])" || echo "api.php:$p"
+done)
+if [ -n "$SR" ] && [ -z "$SRX" ]; then echo "GEÇTİ: kaynak anahtarı türleri ($(echo $SR)) ayrıntıda, ölçümde ve api.php'de"
+else echo "DÜŞTÜ: kaynak anahtarı türü eksik: ${SRX:-src_rng okunamadı}"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

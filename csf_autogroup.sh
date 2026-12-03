@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.31"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.32"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -8134,7 +8134,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
         local nb="${BASH_REMATCH[3]}" na="${BASH_REMATCH[1]}"   # cidr_range kendi eşleşmesiyle BASH_REMATCH'i ezer
         (( nb >= 8 && nb <= 32 )) && cidr_range "${a#net:}" && ip2int "$na" && [ "$R_LO" = "$REPLY" ] ||
             { echo '{"ok":false,"error":"bad_asn"}'; return 2; }   # ağ adresiyle (198.51.100.0/24; 198.51.100.7/24 değil)
-    elif ! [[ "$a" =~ ^(cl:[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]]; then echo '{"ok":false,"error":"bad_asn"}'; return 2; fi
+    elif ! [[ "$a" =~ ^((cl|svc):[a-z0-9-]{1,63}([+][a-z0-9-]{1,63}){0,30}|bk:[A-Za-z0-9_]{1,25})$ ]]; then echo '{"ok":false,"error":"bad_asn"}'; return 2; fi   # svc: izinli servis kutusu (1.16.32)
     for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { dir="$d"; break; }; done
     rng=$(mktemp) || return 1
     src_rng "$a" "$rng"; rc=$?
@@ -8211,6 +8211,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
                       [[ " $CLOUD_ACTIVE " == *" $lx "* ]] && cl_port_closed "$lx" tcp 80 && cl_port_closed "$lx" tcp 443 || { lok=0; break; }
                       cl_pol "$lx"; lks+=("cl:$lx|$CP_K|$CP_T|$CP_U")
                   done ;;
+            svc:*) lok=0 ;;   # izinli servis: ban değil izin — sızıntı denetimi yok, istekler izinli kovada sayılır
         esac
         # adresin kendi tam banı (csf.deny satırı ya da geçici listede portsuz satır): ban işliyor mu, aynı hesap. Başlangıç: aralıkta kapsama
         # defteri (ban:/temp:), tek IP'de ban geçmişinin süren kaydı. Kısmi ban ya da onu kapsayan daha geniş ban burada sayılmaz (satır

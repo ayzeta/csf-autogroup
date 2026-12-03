@@ -594,6 +594,9 @@ echo "DOMLOGS=$R/domlogs" >> "$R/app/config.env"
 printf '66.249.64.0/19 # csf_autogroup: service googlebot\n' > "$R/etc/csf/csf_autogroup.services.allow"
 TL=$(LC_ALL=C date -d '-1 hour' '+%d/%b/%Y:%H:%M:%S %z')
 printf '66.249.66.1 - - [%s] "GET /gizli HTTP/1.1" 403 10 "-" "Googlebot/2.1"\n66.249.66.1 - - [%s] "GET /gizli HTTP/1.1" 403 10 "-" "Googlebot/2.1"\n66.249.66.2 - - [%s] "GET / HTTP/1.1" 200 10 "-" "Googlebot/2.1"\n' "$TL" "$TL" "$TL" > "$R/domlogs/site.test"
+kok_on && { mkdir -p "$R/var/lib/csf_autogroup/services"; printf '66.249.64.0/19\n' > "$R/var/lib/csf_autogroup/services/googlebot.txt"; }
+# 1.16.32 (canlıda görüldü): izinli servis kutusunun ayrıntısından Etkisini ölç (svc:) — önce motor "geçerli bir AS numarası değil" diyordu
+mcheck "Etkisini ölç: izinli servis kutusu anahtarı (svc:) ölçülür, istekler izinli kovada" "run --asn-impact svc:googlebot --json 2>/dev/null | grep -q '\"ok\":true' && ! run --asn-impact svc:googlebot --json 2>/dev/null | grep -q bad_asn"
 mcheck "Etkisini ölç: izinli servisin 403 aldığı istek örnekte (kod · site · istek ×2, servis, örnek IP); başarılı istek listede değil" "run --asn-impact AS15169 --json 2>/dev/null | grep -q '\"afails\":\[\[\"403 · site.test · GET /gizli\",2,0,\"googlebot\",\"66.249.66.1\"\]\]'"
 
 # Tek IP banı (IP kartı, --action ban1): kalıcı, geçici (iki yönlü, süre), seçilen servisler (kalıcı kısmi satır, /udp dahil); aynı IP
