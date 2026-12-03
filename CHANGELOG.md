@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.24 — 2026-12-03
+
+- **Manual allows** list on the Overview: the allows given from the panel, with
+  the note, who gave them and, for temporary ones, the time left; each row's menu
+  removes the allow or changes a temporary allow's duration. Before, an allow was
+  only visible on that IP's card.
+- **Banned provider card**: remove the provider ban, or switch it between the port
+  list and everything, from the card (written to the Providers tab draft as when
+  adding; nothing changes until you save). The banned badge's tip no longer says
+  the whole network is banned when only the port list is closed.
+
 ## 1.16.23 — 2026-12-02
 
 - **Make permanent** on every temporary ban: automatic and manual temporary

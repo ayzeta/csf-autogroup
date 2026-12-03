@@ -640,6 +640,9 @@ mcheck "Süreyi değiştir (geçici ban): yeni süre, yön ve not aynı; portlu 
 quiet --action allow1 151.80.7.66 --ttl 3600; quiet --action chttl 151.80.7.66 --ttl 21600 --layer allow
 mcheck "Süreyi değiştir (geçici izin): yeni süre, geçici ban dokunulmaz" "grep -q '|151.80.7.66||inout|21600|' '$R/var/lib/csf/csf.tempallow' && grep -q '|151.80.7.64||inout|7200|' '$T'"
 mcheck "Süreyi değiştir: geçici kaydı olmayan adreste hata (kod 1), olay manual_change ttl" "run --action chttl 151.80.7.99 --ttl 3600 --json 2>/dev/null | grep -q '\"code\":1' && grep -q '\"type\":\"manual_change\",\"cidr\":\"151.80.7.64\".*\"what\":\"ttl\"' \"\$(EVF)\""
+# 1.16.24: elle izinler listesi — durum çıktısı panelden verilen izinleri taşır (kalıcı notuyla, geçici kalan süresiyle; kim)
+quiet --action allow1 151.80.7.67 --note "ofis hattı"; quiet --action allow1 151.80.7.68 --ttl 3600
+mcheck "elle izinler: kalıcı izin notu ve vereniyle, geçici izin kalan süresiyle durum çıktısında" "run --status --json 2>/dev/null | grep -q '\"allows\":\[[^]]*{\"ip\":\"151.80.7.67\",\"k\":\"perm\",\"by\":\"root\",\"note\":\"ofis hattı\"}[^]]*{\"ip\":\"151.80.7.68\",\"k\":\"temp\",\"by\":\"root\",\"note\":\"\",\"left\":3[0-9][0-9][0-9]}'"
 quiet --action ban24 151.80.9 --ttl 3600; kok_on && run --action ban24 151.80.9 > "$W/out/ip1p.r24" 2>&1
 mcheck "Kalıcıya al (aralık): kalıcı elle ban konunca aynı aralığın geçici katmanı kalkar, ileti söyler" "grep -q '^151.80.9.0/24 ' '$D' && ! grep -q '|151.80.9.0/24|' '$T' && grep -q 'geçici ban kalıcıya alındı' '$W/out/ip1p.r24'"
 # Banı değiştir (--replace): tek IP'nin eklenti kısmi banı yeni seçimle değişir (satırlar yeniden yazılır, olay manual_change); --replace

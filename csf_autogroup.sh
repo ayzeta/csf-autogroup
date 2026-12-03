@@ -71,7 +71,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.23"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.24"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -5357,6 +5357,21 @@ do_status() {
         done
         printf '"accts":{%s},' "$aj"
         pa "dist accts"
+        # ELLE İZİNLER (1.16.24): panelden verilen izinler — csf.allow'da "csf_autogroup: elle izin (kim) - not - tarih", csf.tempallow'da
+        # "zaman|IP|port|yön|süre|csf_autogroup: elle geçici izin (kim) - not". Yorum dili kaydın yazıldığı günün diliyle (ikisi de tanınır)
+        local alw
+        alw=$(awk -v now="$(date +%s)" "$AWK_DEP"'
+            function js(x) { gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x); return "\"" x "\"" }
+            FILENAME ~ /csf\.allow$/ && $1 ~ /^[0-9.]+(\/[0-9]+)?$/ && match($0, /# csf_autogroup: (elle izin|manual allow) \(/) {
+                c = substr($0, RSTART + RLENGTH); by = c; sub(/\).*/, "", by); nt = c; sub(/^[^)]*\)/, "", nt); sub(/^ - /, "", nt)
+                nt = deny_cut(nt)          # CSF tarafindan eklenen tarih: csf.deny ile ayni tek tanim (AWK_DEP)
+                printf "%s{\"ip\":%s,\"k\":\"perm\",\"by\":%s,\"note\":%s}", (n++ ? "," : ""), js($1), js(by), js(nt); next }
+            FILENAME ~ /tempallow$/ { split($0, f, "|"); if (!match(f[6], /csf_autogroup: (elle geçici izin|manual temporary allow) \(/)) next
+                c = substr(f[6], RSTART + RLENGTH); by = c; sub(/\).*/, "", by); nt = c; sub(/^[^)]*\)/, "", nt); sub(/^ - /, "", nt)
+                left = f[1] + f[5] - now; if (left < 0) left = 0
+                printf "%s{\"ip\":%s,\"k\":\"temp\",\"by\":%s,\"note\":%s,\"left\":%d}", (n++ ? "," : ""), js(f[2]), js(by), js(nt), left }' \
+            "$CSF_DIR/csf.allow" "$CSF_VAR/csf.tempallow" 2>/dev/null)
+        printf '"allows":[%s],' "$alw"
         hr_json      # sağlık kaydı (1.16.18): süren arızalar — panelin sağlık bandı ve Sunucu gereksinimleri kartı bundan okur
         printf '"groups":[%s],"pending":[%s],"review":[%s],"ignored":[%s],"events":[%s],"hrec":%s}\n' \
             "${groups[*]}" "${pending[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}" "$REPLY"

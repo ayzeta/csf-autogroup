@@ -338,5 +338,10 @@ osx=$(awk '/^(own_q_cymru|own_n_cymru|rs_get)\(\) \{/ { f = 1 } f && /^\}/ { f =
 osn=$(for x in $(sed -n 's/^OWN_SRC_CATALOG="\([^"]*\)".*/\1/p' "$SHF"); do grep -q "^own_q_$x() {" "$SHF" && grep -q "^own_n_$x() {" "$SHF" && [ "$(grep -o "src_$x: '" "$J" | wc -l)" = 2 ] || echo "$x"; done)
 if [ -z "$osx" ] && [ -z "$osn" ]; then echo "GEÇTİ: sahip kaynakları tek yerde sorulur; her katalog kaynağının own_q_ / own_n_ işlevi ve TR + EN adı var"
 else echo "DÜŞTÜ: sahip kaynakları — işlevleri dışında sorgu: ${osx:-yok}; eksik işlev / ad: ${osn:-yok}"; F=$((F + 1)); fi
+# 1.16.24: Sağlayıcılar sekmesine taslakla gitme yalnız provGo'da (kartlardan ekleme / kaldırma / kural değiştirme aynı yol); banlı sağlayıcı
+# kartında kaldır ve kural değiştir; banlı rozetin ipucu "bütün ağı" demez
+pg=$(grep -c "UI.tab = 'prov'; history.replaceState(null, '', '#prov')" "$J"); pk=$(grep -c "data-act=\\\"asnop\\\"" "$J"); pb=$(grep -c "asc_ban_h: '[^']*bütün ağı" "$J")
+if [ "$pg" = 1 ] && grep -q "^  function provGo(op) {" "$J" && [ "$pk" -ge 1 ] && [ "$pb" = 0 ]; then echo "GEÇTİ: Sağlayıcılar sekmesine geçiş tek yol (provGo), banlı kartta kaldır / kural değiştir"
+else echo "DÜŞTÜ: sağlayıcı kartı eylemleri — sekmeye elle geçiş $pg (1 olmalı), asnop düğmesi $pk, 'bütün ağı' ipucu $pb"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
