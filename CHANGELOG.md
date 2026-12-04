@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.44 — 2026-12-05
+
+- lfd's network-ban line ("(NETBLOCK) a.b.c.0/24 … *Blocked in csf*") is no
+  longer read as a single-IP ban of the network address. If that address was
+  in the allow list, Review showed a false "Ban not working" row for it. All
+  lfd log lines (time, message, banned address) are now read by one parser.
+- Ban reasons that contain quotes or braces show correctly on the range
+  card: the quote was escaped twice ("\\\"") and a brace could cut the
+  next IP off the event. All readers of the IPs in the event log now use one
+  parser.
+- Imunify360's allow list is read page by page. Only the first 1,000
+  entries were read before, and the rest silently dropped (the list counts
+  in ban decisions). The block list no longer stops after the first page
+  when Imunify360 does not report a total.
+
 ## 1.16.43 — 2026-12-04
 
 - Durations are written one way everywhere ("1 day", "3 days", "1 h 30 min",

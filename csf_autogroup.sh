@@ -155,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.43"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.44"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -3655,23 +3655,15 @@ ign_since() {    # CIDR → IGN_T boşsa (1.15.3 öncesi satır) olay kaydındak
 # sınırı) son güncellemenin anında bitmiş sayılır (o arada ne zaman kalktığı bilinmez; eşik onu fazladan saymaz).
 BL_FILE_MARK="$BANLOG_FILE.mark"
 bl_lfd_parse() { # stdin lfd günlük satırları → "L|ip|k|başlangıç|bitiş|sebep" (SINCE'ten eski satırlar atlanır)
-    LC_ALL=C awk -v cy="$(date +%Y)" -v now="$(date +%s)" -v since="${1:-0}" '
-        BEGIN { split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", A, " "); for (i = 1; i <= 12; i++) MO[A[i]] = i }
+    LC_ALL=C awk -v since="${1:-0}" "$AWK_LFD"'
         index($0, "*Blocked in csf*") {
-            if ($0 ~ /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) { split($3, h, ":"); m = MO[$1]
-                e = mktime(cy " " m " " $2 " " h[1] " " h[2] " " h[3]); if (e > now + 86400) e = mktime((cy - 1) " " m " " $2 " " h[1] " " h[2] " " h[3]) }
-            else if (match($0, /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
-                s = substr($0, 1, 19); gsub(/[-T:]/, " ", s); e = mktime(s) }
-            else next
-            if (e <= 0 || e < since + 0) next
+            e = lfd_t($0); if (e <= 0 || e < since + 0) next
             k = "p"; d = 0; if (match($0, /\*Blocked in csf\* for [0-9]+ secs/)) { k = "t"; d = substr($0, RSTART + 21) + 0 }   # "*Blocked in csf* for " 21 karakter
             # kalıcı banda tetik etiketi saklanır ([LF_SSHD] gibi): PERMBLOCK satırı servisi başka yerde söylemez
             g = ""; if (k == "p") { t = $0; while (match(t, /\[[A-Z_]+\]/)) { g = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
             # sebep: "… lfd[PID]: " sonrası (satır başındaki saatin iki noktası ayırıcı sanılmasın)
-            r = $0; if (match(r, /lfd(\[[0-9]+\])?: /)) r = substr(r, RSTART + RLENGTH); sub(/ - \*Blocked in csf\*.*/, "", r)
-            # engellenen adres: sebepteki ilk IPv4 (CT_SUBNET gibi aralık banları tekil değil, atlanır)
-            if (!match(r, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/)) next
-            ip = substr(r, RSTART, RLENGTH); if (index(ip, "/")) next
+            r = lfd_msg($0); if (r == "") next; sub(/ - \*Blocked in csf\*.*/, "", r)
+            ip = lfd_ip(r); if (ip == "") next          # engellenen adres; aralık banı (NETBLOCK, CT_SUBNET) tekil değil
             gsub(/\|/, " ", r); print "L|" ip "|" k "|" e "|" (k == "t" ? e + d : 0) "|lfd: " r (g != "" ? " " g : "") }'
 }
 bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangıç|bitiş|sebep"), BL_NOW. Süreçte bir kez.
@@ -3693,16 +3685,12 @@ bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangı�
         [ -n "$mark" ] && awk -F'|' 'NF >= 5 { print "B|" $0 }' "$BANLOG_FILE"
         [ "${#files[@]}" -gt 0 ] && zcat -f "${files[@]}" 2>/dev/null | bl_lfd_parse "$([ -n "$mark" ] && echo $(( mark - 300 )) || echo 0)"
         [ "$tbok" = 1 ] && tb_lines | awk -F'|' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $2 + 0 > 0 { print "T|" $1 "|t|" $2 "|" $3 "|" $6 }'
-        [ -r "$EVENTS_FILE" ] && grep -E '"type":"(warn16|warn16t|temp24|add24|promote|manual_ban)"' "$EVENTS_FILE" 2>/dev/null | grep -F '"ips":[{' | LC_ALL=C awk '
+        [ -r "$EVENTS_FILE" ] && grep -E '"type":"(warn16|warn16t|temp24|add24|promote|manual_ban)"' "$EVENTS_FILE" 2>/dev/null | grep -F '"ips":[{' | LC_ALL=C awk "$AWK_EVO"'
             { t = 0; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (!t) next
               ty = ""; if (match($0, /"type":"[a-z0-9_]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)
               k = (ty == "add24" || ty == "promote") ? "p" : "t"          # blok banına giren kalıcı tekiller o an silindi; ötekiler geçici ya da karışık
-              s = $0; sub(/^.*"ips":\[/, "", s)
-              while (match(s, /\{"ip":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"[^}]*\}/)) {
-                  o = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-                  ip = o; sub(/^\{"ip":"/, "", ip); sub(/".*/, "", ip)
-                  w = ""; if (match(o, /"why":"([^"\\]|\\.)*"/)) w = substr(o, RSTART + 7, RLENGTH - 8)
-                  gsub(/\\"/, "\"", w); gsub(/\|/, " ", w); print "V|" ip "|" k "|" t "|" t "|" w } }'
+              EVR = $0; sub(/^.*"ips":\[/, "", EVR)
+              while (ev_obj()) { ip = EVIP; w = ev_why(EVO); gsub(/\|/, " ", w); print "V|" ip "|" k "|" t "|" t "|" w } }'
         # eklentinin kendi tek IP banı ve kaldırması (olay kaydında anı ve süresi kesin): iki tur arasında konup kaldırılan ban
         # geçici listede de günlükte de görünmüyordu (elle csf -td günlüğe girmez), geçmişten tamamen kayboluyordu
         [ -r "$EVENTS_FILE" ] && grep -E '"type":"manual_(un)?ban","cidr":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk \
@@ -3787,9 +3775,9 @@ blk_svc_map() {  # DOSYA → "CIDR servis": olay kaydında aralık banının day
     # csf.deny'deki blok satırının yorumu sebep taşımıyor; Etkisini ölç blok banının servisini "diğer" sayıyordu, hemen altında
     # aynı sağlayıcının ihlalleri "hepsi web" diyordu
     [ -r "$EVENTS_FILE" ] || { : > "$1"; return 0; }
-    grep -E "\"type\":\"($EV_BAN_TYPES)\"" "$EVENTS_FILE" 2>/dev/null | awk "$AWK_CLS"'
-        match($0, /"cidr":"[0-9.]+\/[0-9]+"/) { c = substr($0, RSTART + 8, RLENGTH - 9); delete N; b = ""; m = 0; r = $0
-            while (match(r, /"why":"([^"\\]|\\.)*"/)) { k = cls(substr(r, RSTART + 7, RLENGTH - 8)); r = substr(r, RSTART + RLENGTH); if (k != "other" && k != "repeat") { N[k]++; if (N[k] > m) { m = N[k]; b = k } } }
+    grep -E "\"type\":\"($EV_BAN_TYPES)\"" "$EVENTS_FILE" 2>/dev/null | awk "$AWK_CLS$AWK_EVO"'
+        match($0, /"cidr":"[0-9.]+\/[0-9]+"/) { c = substr($0, RSTART + 8, RLENGTH - 9); delete N; b = ""; m = 0; EVR = $0
+            while (ev_obj()) { k = cls(ev_why(EVO)); if (k != "other" && k != "repeat") { N[k]++; if (N[k] > m) { m = N[k]; b = k } } }
             if (b != "") S[c] = b }
         END { for (c in S) print c, S[c] }' > "$1"
 }
@@ -5804,15 +5792,11 @@ inside_attacks() { # CIDR → REPLY = {"ssh":12,"web":3,…}: aralıktaki IP'ler
         for ip in "${IN_SGL[@]}" "${IN_SGLD[@]}"; do printf '%s|%s\n' "$ip" "${SINGLE_NOTE[$ip]}"; done
         for ip in "${!IN_TNOTE[@]}"; do [[ "$ip" == */* ]] || printf '%s|%s\n' "$ip" "${IN_TNOTE[$ip]}"; done
         # içteki ban ve izleme kayıtlarının son IP listesi (o bloklar banlanırken silinen tekillerin sebepleri burada)
-        [ -r "$EVENTS_FILE" ] && awk -v want="$want" '
+        [ -r "$EVENTS_FILE" ] && awk -v want="$want" "$AWK_EVO"'
             BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) W[w[i]] = 1 }
             /"ips":\[\{/ && match($0, /"cidr":"[0-9.\/]+"/) { k = substr($0, RSTART + 8, RLENGTH - 9); if (k in W) L[k] = $0 }
-            END { for (k in L) { s = L[k]
-                    while (match(s, /"ip":"[0-9.]+"("([^"\\]|\\.)*"|[^"}])*/)) {     # nesnenin sonuna kadar; metin içindeki } ve \" kesmez
-                        e = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-                        ip = e; sub(/^"ip":"/, "", ip); sub(/".*/, "", ip)
-                        why = ""; if (match(e, /"why":"([^"\\]|\\.)*"/)) why = substr(e, RSTART + 7, RLENGTH - 8)
-                        print ip "|" why } } }' "$EVENTS_FILE"
+            END { for (k in L) { EVR = L[k]
+                    while (ev_obj()) { why = ev_why(EVO); gsub(/\|/, " ", why); print EVIP "|" why } } }' "$EVENTS_FILE"
         # ban geçmişi: süresi dolmuş geçici ve listeden kalkmış kalıcı banlar (şu anki banlar ve olay kaydı önce gelir, onlar kazanır)
         bl_load; printf '%s\n' "$BLV" | sort -t'|' -k3,3nr | awk -F'|' 'NF >= 5 { print $1 "|" $5 "|" $3 }'))   # en yeni kaydı önce (zamanı kartta)
     for x in "${AL[@]}"; do IFS='|' read -r ip k _ <<< "$x"; [ "$k" = repeat ] && rp+=("$ip"); done
@@ -6552,6 +6536,37 @@ function deny_t(x,  a, h, i) {
     return mktime(a[5] " " ((i + 2) / 3) " " a[3] " " h[1] " " h[2] " " h[3]) }
 function deny_cut(x) { sub(/[[:space:]]*- [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9][0-9]? [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][[:space:]]*$/, "", x); return x }
 '
+# OLAY KAYDINDAKİ IP NESNESİ tek okuyucu (P2 M-C, 1.16.44): ev_obj() EVR'deki sıradaki {"ip":…} nesnesini EVO'ya, adresini EVIP'e alır
+# (sebep metnindeki } ve \" nesneyi kesmez); ev_why(o) sebebi kaçışı çözülmüş düz metin olarak verir (\" → ", \\ → \, \n \t \r → boşluk).
+# Önce yedi okuyucu vardı: dördü } içeren sebepte nesneyi yarıda kesiyor, kimi \" çözüyor kimi çözmüyordu; aralık kartı çözmeden yeniden
+# JSON'a yazdığı için tırnak iki kez kaçışlanıyordu. Kullanım: EVR = satır; while (ev_obj()) { ip = EVIP; w = ev_why(EVO) … }
+AWK_EVO='
+function ev_obj() {
+    if (!match(EVR, /"ip":"[0-9.]+"("([^"\\]|\\.)*"|[^"}])*/)) return 0
+    EVO = substr(EVR, RSTART, RLENGTH); EVR = substr(EVR, RSTART + RLENGTH)
+    EVIP = EVO; sub(/^"ip":"/, "", EVIP); sub(/".*/, "", EVIP); return 1 }
+function ev_why(o,  v) {
+    if (!match(o, /"why":"([^"\\]|\\.)*"/)) return ""
+    v = substr(o, RSTART + 7, RLENGTH - 8)
+    gsub(/\\\\/, "\001", v); gsub(/\\"/, "\"", v); gsub(/\\[nrt]/, " ", v); gsub(/\001/, "\\", v); return v }
+'
+# lfd GÜNLÜK SATIRI tek tanım (P2 M-L, 1.16.44). lfd satırı kendisi yazar (lfd.pl logfile, 16.33 ölçüldü): "Ay gün ss:dd:sn host lfd[PID]: mesaj",
+# yıl yok (gelecekte kalan an geçen yıl sayılır). lfd_t → epoch (yoksa 0; ISO biçimi de okunur), lfd_msg → "lfd[PID]: " sonrası (lfd satırı
+# değilse boş), lfd_ip → mesajdaki ilk IPv4; ilk adres bir aralıksa (NETBLOCK "a.b.c.0/24", CT_SUBNET) tekil ban değildir: boş. Önce iki okuyucu
+# vardı: izinli IP okuyucusu NETBLOCK satırının ağ adresini tek IP banı sayıyordu, ban geçmişi okuyucusu atlıyordu.
+AWK_LFD='
+BEGIN { LFD_NOW = systime(); LFD_Y = strftime("%Y") + 0; split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", LFD_A, " "); for (LFD_I = 1; LFD_I <= 12; LFD_I++) LFD_MO[LFD_A[LFD_I]] = LFD_I }
+function lfd_t(x,  a, h, e, q) {
+    if (match(x, /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) {
+        split(substr(x, 1, RLENGTH), a, /[[:space:]]+/); if (!(a[1] in LFD_MO)) return 0; split(a[3], h, ":")
+        e = mktime(LFD_Y " " LFD_MO[a[1]] " " a[2] " " h[1] " " h[2] " " h[3])
+        if (e > LFD_NOW + 86400) e = mktime((LFD_Y - 1) " " LFD_MO[a[1]] " " a[2] " " h[1] " " h[2] " " h[3])
+        return e > 0 ? e : 0 }
+    if (match(x, /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) { q = substr(x, 1, 19); gsub(/[-T:]/, " ", q); e = mktime(q); return e > 0 ? e : 0 }
+    return 0 }
+function lfd_msg(x) { return match(x, /lfd(\[[0-9]+\])?: /) ? substr(x, RSTART + RLENGTH) : "" }
+function lfd_ip(r,  v) { if (!match(r, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/)) return ""; v = substr(r, RSTART, RLENGTH); return index(v, "/") ? "" : v }
+'
 SSH_PORTS_MEMO=""
 ssh_ports() {    # sunucunun SSH port(lar)ı → REPLY ("22" ya da "33330"); süreç başına bir kez (sshd -T pahalı, kapsama denetimi IP başına sorar)
     local p
@@ -6799,15 +6814,13 @@ restore_plan() { # CIDR → stdout "IP<TAB>sebep" satırları (sırası olay kay
         ip2int "$rip"; rv=$REPLY
         wl_overlap "$rv" "$rv" && continue
         RH[$rip]=1; printf '%s\t%s\n' "$rip" "$rwhy"
-    done < <(printf '%s\n' "$evl" | awk -v t="$t" -v df="$DENY_FILE" '
+    done < <(printf '%s\n' "$evl" | awk -v t="$t" -v df="$DENY_FILE" "$AWK_EVO"'
         function ipn(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
         BEGIN { while ((getline l < df) > 0) { sub(/[ \t#].*/, "", l)       # csf.deny aralıkları (kaldırılan hariç)
                     if (l ~ /^[0-9.]+\/[0-9]+$/ && l != t) { split(l, c, "/"); b = c[2] + 0; lo = ipn(c[1]); sz = 2 ^ (32 - b); lo -= lo % sz; n++; LO[n] = lo; HI[n] = lo + sz - 1 } } }
-        { s = $0
-          while (match(s, /\{"ip":"[0-9.]+"[^}]*\}/)) {
-              e = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-              ip = e; sub(/^\{"ip":"/, "", ip); sub(/".*/, "", ip)
-              w = ""; if (match(e, /"why":"([^"\\]|\\.)*"/)) { w = substr(e, RSTART + 7, RLENGTH - 8); gsub(/\\"/, "\"", w); gsub(/\\\\/, "\\", w) }
+        { EVR = $0
+          while (ev_obj()) {
+              ip = EVIP; w = ev_why(EVO); gsub(/\t/, " ", w)
               if (ip in S) continue; S[ip] = 1
               v = ipn(ip); cov = 0; for (i = 1; i <= n; i++) if (v >= LO[i] && v <= HI[i]) { cov = 1; break }
               if (!cov) print ip "\t" w } }')
@@ -8238,13 +8251,11 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
     # şu anki durum tek durum kaydıdır (obj_state; IP kartı, Etkisini ölç, aralık kartı aynı): satır yer tutucu yazar, sonda st_fill
     # doldurur. Önce burada ayrı bir hesap vardı (tekil / geçici / aralık / blok listesi / tam izin), kiralık listeyi ve Imunify'ı bilmiyordu
     local now; printf -v now '%(%s)T' -1
-    { [ -r "$EVENTS_FILE" ] && grep -F '"ips":[{' "$EVENTS_FILE" 2>/dev/null | awk '
+    { [ -r "$EVENTS_FILE" ] && grep -F '"ips":[{' "$EVENTS_FILE" 2>/dev/null | awk "$AWK_EVO"'
         { t = 0; ty = ""; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0
           if (match($0, /"type":"[a-z_0-9]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)
-          r = $0; while (match(r, /\{"ip":"[0-9.]+"[^}]*\}/)) { o = substr(r, RSTART, RLENGTH); r = substr(r, RSTART + RLENGTH)
-              ip = o; sub(/^\{"ip":"/, "", ip); sub(/".*/, "", ip); w = ""
-              if (match(o, /"why":"([^"\\]|\\.)*"/)) w = substr(o, RSTART + 7, RLENGTH - 8)
-              print "E\t" ip "\t" t "\t" ty "\t" w } }'
+          EVR = $0; while (ev_obj()) { w = ev_why(EVO); gsub(/\t/, " ", w)
+              print "E\t" EVIP "\t" t "\t" ty "\t" w } }'
       awk '/^[[:space:]]*#/ || NF == 0 { next }
         { c = $0; sub(/[ \t]*#.*/, "", c); cm = ""; if (index($0, "#")) { cm = $0; sub(/^[^#]*#[ \t]*/, "", cm) }
           if (c ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print "D\t" c "\t0\t\t" cm
@@ -9241,7 +9252,7 @@ aa_days() {      # DOSYA… → stdout "ip|k|gün|sayı|son|sebep|ilk|eşik" (k:
     local AAT; aa_trig; AAT="$REPLY"
     # "*SSH login*" başarılı giriş bildirimidir (LF_SSH_EMAIL_ALERT; izinli IP için "- ignored" ile biter), saldırı değil
     { for f in "$@"; do zcat -f "$f" 2>/dev/null; done; } | LC_ALL=C grep -E '\*Blocked in csf\*| - ignored[[:space:]]*$' | LC_ALL=C grep -vF '*SSH login*' |
-    LC_ALL=C awk -v now="$(date +%s)" -v Y="$(date +%Y)" -v trig="$AAT" '
+    LC_ALL=C awk -v trig="$AAT" "$AWK_LFD"'
         BEGIN { n = split(trig, a, " "); for (i = 1; i <= n; i++) { split(a[i], b, "="); TG[b[1]] = b[2] + 0 } }
         function app(r) {      # lfd sebep metni → uygulama (RegexMain.pm 16.33)
             if ("all" in TG) return "all"
@@ -9252,11 +9263,9 @@ aa_days() {      # DOSYA… → stdout "ip|k|gün|sayı|son|sebep|ilk|eşik" (k:
             if (r ~ /POP3/) return "pop3d"; if (r ~ /IMAP/) return "imapd"; if (r ~ /^bind /) return "bind"
             if (r ~ /Suhosin/) return "suhosin"; if (r ~ /mod_qos/) return "qos"; if (r ~ /symlink/) return "symlink"
             return "" }
-        { m = (index("JanFebMarAprMayJunJulAugSepOctNovDec", $1) + 2) / 3; split($3, c, ":")
-          ts = mktime(Y " " m " " $2 " " c[1] " " c[2] " " c[3]); if (ts > now + 86400) ts = mktime((Y - 1) " " m " " $2 " " c[1] " " c[2] " " c[3])
-          if (ts <= 0) next
-          g = $0; if (!sub(/^.*lfd\[[0-9]+\]: /, "", g)) next
-          if (!match(g, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/)) next; ip = substr(g, RSTART, RLENGTH)
+        { ts = lfd_t($0); if (ts <= 0) next
+          g = lfd_msg($0); if (g == "") next
+          ip = lfd_ip(g); if (ip == "") next          # aralık banı satırı (NETBLOCK) tek IP değil
           k = (g ~ / - ignored[ \t]*$/) ? "i" : "b"; d = strftime("%Y%m%d", ts)
           r = g; sub(/ (from|by) [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+.*$/, "", r); gsub(/\|/, " ", r)
           K = ip "|" k "|" d; N[K]++; if (ts >= T[K]) { T[K] = ts; R[K] = r }; if (!(K in T0) || ts < T0[K]) T0[K] = ts
@@ -9689,11 +9698,9 @@ prov_near() {    # stdin "ip|sebep|asn" → 0: her IP banlı bir sağlayıcıda 
     [ "$n" -gt 0 ] && [ -n "$PN_SVC" ]
 }
 ev_ipsrc() {     # OLAY_SATIRI → stdout "ip|sebep|asn" (olaydaki IP listesinden)
-    printf '%s\n' "$1" | awk '{ s = $0
-        while (match(s, /\{"ip":"[0-9.]+"[^}]*\}/)) {
-            o = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
-            ip = o; sub(/^\{"ip":"/, "", ip); sub(/".*/, "", ip)
-            w = ""; if (match(o, /"why":"([^"\\]|\\.)*"/)) w = substr(o, RSTART + 7, RLENGTH - 8)
+    printf '%s\n' "$1" | awk "$AWK_EVO"'{ EVR = $0
+        while (ev_obj()) {
+            o = EVO; ip = EVIP; w = ev_why(o)
             a = ""; if (match(o, /"asn":"[0-9]*"/)) a = substr(o, RSTART + 7, RLENGTH - 8)
             gsub(/\|/, " ", w); print ip "|" w "|" a } }'
 }
@@ -9834,34 +9841,47 @@ imunify_refresh() {
         IM_R=fresh; IM_AGE=$(( ($(date +%s) - last) / 60 )); return 0
     fi
     IM_R=fail
-    # Beyaz liste (ban kararında kullanılır, bkz. load_whitelist): tek sayfa yeter. Hata → eski önbellek kalır.
-    out=$(timeout 90 "$IMUNIFY_BIN" ip-list local list --purpose white --by-type ip --limit 1000 --json 2>/dev/null 9>&-) && {
-        printf '%s' "$out" | grep -oE '"ip": ?"[^"]*"|"expiration": ?[0-9]+|"comment": ?(null|"[^"]*")' | awk '
-            function out() { if (ip != "") print ip "|" ex "|" cm }
-            /^"ip"/         { out(); ip = $0; sub(/^"ip": ?"/, "", ip); sub(/"$/, "", ip); ex = 0; cm = ""; next }
-            /^"expiration"/ { ex = $0; sub(/^[^0-9]*/, "", ex); next }
-            /^"comment"/    { cm = $0; sub(/^"comment": ?/, "", cm); if (cm == "null") cm = ""; gsub(/^"|"$/, "", cm); gsub(/\|/, "/", cm); next }
-            END             { out() }' > "$IMUNIFY_WL_FILE.tmp.$$" && mv -f "$IMUNIFY_WL_FILE.tmp.$$" "$IMUNIFY_WL_FILE"
-        rm -f "$IMUNIFY_WL_FILE.tmp.$$"
-    }
-    tmp="$IMUNIFY_FILE.tmp.$$"; : > "$tmp"
-    while :; do
-        out=$(timeout 90 "$IMUNIFY_BIN" ip-list local list --purpose drop --by-type ip --limit 500 --offset "$off" --json 2>/dev/null 9>&-) \
-            || { rm -f "$tmp"; return 0; }       # hata → eski önbellek kalır
-        page=$(printf '%s' "$out" | grep -oE '"max_count": ?[0-9]+|"ip": ?"[^"]*"|"comment": ?(null|"[^"]*")' | awk '
-            /^"max_count"/ { sub(/^[^0-9]*/, ""); print "#total|" $0; next }
-            /^"ip"/        { if (ip != "") print ip "|" r; ip = $0; sub(/^"ip": ?"/, "", ip); sub(/"$/, "", ip); r = "other"; next }
-            /^"comment"/   { if (match($0, /[A-Z][A-Z0-9_]{2,}/)) r = substr($0, RSTART, RLENGTH); next }
-            END            { if (ip != "") print ip "|" r }')
-        [ "$off" -eq 0 ] && total=$(printf '%s\n' "$page" | sed -n 's/^#total|//p' | awk 'NR == 1')
-        n=$(printf '%s\n' "$page" | grep -cE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\|')
-        printf '%s\n' "$page" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\|' >> "$tmp"
-        off=$(( off + 500 ))
-        [ "$n" -eq 0 ] || [ "$off" -ge "$(num "$total")" ] || [ "$off" -ge 20000 ] && break
-    done
+    # İki liste de SAYFA SAYFA (imu_pages; 1.16.44). Önce izin listesi tek sayfada en çok 1000 kayıt okunuyordu (fazlası sessizce düşüyordu;
+    # liste ban kararında kullanılır, bkz. load_whitelist); kara liste toplam sayı (max_count) gelmezse yalnız ilk sayfada kalıyordu.
+    # Hata → o listenin eski önbelleği kalır.
+    local wtmp="$IMUNIFY_WL_FILE.tmp.$$"
+    if imu_pages white "$wtmp"; then mv -f "$wtmp" "$IMUNIFY_WL_FILE"; fi
+    rm -f "$wtmp"
+    tmp="$IMUNIFY_FILE.tmp.$$"
+    imu_pages drop "$tmp" || { rm -f "$tmp"; return 0; }
+    total="$IMP_TOTAL"
     IM_N=$(grep -c . "$tmp")
     { echo "#t|$(date +%s)"; echo "#total|$(num "$total")"; cat "$tmp"; } > "$tmp.2" && mv -f "$tmp.2" "$IMUNIFY_FILE" && IM_R=ok
     rm -f "$tmp"
+}
+imu_pages() {     # AMAÇ(white|drop) DOSYA → DOSYA: white "ip|bitiş|yorum", drop "ip|sebep" satırları; IMP_TOTAL = Imunify'ın toplamı (max_count)
+    # Sayfa 500 kayıt; durma: boş sayfa, eksik sayfa, toplama ulaşıldı ya da 20.000 kayıt (sunucuyu yormasın). Komut başarısızsa 1
+    local pur="$1" f="$2" off=0 out page n
+    IMP_TOTAL=0; : > "$f"
+    while :; do
+        out=$(timeout 90 "$IMUNIFY_BIN" ip-list local list --purpose "$pur" --by-type ip --limit 500 --offset "$off" --json 2>/dev/null 9>&-) || return 1
+        if [ "$pur" = white ]; then
+            page=$(printf '%s' "$out" | grep -oE '"max_count": ?[0-9]+|"ip": ?"[^"]*"|"expiration": ?[0-9]+|"comment": ?(null|"[^"]*")' | awk '
+                function out() { if (ip != "") print ip "|" ex "|" cm }
+                /^"max_count"/  { sub(/^[^0-9]*/, ""); print "#total|" $0; next }
+                /^"ip"/         { out(); ip = $0; sub(/^"ip": ?"/, "", ip); sub(/"$/, "", ip); ex = 0; cm = ""; next }
+                /^"expiration"/ { ex = $0; sub(/^[^0-9]*/, "", ex); next }
+                /^"comment"/    { cm = $0; sub(/^"comment": ?/, "", cm); if (cm == "null") cm = ""; gsub(/^"|"$/, "", cm); gsub(/\|/, "/", cm); next }
+                END             { out() }')
+        else
+            page=$(printf '%s' "$out" | grep -oE '"max_count": ?[0-9]+|"ip": ?"[^"]*"|"comment": ?(null|"[^"]*")' | awk '
+                /^"max_count"/ { sub(/^[^0-9]*/, ""); print "#total|" $0; next }
+                /^"ip"/        { if (ip != "") print ip "|" r; ip = $0; sub(/^"ip": ?"/, "", ip); sub(/"$/, "", ip); r = "other"; next }
+                /^"comment"/   { if (match($0, /[A-Z][A-Z0-9_]{2,}/)) r = substr($0, RSTART, RLENGTH); next }
+                END            { if (ip != "") print ip "|" r }')
+        fi
+        [ "$off" -eq 0 ] && IMP_TOTAL=$(num "$(printf '%s\n' "$page" | sed -n 's/^#total|//p' | awk 'NR == 1')")
+        n=$(printf '%s\n' "$page" | grep -cE '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\|')
+        printf '%s\n' "$page" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\|' >> "$f"
+        off=$(( off + 500 ))
+        { [ "$n" -lt 500 ] || { [ "$IMP_TOTAL" -gt 0 ] && [ "$off" -ge "$IMP_TOTAL" ]; } || [ "$off" -ge 20000 ]; } && break
+    done
+    return 0
 }
 backfill_imunify() { # Imunify IP'lerinin /24'leri için ayrı sorgu bütçesi
     local p n=0
@@ -9913,9 +9933,9 @@ ev_reason() {    # CIDR → REPLY = "3 IP · (sshd) Failed SSH login" (olay kayd
     local id
     # yalnız banın kendi olayı: aynı adresin başka türden kaydı (ban altında ihlal, açık servis) banın sebebi değildir — gerçek CSF
     # denemesinde elle kısmi ban özet mailinde "3 IP · ModSecurity" ile listelendi (IP'ler sonradan gelen ihlal kaydınındı)
-    REPLY=$(grep -F "\"cidr\":\"$1\"" "$EVENTS_FILE" 2>/dev/null | grep -E "\"type\":\"($EV_BAN_TYPES)\"" | grep -F '"ips":[{' | tail -n 1 | awk -v f="$M_H_RSUM" '
-        NR == 1 { s = $0; n = 0
-                  while (match(s, /"why":"([^"\\]|\\.)*"/)) { w = substr(s, RSTART + 7, RLENGTH - 8); gsub(/\\"/, "\"", w); C[w]++; n++; s = substr(s, RSTART + RLENGTH) }
+    REPLY=$(grep -F "\"cidr\":\"$1\"" "$EVENTS_FILE" 2>/dev/null | grep -E "\"type\":\"($EV_BAN_TYPES)\"" | grep -F '"ips":[{' | tail -n 1 | awk -v f="$M_H_RSUM" "$AWK_EVO"'
+        NR == 1 { EVR = $0; n = 0
+                  while (ev_obj()) { w = ev_why(EVO); C[w]++; n++ }
                   if (n) { b = ""; bm = 0; for (w in C) if (C[w] > bm) { bm = C[w]; b = w }; printf f, n, b }
                   exit }')
     REPLY="${REPLY/lfd - /}"

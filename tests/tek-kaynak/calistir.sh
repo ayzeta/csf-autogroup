@@ -338,6 +338,18 @@ osx=$(awk '/^(own_q_cymru|own_n_cymru|rs_get)\(\) \{/ { f = 1 } f && /^\}/ { f =
 osn=$(for x in $(sed -n 's/^OWN_SRC_CATALOG="\([^"]*\)".*/\1/p' "$SHF"); do grep -q "^own_q_$x() {" "$SHF" && grep -q "^own_n_$x() {" "$SHF" && [ "$(grep -o "src_$x: '" "$J" | wc -l)" = 2 ] || echo "$x"; done)
 if [ -z "$osx" ] && [ -z "$osn" ]; then echo "GEÇTİ: sahip kaynakları tek yerde sorulur; her katalog kaynağının own_q_ / own_n_ işlevi ve TR + EN adı var"
 else echo "DÜŞTÜ: sahip kaynakları — işlevleri dışında sorgu: ${osx:-yok}; eksik işlev / ad: ${osn:-yok}"; F=$((F + 1)); fi
+# 1.16.44 (P2 M-C): olay kaydındaki IP nesnesi ve sebebi tek okuyucudan (AWK_EVO: ev_obj / ev_why). Önce yedi kopya: dördü } içeren
+# sebepte nesneyi kesiyor, kimi kaçışı çözüyor kimi çözmüyordu
+evx=$(awk '/^AWK_EVO=/ { f = 1 } f && /^'"'"'$/ { f = 0; next } f { next } /^[^#]*("why":"\(\[\^"|\\\{"ip":"\[0-9)/ { print NR ": " substr($0, 1, 100) }' "$SHF")
+if [ -z "$evx" ] && grep -q '^AWK_EVO=' "$SHF"; then echo "GEÇTİ: olay kaydının IP nesnesi ve sebebi tek okuyucudan (AWK_EVO)"
+else echo "DÜŞTÜ: olay kaydı okuyucusu AWK_EVO dışında: ${evx:-AWK_EVO yok}"; F=$((F + 1)); fi
+# 1.16.44 (P2 M-L): lfd günlük satırının zamanı, mesajı ve engellenen adresi tek tanımdan (AWK_LFD: lfd_t / lfd_msg / lfd_ip). Önce iki
+# okuyucu: biri ağ banı (NETBLOCK) satırının ağ adresini tek IP sayıyordu, öteki atlıyordu. lfd'nin "lfd[PID]: " önekini awk'ta yalnız
+# AWK_LFD ayrıştırır (sed ile blok listesi mesajını kesen satır hariç)
+lfa=$(grep -n '^AWK_LFD=' "$SHF" | cut -d: -f1); lfb=$(awk -v a="${lfa:-0}" 'NR > a && /^'"'"'$/ { print NR; exit }' "$SHF")
+lfx=$(grep -n -F -e 'lfd(\[' -e 'lfd\[[0-9]' "$SHF" | grep -v 'sed ' | grep -v '^[0-9]*:[[:space:]]*#' | awk -F: -v a="${lfa:-0}" -v b="${lfb:-0}" '$1 < a || $1 > b' | cut -c1-110)
+if [ -z "$lfx" ] && grep -q '^AWK_LFD=' "$SHF"; then echo "GEÇTİ: lfd günlük satırı tek tanımdan (AWK_LFD)"
+else echo "DÜŞTÜ: lfd satırı AWK_LFD dışında ayrıştırılıyor: ${lfx:-AWK_LFD yok}"; F=$((F + 1)); fi
 # 1.16.24: Sağlayıcılar sekmesine taslakla gitme yalnız provGo'da (kartlardan ekleme / kaldırma / kural değiştirme aynı yol); banlı sağlayıcı
 # kartında kaldır ve kural değiştir; banlı rozetin ipucu "bütün ağı" demez
 pg=$(grep -c "UI.tab = 'prov'; history.replaceState(null, '', '#prov')" "$J"); pk=$(grep -c "act: 'asnop'" "$J"); pb=$(grep -c "asc_ban_h: '[^']*bütün ağı" "$J")

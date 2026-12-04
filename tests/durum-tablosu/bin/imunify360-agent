@@ -1,3 +1,16 @@
 #!/bin/bash
-# Imunify360 taklidi: boş kara ve beyaz liste
+# Imunify360 taklidi: boş kara ve beyaz liste. Kökte "imu.white" dosyası varsa (içinde kayıt sayısı N) izin listesi N kayıt, gerçek
+# komut gibi sayfalı (--limit / --offset, max_count = N): 198.18.0.0'dan sırayla adresler (1.16.44 sayfalama sınaması)
+pur="" lim=100 off=0
+while [ $# -gt 0 ]; do case "$1" in --purpose) pur="$2"; shift ;; --limit) lim="$2"; shift ;; --offset) off="$2"; shift ;; esac; shift; done
+N=0; [ "$pur" = white ] && [ -r "${SIM_ROOT:-/nonexistent}/imu.white" ] && N=$(tr -cd '0-9' < "$SIM_ROOT/imu.white")
+N=${N:-0}
+if [ "$N" -gt 0 ]; then
+    items=""; i=$off; end=$(( off + lim )); [ "$end" -gt "$N" ] && end=$N
+    while [ "$i" -lt "$end" ]; do
+        items+="${items:+, }{\"ip\": \"198.18.$(( i / 256 )).$(( i % 256 ))\", \"expiration\": 0, \"comment\": null}"; i=$(( i + 1 ))
+    done
+    printf '{"max_count": %s, "counts": {"server": {"white": %s, "drop": 0}}, "items": [%s], "strategy": "CSF_COOP", "warnings": []}\n' "$N" "$N" "$items"
+    exit 0
+fi
 printf '{"max_count": 0, "counts": {"server": {"white": 0, "drop": 0}}, "items": [], "strategy": "CSF_COOP", "warnings": []}\n'

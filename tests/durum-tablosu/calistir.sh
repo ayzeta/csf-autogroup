@@ -157,6 +157,18 @@ mcheck "izinli IP lfd'de banlandı → 'Ban işlemiyor' (tam izin)" "rvrow 151.8
 # kadar panel onu "izleniyor" (kalan gün negatif) gösteriyordu, tur ise kalıcıya almıyordu
 mk watchexp; printf '%s\n' "151.80.7 $(date -d '-182 days' +%F)" "151.80.8 $(date -d '-179 days' +%F)" >> "$C"
 mcheck "süresi dolmuş izleme İzlenenler'de yok, süresi içindeki var; IP kartı da aynı" "run --status --json 2>/dev/null | grep -o '\"pending\":\[[^]]*\]' | grep -q '\"prefix\":\"151.80.8\"' && ! run --status --json 2>/dev/null | grep -o '\"pending\":\[[^]]*\]' | grep -q '\"prefix\":\"151.80.7\"' && run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"pend\":\"\"'"
+# lfd satırı tek tanım (P2 M-L, 1.16.44, AWK_LFD): lfd'nin ağ banı (NETBLOCK) satırındaki ilk adres aralığın ağ adresidir, tek IP banı
+# değil. Önce izinli IP okuyucusu onu IP sayıyordu: ağ adresi izinliyse Kontrol edilecekler'de sahte "Ban işlemiyor" satırı açılırdı
+mkl aanb; printf '151.80.7.0 # müşteri\n' >> "$A"
+kok_on && lfdl 600 "(NETBLOCK) 151.80.7.0/24 (-) has had more than 4 blocks in the last 86400 secs - *Blocked in csf* [LF_TRIGGER]"
+kok_on && lfdb 300 151.80.8.9
+mcheck "lfd ağ banı satırı tek IP banı sayılmaz (izinli ağ adresine sahte 'Ban işlemiyor' yok); aynı günlükteki tek IP banı ban geçmişinde" \
+    "! rvrow 151.80.7.0 | grep -q 'allow_' && run --lookup 151.80.8.9 --json 2>/dev/null | grep -q '\"bl\":\[\[\"t\"'"
+# Imunify360 listeleri sayfa sayfa (1.16.44, imu_pages): izin listesi 1234 kayıt → hepsi önbellekte. Önce tek sayfada en çok 1000
+# okunuyordu, fazlası sessizce düşüyordu (liste ban kararında kullanılır)
+mk imupg; kok_on && { echo 1234 > "$R/imu.white"; quiet; }
+mcheck "Imunify izin listesi sayfa sayfa: 1234 kaydın hepsi (sonuncusu 198.18.4.209)" \
+    "[ \"\$(grep -c . '$R/var/lib/csf_autogroup/imunify_white')\" = 1234 ] && grep -q '^198\.18\.4\.209|' '$R/var/lib/csf_autogroup/imunify_white'"
 mkl aanul; printf '151.80.7.9 # müşteri\n' >> "$A"; lfdi 7200 151.80.7.9; head -c 4096 /dev/zero >> "$R/lfd.log"; printf '\n' >> "$R/lfd.log"; lfdb 600 151.80.7.9
 mcheck "lfd günlüğünde NUL bloğundan sonraki ban da okunur → 'Ban işlemiyor'" "rvrow 151.80.7.9 | grep -q '\"type\":\"allow_ban\".*\"bk\":\"b\".*\"full\":1'"
 # satır, panelin yazdığı düşme anında düşer (son kayıt + REVIEW_DAYS, saatiyle): motor kayıtları gün gün topluyor, pencerenin
@@ -2256,6 +2268,13 @@ mcheck "satır durumu: izlenen aralığın içindeki IP'nin kaydı izlemeyi ve a
 kok_on && printf '151.80.7 %s\n' "$(date -d '-1 day' +%F)" >> "$C"
 mcheck "satır durumu: IP'nin kendi bloğu da izleniyorsa bloğun kaydı önce gelir (wc yok)" \
     "run --inside 151.80.7.0/24 --states 151.80.7.9 --json 2>/dev/null | grep -q '\"151.80.7.9\":{[^}]*\"w\":\"$(date -d '-1 day' +%F)\"' && ! run --inside 151.80.7.0/24 --states 151.80.7.9 --json 2>/dev/null | grep -q '\"151.80.7.9\":{[^}]*\"wc\":'"
+# OLAY KAYDINDAKİ IP NESNESİ tek okuyucu (P2 M-C, 1.16.44, AWK_EVO): sebebinde tırnak, } ve | olan tekil. Aralık kartı sebebi bir kez kaçışlı
+# yazar (önce çözmeden yeniden JSON'a yazıyordu: \" → \\\"), aynı sebep ikinci tekilin nesnesini kesmez, kaynak ayrıntısı da aynı metni verir
+mk evokac
+kok_on && { printf '151.80.7.0/24 # elle - %s\n' "$DT" >> "$D"
+  printf '{"t":%s,"type":"add24","cidr":"151.80.7.0/24","n":2,"ips":[{"ip":"151.80.7.5","why":"ozel \\"q\\" {b} | x"},{"ip":"151.80.7.6","why":"ikinci"}],"total":2}\n' "$(( $(date +%s) - 3600 ))" > "$R/var/lib/csf_autogroup/events.jsonl"; }
+mcheck "olay kaydı tek okuyucu: tırnak / süslü parantez içeren sebep aralık kartında bir kez kaçışlı, sonraki tekil kaybolmaz" \
+    "run --inside 151.80.7.0/24 --json 2>/dev/null > '$R/in.json'; grep -qF 'ozel \\\"q\\\" {b}' '$R/in.json' && ! grep -qF '\\\\\\\"q' '$R/in.json' && grep -qF '\"ip\":\"151.80.7.6\"' '$R/in.json'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }
