@@ -516,13 +516,18 @@ its own:
   blocks have their owner asked per run (`BACKFILL_MAX`, default 50, and
   `IMUNIFY_BACKFILL`, default 200, for the Imunify360 list). Each
   source is one row of the refresh table with its last refresh, and a **Refresh
-  now** button starts a run that refreshes that source at once. The
+  now** button starts a run that refreshes that source at once. Each row's
+  **How it works** says when the source is tried, what happens when it cannot
+  be fetched (a list that fails is tried again every hour, the ASN data every
+  12 hours, the Imunify360 list and the CDN scan in the next run) and when the
+  report starts: the notification period counts from the first failed
+  attempt, not from the last refresh. The
   Providers cards link here.
 - **Server** — version and update, CSF's list limits (read-only, with how full
   each list is), a **Server requirements** card listing the tools CSF
   Auto-Group uses (CSF, cron, mail, dig/host, logrotate, flock, timeout, git,
   Imunify360, ModSecurity hit log, sqlite3) and what happens when one is
-  missing, **Record keeping**: how many days History (bans, warnings, manual
+  missing, **Record keeping** (each row also has **How it works**): how many days History (bans, warnings, manual
   actions, setting changes; default 180), the run records (default 31) and the
   ban history (default 90, at least the counted period of permanent singles) are kept, with
   how many there are now and how far back they go; and the log file: rotated by the
@@ -953,6 +958,50 @@ tab. Key options:
   disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty: the
   server's own).
 
+## Files and backup
+
+Settings are in `config.env` next to the script. Everything the plugin learns
+while it runs is in its state directory, `/var/lib/csf_autogroup` by default
+(the directory of `SAYAC_FILE`). To move the plugin to another server, or to
+restore it from a backup, keep both: `config.env` brings the settings back
+(including the provider ban, the rented-server lists and the allowed services,
+which every run applies to CSF again), the state directory brings back what
+cannot be rebuilt.
+
+Cannot be rebuilt (back these up):
+
+| File | What it holds |
+|---|---|
+| `events.jsonl` | History: bans, notices, manual actions, setting changes, runs (`EVENTS_DAYS`, `RUN_DAYS`) |
+| `loghist.v3.jsonl` | work from before History started, read once from the plugin's log (at most 1000 records; not trimmed by `EVENTS_DAYS`) |
+| `banlog` | ban history of every IP (`BANLOG_DAYS`) |
+| `counter` | watched blocks and ranges, the rule counters and the once-a-day marks |
+| `ignored` | muted addresses and ranges, with their end dates |
+| `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
+| `restore/` | the single bans a manual range ban removed, offered back when that ban is removed |
+| `provider`, `bkl.mine`, `netblock.off` | what the plugin itself changed in CSF (provider ban lines, block lists it turned on, `LF_NETBLOCK` it turned off): turning a feature off undoes only these |
+| `health`, `slack_state`, `*.seen` | problems already reported, so they are not reported again |
+| `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
+
+Rebuilt by the next runs (no need to back up): `owners*` (owner data),
+`denemeler` (tried accounts), `cloud/`, `services/`, `bkl/`, `cdn_sites`,
+`imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
+`*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
+`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, and the
+queues `mailq`, `slack_queue`, `slack_last`, `mail.err`, `slack.err`.
+
+Outside the state directory the plugin writes:
+
+- before it edits a CSF file, a copy next to it: `csf.deny.autogroup.bak`,
+  `csf.allow.autogroup.bak`, `csf.conf.autogroup.bak`, `csfpost.sh.autogroup.bak`
+  (the last one in `/etc/csf` or `/usr/local/csf/bin`, wherever `csfpost.sh` is);
+- `/etc/csf/csf_autogroup.services.allow` while **Allowed services** is on
+  (turning it off removes the file and its `Include` line);
+- `/opt/csf-autogroup/services-all.txt` when the combined services file is on
+  (`SVC_EXPORT`); turning that option off does not delete it;
+- its log (`/var/log/csf_autogroup.log`), the logrotate file, the crontab line
+  and the `csf-autogroup` command.
+
 ## Uninstall
 
 First turn off **Provider ban**, **Rented-server lists** and **Allowed services** in
@@ -972,6 +1021,11 @@ rm -f /etc/logrotate.d/csf_autogroup
 # optional:
 rm -f /var/log/csf_autogroup.log
 rm -rf /var/lib/csf_autogroup
+rm -rf /opt/csf-autogroup
+# the copies taken before CSF files were edited (csf.deny's may be the only
+# copy of an older list; look before deleting):
+rm -f /etc/csf/*.autogroup.bak /usr/local/csf/bin/csfpost.sh.autogroup.bak
+# and the directory the plugin was cloned into
 ```
 
 Existing `/24` bans stay in `csf.deny` until you remove them (`csf -dr <cidr>`).
@@ -982,7 +1036,8 @@ The **Providers** tab bans a whole provider by its AS number with CSF —
 useful when violations come from one cloud spread over hundreds of networks, too
 many to ban one by one. Everything is managed from the panel; the wanted state
 is kept in `config.env`, and every run makes CSF match it. After a server move,
-restoring `config.env` is enough.
+restoring `config.env` brings the provider bans back (see
+[Files and backup](#files-and-backup) for the rest).
 
 - **What to block, per provider (up to 50):** *Port list* (`CC_DENY_PORTS`) or
   *Everything* (`CC_DENY` — this also breaks this server's connections to that

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.16.38 — 2026-12-04
+
+- Every row of the settings tables (refresh, owner lookup sources, record
+  keeping) has a **How it works** note: when the source is tried, how often a
+  failed fetch is tried again, and that the notification period counts from the
+  first failed attempt (a 25-day refresh with a 3-day notification period was
+  read as "tried every day, reported on the third").
+- README: a **Files and backup** section lists what the state directory holds,
+  which files cannot be rebuilt and what the plugin writes outside it; the
+  uninstall steps now also remove `/opt/csf-autogroup` and the `*.autogroup.bak`
+  copies of CSF files.
+
 ## 1.16.37 — 2026-12-03
 
 - One word per idea, in the panel, the emails, Slack and the log:

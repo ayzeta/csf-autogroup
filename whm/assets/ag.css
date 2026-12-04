@@ -1568,6 +1568,7 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-stb-lead { margin: 0 0 10px; font-size: 12.5px; color: var(--ag-text-2); }
 .ag-stb-act { margin-top: 6px; }
 .ag-stb-r .ag-sub { display: block; font-weight: 400; font-size: 12px; margin-top: 2px; }
+.ag-stb-r .ag-how { display: block; font-weight: 400; font-size: 12px; margin-top: 3px; color: var(--ag-text-2); line-height: 1.45; }
 .ag-os-ord { display: flex; align-items: center; gap: 6px; } .ag-os-n { min-width: 1.6em; font-variant-numeric: tabular-nums; }
 .ag-os-dns { width: 100%; max-width: 172px; }
 .ag-stb + .ag-field { border-top: 0; }
