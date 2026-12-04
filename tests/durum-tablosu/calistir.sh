@@ -1745,6 +1745,16 @@ mcheck "otomatik aralık banı: son karardan sonra yeni bir tekil ban gelince ye
 mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
+# 1.16.41 (bulgu 82): ağ bildiriminin alt birim sayısı kuralınki (2 duyurulan aralık), IP'lerin blok sayısı (4) değil; olay ikisini de taşır
+mk ust16w; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; }; quiet
+mcheck "ağ bildirimi: alt birim sayısı kuralın saydığı (2 farklı alt birim), olay subnets 4 + u 2" \
+    "grep -q 'ŞÜPHELİ AĞ: 151.80.0.0/16 - 5 tekil ban (5 kalıcı, 0 geçici), 2 farklı alt birimden' '$R/autogroup.log' && grep '\"type\":\"warn16\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"subnets\":4,.*\"u\":2'"
+# 1.16.41 (bulgu 88): sahip ön sorgusu etkin bütün hücrelerin eşiğine bakar — kalıcı tekil yolu (eşik 3) 3 tekilli ağın sahibini sayımdan
+# önce sordurur (151.80.8'in sahibi önbellekte yok); 3 tekil aynı sahipte sayılır, bildirim çıkar. Önce yalnız türü fark etmeden yolunun
+# eşikleri (4 / 5) bakılıyordu: 151.80.8 sahipsiz sayılıyordu, sahibin tekili 2 kalıyordu
+mk ust16o; kok_on && { own 151.80.7 16276 OVH 151.80.0.0/16; for x in 7.1 7.2 8.1; do single 151.80.$x sshd; done; printf '%s\n' RULE_N16_PERM_ON=1 RULE_N16_PERM_N=3 >> "$R/app/config.env"; }; quiet
+mcheck "sahip ön sorgusu: etkin hücrenin eşiği yeter — ağ bildirimi (yol perm) sahibiyle" "grep '\"type\":\"warn16\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"asn\":\"16276\".*\"path\":\"perm\"'"
 rp ustdry; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; run --dry-run > "$W/out/ustdry.dry" 2>&1
 mcheck "otomatik aralık banı: deneme turu ne olacağını söyler, hiçbir şey yazmaz" "grep -q 'OTOMATİK GEÇİCİ BAN (aralık): 151.80.0.0/20 (5 tekil ban (5 kalıcı, 0 geçici), 3 farklı bloktan)' '$W/out/ustdry.dry' && ! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 0 ]"
 # ── 1.16.3: ÜST SEVİYELERDE YOL (PERM) ve GENİŞ AĞ (WID) — sayım tek işlevde (net_count), karar tek yerde (lv_pick) ────────────────
@@ -1789,6 +1799,10 @@ mcheck "üst seviye dağınık yol: varsayılan devre dışı — süresi bitmi�
 rps uslow; echo "RULE_PFX_SLOW_ON=1" >> "$R/app/config.env"; quiet
 mcheck "üst seviye dağınık yol: etkinken 72 saatte 3 blokta geçici banlanmış 5 farklı IP aralığı bildirir (olay yol slow; IP'lerin sebebi yazılı)" \
     "evl warnpfx 151.80.0.0/20 | grep -q '\"n\":5,.*\"lv\":\"pfx\",\"path\":\"slow\"' && evl warnpfx 151.80.0.0/20 | grep -q '\"ip\":\"151.80.9.1\",[^}]*\"why\":\"[^\"]'"
+# 1.16.41 (bulgu 81, 82): bildirim otomatik banla aynı sayım sözünü kullanır (cnt_text) — dağınık yolun dönemi ve kuralın saydığı alt birim
+# sayısı; olay "slow" (dönem) ve "u" (alt birim) taşır. Önce her yolda "5 IP (0 kalıcı, 5 geçici), 3 farklı bloktan" yazıyordu
+mcheck "bildirim sayım sözü: dağınık yolun bildirimi banla aynı söz (dönemiyle, aynı anda değil) ve alt birim sayısı; olay slow + u" \
+    "grep -qE 'ŞÜPHELİ ARALIK: 151.80.0.0/20 - 5 farklı IP [0-9]+ saat içinde geçici banlandı \\(aynı anda değil\\), 3 farklı bloktan - elle' '$R/autogroup.log' && evl warnpfx 151.80.0.0/20 | grep -qE '\"slow\":[0-9]+,\"u\":3'"
 rps uslowwin; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_WIN=24 >> "$R/app/config.env"; quiet
 mcheck "üst seviye dağınık yol: dönem 24 saatse yalnız 1 IP sayılır → bildirim yok" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 rps uslowban; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban RULE_PFX_SLOW_DUR=6 >> "$R/app/config.env"; quiet
@@ -1798,6 +1812,11 @@ mcheck "üst seviye dağınık yol: otomatik ban aralığı hücrenin süresiyle
 rps uslowold; kok_on && { printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban >> "$R/app/config.env"
     printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"slow","ttl":43200}\n' "$(( NOW - 45 * HS ))" >> "$(EVF)"; }; quiet
 mcheck "üst seviye dağınık yol: son karardan (45 sa önce) sonra 3 yeni IP < eşik 4 → yeniden banlanmaz" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 1 ]"
+# 1.16.41 (bulgu 85): üst seviyenin izin denetimi kararı veren yolun IP'lerini sorar (blokta wl_check gibi). Önce aralığın KALICI tekilleri
+# soruluyordu; dağınık / aynı anda yolunda kalıcı tekil yoksa uydurma ilk adres (151.80.0.1, FR) — 151.80.8.x'in ülkesi (DE, CC_IGNORE) hiç sorulmuyordu
+rps uslowcc; kok_on && { printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban >> "$R/app/config.env"; printf 'CC_IGNORE = "DE"\nCC_LOOKUPS = "1"\n' >> "$R/etc/csf/csf.conf"
+    mkdir -p "$R/var/lib/csf/Geo"; printf '151.80.8. DE AS3320\n151.80. FR AS16276\n' > "$R/var/lib/csf/Geo/ccmap"; }; quiet
+mcheck "üst seviye izin denetimi: yolun geçici tekili (151.80.8.1) CC_IGNORE'da → aralık banlanmaz, 'Atlandı' kaydı" "! grep -q '|151.80.0.0/20|' '$T' && [ \$(evn skip_wl 151.80.0.0/20) = 1 ]"
 rps uslownew; kok_on && { printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban >> "$R/app/config.env"
     printf '{"t":%s,"type":"temp24","cidr":"151.80.0.0/20","n":5,"lv":"pfx","path":"slow","ttl":43200}\n' "$(( NOW - 55 * HS ))" >> "$(EVF)"; }; quiet
 mcheck "üst seviye dağınık yol: son karardan (55 sa önce) sonra 4 yeni IP = eşik → yeniden banlanır" "grep -q '|151.80.0.0/20|' '$T' && [ \$(evn temp24 151.80.0.0/20) = 2 ]"
@@ -2218,8 +2237,8 @@ mcheck "tek ban metni: blok banının günlük satırı ve csf yorumu üst seviy
 # ── 1.16.9: BLOKTA "YALNIZ BİLDİR" (RULE_B24_<YOL>_ACT=warn) — blok banlanmaz; bildirim, olay ve Kontrol edilecekler satırı üst seviyelerdeki gibi ──
 mkm b9w 1; for x in 1 2 3; do single 151.80.7.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet
 mcheck "blokta bildir: eşik aşılınca blok banlanmaz; günlük \"ŞÜPHELİ BLOK\", olay warnpfx seviye b24 / yol perm, IP'leriyle" \
-    "! grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '|151.80.7.0/24|' '$T' && grep -q 'ŞÜPHELİ BLOK: 151.80.7.0/24 - 3 IP (3 kalıcı, 0 geçici)' '$R/autogroup.log' && evl warnpfx 151.80.7.0/24 | grep -q '\"n\":3,\"perm\":3,\"temp\":0,.*\"lv\":\"b24\",\"path\":\"perm\"' && evl warnpfx 151.80.7.0/24 | grep -q '\"ip\":\"151.80.7.2\"'"
-mcheck "blokta bildir: bildirim maili \"şüpheli blok\" bölümüyle gider (blok satırı ve IP'ler)" "mtext | grep -q 'tekil ban eşiği aşıldı' && mtext | grep -q '151.80.7.0/24 -> 3 IP (3 kalıcı, 0 geçici)' && mtext | grep -q '151.80.7.3'"
+    "! grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '|151.80.7.0/24|' '$T' && grep -q 'ŞÜPHELİ BLOK: 151.80.7.0/24 - 3 kalıcı tekil ban - elle bakılmalı' '$R/autogroup.log' && evl warnpfx 151.80.7.0/24 | grep -q '\"n\":3,\"perm\":3,\"temp\":0,.*\"lv\":\"b24\",\"path\":\"perm\"' && evl warnpfx 151.80.7.0/24 | grep -q '\"ip\":\"151.80.7.2\"'"
+mcheck "blokta bildir: bildirim maili \"şüpheli blok\" bölümüyle gider (blok satırı ve IP'ler)" "mtext | grep -q 'tekil ban eşiği aşıldı' && mtext | grep -q '151.80.7.0/24 -> 3 kalıcı tekil ban' && mtext | grep -q '151.80.7.3'"
 mcheck "blokta bildir: Kontrol edilecekler satırı bloğun adresiyle (tür warnpfx, seviye b24, 3 IP)" "rvrow 151.80.7.0/24 | grep -q '\"type\":\"warnpfx\"' && rvrow 151.80.7.0/24 | grep -q '\"n\":3'"
 quiet
 mcheck "blokta bildir: yeni IP gelmeden yinelenmez (ikinci turda olay hâlâ bir tane)" "[ \$(evn warnpfx 151.80.7.0/24) = 1 ]"

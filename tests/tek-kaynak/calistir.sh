@@ -309,14 +309,14 @@ if [ "$ta" = 0 ] && [ "$tb" = 1 ] && [ "$tc" -ge 2 ]; then echo "GEÇTİ: ayar t
 else echo "DÜŞTÜ: ayar tablosu — tek tek alan olarak yazılan süre ayarı $ta (0 olmalı), setTable tanımı $tb (1), tablo $tc (≥2)"; F=$((F + 1)); fi
 # OTOMATİK BANIN METNİ, ZİNCİR SAYIMI VE İZLEME KURALI — HER SEVİYEDE TEK (1.16.8). Motor: bloğun ayrı mesaj aileleri (M_C24_PERM / DND,
 # M_TC24*, M_OK24*, M_B24*, M_TOK24*, M_TB24*) ve ayrı zincir sayımı (slow_count) yok; ban metni sayım sözünden (M_CNT_*) kurulur ve o
-# sözler yalnız range_auto'da okunur. Panel: bloğa özel izleme kuralı işlevi (watchRule) ve sabit blok cümleleri (sm_perm / sm_temp /
+# sözler yalnız cnt_text'te okunur (1.16.41'den beri bildirim de aynı işlevden; önce range_auto'nun içindeydi). Panel: bloğa özel izleme kuralı işlevi (watchRule) ve sabit blok cümleleri (sm_perm / sm_temp /
 # sm_slow) yok — izleme kuralı her birimde watchRuleR, kural cümlesi her seviyede rSentence'ın ortak gövdesi
 mo=$(grep -cE '^  M_(C24_(PERM|DND)|TC24[A-Z_]*|OK24[A-Z_]*|B24[A-Z_]*|TOK24[A-Z_]*|TB24[A-Z_]*)=' "$SHF"); ms=$(grep -cE '(^| )(slow_count|ra_b24)( |\(\))' "$SHF")
-mc=$(grep -nE '\$M_CNT_' "$SHF" | wc -l); mr=$(awk '/^range_auto\(\) \{/ { f = 1 } f && /\$M_CNT_/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
+mc=$(grep -nE '\$M_CNT_' "$SHF" | wc -l); mr=$(awk '/^cnt_text\(\) \{/ { f = 1 } f && /\$M_CNT_/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
 pw=$(grep -cE 'function watchRule\(\)|watchRule\(\)[^R]' "$J"); ps=$(grep -cE "(^|[ ,{])sm_(perm|temp|slow): '" "$J")
 if [ "$mo" = 0 ] && [ "$ms" = 0 ] && [ "$mc" -ge 4 ] && [ "$mc" = "$mr" ] && [ "$pw" = 0 ] && [ "$ps" = 0 ]; then
-    echo "GEÇTİ: otomatik banın metni, zincir sayımı ve izleme kuralı her seviyede tek (sayım sözü $mc yerde, hepsi range_auto'da)"
-else echo "DÜŞTÜ: tek ban metni / tek zincir / tek izleme kuralı — bloğun eski mesaj ailesi $mo satır, slow_count / ra_b24 $ms, M_CNT_ okuyan $mc (range_auto içinde $mr), panelde watchRule $pw, sabit blok cümlesi $ps"; F=$((F + 1)); fi
+    echo "GEÇTİ: otomatik banın metni, zincir sayımı ve izleme kuralı her seviyede tek (sayım sözü $mc yerde, hepsi cnt_text'te)"
+else echo "DÜŞTÜ: tek ban metni / tek zincir / tek izleme kuralı — bloğun eski mesaj ailesi $mo satır, slow_count / ra_b24 $ms, M_CNT_ okuyan $mc (cnt_text içinde $mr), panelde watchRule $pw, sabit blok cümlesi $ps"; F=$((F + 1)); fi
 # SAĞLIK KAYDI (1.16.18): eklentinin bildirdiği her arıza tek işlevden (health_rec) geçer. Motor: Slack'in başla / düzeldi takibi (ic_track)
 # ve kırmızı kartlı e-posta parçası (mail_add … bad) health_rec dışında çağrılmaz (birleşik dosyanın sorun başına bir kez bildirimi ve
 # eklenti dışında kalkan blokların tek seferlik bildirimi hariç — durum değil, olay). Panel: tablodaki her arızanın adı (hr_<anahtar>) TR ve

@@ -213,5 +213,22 @@ for (const lang of ['tr', 'en']) {
     { const h = f('asn', 'AS64502', {}); chk(`${lang}: sağlayıcı kartı adı rozetsiz açılışta da (Banlı sağlayıcılar)`, h.includes('Banned Ltd'), h.slice(0, 200)); }
   }
 }
+// 1.16.41 (bulgu 81, 82): birim olayının sayım sözü TEK İŞLEVDEN — motorda otomatik ban (range_auto) ve bildirim (level_warn) cnt_text'i
+// çağırır, M_CNT_* başka yerde biçimlenmez; panelde alt birim sayısı (n_subnets / n_u_*) yalnız subTxt'te, sayan yol (ev_path) yalnız
+// pathTxt'te. Önce bildirim kendi kalıbını yazıyordu (dağınık yolun dönemi yok, "farklı blok" kuralın saydığı alt birim değil); Geçmiş'te
+// ban satırı yolun dönemini yazıyor, bildirim satırı yazmıyordu. AG_MOTOR: kuralı eski motorla sınamak için
+{
+  const mot = fs.readFileSync(process.env.AG_MOTOR || path.join(__dirname, '../../csf_autogroup.sh'), 'utf8');
+  const fnB = n => { const i = mot.indexOf('\n' + n + '() {'); return i < 0 ? '' : mot.slice(i, mot.indexOf('\n}\n', i)); };
+  for (const f of ['level_warn', 'range_auto']) chk(`motor: ${f} sayım sözünü cnt_text'ten alır`, /\bcnt_text "\$L"/.test(fnB(f)), '');
+  const cb = fnB('cnt_text'), dis = mot.split('\n').filter(l => /\$M_CNT_|"M_CNT_SUB_/.test(l) && !/^\s*#/.test(l) && !cb.includes(l));
+  chk('motor: M_CNT_* yalnız cnt_text içinde biçimlenir', cb && !dis.length, dis.join(' | ').slice(0, 300));
+  const raw = fs.readFileSync(process.argv[2] || path.join(__dirname, '../../whm/assets/ag.js'), 'utf8');
+  const body = n => { const i = raw.indexOf('function ' + n + '('); return i < 0 ? '' : raw.slice(i, raw.indexOf('\n  }', i)); };
+  const out = (re, fb) => raw.split('\n').filter(l => re.test(l) && !(fb && fb.includes(l.trim())));
+  const a = out(/t\('n_(subnets|u_)/, body('subTxt')), b = out(/t\('ev_path'/, body('pathTxt'));
+  chk('panel: alt birim sayısı yalnız subTxt\'te yazılır', body('subTxt') && !a.length, a.map(l => l.trim().slice(0, 90)).join(' | '));
+  chk('panel: sayan yol (ev_path) yalnız pathTxt\'te yazılır', body('pathTxt') && !b.length, b.map(l => l.trim().slice(0, 90)).join(' | '));
+}
 console.log(F ? `DÜŞTÜ: kardeş tutarlılığı — ${F}/${N} denetim` : `GEÇTİ: kardeş tutarlılığı (${N} denetim: Banı değiştir genişliği, susturma eylemleri, Ayarlar bölümleri, uyarı süresi ölçütü, kart başlığı)`);
 process.exit(F ? 1 : 0);

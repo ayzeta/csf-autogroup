@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.16.41 — 2026-12-04
+
+- A "suspicious block / range / network" report now counts the same way as
+  the automatic ban of that unit: the log line, email, Slack and History say
+  which bans the rule counted ("5 different IPs temp-banned within 72 hours
+  (not at the same time)", "3 permanent single bans") instead of always
+  "N IPs (x permanent, y temp)". History shows the spread-out rule's period on
+  report rows too, as it already did on ban rows.
+- The number of sub-units in a range / network / wide-network report or ban
+  is the number the rule counted (blocks, sub-units, networks), not the number
+  of `/24`s among the IPs. A network report could say "5 distinct blocks"
+  while the rule had counted 2 announced ranges.
+- Before an automatic range / network ban, the allow-list check (CC_IGNORE,
+  CC_ALLOW, csf.rignore) asks about the IPs the rule counted. It used to ask
+  about the range's permanent singles only, so with the "at the same time" or
+  "spread-out" rule the temp-banned IPs were never checked.
+- Owners of blocks close to a range / network threshold are looked up before
+  counting for every enabled rule cell (any path, wide networks too). It used
+  to look only at the "any type" path's thresholds, so with a lower threshold
+  on another path a new network was counted before its owner was known.
+
 ## 1.16.40 — 2026-12-04
 
 - An enabled CSF blocklist that lfd can't download is reported like the other
