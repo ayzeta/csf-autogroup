@@ -91,5 +91,23 @@ PAIR=$(grep -oE 'tx "csf -r [^"]*" "csf -r [^"]*"' tools/services-allow.sh | hea
 T1=$(sed -E 's/^tx "([^"]*)".*/\1/' <<< "$PAIR"); T2=$(sed -E 's/.*" "([^"]*)"$/\1/' <<< "$PAIR")
 ok "motor services-allow'un csf -r satırını iki dilde sayar" "[ -n '$RE' ] && [ -n '$T1' ] && [ -n '$T2' ] && grep -qE '$RE' <<< 'services-allow: $T1' && grep -qE '$RE' <<< 'services-allow: $T2'" "desen «$RE», metinler «$T1» / «$T2»"
 
+# 6) kip kapıları (1.16.39; bulgular 104, 108, 111, 116): kendi durum dizini ve boş CSF dosyalarıyla (gerçek CSF'e dokunulmaz)
+X="$W/x"; mkdir -p "$X/st" "$X/csf"; : > "$X/csf/csf.deny"; : > "$X/csf/csf.allow"; : > "$X/csf/csf.conf"
+XE="SAYAC_FILE=$X/st/counter LOG_FILE=$X/st/log DENY_FILE=$X/csf/csf.deny CSF_CONF=$X/csf/csf.conf CSF_DIR=$X/csf CSF_VAR=$X/csf CSF_BIN=/bin/false MSG_LANG=en"
+ok "motor: --dry-run ile yazan kip reddedilir, çıkış 2, config.env yazılmaz" "o=\$(env $XE bash '$SH' --dry-run --config set RULE_B24_PERM_N=4 2>&1); r=\$?; [ \$r = 2 ] && grep -q 'not run in a dry run' <<< \"\$o\" && ! grep -q RULE_B24_PERM_N '$E/config.env' 2>/dev/null"
+ok "motor: --dry-run ile config get çalışır (salt okuma)" "env $XE bash '$SH' --dry-run --config get --json | grep -q '\"ok\":true'"
+ok "motor: deneme kapısı yazan her kipi kapsar (config set/…, prov, digest --send)" "grep -qE '^if \[ \"\\\$DRY\" = 1 \] && \{ \[ \"\\\$MODE\" = prov \] \|\| \{ \[ \"\\\$MODE\" = config \] && \[ \"\\\$\{ARGS\[0\]:-get\}\" != get \]; \} \|\| \{ \[ \"\\\$MODE\" = digest \] && \[ \"\\\$SEND\" = 1 \]; \}; \}' '$SH'"
+# --config'in yazan her dalı turla aynı kilidi alır (get ve deneme gönderimleri hariç)
+LX=$(awk '/^do_config\(\) \{/ { f = 1 } f && /^\}/ { exit } f && /^        [a-z-]+\)/ { b = $1; sub(/\)$/, "", b) } f && b && /take_lock/ { L[b] = 1 } END { for (x in L) print x }' "$SH" | sort | tr '\n' ' ')
+ok "motor: --config'in yazan her dalı kilit alır (set, abuse-key, blocklist, netblock)" "[ '$LX' = 'abuse-key blocklist netblock set ' ]" "kilitli dallar: $LX"
+ok "motor: geçersiz susturma süresi reddedilir, çıkış 2 (sessizce 30 gün olmaz)" "o=\$(env $XE bash '$SH' --action ignore 203.0.113.0/24 abc 2>&1); r=\$?; [ \$r = 2 ] && grep -q 'Invalid number of days' <<< \"\$o\" && ! grep -q 203.0.113 '$X/st/ignored' 2>/dev/null"
+ok "cdn-sites.sh: sayı olmayan --if-older reddedilir, çıkış 2" "OUT='$X/cdn' MSG_LANG=en bash '$E/tools/cdn-sites.sh' --if-older x >/dev/null 2>'$W/e'; [ \$? = 2 ] && grep -q 'invalid number of days' '$W/e' && [ ! -e '$X/cdn' ]"
+# root olmayan kullanıcı: motor ve araçlar ilk iş olarak söyler, çıkış 1 (önce hata ortalarda dosya izni olarak çıkıyordu)
+if command -v setpriv >/dev/null 2>&1 && [ "$(id -u)" = 0 ]; then
+    chmod 755 "$W" "$E" "$E/tools"; chmod 644 "$SH" "$E"/tools/*.sh
+    ok "motor: root olmayan kullanıcıda 'run as root', çıkış 1" "o=\$(env MSG_LANG=en setpriv --reuid=65534 --regid=65534 --clear-groups bash '$SH' --status 2>&1); r=\$?; [ \$r = 1 ] && grep -q 'run as root' <<< \"\$o\""
+    ok "araç: root olmayan kullanıcıda 'run as root', çıkış 1 (--help yine çalışır)" "o=\$(env MSG_LANG=en setpriv --reuid=65534 --regid=65534 --clear-groups bash '$E/tools/block-hits.sh' --check 2>&1); r=\$?; [ \$r = 1 ] && grep -q 'run as root' <<< \"\$o\" && env MSG_LANG=en setpriv --reuid=65534 --regid=65534 --clear-groups bash '$E/tools/block-hits.sh' --help | grep -qi usage"
+fi
+
 [ $F -eq 0 ] && echo "GEÇTİ: komut satırı ($N kural)" || echo "DÜŞTÜ: komut satırı — $F / $N kural"
 exit $F

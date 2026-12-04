@@ -97,6 +97,16 @@ YASAK=(
   "M_MAILRNG_SUBJ=\"%s otomatik|M_MAILRNG_SUBJ=\"%s blok / aralık banı"
   "M_MAILRNGT_SUBJ=\"%s otomatik|M_MAILRNGT_SUBJ=\"%s geçici blok / aralık banı"
   "turu bitti|adımı bitti"
+  "(ASN banı:|sağlayıcı banı:"
+  "ASN banı eski|sağlayıcı banı eski"
+  "Kaynak adresleri'nden|listenin kutusundan"
+  "Adres düğmesinden|listenin kutusundan"
+  "büyük olasılıkla|(ölçülen sebep ya da \"kayıtta yok\")"
+  "most likely|(measured cause or \"the record does not say\")"
+  "son bildirim %s|son rapor %s"
+  "bildirim (%s kişi|rapor (%s kişi"
+  "{0} bildirim (|{0} rapor ("
+  "deny usage|list: (Permanent list / Temp list)"
   "Susturma kalktı|Susturma bitti"
   "İzin ekleniyor|İzin veriliyor"
   "warning period|notification period"
@@ -117,6 +127,9 @@ texts() {
   grep -oE "[a-z_0-9]+: '([^'\\\\]|\\\\.)*'" "$JS"
   grep -E '^ *var TERMS = ' "$JS" | grep -oE "'([^'\\\\]|\\\\.)*'" | sed 's/^/TERMS: /'   # Terimler sayfası ayrı dizi (2026-11-28'e kadar taranmıyordu: eski adlar orada kalmıştı)
   grep -oE 'M_[A-Z0-9_]+="[^"]*"' "$SH"   # satırdaki bütün tanımlar (önce yalnız satır başındaki: aynı satırdaki sonrakiler denetim dışıydı)
+  # araçların, kurulumun ve güncellemenin iki dilli metinleri (tx / txf; 1.16.39, bulgu 119: eski terimler araç çıktısında kalmıştı)
+  local R="${AG_REPO:-$REPO}"
+  grep -ohE "txf? \"([^\"\\\\]|\\\\.)*\" \"([^\"\\\\]|\\\\.)*\"|txf? '[^']*' '[^']*'" "$R"/tools/*.sh "$R"/install.sh "$R"/update.sh 2>/dev/null | sed 's/^/ARAÇ: /'
 }
 bad=0
 for e in "${YASAK[@]}"; do

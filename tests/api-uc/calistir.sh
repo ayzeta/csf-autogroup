@@ -102,6 +102,12 @@ if [ -f csf_autogroup.sh ] && grep -q "case 'abuse_key'" "$W/api.php"; then
     ok "bkl: on / off dışı işlem reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_input\"'"
     post "a=bkl&n=SPAMDROP&w=on"
     ok "bkl: CSRF anahtarı olmadan reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"session\"'"
+    # dry_run (1.16.39, bulgu 103): sayı olmayan kural değeri motora gider (motorun cfg_check'i karar verir); önce sessizce atlanıyor,
+    # deneme kayıtlı değerle koşuyordu. Ön kapıdan geçmeyen değer motora gitmeden reddedilir
+    post "a=dry_run&set%5BRULE_B24_PERM_ACT%5D=bogus&csrf=$TOK"
+    ok "dry_run: sayı olmayan kural değeri motora gider (geçersizse motor reddeder, deneme kayıtlı değerle koşmaz)" "printf '%s' \"\$BODY\" | grep -q '\"ok\":false' && printf '%s' \"\$BODY\" | grep -q 'RULE_B24_PERM_ACT'"
+    post "a=dry_run&set%5BRULE_B24_PERM_ACT%5D=warn%3Bid&csrf=$TOK"
+    ok "dry_run: ön kapıdan geçmeyen değer reddedilir (bad_value)" "printf '%s' \"\$BODY\" | grep -q 'bad_value: RULE_B24_PERM_ACT'"
     # run_now refresh (1.16.21, "Şimdi yenile"): yalnız motorun --refresh kaynakları; bozuk değer tur başlatılmadan reddedilir
     post "a=run_now&refresh=xyz&csrf=$TOK"
     ok "run_now: bilinmeyen yenileme kaynağı reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_value\"'"

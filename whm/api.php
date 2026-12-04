@@ -304,11 +304,15 @@ switch ($a) {
         $args = ['--dry-run'];
         // Hangi anahtarın denenebildiğini motorun ayar şeması söyler (t bayrağı; başka anahtar --set'te reddedilir, deneme koşmaz);
         // burada yalnız biçim. Önce motorun CFG_TRY_KEYS'inin elle kopyası vardı: RULE_B24_PERM_WIN eksik kalmış, deneme kayıtlı değerle koşmuştu
+        // Değer config_set'in varsayılan ön kapısından geçer; uymayan anahtar reddedilir (1.16.39: önce yalnız sayı geçiyordu, kural
+        // ayarlarının warn / ban / temp / perm / csf değerleri sessizce atlanıyor, deneme kayıtlı değerle koşuyordu)
         foreach ((array) ($_POST['set'] ?? []) as $k => $v) {
-            if (preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', (string) $k) && preg_match('/^[0-9]{1,6}$/', (string) $v)) {
-                $args[] = '--set';
-                $args[] = $k . '=' . $v;
+            $v = trim((string) $v);
+            if (!preg_match('/^[A-Z][A-Z0-9_]{1,40}$/', (string) $k) || !preg_match('/^[A-Za-z0-9@._%+*\/:-]{0,254}$/', $v)) {
+                ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_value: ' . $k]);
             }
+            $args[] = '--set';
+            $args[] = $k . '=' . $v;
         }
         $r = ag_run($args, 240);
         ag_json(['ok' => $r['rc'] === 0, 'rc' => $r['rc'], 'output' => trim($r['out'] . "\n" . $r['err'])]);

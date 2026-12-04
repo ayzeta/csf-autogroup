@@ -47,7 +47,7 @@ for (const L of ['tr', 'en']) {
   }
   if (has(4)) {   // AbuseIPDB: motorun gerçek lookup çıktısı (taklit uç, gerçek API cevabıyla)
     const d = JSON.parse(fs.readFileSync(process.argv[4], 'utf8')), al = AG.abuseLine(d.abuse);
-    ok(L + ' AbuseIPDB satırı: puan, bildirim, kişi, kullanım türü; ham tarih ya da boş alan yok', /100\/100/.test(al) && /426/.test(al) && /231/.test(al) && /Data Center\/Web Hosting\/Transit/.test(al) && !/undefined|\d{4}-\d\d-\d\d|ab_|\{\d\}/.test(al) && /son bildirim|last report/i.test(al), al);   // {1}: canlıda "Son kayıt: … · {1}" (ab_last iki kez tanımlıydı)
+    ok(L + ' AbuseIPDB satırı: puan, rapor, kişi, kullanım türü; ham tarih ya da boş alan yok', /100\/100/.test(al) && /426/.test(al) && /231/.test(al) && /Data Center\/Web Hosting\/Transit/.test(al) && !/undefined|\d{4}-\d\d-\d\d|ab_|\{\d\}/.test(al) && /son rapor|last report/i.test(al), al);   // {1}: canlıda "Son kayıt: … · {1}" (ab_last iki kez tanımlıydı)
     // IP kartının bölümü (1.15.116): puan renkli rozet (100 → kırmızı), bildirimler yanında, ayrıntı altında; ikinci AbuseIPDB bağlantısı yok
     const ah = AG.abuseHtml(d.abuse);
     ok(L + ' AbuseIPDB IP kartı: puan kırmızı rozet, bildirim satırı, ayrıntı alt satırda, bağlantı yok', /ag-pill-bad[^>]*>[^<]*100\/100/.test(ah) && /426/.test(ah) && /ag-muted[^>]*>[^<]*Data Center/.test(ah) && !/<a |href=|\{\d\}|undefined/.test(ah), ah);

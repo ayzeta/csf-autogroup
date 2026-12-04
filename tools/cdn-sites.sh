@@ -22,7 +22,8 @@ log() { [ -n "$LOG_FILE" ] && printf '[%s] cdn-sites: %s\n' "$(date '+%Y-%m-%d %
 case "${1:-}" in
     --show) [ -r "$OUT" ] || { txf "henüz yok: %s\n" "not there yet: %s\n" "$OUT"; exit 0; }
             awk -v lbl="$(tx "son tarama:" "last scan:")" -F'|' 'NR == 1 { print lbl " " strftime("%d.%m.%Y %H:%M", $2); next } { printf "  %-30s %-34s %-18s %s\n", $1, $2, $4, $3 }' "$OUT"; exit 0 ;;
-    --if-older) d="${2:-1}"; [[ "$d" =~ ^[0-9]+$ ]] || d=1
+    --if-older) d="${2:-1}"   # sayı olmayan gün reddedilir (1.16.39; önce sessizce 1 oluyordu)
+            [[ "$d" =~ ^[0-9]+$ ]] || { printf '%s\n' "$(txf 'geçersiz gün sayısı: %s' 'invalid number of days: %s' "$d")" >&2; exit 2; }
             if [ -r "$OUT" ]; then t=$(head -n 1 "$OUT" | cut -d'|' -f2); [[ "$t" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - t )) -lt $(( d * 86400 - 3600 )) ] && exit 0; fi ;;
 esac
 

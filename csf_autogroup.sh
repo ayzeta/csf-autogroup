@@ -155,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.38"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.39"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -670,6 +670,9 @@ if [ "$MODE" = run ] && [ "${#ARGS[@]}" -gt 0 ]; then
     esac
     usage_list >&2; exit 2
 fi
+# Root denetimi (1.16.39): root olmayan kullanıcıda ilk hata dosya izni olarak ortalarda çıkıyor, araçların iptables / ipset hataları
+# 2>/dev/null ile yutuluyordu. install.sh / update.sh'taki tek satırın aynısı; --help ve --version yukarıda çıktı. Taklit kökte (SIM_ROOT) atlanır
+if [ -z "${SIM_ROOT:-}" ] && [ "$(id -u)" != 0 ]; then tx "HATA: root olarak çalıştırın (CSF ve iptables gerekir)." "ERROR: run as root (needs CSF and iptables)." >&2; echo >&2; exit 1; fi
 # İşlemi kimin yaptığı: WHM eklentisi AG_BY ile WHM kullanıcısını geçirir.
 AG_BY="${AG_BY:-root}"; [[ "$AG_BY" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || AG_BY="root"
 
@@ -721,7 +724,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_TEMP_USAGE="Geçici liste: %s / %s satır (%%%s)"
   M_TEMP_WARN="UYARI: Geçici liste doluluğu eşiği (%%%s) geçti!"
   M_TEMP_FULL="Geçici liste: %s / %s satır (%%%s) — dolmak üzere"
-  M_NOLIMIT="ATLANDI: %s limiti bulunamadı/sıfır, doluluk kontrolü atlandı"
+  M_NOLIMIT="ATLANDI: %s sınırı bulunamadı ya da sıfır, doluluk denetimi atlandı"
   M_TMIN_LEFT="%s kaldı"; M_TMIN_GONE="süresi doldu, lfd kaldırıyor"
   M_MAILQ_FAIL="E-posta gönderilemedi (%s); kuyruğa alındı, sonraki turlar 24 saate kadar yeniden dener"; M_MAILQ_SENT="Bekleyen e-posta gönderildi: %s"; M_MAILQ_DROP="E-posta 24 saattir gönderilemedi, bırakıldı: %s"
   M_24_DONE="Blok adımı bitti. %s yeni blok banı."
@@ -851,7 +854,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DRY_MAIL="[gönderilmeyecek e-posta] Kime: %s — Konu: %s"
   M_IGN16="ATLANDI şüpheli %s: %s susturuldu (%s tarihine kadar)"
   M_BUSY="Başka bir çalışma sürüyor, biraz sonra yeniden denenebilir"
-  M_BAD_TARGET="Geçersiz hedef: %s"
+  M_BAD_TARGET="Geçersiz hedef: %s"; M_BAD_DAYS="Geçersiz gün sayısı: %s (0–365; 0 = süresiz)"
   M_BAD_IP="Geçersiz IPv4 adresi: %s"
   M_A_UNKNOWN="Bilinmeyen işlem: %s"
   M_A_LOG="ELLE (%s): %s"
@@ -907,7 +910,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CFG_CLX="ad|https://adres biçiminde (ad: küçük harf, rakam, tire; en çok 60 karakter), en çok 50 kayıt"
   M_CFG_SVCU="kaynak|https://adres biçiminde"
   M_SVC_FAIL_SUBJ="izinli servis listesi indirilemiyor (%s)"
-  M_SVC_FAIL_BODY="Şu izinli servis listeleri bildirim süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → İzinli servisler → Kaynak adresleri'nden düzeltilebilir."
+  M_SVC_FAIL_BODY="Şu izinli servis listeleri bildirim süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → İzinli servisler'de listenin kutusundan düzeltilebilir."
   M_SVC_FAIL_OK="İzinli servis listeleri yeniden indirilebiliyor"
   # liste indirilemedi sebebi (durum dosyasının hata kodu → fe_text; panelde fe_* aynı metinler)
   M_FE_HTTP="sunucu HTTP %s döndü"; M_FE_TIMEOUT="%s sn içinde inmedi (süre aşımı)"; M_FE_PARTIAL="aktarım yarıda kesildi"
@@ -935,7 +938,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_PAUSED="CSF Auto-Group duraklatıldı: yeni ban ve bildirim yok; sağlayıcı banı, kiralık listeler, blok sayacı ve ban koruması kaldırıldı (Ayarlar → Genel'den açılır)"
   M_CLOUD_REMOVED="Kiralık listeler devre dışı bırakıldı; kural, adres kümesi ve csfpost.sh satırı kaldırıldı"
   M_CLOUD_FAIL_SUBJ="kiralık liste indirilemiyor (%s)"
-  M_CLOUD_FAIL_BODY="Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → Kiralık listeler → Adres düğmesinden düzeltilebilir."
+  M_CLOUD_FAIL_BODY="Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → Kiralık listeler'de listenin kutusundan düzeltilebilir."
   M_CLOUD_FAIL_OK="Kiralık listeler yeniden indirilebiliyor"
   M_GEO_FAIL_SUBJ="CSF'in ASN verisi yenilenemiyor (%s günlük)"
   M_GEO_FAIL_BODY="CSF'in ASN verisi (ip2asn) %s günlük; yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor. Sağlayıcı banı eski adreslerle çalışıyor. lfd veriyi kendisi indirir: lfd'nin çalıştığı ve sunucunun iptoasn.com'a erişebildiği denetlenmeli (lfd.log)."
@@ -951,8 +954,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
-      M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (ASN banı: %s)"
-  M_ASN_REFRESH_FAIL="CSF'in ASN verisi eski (%s gün) ama lfd yeniden başlatılamadı; ASN banı eski adreslerle çalışıyor"
+      M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (sağlayıcı banı: %s)"
+  M_ASN_REFRESH_FAIL="CSF'in ASN verisi eski (%s gün) ama lfd yeniden başlatılamadı; sağlayıcı banı eski adreslerle çalışıyor"
   M_ASN_REFRESH_NODL="lfd CSF'in ASN verisini 12 saatte indirmedi; eski veri geri kondu, 12 saat sonra yeniden denenecek"
   M_ORPHANS="Banı CSF ekranından kaldırılmış %s eski kayıt temizlendi (kurtarma kopyası / izin satırı)"
   M_LIM_GONE="Otomatik ban eklenti dışında kaldırıldı (CSF liste sınırı ya da elle), izlemeye alındı: %s"
@@ -976,7 +979,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_S_NONE="yok"; M_S_DAYSLEFT="%s gün kaldı"; M_S_TTL="geçici ban · %s kaldı"
   M_L_HOST="Hostname"; M_L_FWD="ad bu IP'ye geri çözülüyor (doğrulandı)"; M_L_NOFWD="ad bu IP'ye geri çözülmüyor (doğrulanamadı)"
   M_L_OWNER="Sahip"; M_L_PREFIX="Duyurulan aralık"; M_L_REG="Kayıt kurumu"; M_L_DENY="csf.deny"
-  M_L_TEMP="Geçici liste"; M_L_WL="İzin listesi"; M_L_CLOUD="Kiralık liste"; M_L_BKL="Blok listesi"; M_AB_LINE="puan %s/100 · %s · son bildirim %s · %s"; M_AB_REP="%s bildirim (%s kişi%s)"; M_AB_WIN=", son %s günde"; M_AB_NONE="bildirim yok"; M_AB_NONE_W="son %s günde bildirim yok"; M_AB_LIM="bugünkü sorgu sınırı doldu (%s/%s)"; M_AB_ERR="sorgulanamadı (HTTP %s): %s"; M_AB_BAD="AbuseIPDB anahtarı yalnız harf ve rakam olmalı (20–200 karakter)"; M_L_PENDING="İzleniyor"; M_L_IGN="Susturuldu"; M_L_ACCT="Denemeler"
+  M_L_TEMP="Geçici liste"; M_L_WL="İzin listesi"; M_L_CLOUD="Kiralık liste"; M_L_BKL="Blok listesi"; M_AB_LINE="puan %s/100 · %s · son rapor %s · %s"; M_AB_REP="%s rapor (%s kişi%s)"; M_AB_WIN=", son %s günde"; M_AB_NONE="rapor yok"; M_AB_NONE_W="son %s günde rapor yok"; M_AB_LIM="bugünkü sorgu sınırı doldu (%s/%s)"; M_AB_ERR="sorgulanamadı (HTTP %s): %s"; M_AB_BAD="AbuseIPDB anahtarı yalnız harf ve rakam olmalı (20–200 karakter)"; M_L_PENDING="İzleniyor"; M_L_IGN="Susturuldu"; M_L_ACCT="Denemeler"
   M_BKL_BAD="Liste adı ya da işlem geçersiz (beklenen: AD on|off)"; M_BKL_NONE="%s listesi csf.blocklists dosyasında yok"; M_BKL_NOTMINE="%s listesini eklenti etkinleştirmedi; elle etkinleştirilen listeyi eklenti devre dışı bırakmaz (csf.blocklists dosyasından kaldırılır)"; M_BKL_ON="%s blok listesi etkinleştirildi; csf ve lfd yeniden başladı, lfd listeyi indiriyor"; M_BKL_OFF="%s blok listesi devre dışı bırakıldı; csf ve lfd yeniden başladı"
   M_NB_BAD="İşlem geçersiz (beklenen: on ya da off; csf.conf'ta LF_NETBLOCK satırı olmalı)"; M_NB_NOTMINE="lfd'nin ağ banını (LF_NETBLOCK) eklenti kapatmadı; eklenti yalnız kendi kapattığını geri açar"
   M_NB_OFF="lfd'nin ağ banı (LF_NETBLOCK) devre dışı bırakıldı; lfd yeniden başladı"; M_NB_ON="lfd'nin ağ banı (LF_NETBLOCK) yeniden etkinleştirildi; lfd yeniden başladı"
@@ -1052,11 +1055,11 @@ else
   M_STEP_IMOWN="Owner lookups for Imunify IPs: %s blocks, %s s"
   M_ERR_NOFILE="ERROR: %s not found, exiting."
   M_LOCKED="SKIPPED: previous run still in progress"
-  M_PERM_USAGE="Permanent deny usage: %s / %s lines (%s%%)"
-  M_PERM_WARN="WARNING: permanent deny list is over %s%% full!"
+  M_PERM_USAGE="Permanent list: %s / %s lines (%s%%)"
+  M_PERM_WARN="WARNING: the permanent list is over %s%% full!"
   M_PERM_FULL="Permanent list: %s / %s lines (%s%%) — almost full"
-  M_TEMP_USAGE="Temp deny usage: %s / %s lines (%s%%)"
-  M_TEMP_WARN="WARNING: temp deny list is over %s%% full!"
+  M_TEMP_USAGE="Temp list: %s / %s lines (%s%%)"
+  M_TEMP_WARN="WARNING: the temp list is over %s%% full!"
   M_TEMP_FULL="Temp list: %s / %s lines (%s%%) — almost full"
   M_NOLIMIT="SKIPPED: %s limit missing/zero, usage check skipped"
   M_TMIN_LEFT="%s left"; M_TMIN_GONE="expired, lfd is removing it"
@@ -1185,7 +1188,7 @@ else
   M_DRY_MAIL="[email not sent] To: %s — Subject: %s"
   M_IGN16="SKIPPED suspicious %s: %s is muted (until %s)"
   M_BUSY="Another run is in progress, try again in a moment"
-  M_BAD_TARGET="Invalid target: %s"
+  M_BAD_TARGET="Invalid target: %s"; M_BAD_DAYS="Invalid number of days: %s (0–365; 0 = no end)"
   M_BAD_IP="Invalid IPv4 address: %s"
   M_A_UNKNOWN="Unknown action: %s"
   M_A_LOG="MANUAL (%s): %s"
@@ -1241,7 +1244,7 @@ else
   M_CFG_CLX="name|https://url (name: lowercase letters, digits, dash; at most 60 characters), at most 50 entries"
   M_CFG_SVCU="source|https://url"
   M_SVC_FAIL_SUBJ="allowed service list can't be downloaded (%s)"
-  M_SVC_FAIL_BODY="These allowed service lists haven't downloaded for longer than the notification period: %s. The old lists are still used; fix the address under Providers → Allowed services → Source addresses."
+  M_SVC_FAIL_BODY="These allowed service lists haven't downloaded for longer than the notification period: %s. The old lists are still used; fix the address in the list's box under Providers → Allowed services."
   M_SVC_FAIL_OK="Allowed service lists download again"
   M_FE_HTTP="the server returned HTTP %s"; M_FE_TIMEOUT="did not download within %s s (timeout)"; M_FE_PARTIAL="the transfer was cut off"
   M_FE_DNS="the address did not resolve (DNS)"; M_FE_CONN="could not connect to the server"; M_FE_TLS="TLS / certificate error (curl %s)"; M_FE_CURL="curl error %s"
@@ -1268,7 +1271,7 @@ else
   M_PAUSED="CSF Auto-Group is paused: no new bans or notifications; the provider ban, the rented-server ban, the block counter and the ban guard are removed (turn it back on in Settings → General)"
   M_CLOUD_REMOVED="Rented-server ban turned off; the rule, the address set and the csfpost.sh line were removed"
   M_CLOUD_FAIL_SUBJ="rented-server list can't be downloaded (%s)"
-  M_CLOUD_FAIL_BODY="These rented-server lists haven't downloaded for longer than the notification period: %s. The old lists are still used; fix the address under Providers → Rented-server lists → the Address button."
+  M_CLOUD_FAIL_BODY="These rented-server lists haven't downloaded for longer than the notification period: %s. The old lists are still used; fix the address in the list's box under Providers → Rented-server lists."
   M_CLOUD_FAIL_OK="Rented-server lists download again"
   M_GEO_FAIL_SUBJ="CSF's ASN data can't be refreshed (%s days old)"
   M_GEO_FAIL_BODY="CSF's ASN data (ip2asn) is %s days old; its refresh time (%s days) has passed and it has not refreshed for longer than the notification period. The provider ban works with old addresses. lfd downloads the data itself: check that lfd is running and that the server can reach iptoasn.com (lfd.log)."
@@ -1284,8 +1287,8 @@ else
   M_CDN_FAIL_OK="Sites behind a CDN are scanned again"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
-      M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (ASN ban: %s)"
-  M_ASN_REFRESH_FAIL="CSF's ASN data is old (%s days) but lfd couldn't be restarted; the ASN ban uses old addresses"
+      M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (provider ban: %s)"
+  M_ASN_REFRESH_FAIL="CSF's ASN data is old (%s days) but lfd couldn't be restarted; the provider ban uses old addresses"
   M_ASN_REFRESH_NODL="lfd did not download CSF's ASN data within 12 hours; the old data is back in place and it is tried again in 12 hours"
   M_ORPHANS="Cleaned up %s leftover entries of bans removed outside the plugin (restore copies / allow lines)"
   M_LIM_GONE="Automatic ban removed outside the plugin (CSF list limit or by hand), now watched: %s"
@@ -4134,11 +4137,14 @@ csfr_wins() {    # → CW_LO / CW_HI (yükleme pencereleri), CW_IV (lfd sayım p
     [ -n "$CW_OK" ] && return 0; CW_OK=1; CW_LO=(); CW_HI=()
     local a b now; printf -v now '%(%s)T' -1
     CW_IV=$(conf_val LF_INTERVAL); [[ "$CW_IV" =~ ^[0-9]+$ ]] || CW_IV=3600; [ "$CW_IV" -lt 60 ] && CW_IV=300
-    while read -r a b; do CW_LO+=("$a"); CW_HI+=("$b"); done < <(grep -F '"type":"run"' "$EVENTS_FILE" 2>/dev/null | tail -n 400 | awk '
+    # pencere: kararın sorulduğu bütün banlar (Kontrol edilecekler, REVIEW_DAYS) + 1 gün — csfr_trim'in sınırıyla aynı (1.16.39; önce son
+    # 400 tur kaydı ve son 1000 işaretti: 15 dk'lık turlarda ~4 gün, 7 günlük listenin eski banları yüklemeyle eşleşemiyordu)
+    local cut=$(( now - (REVIEW_DAYS + 1) * 86400 ))
+    while read -r a b; do CW_LO+=("$a"); CW_HI+=("$b"); done < <(grep -F '"type":"run"' "$EVENTS_FILE" 2>/dev/null | awk -v cut="$cut" '
         function f(k,  v) { v = 0; if (match($0, "\"" k "\":[0-9]+")) v = substr($0, RSTART + length(k) + 3, RLENGTH - length(k) - 3) + 0; return v }
-        { t = f("t"); if (t && f("csfr") + f("csfr_t") > 0) print t - f("dur"), t }')
+        { t = f("t"); if (t >= cut && f("csfr") + f("csfr_t") > 0) print t - f("dur"), t }')
     # csfpost.sh yüklemenin sonunda çalışır: güvenlik duvarı ondan önceki birkaç saniye açıktı (10 sn pay)
-    [ -r "$CSFR_TIMES" ] && while read -r a; do [[ "$a" =~ ^[0-9]+$ ]] && { CW_LO+=("$(( a - 10 ))"); CW_HI+=("$a"); }; done < <(tail -n 1000 "$CSFR_TIMES")
+    [ -r "$CSFR_TIMES" ] && while read -r a; do [[ "$a" =~ ^[0-9]+$ ]] && [ "$a" -ge "$cut" ] && { CW_LO+=("$(( a - 10 ))"); CW_HI+=("$a"); }; done < "$CSFR_TIMES"
     [ "${RUN_MODE:-0}" = 1 ] && [ "${CSF_TN[-r]:-0}" -gt 0 ] && { CW_LO+=("${RUN_T0:-$now}"); CW_HI+=("$now"); }
     return 0
 }
@@ -8626,9 +8632,12 @@ geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayarda
     [ -n "$asn" ] || return 0
     now=$(date +%s)
     mv0=$(cat "$geo.moved" 2>/dev/null); [[ "$mv0" =~ ^[0-9]+$ ]] || mv0=0
+    # tur kaydının işi (Tur süresi ipucu) ÖLÇÜLEN sonuçtan (1.16.39): "geo" lfd yeni dosyayı indirdikten sonraki turda (kenara alınmışken
+    # dosya yeniden belirdi), "geo:0/1" indirilemeyince. Önce lfd yeniden başlatıldığı an "yenilendi" yazılıyor, inmeyince hiçbir şey yazılmıyordu
     if [ ! -e "$geo" ] && [ -e "$geo.old" ] && [ $(( now - mv0 )) -ge 43200 ]; then
         mv -f "$geo.old" "$geo" && lfd_restart
-        echo "$now" > "$geo.tried"; log "$M_ASN_REFRESH_NODL"
+        echo "$now" > "$geo.tried"; log "$M_ASN_REFRESH_NODL"; RF_JOBS+="${RF_JOBS:+,}geo:0/1"
+    elif [ -e "$geo" ] && [ -e "$geo.moved" ]; then RF_JOBS+="${RF_JOBS:+,}geo"
     fi
     [ -e "$geo" ] && rm -f "$geo.moved"
     # ilk deneme anı (geo_over / geo_health): veri tazeyken silinir, eskiyken ilk denemede yazılır — "N gündür denendiği hâlde alınamıyor"
@@ -8639,11 +8648,11 @@ geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayarda
     age=$(( ( now - gmt ) / 86400 ))
     [ -e "$geo.fail0" ] || echo "$now" > "$geo.fail0"
     if mv -f "$geo" "$geo.old" && echo "$now" > "$geo.moved" && lfd_restart; then
-        rm -f "$geo.tried"; log "$(m "$M_ASN_REFRESH" "$age" "$asn")"; RF_JOBS+="${RF_JOBS:+,}geo"
+        rm -f "$geo.tried"; log "$(m "$M_ASN_REFRESH" "$age" "$asn")"
     else
         [ -e "$geo" ] || mv -f "$geo.old" "$geo"           # lfd başlatılamadıysa eski veri yerine dönsün
         rm -f "$geo.moved"; echo "$now" > "$geo.tried"
-        log "$(m "$M_ASN_REFRESH_FAIL" "$age")"
+        log "$(m "$M_ASN_REFRESH_FAIL" "$age")"; RF_JOBS+="${RF_JOBS:+,}geo:0/1"
     fi
     return 0
 }
@@ -8967,7 +8976,8 @@ do_action() {    # NAME TARGET [DAYS]
                 ev manual_unignore "$t" "by=\"$AG_BY\""
                 act_out 0 "$(m "$M_A_UNIGNORED" "$t")"; return
             fi
-            [[ "$days" =~ ^[0-9]{1,3}$ ]] && [ "$days" -le 365 ] || days=30
+            # geçersiz gün sayısı reddedilir (1.16.39; önce sessizce 30 oluyordu: "400" ya da "abc" yazan 30 günlük susturma alıyordu)
+            [[ "$days" =~ ^[0-9]{1,3}$ ]] && [ "$days" -le 365 ] || { act_out 2 "$(m "$M_BAD_DAYS" "$days")"; return 2; }
             local until; if [ "$days" = 0 ]; then until="$IGN_FOREVER"; else until=$(date -d "+$days days" +%Y-%m-%d); fi   # 0 gün = süresiz
             # satır: "hedef bitiş kim başlangıç(epoch)"; süre değiştirilince ilk yoksayma zamanı korunur
             local isince=""; [ -r "$IGNORE_FILE" ] && isince=$(awk -v c="$t" '$1 == c && $4 ~ /^[0-9]+$/ { print $4; exit }' "$IGNORE_FILE")
@@ -10239,6 +10249,9 @@ do_config() {
         abuse-key)
             # AbuseIPDB anahtarı standart girdiden (komut satırında görünmesin); boş satır anahtarı kaldırır. Geçmiş'e anahtar değil
             # yalnız son 4 karakteri yazılır
+            # yazan her dal turla aynı kilidi alır (1.16.39; önce yalnız "set" alıyordu: blocklist / netblock tur sürerken csf -ra /
+            # lfd yeniden başlatması yapabiliyordu)
+            take_lock || { act_out 3 "$M_BUSY"; return 3; }
             local nk ok="" nt=""; IFS= read -r nk; nk="${nk//[[:space:]]/}"
             abuse_key && ok="${REPLY: -4}"
             if [ -n "$nk" ]; then
@@ -10258,6 +10271,7 @@ do_config() {
             # CSF blok listesi aç / kapat (standart: yalnız panelde kullanıcının işlemiyle; kapatma yalnız eklentinin açtığına).
             # csf.blocklists'te o listenin tek satırının başındaki "#" kalkar / gelir, sonra csf -ra (CSF'in kendi talimatı: csf ve lfd
             # yeniden başlar; ölçülen 4–5 sn). Geçmiş'e CSF_BLOCKLIST:AD 0 → 1 yazılır
+            take_lock || { act_out 3 "$M_BUSY"; return 3; }
             local bn="${ARGS[1]:-}" bw="${ARGS[2]:-}" bf="$CSF_DIR/csf.blocklists" bcur bex
             [[ "$bn" =~ ^[A-Za-z0-9_]{1,25}$ ]] && [[ "$bw" =~ ^(on|off)$ ]] || { act_out 2 "$M_BKL_BAD"; return; }
             [ -w "$bf" ] || { act_out 1 "$(m "$M_ERR_NOFILE" "$bf")"; return; }
@@ -10280,6 +10294,7 @@ do_config() {
         netblock)
             # lfd'nin ağ banı (LF_NETBLOCK) kapat / geri aç — Ayarlar'ın önerisi (1.15.178): yalnız panelde kullanıcının işlemiyle; csf.conf'ta
             # tek satır değişir, lfd yeniden başlar (lfd ayarı; csf kuralları değişmez). Açma yalnız eklentinin kapattığını geri alır (NB_OFF)
+            take_lock || { act_out 3 "$M_BUSY"; return 3; }
             local nw="${ARGS[1]:-}" ncur
             [[ "$nw" =~ ^(on|off)$ ]] || { act_out 2 "$M_NB_BAD"; return; }
             [ -w "$CSF_CONF" ] || { act_out 1 "$(m "$M_ERR_NOFILE" "$CSF_CONF")"; return; }
@@ -10315,13 +10330,15 @@ do_config() {
                 jstr "$SM_TO"; ev test_mail "" "by=\"$AG_BY\"" "to=$REPLY"
                 act_out 0 "$(m "$M_TM_SENT" "$SM_TO")"
             else
+                log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_TM_FAIL" "${out%%$NL*}")")"     # başarısızlık da günlükte (1.16.39; önce yalnız ekrandaydı)
                 act_out 1 "$(m "$M_TM_FAIL" "${out%%$NL*}")"
             fi ;;
         test-slack)
-            # ayarlardan bağımsız: WHM'deki Slack adresini hemen dener
+            # ayarlardan bağımsız: WHM'deki Slack adresini hemen dener. Deneme e-postasıyla aynı: başarı günlük + Ayar geçmişi olayı
+            # (test_slack; 1.16.39'a kadar olay yoktu), başarısızlık günlükte
             if ic_send Test "$M_IC_TEST_S" "$(m "$M_IC_TEST_B" "$(hostname 2>/dev/null || echo "$HOSTNAME")" "$AG_BY")"; then
-                log "$(m "$M_A_LOG" "$AG_BY" "$M_IC_SENT")"; act_out 0 "$M_IC_SENT"
-            else act_out 1 "$(m "$M_IC_FAIL" "${IC_OUT%%$NL*}")"; fi ;;
+                log "$(m "$M_A_LOG" "$AG_BY" "$M_IC_SENT")"; ev test_slack "" "by=\"$AG_BY\""; act_out 0 "$M_IC_SENT"
+            else log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_IC_FAIL" "${IC_OUT%%$NL*}")")"; act_out 1 "$(m "$M_IC_FAIL" "${IC_OUT%%$NL*}")"; fi ;;
         *) act_out 2 "$(m "$M_A_UNKNOWN" "$sub")" ;;
     esac
 }
@@ -10341,6 +10358,13 @@ mkdir -p "$(dirname "$SAYAC_FILE")"; touch "$SAYAC_FILE"
 conf_load        # csf.conf bir kez okunur (conf_val hafızadan; conf_set yazınca tazelenir)
 
 prov_resolve     # "auto" ayarlar: CSF'te elle kurulmuş sağlayıcı banı / izin listesi devralınır
+# DENEME BAYRAĞI YAZAN KİPTE (1.16.39): --dry-run yalnız turda ve --action'da tanınıyordu; "--dry-run --config set K=V" config.env'e,
+# "--config blocklist AD on" csf.blocklists'e yazıp csf -ra çalıştırıyor, --prov-apply CSF'e uyguluyor, "--digest --send" gönderiyordu.
+# Yazan, yeniden başlatan ya da dışarıya gönderen her kip deneme bayrağıyla reddedilir (do_action'ın M_A_NODRY kalıbı); salt okuma
+# kipleri ve "config get" etkilenmez. Bekçi: tests/komut-satiri
+if [ "$DRY" = 1 ] && { [ "$MODE" = prov ] || { [ "$MODE" = config ] && [ "${ARGS[0]:-get}" != get ]; } || { [ "$MODE" = digest ] && [ "$SEND" = 1 ]; }; }; then
+    LOG_MODE=quiet; act_out 2 "$M_A_NODRY"; exit 2
+fi
 case "$MODE" in
     status) LOG_MODE=quiet; do_status; exit $? ;;
     lookup) LOG_MODE=quiet; do_lookup "${ARGS[0]}"; exit $? ;;

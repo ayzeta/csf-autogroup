@@ -88,7 +88,7 @@ awk -F'|' -v L_TBLK="$L_TBLK" -v L_TMP="$L_TMP" '$2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.
 
 # 3) kümeler (zamansız): sağlayıcı/ülke banları (cc_*) ve kiralık sunucu listesi (ag_cloud; nomatch muaf); Imunify gri listesi (yalnız not)
 # "küme lo hi" (kümeye ve başlangıca göre sıralı) + "küme|tür|portlar" tanımları; kiralık listenin nomatch girdileri ayrı küme
-adim "$(txf "zamanlı ban: %s" "timed bans: %s" "$(grep -c . "$W/bans")")"
+adim "$(txf "zamanı bilinen ban: %s" "bans with a known time: %s" "$(grep -c . "$W/bans")")"
 adim "$(tx "kümeler okunuyor (sağlayıcı/ülke, kiralık liste, Imunify gri listesi)" "reading sets (provider/country, rented-server list, Imunify graylist)")"
 # kiralık liste kümeleri ve web portlarından (80, 443) hangilerini kapattıkları: cloud-ban.sh'ın groups dosyası ("küme kip tcp udp";
 # liste başına kip: svc = yalnız seçilen portlar, all = her şey, exc = seçilenler dışında her şey). Dosya yoksa (eski sürüm) ag_cloud ve
@@ -135,7 +135,7 @@ adim "$(txf "web günlükleri taranıyor: %s dosya, %s" "scanning web logs: %s f
 # rapor metinleri (awk'a -v ile geçer; yalnız insan okur)
 F_WIN="$(tx "pencere içindeki istek: %d" "requests in the window: %d")"
 F_UNK1="$(tx "Not: %d istek (%d IP) tarihi okunamayan bir banın içinde; sızıntı sayılmadı. Tam ban (IP ya da aralık) CSF içinde" "Note: %d requests (%d IPs) fall under a ban whose date could not be read; not counted as a leak. A full ban (IP or range) is applied in CSF")"
-T_UNK2="$(tx "iki yönlü uygulandığı için atlatılamaz: bu istekler büyük olasılıkla ban konmadan önce geldi." "in both directions and cannot be bypassed: these requests most likely arrived before the ban was set.")"
+T_UNK2="$(tx "iki yönlü uygulandığı için atlatılamaz: bu istekler ban konmadan önce gelmiş; banın tarihi okunamadığı için ayrılamadı." "in both directions and cannot be bypassed: these requests arrived before the ban was set; they could not be told apart because the ban's date is unreadable.")"
 F_CDN1="$(tx "CDN arkasındaki sitelere gelen ve banlı adreslerden görünen istek: %d (sızıntı sayılmadı)" "Requests to sites behind a CDN that appear to come from banned addresses: %d (not counted as a leak)")"
 F_CDN2="$(tx "    %-30s %5d istek, %d IP · %s" "    %-30s %5d requests, %d IPs · %s")"
 T_CDNO="$(tx "başka adres" "other address")"

@@ -44,6 +44,8 @@ ag_cmd_usage() {
 ag_args() {
     local u="$1" ok="$2"; shift 2
     case "${1:-}" in -h|--help) printf '%s\n' "$u"; exit 0 ;; esac
+    # root denetimi (1.16.39; motorla aynı): root olmayan kullanıcıda iptables / ipset hataları 2>/dev/null ile yutuluyordu. Yardım önce
+    [ -n "${SIM_ROOT:-}" ] || [ "$(id -u)" = 0 ] || { tx "HATA: root olarak çalıştırın (CSF ve iptables gerekir)." "ERROR: run as root (needs CSF and iptables)." >&2; echo >&2; exit 1; }
     [ $# -eq 0 ] && return 0
     [ -n "$ok" ] && [[ "$1" =~ ^($ok)$ ]] && return 0
     printf '%s\n%s\n' "$(txf 'bilinmeyen argüman: %s' 'unknown argument: %s' "$1")" "$u" >&2

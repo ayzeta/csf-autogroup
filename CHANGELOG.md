@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.16.39 — 2026-12-04
+
+- `--dry-run` refuses every mode that writes, restarts something or sends:
+  `--config set` / `blocklist` / `netblock` / `abuse-key` / `test-mail` /
+  `test-slack`, `--prov-apply` and `--digest --send` (exit 2; `--config get`
+  still works). Before, `--dry-run --config set K=V` wrote `config.env`.
+- `--config blocklist`, `netblock` and `abuse-key` take the run lock like
+  `--config set` (exit 3 while a run is in progress): they no longer restart
+  CSF or lfd in the middle of a run.
+- The engine and the tools say "run as root" (exit 1) when started by another
+  user, instead of failing later on a file permission.
+- An invalid number of days for `--action ignore` (and `--if-older` for
+  `cdn-sites.sh`) is refused (exit 2) instead of silently becoming 30 days
+  (1 day).
+- **Try before saving** passes non-numeric rule values (`warn`, `ban`,
+  `temp`, `perm`, `csf`) to the test run; they were dropped and the test ran
+  with the saved value.
+- A test Slack message is recorded in the settings history like a test
+  email; a failed test email or Slack message is written to the log.
+- *Violation under a ban*: the `csf -r` that explains it is looked for over
+  the whole Needs review period (it stopped at the last 400 runs, about four
+  days with 15-minute runs).
+- Record keeping: the log row shows the file's size.
+- The run record names CSF's ASN data as refreshed only once lfd has
+  downloaded it (the run after the restart), and as failed when lfd did not
+  download it within 12 hours; before, the restart itself counted as
+  refreshed.
+- Texts: "provider ban" (not "ASN ban") in the log, AbuseIPDB's "reports"
+  in Turkish (not the word used for the plugin's own notifications), the
+  correct place to fix a list's address, no "most likely" guesses, and an
+  up-to-date explanation of a block ban CSF's list limit removed. The term
+  check also reads the tools and the installer.
+
 ## 1.16.38 — 2026-12-04
 
 - Every row of the settings tables (refresh, owner lookup sources, record

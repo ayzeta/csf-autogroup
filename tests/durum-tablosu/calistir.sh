@@ -1028,8 +1028,16 @@ geo() {   # ad yaş-dakika
 }
 geo geo25 $((25 * 1440 + 30))
 mcheck "ASN verisi: ayar 25 gün, veri 25 günlük → yenilenir (lfd yeniden başlatılır)" "[ ! -e '$G' ] && [ -e '$G.old' ] && grep -q 'restart lfd' '$R/systemctl.log'"
-mcheck "tur kaydı: ASN verisi yenilenen turda run olayı yapılan işi ve lfd yeniden başlatmasını taşır" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"geo,imu\".*\"lfdr\":1'"
-mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"geo,imu\",[0-9]+,[0-9]+,1,0,\"[a-z0-9,:]*\"\]\]'"
+# 1.16.39: lfd yeniden başlatıldığı tur "yenilendi" demez (veri henüz inmedi); iş, lfd yeni dosyayı indirdikten sonraki turda ("geo")
+# ya da 12 saatte inmeyince ("geo:0/1") yazılır
+mcheck "tur kaydı: ASN verisi için lfd yeniden başlatılan turda lfd yeniden başlatması var, 'yenilendi' işi yok" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"imu\".*\"lfdr\":1'"
+mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"imu\",[0-9]+,[0-9]+,1,0,\"[a-z0-9,:]*\"\]\]'"
+printf '1.0.0.0\t1.0.0.255\t64500\tUS\tX\n' > "$G"   # lfd yeni veriyi indirdi
+env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+mcheck "tur kaydı: lfd ASN verisini indirdikten sonraki turda 'geo' işi (ölçülen sonuç)" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"geo[,\"]'"
+geo geonodl $((25 * 1440 + 30)); rm -f "$G"; echo $(( $(date +%s) - 43300 )) > "$G.moved"   # kenara alınalı 12 saati geçti, lfd indirmedi
+env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+mcheck "tur kaydı: lfd ASN verisini 12 saatte indirmeyince 'geo:0/1' (alınamadı), eski veri geri kondu" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"geo:0/1' && [ -e '$G' ]"
 geo geo24 $((24 * 1440))
 mcheck "ASN verisi: ayar 25 gün, veri 24 günlük → yenilenmez" "[ -e '$G' ] && [ ! -e '$R/systemctl.log' ]"
 # Imunify360 listesi IMUNIFY_REFRESH_MIN (60) dakikada bir: liste turun birkaç saniye içinde alınır, karşılaştırmada pay olmazsa
@@ -1436,7 +1444,7 @@ if kok_on && command -v python3 >/dev/null 2>&1; then
         mcheck "AbuseIPDB: IP kartı gerçek cevabın alanlarıyla (puan, bildirim, kişi, son bildirim, kullanım türü, sorgu penceresi)" "run --lookup 158.101.136.233 --json 2>/dev/null | grep -q '\"abuse\":{\"dom\":\"oracleemaildelivery.com\",\"isp\":\"Oracle Public Cloud\",\"l\":\"2026-11-23T17:56:20+00:00\",\"r\":426,\"s\":100,\"t\":[0-9]*,\"tor\":false,\"u\":231,\"ut\":\"Data Center/Web Hosting/Transit\",\"w\":90,\"wl\":false}'"
         run --lookup 158.101.136.233 --json > "$W/out/abuse-lookup.json" 2>/dev/null   # panel denetimi (kapsama-ad.js) bu gerçek çıktıyı çizer
         mcheck "AbuseIPDB: aynı IP önbellekten (iki kart açılışı, bir istek); bugünkü sorgu sayısı 1" "[ \"\$(abh)\" = 1 ] && run --config get --json 2>/dev/null | grep -q '\"today\":1,'"
-        mcheck "AbuseIPDB: düz metin IP kartı satırı" "run --lookup 158.101.136.233 2>/dev/null | grep -q '^  AbuseIPDB  *puan 100/100 · 426 bildirim (231 kişi, son 90 günde) · son bildirim 2026-11-23 · Data Center/Web Hosting/Transit\$'"
+        mcheck "AbuseIPDB: düz metin IP kartı satırı" "run --lookup 158.101.136.233 2>/dev/null | grep -q '^  AbuseIPDB  *puan 100/100 · 426 rapor (231 kişi, son 90 günde) · son rapor 2026-11-23 · Data Center/Web Hosting/Transit\$'"
         mcheck "AbuseIPDB: özel adres sorulmaz" "! run --lookup 192.168.1.5 --json 2>/dev/null | grep -q '\"abuse\"' && [ \"\$(abh)\" = 1 ]"
         quiet; run --status --json >/dev/null 2>&1
         mcheck "AbuseIPDB: tur ve durum çıktısı (toplu listeler) sorgu yapmaz" "[ \"\$(abh)\" = 1 ] && [ \"\$(abb)\" = 0 ]"

@@ -362,5 +362,11 @@ SRX=$(for p in $SR; do
 done)
 if [ -n "$SR" ] && [ -z "$SRX" ]; then echo "GEÇTİ: kaynak anahtarı türleri ($(echo $SR)) ayrıntıda, ölçümde ve api.php'de"
 else echo "DÜŞTÜ: kaynak anahtarı türü eksik: ${SRX:-src_rng okunamadı}"; F=$((F + 1)); fi
+# 1.16.39 (bulgu 77): csf -r eşleştirmesinin penceresi zamanla, işaretlerin saklamasıyla (csfr_trim) aynı sınır; satır sayısıyla kesilmez
+# (son 400 tur kaydı 15 dk'lık turlarda ~4 gündü, Kontrol edilecekler 7 gün)
+CWB=$(awk '/^csfr_wins\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF")
+if grep -q 'REVIEW_DAYS + 1) \* 86400' <<< "$CWB" && ! grep -qE 'tail -n [0-9]' <<< "$CWB" && grep -q 'REVIEW_DAYS + 1) \* 86400' <<< "$(awk '/^csfr_trim\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF")"
+then echo "GEÇTİ: csf -r eşleştirmesi Kontrol edilecekler penceresinin tamamına bakar (csfr_trim ile aynı sınır)"
+else echo "DÜŞTÜ: csfr_wins satır sayısıyla kesiyor ya da penceresi csfr_trim'den farklı"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
