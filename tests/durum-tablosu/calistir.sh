@@ -1893,6 +1893,22 @@ kok_on && { echo $(( NOW - 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites.fail0"
     touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; quiet; }
 mcheck "yenilenemeyen kaynak: CDN taraması olunca ilk an ve sebep silinir, tur kaydında iş" \
     "[ ! -e '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/cdn_sites.err' ] && grep -q '\"jobs\":\"[^\"]*cdn' \"\$(EVF)\""
+# 1.16.40 (bulgu 4 / 60): CSF blok listesi — lfd indiremezse dosyaya dokunmaz (lfd 16.33 blocklist(), ölçüldü): dosyanın yaşı son başarılı
+# indirmeden beri geçen süre; ilk başarısız an = dosya zamanı + listenin süresi. Dosya yoksa ilk görüldüğü an bkl/AD.fail0. Kapalı liste sayılmaz
+bkkur() { mkm "$1" 1; kok_on || return 0
+    printf '%s\n' 'ESKI|86400|0|http://example.invalid/e.txt' 'YOK|86400|0|http://example.invalid/y.txt' 'TAZE|86400|0|http://example.invalid/t.txt' \
+        '#KAPALI|86400|0|http://example.invalid/k.txt' > "$R/etc/csf/csf.blocklists"
+    printf '%s\n' 151.80.7.0/24 > "$R/var/lib/csf/csf.block.ESKI"; printf '%s\n' 151.80.8.0/24 > "$R/var/lib/csf/csf.block.TAZE"
+    touch -d "@$(( NOW - ${2:-0} * 86400 ))" "$R/var/lib/csf/csf.block.ESKI"
+    [ -n "${3:-}" ] && { mkdir -p "$R/var/lib/csf_autogroup/bkl"; echo $(( NOW - $3 * 86400 )) > "$R/var/lib/csf_autogroup/bkl/YOK.fail0"; }; return 0; }
+bkkur bkf 6 5; quiet; kok_on && run --config get --json > "$W/out/bkf.cfg" 2>/dev/null
+mcheck "yenilenemeyen kaynak: CSF blok listesi 6 gündür yenilenmemiş (süre 1 gün) ve dosyası 5 gündür yok → Geçmiş olayı, sebepli bildirim, panel ölçümü; kapalı liste sayılmaz" \
+    "grep -q '\"type\":\"bkl_fail\",\"names\":\"ESKI, YOK\",\"days\":5' \"\$(EVF)\" && mtext | grep -q 'ESKI (6 gün önce indirildi), YOK (dosyası yok ya da boş)' && grep -q '\"bkl\":{\"n\":3,\"t\":[0-9]*,\"over\":5,\"bad\":\"ESKI, YOK\"}' '$W/out/bkf.cfg'"
+bkkur bkok 2; quiet
+mcheck "yenilenemeyen kaynak: CSF blok listesi süresinden 1 gün sonra ve dosyası İLK KEZ yok → bildirim yok, dosyasızın ilk anı yazılır" \
+    "! grep -q '\"type\":\"bkl_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/bkl/YOK.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/bkl/ESKI.fail0' ]"
+kok_on && { printf '%s\n' 151.80.9.0/24 > "$R/var/lib/csf/csf.block.YOK"; quiet; }
+mcheck "yenilenemeyen kaynak: CSF blok listesinin dosyası gelince ilk anı silinir" "[ ! -e '$R/var/lib/csf_autogroup/bkl/YOK.fail0' ]"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi
@@ -1948,10 +1964,11 @@ lfkur() { mkm "$1" 1; kok_on || return 0; local DS="$R/var/lib/csf_autogroup"; m
 lfkur lfover; kok_on && run --config get --json > "$W/out/lfover.cfg" 2>/dev/null
 mcheck "yenilenemeyen liste: Yenileme tablosu kiralık / izinli servis satırına uyarı süresini aşan liste sayısını alır (rf.cloud.over 1, rf.svc.over 1; 1 günlük hata sayılmaz)" \
     "grep -q '\"cloud\":{\"on\":true,\"n\":3,\"t\":[0-9]*,\"over\":1}' '$W/out/lfover.cfg' && grep -q '\"svc\":{\"on\":true,\"n\":2,\"t\":[0-9]*,\"over\":1}' '$W/out/lfover.cfg'"
-lfkur lfdry; kok_on && { printf '%s\n' SVC_EXPORT=1 >> "$R/app/config.env"; printf '%s 1 x %s\n' "$(( NOW - 600 ))" 'AH00526: hatalı satır' > "$R/var/lib/csf_autogroup/svcx.check"; }
+lfkur lfdry; kok_on && { printf '%s\n' SVC_EXPORT=1 'SRC_LABELS=cl:hetzner=Hetzner%20Bulut%20%C3%BC' >> "$R/app/config.env"
+    printf '%s\n' "x-hetzner|4|$(( NOW - 6 * 86400 ))|conn|$(( NOW - 6 * 86400 ))" >> "$R/var/lib/csf_autogroup/cloud/status"; printf '%s 1 x %s\n' "$(( NOW - 600 ))" 'AH00526: hatalı satır' > "$R/var/lib/csf_autogroup/svcx.check"; }
 run --dry-run > "$W/out/lfdry.txt" 2>&1
-mcheck "deneme turu: yenilenemeyen kiralık liste / izinli servis / birleşik dosya bildirimlerini gösterir (sebebiyle)" \
-    "grep -q 'Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: aws (sunucu HTTP 404 döndü)' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri bildirim süresinden uzun süredir indirilemiyor: google' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
+mcheck "deneme turu: yenilenemeyen kiralık liste / izinli servis / birleşik dosya bildirimlerini gösterir (sebebiyle, panelin adıyla: hazır ad, kutunun başlığı)" \
+    "grep -q 'Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: AWS (sunucu HTTP 404 döndü), Hetzner Bulut ü (' '$W/out/lfdry.txt' && grep -q 'Şu izinli servis listeleri bildirim süresinden uzun süredir indirilemiyor: Google (' '$W/out/lfdry.txt' && grep -q 'AH00526' '$W/out/lfdry.txt'"
 mcheck "deneme turu: yenilenemeyen kaynak bildirimini gösterirken olay, günlük sayaç, svcx.told ve mail yazmaz" \
     "grep -q 'Şu kiralık listeler bildirim süresinden' '$W/out/lfdry.txt' && ! grep -qE '\"type\":\"(cloud|svc|svcx)_fail\"' \"\$(EVF)\" 2>/dev/null && ! grep -qE '^(CLOUD|SVC)_FAIL ' '$R/var/lib/csf_autogroup/counter' 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/svcx.told' ] && [ ! -e '$R/mails/01.eml' ]"
 # ── 1.16.18: SAĞLIK KAYDI — her arıza tek kayıttan (health_rec): Geçmiş olayı (başladı / düzeldi), e-posta, Slack, panel ("hrec") ─────────

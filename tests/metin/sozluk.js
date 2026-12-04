@@ -10,7 +10,7 @@ const ETIKET = ['ab_b', 'ab_i', 'ab_y', 'ab_s', 'ab_g', 'po', 'ev_under_ban', 'r
 const GRUP = { ev_svc_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_cloud_fail: 'Yenilenemeyen kaynak|Source not refreshing',
   ev_svcx_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_geo_fail: 'Yenilenemeyen kaynak|Source not refreshing',
   ev_own_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_imu_fail: 'Yenilenemeyen kaynak|Source not refreshing',
-  ev_cdn_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_limit_gone: 'İzlenen|Watched' };
+  ev_cdn_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_bkl_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_limit_gone: 'İzlenen|Watched' };
 const enAt = src.indexOf('\n    en: {');
 function val(seg, k) {
   const m = new RegExp('(?<![A-Za-z0-9_])' + k + ": '((?:[^'\\\\]|\\\\.)*)'").exec(seg);

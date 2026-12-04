@@ -273,4 +273,16 @@ N=$((N + 1)); o=$(env SIM_ROOT="$UD" bash "$REPO/csf_autogroup.sh" lookup 1.2.3.
 if grep -qE "(did you mean|doğru yazım): .* --lookup 1.2.3.4" <<< "$o"; then echo "  ✓ tanınmayan argüman: kısa komutun sözcüğü motora yazılınca doğru yazım önerilir (--lookup 1.2.3.4)"
 else F=$((F + 1)); echo "  ✗ tanınmayan argüman: doğru yazım önerilmedi: $(head -n 2 <<< "$o" | tr "\n" " ")"; fi
 rm -rf "$UD"
+# num (1.16.40): JSON sayısı başta sıfırsız; curl'ün "000" kodu ayar JSON'unu bozuyordu
+eval "$(awk '/^num\(\) \{/{f=1} f{print; exit}' "$REPO/csf_autogroup.sh")"
+for c in "000 0" "007 7" "200 200" "0 0" "x 0" "12345678901 12345678901"; do N=$((N + 1)); set -- $c; g=$(num "$1"); w=$2
+    if [ "$g" = "$w" ]; then echo "  ✓ num «$1» → $g"; else F=$((F + 1)); echo "  ✗ num «$1» → $g (beklenen $w)"; fi; done
+# kaynak adları (1.16.40, bulgu 31): kutunun başlığı (SRC_LABELS, URL kodlu) önce, hazır listenin adı, alt liste "Ad · parça"; panelin clName / svName'i
+for fn in src_lbl cl_one cloud_label sv_one svc_label; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) \\{" {p=1} p{print} p && /^}$|esac; }$/{exit}' "$REPO/csf_autogroup.sh")"; done
+SVC_CATALOG="google bing microsoft365"; SRC_LABELS="cl:hetzner=Hetzner%20Bulut%20%C3%BC svc:odeme=%C3%96deme%20sa%C4%9Flay%C4%B1c%C4%B1 cl:aws--eu=Avrupa"
+for c in "cloud_label|aws|AWS" "cloud_label|x-hetzner|Hetzner Bulut ü" "cloud_label|x-aws--eu|AWS · Avrupa" "cloud_label|x-aws--us-east-2|AWS · us-east-2" \
+    "cloud_label|x-yok|yok" "svc_label|google-common|Google · common" "svc_label|microsoft365|Microsoft 365" "svc_label|extra-odeme|Ödeme sağlayıcı" \
+    "svc_label|extra-odeme--yeni|Ödeme sağlayıcı · yeni" "svc_label|extra-baska|baska"; do
+    IFS='|' read -r f a w <<< "$c"; N=$((N + 1)); "$f" "$a"
+    if [ "$REPLY" = "$w" ]; then echo "  ✓ $f $a → $REPLY"; else F=$((F + 1)); echo "  ✗ $f $a → «$REPLY» (beklenen «$w»)"; fi; done
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

@@ -712,6 +712,15 @@ ranges) and says in the row when a source is empty, does not open or would
 also cut local networks. "Details" opens the same window as for providers:
 the offending IPs in the list and Measure impact.
 
+lfd downloads an enabled list again when its file is older than the time on the
+list's line in `csf.blocklists`; when the download fails it keeps the old file
+and tries again every 5 minutes (every 2 hours for the Spamhaus lists). The
+plugin looks at the file's age every run: when an enabled list has not been
+refreshed for `BKL_FAIL_DAYS` days (default 3) after its time was up, or has no
+file or an empty one (it blocks nothing then), it is reported like any other
+source that can't be refreshed, and the *CSF blocklists* row of Settings →
+Sources and refresh → Refresh says so.
+
 ### Country bans
 
 Countries in CSF's `CC_DENY` (everything) and `CC_DENY_PORTS` (the shared port

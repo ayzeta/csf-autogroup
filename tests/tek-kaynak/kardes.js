@@ -15,7 +15,7 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
   asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null,
   osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null,
-  review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
+  hrLine: typeof hrLine === 'function' ? hrLine : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -130,6 +130,27 @@ for (const lang of ['tr', 'en']) {
   chk('Sağlayıcılar sekmesinde her CSF kapsama türünün katmanı ve kartı (sağlayıcı, ülke, kiralık liste, blok listesi)', !layEks.length, layEks.join(', '));
   chk('Ülke banının ayrıntısı ve ölçümü (detBtn cc:)', /detBtn\(k\)[\s\S]{0,200}UI\.srcd === k \? srcDetailHtml\(k, lbl, \{ cc: true/.test(src) && /var k = 'cc:' \+ x\.c/.test(src), 'ülke satırında Ayrıntı yok');
   chk('Genel bakış çubuğu her kaynak arızasını gösterir (HR_DEF SOURCE / SVCX)', srcK.length >= 5 && !eks.length, eks.join(', '));
+  // 1.16.40 (bulgu 31): kaynak adları tek kural — motorun hazır liste adları (cl_one / sv_one) panelin cl_* / pv_src_* metinleriyle aynı ve
+  // her katalog adını kapsıyor. Önce motor "AWS EC2" / "Linode (Akamai)", panel "AWS" / "Linode" diyordu; izinli servisin motorda adı yoktu
+  const fnB = (nm) => (new RegExp('\\n' + nm + '\\(\\) \\{[\\s\\S]*?esac; \\}').exec(mot) || [''])[0];
+  const tbl = (b) => { const o = {}; (b.match(/([a-z0-9]+)\) REPLY="([^"]*)"/g) || []).forEach(x => { const m = /([a-z0-9]+)\) REPLY="([^"]*)"/.exec(x); o[m[1]] = m[2]; }); return o; };
+  const clT = tbl(fnB('cl_one')), svT = tbl(fnB('sv_one'));
+  const cat = (v) => ((new RegExp('^' + v + '="([^"]*)"', 'm').exec(mot) || ['', ''])[1]).split(/\s+/).filter(Boolean);
+  const pvTR = (k) => { const m = new RegExp("[ {]" + k + ": '((?:[^'\\\\]|\\\\.)*)'").exec(src); return m ? m[1] : null; };
+  const adEks = cat('CLOUD_CATALOG').filter(k => !clT[k] || clT[k] !== pvTR('cl_' + k)).map(k => 'cl:' + k + '=' + clT[k] + '/' + pvTR('cl_' + k))
+    .concat(cat('SVC_CATALOG').filter(k => !svT[k] || svT[k] !== pvTR('pv_src_' + k)).map(k => 'svc:' + k + '=' + svT[k] + '/' + pvTR('pv_src_' + k)));
+  chk('motorun hazır kaynak adları panelinkiyle aynı (cl_one / sv_one ↔ cl_* / pv_src_*)', cat('CLOUD_CATALOG').length >= 7 && cat('SVC_CATALOG').length >= 15 && !adEks.length, adEks.join(', '));
+  // 1.16.40: arızanın adı ve motorun konusu yan yana yazılınca ad bir kez (hrLine / hrDet); çubuk, sorun satırı ve Geçmiş satırı
+  const hrRaw = (src.match(/hrName\([a-z.]+\) \+ \([a-z.]+ \? ': ' \+|e\.m !== hrName\(/g) || []);
+  const hl = typeof AG.hrLine === 'function' ? AG.hrLine('CdnFail', AG.t('hr_cdnfail') + ' (4)') : '';
+  chk('sağlık arızasının adı satırda bir kez (hrLine)', !hrRaw.length && hl === AG.t('hr_cdnfail') + ' (4)', hrRaw.join(' | ') + ' · ' + hl);
+  // 1.16.40 (bulgu 4 / 60 / 11): "alınamazsa bildir" ailesi — şemadaki her …_FAIL_DAYS Ayarlar → Yenileme tablosunda (STB_RF) ve motorda
+  // sağlık kaydıyla (health_rec … "$(m "$M_…_FAIL_SUBJ"). CSF blok listesi yalnız Sağlayıcılar kartında söylüyordu, ayarı ve bildirimi yoktu
+  const fdK = (mot.match(/^    '([A-Z_]+_FAIL_DAYS)\|/gm) || []).map(x => x.trim().slice(1, -1));
+  const stbB = (/var STB_RF = \{[\s\S]*?\};/.exec(src) || [''])[0];
+  const fdEks = fdK.filter(k => stbB.indexOf("'" + k + "'") < 0 || !new RegExp('\\b' + k + '\\b').test(mot.replace(/^    '[A-Z_]+_FAIL_DAYS\|.*$/gm, '')));
+  const hrN = (mot.match(/^\s+\[[A-Za-z]+\]="SOURCE /gm) || []).length;
+  chk('her …_FAIL_DAYS ayarı Yenileme tablosunda ve motorda okunuyor; her kaynak arızası sağlık kaydında', fdK.length >= 7 && !fdEks.length && hrN >= fdK.length - 1, 'eksik: ' + fdEks.join(', ') + ' · ' + fdK.length + ' ayar, ' + hrN + ' SOURCE');
   // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
   // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir
   const evIc = (src.match(/class="ag-ev-ic /g) || []).length, evFn = /function evRowHtml\(e, i, o\)/.test(src);

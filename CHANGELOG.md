@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.16.40 — 2026-12-04
+
+- An enabled CSF blocklist that lfd can't download is reported like the other
+  sources (email, Slack, History, the bar on the Overview): when its file has
+  not been refreshed for `BKL_FAIL_DAYS` days (default 3) after the time set on
+  its line in `csf.blocklists`, or the list has no file or an empty one. lfd
+  keeps the old file when a download fails, so the file's age is the time since
+  the last successful download. Before, only the list's row under Providers
+  said so.
+- Settings → Sources and refresh → Refresh has a *CSF blocklists* row with this
+  setting and the lists' state.
+- Fixed: a CSF blocklist whose source refused the connection made the
+  settings data invalid (curl's HTTP code "000" was written as a number with
+  leading zeros), so the Settings tab did not open. Numbers in the plugin's
+  JSON never start with a zero now.
+- Email, Slack, History, the weekly summary and the plain-text lookup name a
+  list the way the panel does: a box's own title, the built-in name ("AWS",
+  not "AWS EC2"), and a built-in source's sub-list as "Google · common".
+  Before, a list that could not be downloaded was reported by its internal
+  name ("x-hetzner", "extra-…"), and History did not say why.
+- The Overview bar, the problem row and History name a source problem once
+  (before: "… not scanned: … not scanned (4 days)").
+
 ## 1.16.39 — 2026-12-04
 
 - `--dry-run` refuses every mode that writes, restarts something or sends:

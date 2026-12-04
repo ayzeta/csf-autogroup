@@ -155,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.39"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.40"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -448,6 +448,7 @@ CFG_SCHEMA=(
     'OWNER_FAIL_DAYS|1-30|3|'                                                              # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'CDN_REFRESH_DAYS|1-30|1|'                                                             # CDN arkasındaki siteler bu kadar günde bir taranır
     'CDN_FAIL_DAYS|1-30|3|'                                                                # CDN arkasındaki siteler bu kadar gündür taranamıyorsa bildirilir
+    'BKL_FAIL_DAYS|1-30|3|'                                                                # etkin CSF blok listesi (lfd indirir) bu kadar gündür yenilenmemişse ya da dosyası yoksa bildirilir
     'IMUNIFY_FAIL_DAYS|1-30|3|'                                                            # Imunify360 listesi bu kadar gündür alınamıyorsa bildirilir
     'IMUNIFY_REFRESH_MIN|10-1440|60|'                                                      # liste en çok bu kadar dakikada bir yeniden alınır (Ayarlar → Sorgular)
     'BLOCK_ACTIVE_DAYS|1-365|30|'                                                          # bu süre içinde denenen (sayacına paket gelen) blok "eski" sayılmaz, kaldırılmaz
@@ -949,6 +950,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_IMU_FAIL_SUBJ="Imunify360 listesi alınamıyor (%s gündür)"
   M_IMU_FAIL_BODY="Imunify360'ın listeleri (imunify360-agent ip-list) %s gündür alınamıyor; son alınan liste kullanılıyor. Imunify360 izin listesi ban kararlarında okunur: eski listeyle yeni izinli adresler görülmez. imunify360-agent'ın çalıştığı denetlenmeli (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 listesi yeniden alınabiliyor"
+  M_BKL_FAIL_SUBJ="CSF blok listesi indirilemiyor: %s"
+  M_BKL_FAIL_BODY="Şu etkin CSF blok listelerini lfd bildirim süresinden uzun süredir yenileyemiyor: %s. Listeleri lfd indirir (csf.blocklists'teki süre dolunca; indiremezse 5 dakikada bir yeniden dener). Eski liste koruma vermeye devam eder ama yeni adresleri içermez; dosyası yoksa ya da boşsa liste hiçbir adresi kesmiyor. Sebep lfd günlüğünde: grep blocklist /var/log/lfd.log"
+  M_BKL_FAIL_OK="CSF blok listeleri yeniden indirilebiliyor"
+  M_BKL_R_OLD="%s gün önce indirildi"; M_BKL_R_NONE="dosyası yok ya da boş"
   M_CDN_FAIL_SUBJ="CDN arkasındaki siteler taranamıyor (%s gündür)"
   M_CDN_FAIL_BODY="CDN arkasındaki sitelerin taraması (tools/cdn-sites.sh) %s gündür yapılamıyor: %s. Son tarama kullanılıyor: yeni ya da CDN'e taşınan sitenin istekleri Etkisini ölç'te ve ban altında ihlal kararında CDN'den gelen istek olarak ayrılamaz."
   M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"
@@ -1282,6 +1287,10 @@ else
   M_IMU_FAIL_SUBJ="Imunify360 list can't be fetched (%s days)"
   M_IMU_FAIL_BODY="Imunify360's lists (imunify360-agent ip-list) have not been fetched for %s days; the last fetched list is used. The Imunify360 allow list is read for ban decisions: newly allowed addresses are not seen with an old list. Check that imunify360-agent works (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 list is fetched again"
+  M_BKL_FAIL_SUBJ="CSF blocklist can't be downloaded: %s"
+  M_BKL_FAIL_BODY="lfd has not refreshed these enabled CSF blocklists for longer than the notification period: %s. lfd downloads the lists (when the time set in csf.blocklists is up; if it fails it tries again every 5 minutes). An old list still protects but lacks new addresses; a list with no file or an empty file blocks nothing. The reason is in lfd's log: grep blocklist /var/log/lfd.log"
+  M_BKL_FAIL_OK="CSF blocklists download again"
+  M_BKL_R_OLD="downloaded %s days ago"; M_BKL_R_NONE="no file or empty file"
   M_CDN_FAIL_SUBJ="Sites behind a CDN can't be scanned (%s days)"
   M_CDN_FAIL_BODY="The scan of sites behind a CDN (tools/cdn-sites.sh) has not run for %s days: %s. The last scan is used: requests to a new site, or to one moved behind a CDN, cannot be told apart as coming from the CDN in Measure impact and in violations under a ban."
   M_CDN_FAIL_OK="Sites behind a CDN are scanned again"
@@ -1726,7 +1735,7 @@ EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
 #   EV_FAIL_TYPES  arıza başladı (health_fail ya da kaynağın kendi türü); 1.16.27'den beri "yeni" sayılır (önce Geçmiş'te dikkat işaretli
 #                  olduğu hâlde ne yeni noktası ne son ziyaret şeridinde sayısı vardı)
-EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|cdn_fail|svcx_fail"
+EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|own_fail|imu_fail|cdn_fail|bkl_fail|svcx_fail"
 EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock|$EV_FAIL_TYPES"
 #   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (EV_FAIL_TYPES), düzeldi (health_ok)
 EV_HEALTH_TYPES="$EV_FAIL_TYPES|health_ok"
@@ -2120,6 +2129,7 @@ declare -A HR_DEF=(
     [OwnFail]="SOURCE own_fail 1 0 OWN_FAIL ms d warn"
     [ImuFail]="SOURCE imu_fail 1 0 IMU_FAIL ms d warn"
     [CdnFail]="SOURCE cdn_fail 1 0 CDN_FAIL ms d warn"
+    [BklFail]="SOURCE bkl_fail 1 0 BKL_FAIL ms d warn"
     [SvcxFail]="SVCX svcx_fail 1 0 - ms d warn"
     [MailFail]="FIREWALL health_fail 1 0 MAIL_FAIL s d bad"
     [SlackFail]="FIREWALL health_fail 1 0 SLACK_FAIL m d warn"
@@ -2428,7 +2438,9 @@ owner_kv() {     # son owner_lookup sonucunu ev() argümanlarına çevirir → O
     jstr "$OWN_ASN";  OKV+=("asn=$REPLY")
     jstr "$OWN_CC";   OKV+=("cc=$REPLY")
 }
-num() { [[ "$1" =~ ^[0-9]+$ ]] && echo "$1" || echo 0; }
+# JSON sayısı: başta sıfır olmaz (1.16.40: curl bağlantı kurulamayınca HTTP kodunu "000" verir; blok listesi yoklamasının "ph":000'ı
+# bütün ayar JSON'unu bozuyor, Ayarlar sekmesi açılmıyordu). 10# taban: baştaki sıfır sekizlik sayılmaz
+num() { [[ "$1" =~ ^[0-9]{1,18}$ ]] && echo "$(( 10#$1 ))" || echo 0; }
 
 # ── DNS lookups (PTR + Team Cymru ASN) ──────────────────────────────────────
 DIG_BIN=$(command -v dig 2>/dev/null); HOST_BIN=$(command -v host 2>/dev/null); CURL_BIN=$(command -v curl 2>/dev/null)
@@ -7111,12 +7123,33 @@ cloud_link() {   # KAYNAK → REPLY = adres bir sayfaysa listenin bağlantısın
     # hafta yeni adla yayımlar; sabit olan indirme sayfası: araç sayfada desene uyan ilk https bağlantısını indirir
     case "$1" in azure) REPLY="download.microsoft.com/*ServiceTags_Public_*.json" ;; *) REPLY="" ;; esac
 }
-cloud_label() {  # KAYNAK → REPLY = görünen ad
-    case "$1" in gcp) REPLY="Google Cloud" ;; aws) REPLY="AWS EC2" ;; azure) REPLY="Azure" ;; oracle) REPLY="Oracle Cloud" ;; digitalocean) REPLY="DigitalOcean" ;;
-        linode) REPLY="Linode (Akamai)" ;; vultr) REPLY="Vultr" ;;
-        # kendi kaynağınız: "x-hetzner" → hetzner, kutu altındaki "x-aws--eu-north-1" → "AWS EC2 · eu-north-1" (panelin clName'i ile aynı)
-        x-*--*) local r="${1#x-}"; cloud_label "${r%%--*}"; REPLY="$REPLY · ${r#*--}" ;;
-        x-*) REPLY="${1#x-}" ;; *) REPLY="$1" ;; esac
+# KAYNAK ADLARI — TEK KURAL (1.16.40, bulgu 31): motorun her metni (bildirim, Geçmiş olayı, haftalık özet, düz metin sorgu) listeyi panelin
+# clName / svName'iyle aynı adla yazar: kutunun başlığı (SRC_LABELS "tür:ad=başlık", URL kodlu) önce, sonra hazır listenin adı, sonra iç ad.
+# Önce cloud_label SRC_LABELS'ı okumuyordu, izinli servis kaynağının ad işlevi hiç yoktu (bildirim "x-hetzner", "extra-odeme" diyordu);
+# hazır adlar da panelden ayrışmıştı ("AWS EC2" ↔ "AWS"). Hazır adlar panelin cl_* / pv_src_* metinleriyle aynı (tests/tek-kaynak denetler)
+src_lbl() {      # TÜR:AD → REPLY = kutunun SRC_LABELS'taki başlığı (yoksa 1 döner)
+    local IFS=$' \t\n' e; REPLY=""
+    for e in $SRC_LABELS; do [ "${e%%=*}" = "$1" ] || continue; e="${e#*=}"; printf -v REPLY '%b' "${e//%/\\x}"; return 0; done
+    return 1
+}
+cl_one() { src_lbl "cl:$1" && return 0
+    case "$1" in gcp) REPLY="Google Cloud" ;; aws) REPLY="AWS" ;; azure) REPLY="Azure" ;; oracle) REPLY="Oracle Cloud" ;; digitalocean) REPLY="DigitalOcean" ;;
+        linode) REPLY="Linode" ;; vultr) REPLY="Vultr" ;; *) REPLY="$1" ;; esac; }
+cloud_label() {  # KAYNAK → REPLY = görünen ad: "aws" → "AWS", "x-hetzner" → kutunun başlığı, "x-aws--eu-north-1" → "AWS · eu-north-1"
+    local r
+    case "$1" in x-*--*) r="${1#x-}"; cl_one "${r%%--*}"; local b="$REPLY"; src_lbl "cl:$r" || REPLY="${r#*--}"; REPLY="$b · $REPLY" ;;
+        x-*) cl_one "${1#x-}" ;; *) cl_one "$1" ;; esac
+}
+sv_one() { src_lbl "svc:$1" && return 0
+    case "$1" in google) REPLY="Google" ;; bing) REPLY="Bing" ;; apple) REPLY="Apple" ;; duckduckgo) REPLY="DuckDuckGo" ;; openai) REPLY="OpenAI" ;;
+        anthropic) REPLY="Anthropic (Claude)" ;; stripe) REPLY="Stripe" ;; mollie) REPLY="Mollie" ;; uptimerobot) REPLY="UptimeRobot" ;;
+        pingdom) REPLY="Pingdom" ;; statuscake) REPLY="StatusCake" ;; monitoring360) REPLY="360 Monitoring" ;; shortpixel) REPLY="ShortPixel" ;;
+        microsoft365) REPLY="Microsoft 365" ;; quiccloud) REPLY="QUIC.cloud" ;;
+        *) local c; for c in $SVC_CATALOG; do [[ "$1" == "$c"-* ]] && { sv_one "$c"; REPLY="$REPLY · ${1#"$c"-}"; return 0; }; done; REPLY="$1" ;; esac; }
+svc_label() {    # İZİNLİ SERVİS KAYNAĞI → REPLY = görünen ad: "google-common" → "Google · common", "extra-odeme" → kutunun başlığı
+    local r
+    case "$1" in extra-*--*) r="${1#extra-}"; sv_one "${r%%--*}"; local b="$REPLY"; src_lbl "svc:$r" || REPLY="${r#*--}"; REPLY="$b · $REPLY" ;;
+        extra-*) sv_one "${1#extra-}" ;; *) sv_one "$1" ;; esac
 }
 cloud_srcline() { # HAZIR_LİSTE_ADI → REPLY = araca verilecek "ad|adres[|süzgeç[|desen]]" satırı (adresi yoksa boş). Tek kurucu:
     # cloud_srclist (seçili listeler) ve cloud_probe (seçili olmayanlar) aynı satırı verir. Önce cloud_probe süzgeçsiz ve desensiz
@@ -7506,7 +7539,7 @@ bkl_probe() {    # [AD] [zorla] → yoklanmamış ya da 24 saatten eski listeler
         else
             [[ "$u" =~ ^https?://[A-Za-z0-9._~:/?#@=%+\&-]{4,500}$ ]] || { printf '%s 0 0 0\n' "$now" > "$st"; continue; }
             tmp=$(mktemp) || return 1
-            code=$(curl -sS -L --max-time 30 --max-filesize 50000000 -o "$tmp" -w '%{http_code}' "$u" 2>/dev/null); [[ "$code" =~ ^[0-9]+$ ]] || code=0
+            code=$(curl -sS -L --max-time 30 --max-filesize 50000000 -o "$tmp" -w '%{http_code}' "$u" 2>/dev/null); [[ "$code" =~ ^[0-9]{1,3}$ ]] && code=$(( 10#$code )) || code=0
             if [ "$code" = 200 ]; then
                 v6=$(grep -cE '^[[:space:]]*[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*(/[0-9]+)?' "$tmp")
                 awk -v mx="$mx" '{ sub(/^[ \t]+/, "") } match($0, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/) { print substr($0, 1, RLENGTH); k++; if (mx + 0 > 0 && k >= mx + 0) exit }' "$tmp" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
@@ -7677,24 +7710,27 @@ bkl_has() {      # IP → 0: etkin bir blok listesinde (REPLY = listenin adı)
     [ "${BKL_MEMO[$1]:--}" = "-" ] && return 1
     REPLY="${BKL_MEMO[$1]}"
 }
-# lst_over DURUM_DOSYASI GÜN → REPLY = uyarı süresinden (GÜN) uzun süredir indirilemeyen liste sayısı; LO_BAD adlar, LO_BADR adlar sebepleriyle.
+# lst_over DURUM_DOSYASI GÜN [cl|svc] → REPLY = uyarı süresinden (GÜN) uzun süredir indirilemeyen liste sayısı; LO_BAD adlar, LO_BADR adlar
+# sebepleriyle (tür verilirse görünen adla: cloud_label / svc_label).
 # Kiralık listelerin ve izinli servislerin TEK ölçütü: bildirim (cloud_health / svc_health), haftalık özet ve Ayarlar'ın Yenileme tablosu
 # (config get "rf" over) buradan. Satır "ad|sayı|zaman|hata|ilk hata"; ilk hata anı bilinmiyorsa (eski sürüm) sayılmaz
 lst_over() {
-    local st="$1" days="$2" n c t e f k=0 now; now=$(date +%s); LO_BAD=""; LO_BADR=""
+    local st="$1" days="$2" kd="${3:-}" n c t e f k=0 now r; now=$(date +%s); LO_BAD=""; LO_BADR=""
     [ -r "$st" ] || { REPLY=0; return 0; }
     while IFS='|' read -r n c t e f; do
         [ -n "$e" ] || continue
         [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -gt 0 ] || continue
-        [ $(( now - f )) -gt $(( days * 86400 )) ] && { fe_text "$e"; LO_BAD+="${LO_BAD:+, }$n"; LO_BADR+="${LO_BADR:+, }$n ($REPLY)"; k=$(( k + 1 )); }
+        [ $(( now - f )) -gt $(( days * 86400 )) ] || continue
+        case "$kd" in cl) cloud_label "$n"; n="$REPLY" ;; svc) svc_label "$n"; n="$REPLY" ;; esac
+        fe_text "$e"; r="$REPLY"; LO_BAD+="${LO_BAD:+, }$n"; LO_BADR+="${LO_BADR:+, }$n ($r)"; k=$(( k + 1 ))
     done < "$st"
     REPLY=$k
 }
 cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeleri → sağlık kaydı
     local st="$CLOUD_DIR/status" bad="" badr=""
-    if [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$CLOUD_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"; fi
-    jstr "$bad"
-    health_rec CloudFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" "$M_CLOUD_FAIL_OK" "names=$REPLY"
+    if [ "$CLOUD_BAN" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$CLOUD_FAIL_DAYS" cl; bad="$LO_BAD"; badr="$LO_BADR"; fi
+    jstr "$badr"; local jr="$REPLY"; jstr "$bad"
+    health_rec CloudFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_CLOUD_FAIL_SUBJ" "$bad")" "$(m "$M_CLOUD_FAIL_BODY" "$badr")" "$M_CLOUD_FAIL_OK" "names=$REPLY" "r=$jr"
 }
 # YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (listelerdeki cloud_health / svc_health ile): yenileme süresi dolduğu hâlde uyarı
 # süresinden (…_FAIL_DAYS) uzun süredir yenilenemiyorsa bildirim (IE_RUN e-posta + Slack, günde bir; düzelince Slack'e bir kez), Geçmiş
@@ -7736,6 +7772,37 @@ imu_health() {
     local o=0 d=0 bad=0
     imu_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && bad=1; }
     health_rec ImuFail "$bad" "$(m "$M_IMU_FAIL_SUBJ" "$d")" "$(m "$M_IMU_FAIL_BODY" "$d")" "$M_IMU_FAIL_OK" "days=$d"
+}
+# CSF blok listeleri (bulgu 4 / 60): listeleri lfd indirir. lfd 16.33 blocklist() ölçüldü: dosyanın yaşı csf.blocklists'teki süreyi
+# geçince indirir, indiremezse dosyaya dokunmaz ve 300 sn'de bir yeniden dener (SPAMDROP / SPAMEDROP 7200 sn'de bir). Dosyanın yaşı bu
+# yüzden son başarılı indirmeden beri geçen süredir: ilk başarısız deneme = dosya zamanı + listenin süresi. Dosya yoksa ya da boşsa
+# liste hiçbir şeyi kesmiyor: ilk görüldüğü an bkl/AD.fail0 (yalnız tur yazar: "w"). Önce yalnız Ayarlar → Kaynaklar kartı söylüyordu.
+# bkl_over [w] → BKL_N (etkin liste), BKL_T (en yeni indirme), BKL_D (en uzun süren sorunun günü), BKL_BAD ("AD, AD"), BKL_BADR (sebepli)
+bkl_over() {
+    local wr="${1:-}" on n iv mx u ds det f x mt t0 o now r; BKL_N=0; BKL_T=0; BKL_D=0; BKL_BAD=""; BKL_BADR=""
+    printf -v now '%(%s)T' -1
+    while IFS='|' read -r on n iv mx u ds det; do
+        [ "$on" = 1 ] && [[ "$n" =~ ^[A-Za-z0-9_]{1,25}$ ]] || continue
+        BKL_N=$(( BKL_N + 1 )); f="$CSF_VAR/csf.block.$n"; x="$BKL_PROBE_DIR/$n.fail0"; [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
+        if [ -s "$f" ]; then
+            mt=$(stat -c %Y "$f" 2>/dev/null); [[ "$mt" =~ ^[0-9]+$ ]] || continue
+            [ "$mt" -gt "$BKL_T" ] && BKL_T=$mt
+            [ "$wr" = w ] && [ "$DRY" != 1 ] && rm -f "$x" 2>/dev/null
+            t0=$(( mt + iv )); r=$(m "$M_BKL_R_OLD" "$(( ( now - mt ) / 86400 ))")
+        else
+            t0=$(cat "$x" 2>/dev/null)
+            [[ "$t0" =~ ^[0-9]+$ ]] || { t0=$now; [ "$wr" = w ] && [ "$DRY" != 1 ] && { mkdir -p "$BKL_PROBE_DIR" && printf '%s\n' "$now" > "$x"; } 2>/dev/null; }
+            r="$M_BKL_R_NONE"
+        fi
+        o=$(( now - t0 )); [ "$o" -gt $(( BKL_FAIL_DAYS * 86400 )) ] || continue
+        [ $(( o / 86400 )) -gt "$BKL_D" ] && BKL_D=$(( o / 86400 ))
+        BKL_BAD+="${BKL_BAD:+, }$n"; BKL_BADR+="${BKL_BADR:+, }$n ($r)"
+    done < <(bkl_conf)
+    return 0
+}
+bkl_health() {
+    bkl_over w; jstr "$BKL_BAD"
+    health_rec BklFail "$([ -n "$BKL_BAD" ] && echo 1 || echo 0)" "$(m "$M_BKL_FAIL_SUBJ" "$BKL_BAD")" "$(m "$M_BKL_FAIL_BODY" "$BKL_BADR")" "$M_BKL_FAIL_OK" "names=$REPLY" "days=$BKL_D"
 }
 # sahip bilgisi: turun sonundaki sorgu (backfill_owners) bitince, sorulacaklar listesinde olup süresi + uyarı süresi geçtiği hâlde hâlâ
 # eski kalan bloklar owners.overdue'ya yazılır ("sayı örnek…"); bildirim sonraki turun başında bu ölçümden (posta turun ortasında gider)
@@ -8505,9 +8572,9 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
 }
 svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → sağlık kaydı
     local st="$(dirname "$SAYAC_FILE")/services/status" bad="" badr=""
-    if [ "$SVC_ALLOW" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$SVC_FAIL_DAYS"; bad="$LO_BAD"; badr="$LO_BADR"; fi   # ayar: indirilemezse uyar (gün); sebebiyle
-    jstr "$bad"
-    health_rec SvcFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" "$M_SVC_FAIL_OK" "names=$REPLY"
+    if [ "$SVC_ALLOW" = 1 ] && [ -r "$st" ]; then lst_over "$st" "$SVC_FAIL_DAYS" svc; bad="$LO_BAD"; badr="$LO_BADR"; fi   # ayar: indirilemezse uyar (gün); sebebiyle
+    jstr "$badr"; local jr="$REPLY"; jstr "$bad"
+    health_rec SvcFail "$([ -n "$bad" ] && echo 1 || echo 0)" "$(m "$M_SVC_FAIL_SUBJ" "$bad")" "$(m "$M_SVC_FAIL_BODY" "$badr")" "$M_SVC_FAIL_OK" "names=$REPLY" "r=$jr"
 }
 svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yeniden yüklenemedi → bildirim (IE_SVCX e-posta, IC_SVCX Slack) ve
     # Geçmiş; her sorun (denetim ya da yeniden yükleme anı) bir kez bildirilir, svcx.told'da tutulur. Düzelince Slack'e "düzeldi".
@@ -10173,7 +10240,8 @@ do_config() {
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
                 [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)}}"
+                bkl_over      # CSF blok listeleri: ölçüm turunkiyle aynı işlev (işaret yazmaz)
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")}}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -10497,7 +10565,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; cdn_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
+pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 
