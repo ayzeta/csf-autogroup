@@ -271,6 +271,8 @@ mkav avacct; amail 151.80.7.9; quiet
 mcheck "izinli IP: durumda deneme haritası (yalnız ekrandaki IP'ler), mail satırında denenen posta hesapları" "run --status --json 2>/dev/null | grep -q '\"accts\":{\"151.80.7.9\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1}\]}' && mtext | grep -q 'denenen posta hesapları: info@site-a.example (2 hatalı giriş), info@site-b.example (1 hatalı giriş)'"
 mk lkacct; amail 198.51.100.77
 mcheck "IP kartı: listede olmayan IP'nin de denedikleri (terminal önbelleği kurar, sonra JSON)" "run --lookup 198.51.100.77 2>/dev/null | grep -q 'Denemeler *denenen posta hesapları: info@site-a.example (2 hatalı giriş), baska@site.example (1 hatalı giriş), info@site-b.example (1 hatalı giriş)' && run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"acct\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"baska@site.example\",\"n\":1},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1}\]'"
+# denemeler önbelleğinin yaşı (1.16.43, bulgu 10): IP sorgusu ve durum çıktısı önbelleğin kurulduğu anı taşır (kart "günlüklerden … okundu")
+mcheck "denemeler önbelleğinin zamanı IP sorgusunda ve durum çıktısında (önbellek dosyasının zamanı)" "at=\$(stat -c %Y '$R/var/lib/csf_autogroup/denemeler'); run --lookup 198.51.100.77 --json 2>/dev/null | grep -q \"\\\"acct_t\\\":\$at\" && run --status --json 2>/dev/null | grep -q '\"accts_t\":[0-9]'"
 mkm mailacct 1; amail 151.80.7.1; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
 mcheck "blok banı maili: tekil satırında denenen posta hesapları" "mtext | grep -q '151.80.7.1 .*denenen posta hesapları: info@site-a.example (2 hatalı giriş)'"
 mcheck "blok banı maili: IP satırı panelle aynı sırada (servis · sebep · hesaplar; 1.15.85'e kadar servis adı yoktu)" "mtext | grep -q '151.80.7.1 .*  SSH · .*sshd.* · denenen posta hesapları' && mtext | grep -q '151.80.7.2 .*  SSH · .*sshd'"
@@ -343,12 +345,12 @@ mcheck "aynı veride AG_PROF=1 ile deneme turu da hatasız (date ve epoch saatle
 # PERMBLOCK: lfd'nin nedeni (kaç geçici ban, hangi sürede) kesilmez, okunur metne çevrilir
 mk permwhy; printf 'WARN16_151.80 %s\n' "$(date -d '-3 days' +%F)" >> "$C"; for x in 7.1 7.2 8.1 8.2; do single 151.80.$x sshd; done
 printf '%s\n' "151.80.9.1 # lfd: (PERMBLOCK) 151.80.9.1 (FR/France/-) has had more than 3 temp blocks in the last 86400 secs - $DT" >> "$D"
-mcheck "PERMBLOCK tekili: 'son 24 saat içinde en az 4 geçici ban aldı, kalıcıya alındı'" "run --status --json 2>/dev/null | grep -q '\"ip\":\"151.80.9.1\",\"host\":\"\",\"why\":\"Tekrar ban (PERMBLOCK): son 24 saat içinde en az 4 geçici ban aldı, kalıcıya alındı\"'"
+mcheck "PERMBLOCK tekili: 'son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı'" "run --status --json 2>/dev/null | grep -q '\"ip\":\"151.80.9.1\",\"host\":\"\",\"why\":\"Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı\"'"
 # tekrar banın mail / Slack satırı aynı şeyi iki kez söylemez: servis "tekrar banlanan", sebep oradan devam eder (önce "tekrar banlanan ·
 # Tekrar ban (PERMBLOCK): son …"). Olay kaydındaki sebep metni değişmez (panel tekrar banı o sözcükle tanır; yukarıdaki kural).
 mkm permmail 1; for x in 1 2; do single 151.80.7.$x sshd; done
 printf '%s\n' "151.80.7.3 # lfd: (PERMBLOCK) 151.80.7.3 (FR/France/-) has had more than 3 temp blocks in the last 86400 secs - $DT" >> "$D"; quiet
-mcheck "tekrar ban maili: 'tekrar banlanan · son 24 saat içinde …', 'Tekrar ban (PERMBLOCK)' yinelenmez; olay kaydında metin tam" "mtext | grep -q '151.80.7.3 .*tekrar banlanan · son 24 saat içinde en az 4 geçici ban aldı' && ! mtext | grep -q 'tekrar banlanan · Tekrar ban' && grep -q '\"ip\":\"151.80.7.3\"[^}]*\"why\":\"Tekrar ban (PERMBLOCK): son 24 saat' '$R/var/lib/csf_autogroup/events.jsonl'"
+mcheck "tekrar ban maili: 'tekrar banlanan · son 1 gün içinde …', 'Tekrar ban (PERMBLOCK)' yinelenmez; olay kaydında metin tam" "mtext | grep -q '151.80.7.3 .*tekrar banlanan · son 1 gün içinde en az 4 geçici ban aldı' && ! mtext | grep -q 'tekrar banlanan · Tekrar ban' && grep -q '\"ip\":\"151.80.7.3\"[^}]*\"why\":\"Tekrar ban (PERMBLOCK): son 1 gün' '$R/var/lib/csf_autogroup/events.jsonl'"
 # "*SSH login*" başarılı giriş bildirimi (izinli IP'den), saldırı değil: listeye girmez
 mkl aassh; printf '151.80.7.9 # ofis\n' >> "$A"; lfdl 600 "*SSH login* from 151.80.7.9 into the root account using password authentication - ignored"
 mcheck "'*SSH login*' bildirimi (başarılı giriş) izinli saldırgan sayılmaz" "[ -z \"\$(rvrow 151.80.7.9)\" ]"
@@ -1621,7 +1623,7 @@ slp() { tw "$1" 1800 151.80.7.1:$((60*HS)):$HS 151.80.7.2:$((40*HS)):$HS 151.80.
     for i in $(seq "$2" -1 1); do printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3,"ttl":43200,"slow":72}\n' "$(( $(date +%s) - (5 * i) * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; done; }
 slpn() { grep -c "\"type\":\"$2\",\"cidr\":\"151.80.7.0/24\"" "$R/var/lib/csf_autogroup/events.jsonl" 2>/dev/null; }
 slp slowp5 4; quiet
-mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*72 saat içinde geçici banlandı (aynı anda değil), izlemede 5. geçici ban.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"lv\":\"b24\",\"path\":\"slow\".*\"slow\":72,\"rk\":5,\"dnd\":true' && [ \$(slpn x temp24) = 4 ]"
+mcheck "yavaş ihlal kalıcıya alma: izlemede 5. yavaş banda kalıcı + silinmez, csf yorumu ve olay kaçıncı olduğunu söyler" "grep -q '^151.80.7.0/24 .*3 gün içinde geçici banlandı (aynı anda değil), izlemede 5. geçici ban.*do not delete' '$D' && grep '\"type\":\"promote\",\"cidr\":\"151.80.7.0/24\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"lv\":\"b24\",\"path\":\"slow\".*\"slow\":72,\"rk\":5,\"dnd\":true' && [ \$(slpn x temp24) = 4 ]"
 slp slowp3 2; run --lookup 151.80.7.9 --json > "$W/out/slowp3.lookup.json" 2>/dev/null; quiet
 mcheck "yavaş ihlal kalıcıya alma: 3. yavaş ban yalnız geçici; İzlenenler satırı kuralı ve zinciri verir (blok · dağınık yol, tekrar 5, zincirde 3)" "[ \$(slpn x temp24) = 3 ] && ! grep -q '^151.80.7.0/24 ' '$D' && run --status --json 2>/dev/null | grep -q '\"prefix\":\"151.80.7\"[^}]*\"lv\":\"b24\",\"path\":\"slow\",\"rep\":5,\"dnd\":true,\"auto\":true,\"k\":3'"
 slp slowpf 4; printf '{"t":%s,"type":"manual_forget","cidr":"151.80.7.0/24","by":"root"}\n' "$(( $(date +%s) - 4 * 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; quiet
@@ -1802,7 +1804,7 @@ mcheck "üst seviye dağınık yol: etkinken 72 saatte 3 blokta geçici banlanm�
 # 1.16.41 (bulgu 81, 82): bildirim otomatik banla aynı sayım sözünü kullanır (cnt_text) — dağınık yolun dönemi ve kuralın saydığı alt birim
 # sayısı; olay "slow" (dönem) ve "u" (alt birim) taşır. Önce her yolda "5 IP (0 kalıcı, 5 geçici), 3 farklı bloktan" yazıyordu
 mcheck "bildirim sayım sözü: dağınık yolun bildirimi banla aynı söz (dönemiyle, aynı anda değil) ve alt birim sayısı; olay slow + u" \
-    "grep -qE 'ŞÜPHELİ ARALIK: 151.80.0.0/20 - 5 farklı IP [0-9]+ saat içinde geçici banlandı \\(aynı anda değil\\), 3 farklı bloktan - elle' '$R/autogroup.log' && evl warnpfx 151.80.0.0/20 | grep -qE '\"slow\":[0-9]+,\"u\":3'"
+    "grep -qE 'ŞÜPHELİ ARALIK: 151.80.0.0/20 - 5 farklı IP [0-9][0-9 a-zü]* içinde geçici banlandı \\(aynı anda değil\\), 3 farklı bloktan - elle' '$R/autogroup.log' && evl warnpfx 151.80.0.0/20 | grep -qE '\"slow\":[0-9]+,\"u\":3'"
 rps uslowwin; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_WIN=24 >> "$R/app/config.env"; quiet
 mcheck "üst seviye dağınık yol: dönem 24 saatse yalnız 1 IP sayılır → bildirim yok" "[ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
 rps uslowban; printf '%s\n' RULE_PFX_SLOW_ON=1 RULE_PFX_SLOW_ACT=ban RULE_PFX_SLOW_DUR=6 >> "$R/app/config.env"; quiet

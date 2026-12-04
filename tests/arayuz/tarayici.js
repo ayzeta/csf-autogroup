@@ -2,7 +2,7 @@
 // Playwright ile başsız Chromium: sekmeler, genişlikler, IP kartları, menüler, Yoksay akışı. Her denetim bir satır.
 const { chromium } = require('playwright');
 const [URL, OUT = ''] = process.argv.slice(2);
-const KB = 'otomatik kalıcı ban için: kalıcı tekil 2/3 · otomatik geçici ban için: 72 sa içinde farklı IP 1/3';
+const KB = 'otomatik kalıcı ban için: kalıcı tekil 2/3 · otomatik geçici ban için: 3 gün içinde farklı IP 1/3';   // süre dur() ile (1.16.43; sayı ile birim bölünmez boşlukla)
 let N = 0, F = 0;
 function check(name, ok, info) { N++; if (!ok) F++; console.log(`  ${ok ? '✓' : '✗'} ${name}${info ? ' → ' + info : ''}`); }
 async function ready(page) {
@@ -817,7 +817,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const nb0 = await page.evaluate(() => { const c = document.querySelector('.ag-card:has([data-k="CSF_NETBLOCK"])');
         return c ? { chips: c.querySelectorAll('.ag-chip[data-act="cfgchip"][data-k="CSF_NETBLOCK"]').length, on: !!c.querySelector('.ag-chip.on[data-k="CSF_NETBLOCK"][data-v="1"]'),
           warn: !!c.querySelector('.ag-warnbox'), txt: c.innerText.replace(/\s+/g, ' ') } : null; });
-      check('lfd ağ banı: açıkken Ban kuralları\'nda kart, Etkin / Devre dışı çipi, kapatma önerisi ve eşik (/24, 4, 24 saat)', !!nb0 && nb0.chips === 2 && nb0.on && nb0.warn && /\/24/.test(nb0.txt) && /24 saat/.test(nb0.txt), JSON.stringify(nb0));
+      check('lfd ağ banı: açıkken Ban kuralları\'nda kart, Etkin / Devre dışı çipi, kapatma önerisi ve eşik (/24, 4, 1 gün)', !!nb0 && nb0.chips === 2 && nb0.on && nb0.warn && /\/24/.test(nb0.txt) && /1\u00a0gün|1 gün/.test(nb0.txt), JSON.stringify(nb0));
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'netblock', w); await shot('netblock-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
       await page.click('.ag-chip[data-k="CSF_NETBLOCK"][data-v="0"]').catch(() => {}); await page.waitForTimeout(400);

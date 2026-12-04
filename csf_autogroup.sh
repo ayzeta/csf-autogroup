@@ -155,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.42"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.43"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -714,7 +714,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_QUIET="Tur: değişiklik yok · kalıcı %s/%s · geçici %s/%s · %s sn"
   M_STEP_OWN="Sahip sorgusu: %s blok, %s sn"
   M_STEP_IM="Imunify listesi yenilendi: %s IP, %s sn"
-  M_STEP_IMFRESH="Imunify listesi güncel (%s dk önce alındı, %s dk'da bir yenilenir)"
+  M_STEP_IMFRESH="Imunify listesi güncel (%s önce alındı, %s arayla yenilenir)"
   M_STEP_IMFAIL="Imunify listesi alınamadı (%s sn); önceki liste kullanılıyor"
   M_STEP_IMOWN="Imunify IP'lerinin sahip sorgusu: %s blok, %s sn"
   M_ERR_NOFILE="HATA: %s bulunamadı, çıkılıyor."
@@ -740,7 +740,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_LV_BLK="blok"
   M_CNT_PERM="%s kalıcı tekil ban"
   M_CNT_SAME="%s geçici tekil ban (aynı anda)"
-  M_CNT_SLOW="%s farklı IP %s saat içinde geçici banlandı (aynı anda değil)"
+  M_CNT_SLOW="%s farklı IP %s içinde geçici banlandı (aynı anda değil)"
   M_CNT_ALL="%s tekil ban (%s kalıcı, %s geçici)"
   M_CNT_SUB_PFX=", %s farklı bloktan"
   M_CNT_SUB_N16=", %s farklı alt birimden (duyurulan aralık ya da blok)"
@@ -783,7 +783,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
   M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"
   M_PERMB="Tekrar ban (PERMBLOCK): son %s içinde en az %s geçici ban aldı, kalıcıya alındı"; M_PB_SVC="önceki ban: %s"
-  M_T_H="%s saat"; M_T_M="%s dakika"; M_T_S="%s saniye"
   # servis adları panelle aynı (ag.js svc_*)
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Gelen posta"; M_SVCN_mout="Giden posta"; M_SVCN_wout="Giden web"
   M_SVCN_smtp="Posta gönderme (SMTP)"; M_SVCN_mread="Posta okuma (IMAP/POP)"; M_SVCN_sync="E-posta istemcisi"; M_SVCN_dns="DNS"; M_SVCN_scan="port taraması"; M_SVCN_repeat="tekrar banlanan"; M_SVCN_other="diğer"; M_SVCN_norec="sebebi kayıtlı değil"
@@ -1021,7 +1020,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_DG_EXP="14 gün içinde izlemesi bitecek bloklar ve aralıklar (o zamana kadar Ban kurallarındaki tekrar koşuluna ulaşırlarsa kalıcı olurlar):"
   M_DG_EXPL="   %-18s %s gün"
   M_DG_RUNS="Tur sağlığı: son 7 günde %s tur çalıştı (%s çalıştığı için beklenen ~%s)"
-  M_DG_RUNS0="Tur sağlığı: son 7 günde %s tur çalıştı"; M_IV_MIN="%s dakikada bir"; M_IV_HOUR="saatte bir"; M_IV_HOURS="%s saatte bir"
+  M_DG_RUNS0="Tur sağlığı: son 7 günde %s tur çalıştı"; M_IV="%s arayla"
   M_DG_IM="En çok engellenen sağlayıcılar · Imunify360 (sunucunun kendi kara listesi, %s IP):"
   M_DG_IML="   %-9s %-44s %s IP%s"
   M_DG_NONE="   yok"
@@ -1057,7 +1056,7 @@ else
   M_QUIET="Run: no changes · permanent %s/%s · temp %s/%s · %s s"
   M_STEP_OWN="Owner lookups: %s blocks, %s s"
   M_STEP_IM="Imunify list refreshed: %s IPs, %s s"
-  M_STEP_IMFRESH="Imunify list is current (fetched %s min ago, refreshed every %s min)"
+  M_STEP_IMFRESH="Imunify list is current (fetched %s ago, refreshed every %s)"
   M_STEP_IMFAIL="Could not fetch the Imunify list (%s s); keeping the previous one"
   M_STEP_IMOWN="Owner lookups for Imunify IPs: %s blocks, %s s"
   M_ERR_NOFILE="ERROR: %s not found, exiting."
@@ -1083,7 +1082,7 @@ else
   M_LV_BLK="block"
   M_CNT_PERM="%s permanent single bans"
   M_CNT_SAME="%s temp single bans (at the same time)"
-  M_CNT_SLOW="%s different IPs temp-banned within %s hours (not at the same time)"
+  M_CNT_SLOW="%s different IPs temp-banned within %s (not at the same time)"
   M_CNT_ALL="%s single bans (%s permanent, %s temp)"
   M_CNT_SUB_PFX=" across %s distinct blocks"
   M_CNT_SUB_N16=" across %s distinct sub-units (announced range or block)"
@@ -1125,7 +1124,6 @@ else
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
   M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"
   M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"
-  M_T_H="%s hour(s)"; M_T_M="%s minute(s)"; M_T_S="%s second(s)"
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Incoming mail"; M_SVCN_mout="Outgoing mail"; M_SVCN_wout="Outgoing web"
   M_SVCN_smtp="Mail sending (SMTP)"; M_SVCN_mread="Mail reading (IMAP/POP)"; M_SVCN_sync="Mail client"; M_SVCN_dns="DNS"; M_SVCN_scan="port scan"; M_SVCN_repeat="banned repeatedly"; M_SVCN_other="other"; M_SVCN_norec="reason not recorded"
   M_AVK_b="ban not working"; M_AVK_i="ignored by lfd"; M_AVK_y="ignored"; M_AVK_s="server IP"
@@ -1360,7 +1358,7 @@ else
   M_DG_EXP="Watched blocks and ranges expiring within 14 days (they become permanent if they meet the repeat condition of the Ban rules before then):"
   M_DG_EXPL="   %-18s %s days"
   M_DG_RUNS="Run health: %s runs in the last 7 days (about %s expected, running %s)"
-  M_DG_RUNS0="Run health: %s runs in the last 7 days"; M_IV_MIN="every %s minutes"; M_IV_HOUR="every hour"; M_IV_HOURS="every %s hours"
+  M_DG_RUNS0="Run health: %s runs in the last 7 days"; M_IV="every %s"
   M_DG_IM="Most blocked providers · Imunify360 (this server's block list, %s IPs):"
   M_DG_IML="   %-9s %-44s %s IPs%s"
   M_DG_NONE="   none"
@@ -2904,7 +2902,7 @@ short_reason() { # "# lfd: (sshd) Failed SSH login from IP (CC/..): 5 in ... - S
     # panel servisi ondan tanır)
     if [[ "$r" =~ \(PERMBLOCK\).*more\ than\ ([0-9]+)\ temp\ blocks\ in\ the\ last\ ([0-9]+)\ secs ]]; then
         local pn=$(( BASH_REMATCH[1] + 1 )) ps="${BASH_REMATCH[2]}"
-        if (( ps % 3600 == 0 )); then w=$(m "$M_T_H" $(( ps / 3600 ))); elif (( ps % 60 == 0 )); then w=$(m "$M_T_M" $(( ps / 60 ))); else w=$(m "$M_T_S" "$ps"); fi
+        w=$(dur_text "$ps")     # süre her yerde tek biçimde (1.16.43; önce yalnız burada "24 saat / 5 dakika")
         REPLY=$(m "$M_PERMB" "$w" "$pn")${rn:+ - $rn}; return 0
     fi
     [[ "$r" == *"$2"* ]] && [ -n "${r%%"$2"*}" ] && r="${r%%"$2"*}"
@@ -4542,7 +4540,7 @@ cnt_text() {
     case "$2" in
         PERM) REPLY=$(m "$M_CNT_PERM" "$3") ;;
         SAME) REPLY=$(m "$M_CNT_SAME" "$3") ;;
-        SLOW) wk="RULE_$1_SLOW_WIN"; REPLY=$(m "$M_CNT_SLOW" "$3" "${!wk}"); CNT_KV+=("slow=${!wk}") ;;
+        SLOW) wk="RULE_$1_SLOW_WIN"; REPLY=$(m "$M_CNT_SLOW" "$3" "$(dur_text $(( ${!wk:-0} * 3600 )))"); CNT_KV+=("slow=${!wk}") ;;
         *)    REPLY=$(m "$M_CNT_ALL" "$3" "$4" "$5") ;;
     esac
     local L="$1"
@@ -5543,7 +5541,7 @@ do_status() {
         for ax in "${AXS[@]}"; do
             [ -n "${ACCTM[$ax]}" ] && [ -z "${AQ[$ax]}" ] && { AQ[$ax]=1; aj+="${aj:+,}\"$ax\":${ACCTM[$ax]}"; }
         done
-        printf '"accts":{%s},' "$aj"
+        printf '"accts":{%s},"accts_t":%s,' "$aj" "${ACCT_T:-0}"
         pa "dist accts"
         # ELLE İZİNLER (1.16.24): panelden verilen izinler — csf.allow'da "csf_autogroup: elle izin (kim) - not - tarih", csf.tempallow'da
         # "zaman|IP|port|yön|süre|csf_autogroup: elle geçici izin (kim) - not". Yorum dili kaydın yazıldığı günün diliyle (ikisi de tanınır)
@@ -5914,7 +5912,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         local aip aj="" al=()
         while IFS= read -r aip; do [ -n "$aip" ] && al+=("$aip"); done < <({ printf '%s\n' "${IN_SGL[@]}" "${IN_SGLD[@]}"; grep -oE '"ip":"[0-9.]+"' <<< "$IN_ATKIPS" | cut -d'"' -f4; } | awk 'NF && !S[$0]++' | head -n 256)
         if [ "${#al[@]}" -gt 0 ]; then ACCT_RO=1; acct_need "${al[@]}"; for aip in "${al[@]}"; do [ -n "${ACCTM[$aip]}" ] && aj+="${aj:+,}\"$aip\":${ACCTM[$aip]}"; done; fi
-        o+=",\"accts\":{$aj}"
+        o+=",\"accts\":{$aj},\"accts_t\":${ACCT_T:-0}"
         o+=",\"ccport\":\"$IN_CCP\",\"ccp_tcp\":\"$(conf_val CC_DENY_PORTS_TCP | tr -d ' ')\",\"ccp_udp\":\"$(conf_val CC_DENY_PORTS_UDP | tr -d ' ')\""
         # aralık kartı: tekiller (ip, sebep, servis), en çok 40; PERMBLOCK'un servisi lfd günlüğünden
         local sj="" sx sn=0 sv sk; local -a spb=()
@@ -6426,6 +6424,7 @@ do_lookup() {
         local prj="" prc prd
         while read -r prc prd; do [ -n "$prc" ] && prj+="${prj:+,}{\"cidr\":\"$prc\",\"since\":\"$prd\"}"; done < <(watch_over "$ip")
         [ -n "$prj" ] && o+=",\"pendr\":[$prj]"
+        [ -n "${ACCTM[$ip]}" ] && o+=",\"acct_t\":${ACCT_T:-0}"
         abuse_pub "$ip" && abuse_check "$ip" && o+=",\"abuse\":$REPLY"     # AbuseIPDB (anahtar tanımlıysa; özel adres sorulmaz)
         o+=",\"covers\":[$cvj],\"asn\":\"$asn\",\"fwd\":$fwd,\"lookup\":$([ "$LOOK_INIT" = 1 ] && echo true || echo false)}"
         echo "$o"; return 0
@@ -9527,6 +9526,7 @@ acct_need() {    # IP … → bu IP'lerin satırları ACCTM / ACCTT / ACCTW'ye (
     acct_all
     for ip in "$@"; do [ -n "$ip" ] && [ -z "${ACCTL[$ip]}" ] && { ACCTL[$ip]=1; q+="$ip"$'\n'; }; done
     [ -n "$q" ] && [ -s "$ACCT_CACHE" ] || return 0
+    ACCT_T=$(stat -c %Y "$ACCT_CACHE" 2>/dev/null || echo 0)   # önbelleğin kurulduğu an (panel: "günlüklerden … okundu")
     while IFS=$'\t' read -r ip js tx wb; do
         ACCTM[$ip]="$js"; [ "$tx" != "-" ] && ACCTT[$ip]="$tx"; [ "$wb" != "-" ] && ACCTW[$ip]="$wb"
     done < <(printf '%s' "$q" | LC_ALL=C awk -F'\t' 'NR == FNR { W[$1] = 1; next } ($1 in W)' - "$ACCT_CACHE")
@@ -10139,8 +10139,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
     first=$(grep -m1 '"type":"run"' "$EVENTS_FILE" 2>/dev/null | grep -o '"t":[0-9]*' | cut -d: -f2)
     win=$(( now - since )); [ -n "$first" ] && [ "$first" -gt "$since" ] && win=$(( now - first ))
     if [ "$iv" -gt 0 ]; then
-        local ivt; if [ $(( iv % 3600 )) -eq 0 ]; then [ "$iv" -eq 3600 ] && ivt="$M_IV_HOUR" || ivt=$(m "$M_IV_HOURS" $(( iv / 3600 )))
-                   else ivt=$(m "$M_IV_MIN" $(( iv / 60 ))); fi
+        local ivt; ivt=$(m "$M_IV" "$(dur_text "$iv")")
         if [ "$MSG_LANG" = tr ]; then DG_BODY+="$NL$(m "$M_DG_RUNS" "$runs" "$ivt" "$(( win / iv + 1 ))")$NL"
         else DG_BODY+="$NL$(m "$M_DG_RUNS" "$runs" "$(( win / iv + 1 ))" "$ivt")$NL"; fi
     else DG_BODY+="$NL$(m "$M_DG_RUNS0" "$runs")$NL"; fi
@@ -11009,7 +11008,7 @@ st=$(date +%s); backfill_owners; own_measure
 st=$(date +%s); imunify_refresh
 case "$IM_R" in   # alındığı tur uzun sürer (imunify360-agent her çağrıda ~2,5 sn): run olayı "jobs" → panel ipucu
     ok)    rm -f "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu"; logr "$(m "$M_STEP_IM" "$IM_N" "$(( $(date +%s) - st ))")" ;;
-    fresh) logr "$(m "$M_STEP_IMFRESH" "$IM_AGE" "$IMUNIFY_REFRESH_MIN")" ;;
+    fresh) logr "$(m "$M_STEP_IMFRESH" "$(dur_text $(( IM_AGE * 60 )))" "$(dur_text $(( IMUNIFY_REFRESH_MIN * 60 )))")" ;;
     fail)  [ -e "$IMUNIFY_FILE.fail0" ] || date +%s > "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu:0/1"; log "$(m "$M_STEP_IMFAIL" "$(( $(date +%s) - st ))")" ;;
 esac
 st=$(date +%s); backfill_imunify

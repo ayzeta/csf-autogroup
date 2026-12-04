@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.16.43 — 2026-12-04
+
+- Durations are written one way everywhere ("1 day", "3 days", "1 h 30 min",
+  "15 min"). The repeat-ban (PERMBLOCK) reason, the spread-out rule's period,
+  the run interval in the weekly summary, the Imunify360 refresh line, lfd's
+  network-ban window and the Slack batching note used to write
+  "24 hours" / "72 hours" / "every 15 minutes" next to "1 day" / "15 min"
+  elsewhere on the same screen.
+- The IP card's Attempts section and the range card's ban window say when the
+  attempts were read from the logs (the panel uses a cache up to 2 hours
+  old). The Imunify360 tab says when its list was fetched.
+
 ## 1.16.42 — 2026-12-04
 
 - A provider offers the same actions everywhere: its card, the Banned

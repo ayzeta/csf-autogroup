@@ -181,6 +181,7 @@ node "$(wp "$H/devrik.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))  # T
 node "$(wp "$H/gecmis.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))  # ayar geçmişinin sabit anahtarları panelde adıyla
 node "$(wp "$H/siz.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))     # hitap / iyelik dili yok ("sizin izinleriniz", "banlarsanız", "your")
 node "$(wp "$H/durum-dosya.js")" "$(wp "${AG_REPO:-$REPO}")" || bad=$((bad + 1))   # durum dizininin her dosyası README'de (yedeklenir mi, kaldırılır mı)
+node "$(wp "$H/sure.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))      # hesaplanan süre dur / dur_text ile ("{0} saat" yok)
 node "$(wp "$H/arac-dil.js")" "$(wp "${AG_REPO:-$REPO}")" || bad=$((bad + 1))  # araç / kurulum metni MSG_LANG'a uyar (tx / txf; AG_REPO: eski kopyayla sınama)
 if [ "$bad" -eq 0 ]; then echo "Terim tutarlılığı: eski ad kalmadı"; exit 0; fi
 echo "Terim tutarlılığı: $bad sorun"; exit 1
