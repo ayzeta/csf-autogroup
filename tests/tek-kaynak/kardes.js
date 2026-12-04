@@ -15,6 +15,8 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   failOld: typeof failOld === 'function' ? failOld : null, drSub: typeof drSub === 'function' ? drSub : null, t: t,
   asnInfo: typeof asnInfo === 'function' ? asnInfo : null, asnB: typeof asnB === 'function' ? asnB : null, cfgListDiff: typeof cfgListDiff === 'function' ? cfgListDiff : null,
   osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null,
+  asnItems: typeof asnItems === 'function' ? asnItems : null, asnEvs: typeof asnEvs === 'function' ? asnEvs : null, asnCardBody: asnCardBody,
+  bannedAsn: bannedAsn, topAsn: topAsn, provLayers: provLayers, ui: function () { return UI; },
   hrLine: typeof hrLine === 'function' ? hrLine : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -229,6 +231,58 @@ for (const lang of ['tr', 'en']) {
   const a = out(/t\('n_(subnets|u_)/, body('subTxt')), b = out(/t\('ev_path'/, body('pathTxt'));
   chk('panel: alt birim sayısı yalnız subTxt\'te yazılır', body('subTxt') && !a.length, a.map(l => l.trim().slice(0, 90)).join(' | '));
   chk('panel: sayan yol (ev_path) yalnız pathTxt\'te yazılır', body('pathTxt') && !b.length, b.map(l => l.trim().slice(0, 90)).join(' | '));
+}
+// 1.16.42 (bulgu 55, 95, 99, 29): SAĞLAYICI EYLEMLERİ TEK KAYNAK (asnItems) — sağlayıcı kartı, Banlı sağlayıcılar satırı, Genel bakış
+// sıralaması (üç sekme) aynı öğeler; sağlayıcı listelerinin hepsinde Şu an çipi; kart kendi sağlayıcı banı kayıtlarını gösterir; katman
+// kutusu süren kaynak arızasını (ASN verisi) söyler. Önce kart düğmeleri elle yazılıydı, Banlı sağlayıcılar satırında ve sıralamada
+// eylem yoktu, port listesi / kiralık liste kuralı yalnız Sağlayıcılar sekmesindeydi, Imunify sekmesinde Şu an yoktu
+{
+  const raw = fs.readFileSync(process.argv[2] || path.join(__dirname, '../../whm/assets/ag.js'), 'utf8');
+  const elle = raw.split('\n').filter(l => /data-act=\\?"(asnop|asnhint)\\?"/.test(l) && !/asn_hint_h/.test(l));
+  chk('panel: sağlayıcı eylem düğmesi elle yazılmaz (yalnız MI / asnItems; sıralamadaki öneri bağlantısı hariç)', !elle.length, elle.map(l => l.trim().slice(0, 100)).join(' | '));
+  for (const lang of ['tr', 'en']) {
+    const ev = (t, asn, all, mode) => ({ type: 'provider', t, asn, all, mode: mode || 'web', by: 'root' });
+    const S = { config: {}, review: [], pending: [], usage: {}, owners: {}, groups: [], ignored: [], dports: ['80,443', '443'],
+      asn_banned: [{ asn: '64510', name: 'ALL-NET - All Net, DE', how: 'all', n: 4 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', how: 'ports', n: 2 },
+        { asn: '64512', name: 'CL-NET - Cloud Net, US', how: 'cloud', src: 'aws', n: -1 }],
+      asn_top: [{ asn: '64513', name: 'TOP-NET - Top Net, FR', cc: 'FR', singles: 3, groups: 1, last: 1, w: 7 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', singles: 2, groups: 0, last: 1, w: 2 }],
+      blocks_top: [{ asn: '64514', name: 'BLK-NET - Blk Net, GB', blocks: 2 }], imunify: { present: 1, total: 5, known: 5, top: [{ asn: '64515', name: 'IM-NET - Im Net, SE', count: 5, reasons: [] }] },
+      events: [ev(10, 'AS64511', ''), ev(20, 'AS64511', 'AS64510', 'ports'), ev(30, 'AS64511,AS64516', 'AS64510', 'ports'), ev(40, 'AS64511', 'AS64510', 'ports')],
+      prov: { asn: { on: 1, list: 'AS64511', all: 'AS64510', mode: 'web', sets: [{ n: 4 }, { n: 2 }] } }, hrec: [{ k: 'GeoFail', a: 1, t0: 1, m: '' }] };
+    AG.set(S, lang); const T = AG.t;
+    if (!AG.asnItems || !AG.asnEvs) { chk(`${lang}: asnItems / asnEvs tanımlı`, false, ''); continue; }
+    const ia = a => AG.asnItems(a).map(x => x.act + (/data-op="(\w+)"/.exec(x.attrs || '') || [, ''])[1]).join(',');
+    chk(`${lang}: banlı değil → Sağlayıcıyı banla`, ia('64513') === 'asnhint', ia('64513'));
+    chk(`${lang}: her şey kapalı → port listesine çevir, kaldır`, ia('64510') === 'asnopports,asnoprm', ia('64510'));
+    chk(`${lang}: port listesi → her şeyi kapat, ortak port listesi, kaldır`, ia('64511') === 'asnopall,asnoppl,asnoprm', ia('64511'));
+    chk(`${lang}: kiralık listede → banla, listenin kuralı`, ia('64512') === 'asnhint,asnopcl' && /data-src="aws"/.test(AG.asnItems('64512')[1].attrs), ia('64512'));
+    const want = a => AG.asnItems(a).map(x => x.act + '|' + x.attrs).sort().join('\n');
+    // kartın düğmeleri = asnItems
+    for (const a of ['64510', '64511', '64512', '64513']) {
+      let h = ''; try { h = AG.asnCardBody('AS' + a); } catch (e) { h = 'HATA ' + e.message; }
+      const acts = (h.split('ag-dr-acts')[1] || '').split('</div>')[0], got = (acts.match(/data-act="[^"]+"[^>]*/g) || []).map(x => x.replace(/^data-act="([^"]+)" /, '$1|').replace(/>$/, '')).sort().join('\n');
+      chk(`${lang}: AS${a} kartının düğmeleri asnItems'ın öğeleri`, got === want(a), got.replace(/\n/g, ' ; ').slice(0, 220));
+    }
+    // menüler: Banlı sağlayıcılar ve Genel bakış sıralamasının üç sekmesi (her satır asnItems'la)
+    const M = {}; globalThis.__MENU = (k, items) => { M[k] = items.map(x => x.act + '|' + x.attrs).sort().join('\n'); };
+    try { AG.bannedAsn(); } catch (e) { chk(`${lang}: bannedAsn çizildi`, false, e.message); }
+    for (const b of S.asn_banned) chk(`${lang}: Banlı sağlayıcılar AS${b.asn} satırında öğe menüsü`, M['ab:' + b.asn] === want(b.asn), String(M['ab:' + b.asn]).slice(0, 120));
+    let hb = ''; try { hb = AG.bannedAsn(); } catch (e) {}
+    chk(`${lang}: Banlı sağlayıcılar satırında Şu an çipi`, (hb.match(/ag-now-l/g) || []).length === S.asn_banned.length, hb.slice(0, 160));
+    for (const [tab, list] of [['atk', S.asn_top], ['blk', S.blocks_top], ['im', S.imunify.top]]) {
+      AG.ui().at = tab; let h = ''; try { h = AG.topAsn(); } catch (e) { h = 'HATA ' + e.message; }
+      for (const a of list) chk(`${lang}: sıralama (${tab}) AS${a.asn} satırında öğe menüsü`, M[tab ? 'at:' + tab + ':' + a.asn : ''] === want(a.asn), String(M['at:' + tab + ':' + a.asn]).slice(0, 120));
+      chk(`${lang}: sıralama (${tab}) her satırda Şu an çipi`, (h.match(/ag-now-l/g) || []).length === list.length, h.slice(0, 160));
+    }
+    globalThis.__MENU = null;
+    // kartın kendi sağlayıcı banı kayıtları: eklendiği (10), kuralı değiştiği (20) — 30 ve 40 başka sağlayıcının değişikliği
+    const e10 = AG.asnEvs('AS64511').map(e => e.t).join(','), e16 = AG.asnEvs('64516').map(e => e.t).join(',');
+    chk(`${lang}: AS64511 kaydı eklendi + kip (10, 20)`, e10 === '20,10', e10);
+    chk(`${lang}: AS64516 kaydı eklendi + çıkarıldı (30, 40)`, e16 === '40,30', e16);
+    // katman kutusu: ASN verisi yenilenemiyorsa sağlayıcı banı kutusu uyarı
+    let hl = ''; try { hl = AG.provLayers(); } catch (e) { hl = 'HATA ' + e.message; }
+    chk(`${lang}: Sağlayıcı banı katmanı ASN verisinin yenilenemediğini söyler`, hl.includes(T('pv_lay_geo')) && /ag-st warn/.test(hl.split('ag-prov-card')[1] || ''), hl.slice(0, 200));
+  }
 }
 console.log(F ? `DÜŞTÜ: kardeş tutarlılığı — ${F}/${N} denetim` : `GEÇTİ: kardeş tutarlılığı (${N} denetim: Banı değiştir genişliği, susturma eylemleri, Ayarlar bölümleri, uyarı süresi ölçütü, kart başlığı)`);
 process.exit(F ? 1 : 0);

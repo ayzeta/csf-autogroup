@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.16.42 — 2026-12-04
+
+- A provider offers the same actions everywhere: its card, the Banned
+  providers rows, the rankings on the Overview (all three tabs) and the
+  provider row of the IP card. Rows now have the item menu (⋯). A banned
+  provider can switch between "everything" and the port list, change the
+  shared port list or be taken off the list from any of these; a provider
+  whose bans all sit in a rented-server list can change that list's rule.
+  Before, the Banned providers rows had no actions, the IP card only linked
+  to the Providers tab, and the port list could only be changed there.
+- The provider card shows its own provider-ban records (added, rule changed,
+  removed) under History.
+- Every provider list shows the "Now" chip, including the Imunify360 tab and
+  the Banned providers card (which shows the rule next to it, like Active
+  range bans).
+- The provider-ban box on the Providers tab turns to a warning when CSF's ASN
+  data has stopped refreshing, and the CSF blocklists box when a list fails
+  to download; before, only unloaded sets or a missing list file did.
+
 ## 1.16.41 — 2026-12-04
 
 - A "suspicious block / range / network" report now counts the same way as

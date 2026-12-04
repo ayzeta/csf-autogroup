@@ -340,7 +340,7 @@ if [ -z "$osx" ] && [ -z "$osn" ]; then echo "GEÇTİ: sahip kaynakları tek yer
 else echo "DÜŞTÜ: sahip kaynakları — işlevleri dışında sorgu: ${osx:-yok}; eksik işlev / ad: ${osn:-yok}"; F=$((F + 1)); fi
 # 1.16.24: Sağlayıcılar sekmesine taslakla gitme yalnız provGo'da (kartlardan ekleme / kaldırma / kural değiştirme aynı yol); banlı sağlayıcı
 # kartında kaldır ve kural değiştir; banlı rozetin ipucu "bütün ağı" demez
-pg=$(grep -c "UI.tab = 'prov'; history.replaceState(null, '', '#prov')" "$J"); pk=$(grep -c "data-act=\\\"asnop\\\"" "$J"); pb=$(grep -c "asc_ban_h: '[^']*bütün ağı" "$J")
+pg=$(grep -c "UI.tab = 'prov'; history.replaceState(null, '', '#prov')" "$J"); pk=$(grep -c "act: 'asnop'" "$J"); pb=$(grep -c "asc_ban_h: '[^']*bütün ağı" "$J")
 if [ "$pg" = 1 ] && grep -q "^  function provGo(op) {" "$J" && [ "$pk" -ge 1 ] && [ "$pb" = 0 ]; then echo "GEÇTİ: Sağlayıcılar sekmesine geçiş tek yol (provGo), banlı kartta kaldır / kural değiştir"
 else echo "DÜŞTÜ: sağlayıcı kartı eylemleri — sekmeye elle geçiş $pg (1 olmalı), asnop düğmesi $pk, 'bütün ağı' ipucu $pb"; F=$((F + 1)); fi
 # 1.16.27: "yeni" sayılan her olay türü (EV_NEW_TYPES) son ziyaret şeridinde bir sayaca girer: SN haritasında ya da arıza kümesinde

@@ -809,6 +809,7 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-svcfail .ag-btn { margin-left: auto; }
 .ag-provtab .ag-col { min-width: 0; }
 .ag-asn-r .ag-asn-act { align-self: center; flex: none; margin-left: auto; }
+.ag-asn-r > .ag-menu-wrap { flex: none; margin-left: auto; }   /* öğe menüsü (asnItems) satırın sağında, adın ilk satırı hizasında */
 .ag-card-h > .ag-link { margin-left: auto; }
 .ag-prov-list { padding: 0 0 14px; display: flex; flex-direction: column; gap: 8px; }
 .ag-prov-a { border: 1px solid var(--ag-line); border-radius: 10px; padding: 10px 12px; background: #fff; }
