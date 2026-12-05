@@ -2105,10 +2105,17 @@ mcheck "sağlık kaydı: durum dizini düzelince health_ok, 'düzeldi' e-postas�
 # tur kilidi tutuluyor: art arda iki atlamada bildirim (atlayan kopya gönderir), kilit bırakılınca düzeldi
 hrk hrlock
 if kok_on && command -v flock >/dev/null 2>&1; then
-    exec 7>"$C.lock"; flock -n 7; quiet; hfe LockStuck > "$W/out/hrlock.1"; quiet; exec 7>&-
+    exec 7>"$C.lock"; flock -n 7; AG_LOCK_WAIT=1 quiet; hfe LockStuck > "$W/out/hrlock.1"; AG_LOCK_WAIT=1 quiet; exec 7>&-
 fi
 mcheck "sağlık kaydı: tur kilidi tutulduğu için iki tur art arda atlanınca Geçmiş olayı, e-posta ve Slack (ilk atlamada yok)" \
     "[ \"\$(cat '$W/out/hrlock.1')\" = 0 ] && [ \$(hfe LockStuck) = 1 ] && hmt | grep -q 'Tur kilidi tutulduğu için turlar art arda atlanıyor' && [ \$(hsl 'Turlar art arda atlanıyor') = 1 ]"
+# 1.16.53: cron turu kilidi kısa süre tutan panel eylemini bekler, atlamaz (canlıda 22:00 turu eylem sürerken "ATLANDI" ile kayboldu)
+if kok_on && command -v flock >/dev/null 2>&1; then
+    _rn=$(grep -c '"type":"run"' "$(EVF)" 2>/dev/null); ( exec 7>"$C.lock"; flock -n 7; sleep 3 ) & sleep 0.3
+    AG_LOCK_WAIT=20 quiet; wait; echo "$_rn" > "$W/out/hrlock.w"
+fi
+mcheck "cron turu kilidi tutan eylemi bekler: eylem bitince tur çalışır (atlanmaz)" \
+    "[ \$(grep -c '\"type\":\"run\"' \"\$(EVF)\") -gt \"\$(cat '$W/out/hrlock.w')\" ]"
 quiet
 mcheck "sağlık kaydı: kilit bırakılınca tur çalışır, health_ok ve 'Turlar yeniden çalışıyor'" "[ \$(hok LockStuck) = 1 ] && hmt | grep -q 'Turlar yeniden çalışıyor'"
 # CSF'in dosyası yok: tur çıkmadan önce kayda yazar (art arda iki turda bildirim)

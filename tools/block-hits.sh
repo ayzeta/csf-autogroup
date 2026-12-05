@@ -74,7 +74,7 @@ apply() {        # csf.deny'deki IPv4 aralıklarıyla (ana dosya, düz satır) k
       awk '{ t = $1 } t ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/(1[6-9]|2[0-9]|3[0-2])$/ { print "add '"${SET}_t"' " t " -exist" }' "$DENY" 2>/dev/null
     } > "$tmp"
     n=$(grep -c '^add ' "$tmp")
-    ipset restore < "$tmp" 2>/dev/null || { rm -f "$tmp"; ipset destroy "${SET}_t" 2>/dev/null; log "$(tx "küme kurulamadı" "could not build the set")"; return 1; }
+    ipset restore 2>/dev/null < "$tmp" || { rm -f "$tmp"; ipset destroy "${SET}_t" 2>/dev/null; log "$(tx "küme kurulamadı" "could not build the set")"; return 1; }
     rm -f "$tmp"
     ipset create "$SET" hash:net counters -exist 2>/dev/null
     ipset swap "${SET}_t" "$SET" && ipset destroy "${SET}_t" 2>/dev/null

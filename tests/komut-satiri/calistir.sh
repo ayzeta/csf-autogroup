@@ -67,7 +67,8 @@ ok "her araç ortak kuralı kullanır (tools/args-lib.sh ag_args: $NA / $NT)" "[
 # 4) motor
 ok "motor: bilinmeyen seçenek çıkış 2" "MSG_LANG=en bash '$SH' --yok-boyle >/dev/null 2>&1; [ \$? = 2 ]"
 ok "motor: seçeneksiz sözcük çıkış 2, doğru yazımı söyler" "o=\$(MSG_LANG=en bash '$SH' status 2>&1); r=\$?; [ \$r = 2 ] && grep -q 'did you mean' <<< \"\$o\""
-ok "motor: elle başlatılan tur kilide takılınca 3 (cron'da 0)" "grep -qE 'take_lock \|\| \{.*\[ \"\\\$\{AG_MANUAL:-\}\" = 1 \]; \} && exit 3; exit 0; \}' '$SH'"
+# 1.16.53: cron turu kilidi bekler (LK_W); elle başlatılan beklemez (LK_W=0) ve meşgulse 3 döner
+ok "motor: elle başlatılan tur kilide takılınca beklemeden 3 (cron'da bekler, alamazsa 0)" "grep -qE '\[ \"\\\$\{AG_MANUAL:-\}\" = 1 \]; \} && LK_W=0' '$SH' && grep -qE 'take_lock \"\\\$LK_W\" \|\| \{.*\[ \"\\\$LK_W\" = 0 \] && exit 3; exit 0; \}' '$SH'"
 
 # 5) dil
 ok "motor --help: İngilizcede İngilizce blok (Türkçe harf yok)" "o=\$(MSG_LANG=en bash '$SH' --help); grep -q '^Usage:' <<< \"\$o\" && ! grep -q '^Kullanım:' <<< \"\$o\" && ! grep -q '$TRH' <<< \"\$o\""

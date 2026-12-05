@@ -1085,6 +1085,32 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(400);
   }
   {
+    // 1.16.53 (canlıda kullanıcı: "kaydet diyorum, kaydedilmedi bandı 8-10 sn duruyor"): kayıt sürerken çubuk "Kaydediliyor…" der, kayıt
+    // onaylanınca çubuk HEMEN kalkar ve alan yeni değeri gösterir — durum isteği (sunucuda 8–11 sn) beklenmez. Önce CFG silinip durum
+    // cevabı bekleniyordu. Kayıt cevabı taklit (1,5 sn; ayar dosyası değişmez), durum cevabı 8 sn geciktirilir
+    if (await tik(page, '.ag-setnav [data-s="thr"]')) await sakin(page);
+    if (await page.$('#ag-f-RULE_B24_PERM_N')) {
+      const v0 = +(await page.inputValue('#ag-f-RULE_B24_PERM_N'));
+      await page.click('[data-act="numstep"][data-k="RULE_B24_PERM_N"][data-d="1"]'); await page.waitForTimeout(300);
+      const kyav = async route => { const pd = route.request().postData() || '';
+        if (/^a=config_set(&|$)/.test(pd)) { await new Promise(r => setTimeout(r, 1500)); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"message":""}' }); }
+        if (/^a=status(&|$)/.test(pd)) await new Promise(r => setTimeout(r, 8000));
+        return route.fallback(); };
+      await page.route('**/api.php', kyav);
+      await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal [data-m="ok"]', { timeout: 5000 }).catch(() => {});
+      const kc = page.waitForResponse(r => /^a=config_set(&|$)/.test(r.request().postData() || ''), { timeout: 20000 }).catch(() => null);
+      await page.click('.ag-modal [data-m="ok"]').catch(() => {}); await page.waitForTimeout(500);
+      const sr = await page.evaluate(() => ((document.querySelector('.ag-savebar') || {}).innerText || '').trim());
+      await kc; await page.waitForTimeout(1200);
+      const sn = await page.evaluate(() => ({ bar: !!document.querySelector('.ag-savebar'), v: (document.getElementById('ag-f-RULE_B24_PERM_N') || {}).value }));
+      check('Ayarlar: Kaydet sürerken çubuk "Kaydediliyor…"; kayıt onaylanınca çubuk hemen kalkar, alan yeni değerde (durum isteği beklenmez)',
+        /Kaydediliyor|Saving/.test(sr) && !sn.bar && +sn.v === v0 + 1, JSON.stringify({ sr, sn, v0 }));
+      await page.unroute('**/api.php', kyav);
+      await page.waitForFunction(v => { const i = document.getElementById('ag-f-RULE_B24_PERM_N'); return i && +i.value === v; }, v0, { timeout: 30000 }).catch(() => {});
+      await sakin(page);
+    }
+  }
+  {
     if (await tik(page, '.ag-setnav [data-s="thr"]')) await sakin(page);
     const inp = await page.$('#ag-f-RULE_B24_PERM_N');
     if (inp) {

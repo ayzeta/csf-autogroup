@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.16.53 — 2026-12-05
+
+- Fixed: a scheduled run that started while a panel action held the lock
+  (actions take 10–15 seconds with `csf -r`) was skipped ("previous run still
+  in progress") and the next run came 15 minutes later. A scheduled run now
+  waits up to 90 seconds for the lock; a run started by hand still says
+  "busy" at once.
+- Settings: after Save the "unsaved changes" bar went away only when the next
+  status read finished (8–20 seconds on a busy server). The saved values are
+  now shown at once; the bar says "Saving…" while the save runs.
+- Dry run: the raw output no longer shows "No such file or directory" lines
+  for status files that only exist after a failure (mail.err, slack.err,
+  dns.end). The redirections were in the wrong order.
+- `AG_PROF=1 csf-autogroup lookup IP` now shows how long each step of the IP
+  card query takes.
+- Faster panel status when several counting paths are on at the upper levels:
+  the spread-out path's ban list is built once per period (it was rebuilt for
+  every level), the country / provider ranges are read once per request, and
+  the watched list reads the event log once instead of twice per watched unit.
+  The output is unchanged (compared on a copy of a live server).
+
 ## 1.16.52 — 2026-12-05
 
 - Fixed: the run read `csf.deny` and `csf.tempban` without CSF's own file lock.

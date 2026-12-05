@@ -393,5 +393,10 @@ CWB=$(awk '/^csfr_wins\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF")
 if grep -q 'REVIEW_DAYS + 1) \* 86400' <<< "$CWB" && ! grep -qE 'tail -n [0-9]' <<< "$CWB" && grep -q 'REVIEW_DAYS + 1) \* 86400' <<< "$(awk '/^csfr_trim\(\) \{/ { f = 1 } f && /^\}/ { exit } f' "$SHF")"
 then echo "GEÇTİ: csf -r eşleştirmesi Kontrol edilecekler penceresinin tamamına bakar (csfr_trim ile aynı sınır)"
 else echo "DÜŞTÜ: csfr_wins satır sayısıyla kesiyor ya da penceresi csfr_trim'den farklı"; F=$((F + 1)); fi
+# 1.16.53 (canlıda deneme turu ham çıktısı: "mail.err: Böyle bir dosya ya da dizin yok"): yönlendirme soldan sağa işler — "< DOSYA 2>/dev/null"
+# dosya yokken < hatasını 2> kurulmadan basar. Susturulacak okuma "2>/dev/null < DOSYA" yazılır. Motor + araçlar + kurulum (yorumlar hariç)
+RDR=$(grep -nE '(^|[^<0-9])< *("[^"]*"|[^ <(&"][^ ]*) +2>/dev/null' "$SHF" "${TOOLS:-$D/tools}"/*.sh "$D/install.sh" "$D/update.sh" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+if [ -z "$RDR" ]; then echo "GEÇTİ: susturulan okumalar 2>/dev/null'u yönlendirmeden önce kurar (dosya yokken hata basılmaz)"
+else echo "DÜŞTÜ: \"< DOSYA 2>/dev/null\" sırası (dosya yokken hata basılır):"; echo "$RDR" | cut -c1-160; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

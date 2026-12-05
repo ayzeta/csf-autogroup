@@ -61,7 +61,7 @@ fetch_to() {     # DOSYA ADRES SÜRE UA → 0 = liste TAMAMEN indi (DOSYA'da); d
         : > "$f"; return 1
     fi
     if [ "$(head -c 4096 "$f" | tr -d ' \t\r\n' | head -c 1)" = "{" ] || [ "$(head -c 4096 "$f" | tr -d ' \t\r\n' | head -c 1)" = "[" ]; then
-        perl -MJSON::PP -e 'local $/; my $s = <STDIN>; JSON::PP->new->decode($s); exit 0' < "$f" 2>/dev/null ||
+        perl -MJSON::PP -e 'local $/; my $s = <STDIN>; JSON::PP->new->decode($s); exit 0' 2>/dev/null < "$f" ||
             { FETCH_ERR="$(tx "yarım ya da bozuk JSON" "incomplete or malformed JSON")"; FETCH_CODE="badjson"; : > "$f"; return 1; }
     fi
     return 0
