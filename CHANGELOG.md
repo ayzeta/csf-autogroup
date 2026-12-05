@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.46 — 2026-12-05
+
+- The Terms glossary is shorter: each entry says what the term is in one or
+  two sentences (about half the text). Setting names, defaults and how
+  things work are left to the hints next to the settings, which already say
+  them. The "Team Cymru" entry is now "Owner lookups" and names both sources
+  (Team Cymru, RIPEstat).
+
 ## 1.16.45 — 2026-12-05
 
 - A downloaded list (rented-server list or allowed service) now says how

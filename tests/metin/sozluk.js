@@ -33,6 +33,9 @@ for (const [lang, seg] of [['tr', src.slice(0, enAt)], ['en', src.slice(enAt)]])
     if (v == null) { console.log(`  ✗ ${lang}: ${k} sözlükte yok (ag.js metni)`); bad++; continue; }
     if (!it || it[1].indexOf('«' + v + '»') < 0) { console.log(`  ✗ ${lang}: «${v}» (${k}) Terimler'in «${ad}» maddesinde anılmıyor`); bad++; }
   }
+  // SADE SÖZLÜK (1.16.46): madde terimin ne olduğunu söyler; ayar yolu, varsayılan ve işleyiş ayrıntısı ayarın ipucundadır. Madde en çok
+  // 400 karakter (önce AbuseIPDB 987, İzin listesi 625: maddeler kılavuz gibiydi, aynı bilgi ipuçlarında da yazıyordu)
+  for (const x of TERMS[lang]) if (x[0] !== '§' && x[1].length > 400) { console.log(`  ✗ ${lang}: «${x[0]}» maddesi ${x[1].length} karakter (en çok 400)`); bad++; }
 }
 if (bad) { console.log(`Sözlük kapsamı: ${bad} durum etiketi açıklamasız`); process.exit(1); }
 console.log(`Sözlük kapsamı: ${ETIKET.length + Object.keys(GRUP).length} durum etiketinin hepsi Terimler'de (tr + en)`);

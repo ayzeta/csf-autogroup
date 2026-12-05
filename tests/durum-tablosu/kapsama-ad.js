@@ -3,7 +3,7 @@
 const fs = require('fs');
 let src = fs.readFileSync(process.argv[2], 'utf8');
 const tail = src.lastIndexOf('})();');
-src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || "tr"; }, verdict: verdict, impState: impState, covName: covName, ubNote: ubNote, terms: TERMS, insideHtml: insideHtml, abuseLine: abuseLine, abuseCard: abuseCard, abuseBlkHtml: abuseBlkHtml, abuseBlkSum: abuseBlkSum, abuseHtml: abuseHtml, impactHtml: impactHtml, setCfg: function (c) { CFG = c; } };\n' + src.slice(tail);
+src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || "tr"; }, verdict: verdict, impState: impState, covName: covName, ubNote: ubNote, terms: TERMS, insideHtml: insideHtml, abuseLine: abuseLine, abuseCard: abuseCard, abuseBlkHtml: abuseBlkHtml, abuseBlkSum: abuseBlkSum, abuseHtml: abuseHtml, impactHtml: impactHtml, t: t, setCfg: function (c) { CFG = c; } };\n' + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -74,8 +74,10 @@ for (const L of ['tr', 'en']) {
     const e = AG.abuseBlkSum({ err: 'x', code: 402 }), z = AG.abuseBlkSum({ n: 0, mx: 0, ips: [] });
     ok(L + ' AbuseIPDB aralık: 402 planın sınırı metniyle, bildirimsiz aralık kendi cümlesiyle', /\/24/.test(e) && !/HTTP/.test(e) && z && !/ab_|undefined|\{\d\}/.test(z + e), e + ' | ' + z);
   }
-  ok(L + ' Terimler: tek AbuseIPDB maddesi, aralık sorgusunu ve günlük 100 blok sorgusunu anar', AG.terms[L].filter(x => x[0] === 'AbuseIPDB').length === 1 && AG.terms[L].some(x => x[0] === 'AbuseIPDB' && /\/24/.test(x[1]) && /\b100\b/.test(x[1])), AG.terms[L].filter(x => x[0] === 'AbuseIPDB').map(x => x[1].slice(0, 60)).join(' | '));
+  // 1.16.46 sade sözlük: madde terimin ne olduğunu ve aralık kartını anar; günlük sınırlar (1.000 IP, 100 blok) ve saklama süresi
+  // ayarların ipucunda (h_ABUSE_IP_MAX / h_ABUSE_BLK_MAX / h_ABUSE_CACHE_H) — önce aynı bilgi Terimler'de de yazıyordu
+  ok(L + ' Terimler: tek AbuseIPDB maddesi, IP ve aralık kartını anar', AG.terms[L].filter(x => x[0] === 'AbuseIPDB').length === 1 && AG.terms[L].some(x => x[0] === 'AbuseIPDB' && (L === 'tr' ? /aralık kart/ : /range card/).test(x[1])), AG.terms[L].filter(x => x[0] === 'AbuseIPDB').map(x => x[1].slice(0, 60)).join(' | '));
   ok(L + ' Terimler: blok listesi maddesi', AG.terms[L].some(x => /^(Blok listesi|Blocklist)$/.test(x[0])), '');
-  ok(L + ' Terimler: AbuseIPDB maddesi (anahtar, saklama süresi, günlük sınır)', AG.terms[L].some(x => x[0] === 'AbuseIPDB' && /1[.,]000/.test(x[1])), '');
+  ok(L + ' AbuseIPDB günlük sınırları ayarın ipucunda (IP 1.000, blok 100)', /1[.,]000/.test(AG.t('h_ABUSE_IP_MAX')) && /\b100\b/.test(AG.t('h_ABUSE_BLK_MAX')), AG.t('h_ABUSE_IP_MAX') + ' | ' + AG.t('h_ABUSE_BLK_MAX'));
 }
 process.exit(F ? 1 : 0);
