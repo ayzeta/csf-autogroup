@@ -52,9 +52,18 @@ function ag_tempban_check(string $ip): void
     }
     $f = (ag_env('AG_CSF_VAR') ?: '/var/lib/csf') . '/csf.tempban';    // AG_CSF_VAR: yalnız test (HTTP isteği ortam değişkeni kuramaz)
     if (!file_exists($f)) {
-        ag_json(['ok' => true, 'blocked' => false, 'until' => null, 'ports' => '', 'rows' => []]);
+        ag_json(['ok' => true, 'blocked' => false, 'until' => null, 'ports' => '', 'rows' => [], 'locked_read' => true]);
     }
-    $txt = is_file($f) && is_readable($f) ? @file_get_contents($f) : false;   // dizin de "okunamıyor" (PHP onu boş okur)
+    // csf / lfd dosyayı yerinde yeniden yazar (özel kilit + sıfırla + geri yaz; ölçüldü, 1.16.49): okuma onların kilidine uyar (LOCK_SH),
+    // yoksa o kısa anda dosya boş okunur ve banlı IP "ban yok" görünür. Kilit alınamazsa yine okunur (lfd'nin eski davranışı)
+    $txt = false;
+    $lk = false;
+    if (is_file($f) && is_readable($f) && ($fh = @fopen($f, 'rb')) !== false) {   // dizin de "okunamıyor" (PHP onu boş okur)
+        $lk = @flock($fh, LOCK_SH);
+        $txt = stream_get_contents($fh);
+        if ($lk) { @flock($fh, LOCK_UN); }
+        fclose($fh);
+    }
     if ($txt === false) {
         ag_json(['ok' => false, 'error' => 'unreadable'], 500);
     }
@@ -96,7 +105,8 @@ function ag_tempban_check(string $ip): void
         $all = $all || $r['ports'] === '';
     }
     ag_json(['ok' => true, 'blocked' => $rows !== [], 'until' => $until,
-             'ports' => $all ? '' : implode(',', array_unique($ports)), 'rows' => $rows]);
+             'ports' => $all ? '' : implode(',', array_unique($ports)), 'rows' => $rows,
+             'locked_read' => $lk]);   // 1.16.49: dosya csf'in paylaşımlı kilidiyle okundu (WHMCS bu yetenekle eski sürümü ayırır)
 }
 
 /**

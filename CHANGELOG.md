@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.49 — 2026-12-05
+
+- Fixed: a temporarily banned IP could be reported as "not banned" by
+  `ip_info`, `tempban_check`, the IP card or History's "Now" notes. CSF and lfd
+  rewrite `csf.tempban`, `csf.deny`, `csf.allow` and `csf.tempallow` in
+  place (lock, empty, write back); a reader that did not take their lock could
+  see the file empty for that moment. Read-only calls now take CSF's shared
+  lock and read one consistent copy. If CSF holds the file for more than 5
+  seconds, `ip_info` says so (`complete:false`, gap `csf_busy`).
+
 ## 1.16.48 — 2026-12-05
 
 - `AG_PROF=1 csf-autogroup ip-info IP` prints how long each step of building

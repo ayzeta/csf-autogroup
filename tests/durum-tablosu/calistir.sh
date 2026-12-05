@@ -2281,6 +2281,11 @@ mk ipinf
 kok_on && { printf '151.80.7.0/24 # Auto-grouped /24: 3 kalıcı tekil ban - kalıcı ban - %s\n' "$DT" >> "$D"; printf '151.80.7.50 # ofis\n' >> "$A"; single 151.80.8.9 sshd; }
 mcheck "ip_info: aralık banı içindeki izinli IP blocked + allowed (düz izin), kayıt eklentinin otomatik banı; lfd tekili source lfd; temiz IP boş" \
     "run --ip-info 151.80.7.50 2>/dev/null | grep -q '\"blocked\":true,\"allowed\":true,\"allow\":{\"type\":\"plain\",.*\"by\":\[{\"kind\":\"deny_range\",\"entry\":\"151.80.7.0/24\",\"rule\":\"all\",\"until\":0,\"source\":\"plugin\",\"auto\":true,\"comment\":\"Auto-grouped' && run --ip-info 151.80.8.9 2>/dev/null | grep -q '\"kind\":\"deny_ip\",\"entry\":\"151.80.8.9\",.*\"source\":\"lfd\"' && run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\],\"complete\":true,\"gaps\":\[\]'"
+# YARIŞ (1.16.49): lfd geçici listeyi yerinde yeniden yazar (özel kilit + sıfırla + geri yaz; lfd ipunblock ölçüldü). Salt okur kip CSF'in
+# kilidine uyup tutarlı kopyayı okur: yazma anında sorulan banlı IP yine banlı. Önce kilitsiz okunuyor, lin'de bir kez "by":[] döndü
+kok_on && printf '%s|151.80.10.5||inout|3600|lfd - (pop3d) Failed POP3 login from 151.80.10.5 (-): 10 in the last 3600 secs\n' "$(date +%s)" >> "$T"
+mcheck "ip_info: lfd geçici listeyi yazarken (kilitli, o an boş) sorulan IP yine temp_ip" \
+    "cp '$T' '$R/tb.dolu'; ( flock -x 9; : > '$T'; sleep 2; cat '$R/tb.dolu' > '$T' ) 9<'$T' & sleep 0.5; o=\$(run --ip-info 151.80.10.5 2>/dev/null); wait; printf '%s' \"\$o\" | grep -q '\"kind\":\"temp_ip\",\"entry\":\"151.80.10.5\"' && printf '%s' \"\$o\" | grep -q '\"locked_read\":true}'"
 # tamlık: kaydın okumadığı bir kaynak varsa complete false + sebebi (WHMCS o sunucuda kaldırma yapmaz, kendi csf -g yoluna düşer)
 kok_on && { printf 'Include /etc/csf/baska.deny\n' >> "$D"; printf 'GLOBAL_DENY = "https://example.invalid/deny.txt"\n' >> "$R/etc/csf/csf.conf"; }
 mcheck "ip_info: csf.deny Include ve GLOBAL_DENY okunmaz → complete false, gaps deny_include + global_deny" \

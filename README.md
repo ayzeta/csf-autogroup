@@ -1318,8 +1318,13 @@ server) and meant for occasional use, such as when a support ticket is opened:
   block the IP; `gaps` names it: `deny_include` (csf.deny includes another
   file), `global_deny` (CSF's GLOBAL_DENY is set) or `fw_…` (the firewall is
   not running normally: `fw_off`, `fw_testing`, `fw_norules`, `fw_missing`,
-  `fw_unknown`). A caller that removes bans should not act on an incomplete
-  answer.
+  `fw_unknown`) or `csf_busy` (CSF kept a file locked for more than 5 seconds
+  while it was being read). A caller that removes bans should not act on an
+  incomplete answer.
+- `locked_read: true` (also in `tempban_check`, since 1.16.49): CSF's files
+  were read under CSF's own shared lock. CSF and lfd rewrite these files in
+  place; an older version reading without the lock could see one empty for a
+  moment and answer "not banned".
 - Files and CSF's data are read at the time of the call (csf.deny,
   csf.tempban, the allow files, Imunify360's rules); rented-server lists are
   the ones the plugin applied in its last run.

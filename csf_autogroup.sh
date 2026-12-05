@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.48"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.49"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -6051,7 +6051,7 @@ ST_D=""
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
     ST_D=$(mktemp -d) || return 1
-    trap 'rm -rf "$ST_D"' EXIT
+    TMP_DIRS+=("$ST_D")
     local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
@@ -6296,8 +6296,9 @@ do_ip_info() {
     pa "ii · satırlar ve yorumlar"; local gaps=""
     grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
-    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık"     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
-    echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps]}"
+    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""
+    [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir; pa "ii · tamlık"     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
+    echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps],\"locked_read\":$([ "$SNAP_LOCKED" = 1 ] && echo true || echo false)}"
 }
 do_lookup() {
     local ip="$1" n host="" fwd=false txt asn="" pfx="" cc="" reg="" alloc="" asname="" a b c d i
@@ -10577,6 +10578,39 @@ prov_resolve     # "auto" ayarlar: CSF'te elle kurulmuş sağlayıcı banı / iz
 if [ "$DRY" = 1 ] && { [ "$MODE" = prov ] || { [ "$MODE" = config ] && [ "${ARGS[0]:-get}" != get ]; } || { [ "$MODE" = digest ] && [ "$SEND" = 1 ]; }; }; then
     LOG_MODE=quiet; act_out 2 "$M_A_NODRY"; exit 2
 fi
+# ── CSF DOSYALARINI KİLİTLE OKUMA (1.16.49) ──────────────────────────────────────────────────────────────────────────────────────
+# CSF ve lfd csf.deny, csf.allow, csf.tempban ve csf.tempallow'u YERİNDE yeniden yazar: dosyayı LOCK_EX ile kilitler, sıfırlar (seek +
+# truncate), kalan satırları geri yazar (ölçüldü: /usr/sbin/lfd ipunblock ~8770, /usr/sbin/csf ~1750 / ~1936; lfd'nin kendi okuyucusu
+# LOCK_SH alır). Kilitsiz okuyan o kısa anda dosyayı boş ya da yarım görür: lin'de WHMCS'in sorduğu geçici banlı bir IP için ip_info bir
+# kez "by":[] döndü (2026-12-05 06:19:36), yeniden sorulunca doğruydu. Salt okur kiplerde dört dosya paylaşımlı kilitle (CSF'in
+# kilidiyle aynı) kopyalanır ve o çalışma tutarlı kopyayı okur; CSF_VAR ve CSF_DIR'in öteki girdileri kopyaya bağlantıdır. Kilit 5 sn'de
+# alınamazsa dosya yine kopyalanır, SNAP_BUSY o dosyaları sayar (ip_info: complete false, "csf_busy"). Tur ve eylemler (csf'e yazan
+# yollar) bu kopyayı kullanmaz: yazarken zaten csf'in kilidini tutarlar
+TMP_DIRS=(); SNAP_BUSY=""; SNAP_LOCKED=0
+tmp_clean() { [ ${#TMP_DIRS[@]} -gt 0 ] && rm -rf "${TMP_DIRS[@]}"; }
+trap tmp_clean EXIT
+snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yoksa hedef yok)
+    [ -e "$1" ] || return 0
+    rm -f "$2"
+    if command -v flock >/dev/null 2>&1; then
+        flock -s -w 5 "$1" cat "$1" > "$2" 2>/dev/null || { cat "$1" > "$2" 2>/dev/null; SNAP_BUSY+="${SNAP_BUSY:+ }${1##*/}"; }
+    else cat "$1" > "$2" 2>/dev/null; fi
+}
+csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınmış tutarlı kopyaya
+    local d x
+    d=$(mktemp -d) || return 0; TMP_DIRS+=("$d"); mkdir -p "$d/var" "$d/etc" || return 0
+    for x in "$CSF_VAR"/* "$CSF_VAR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/var/" 2>/dev/null; done
+    for x in "$CSF_DIR"/* "$CSF_DIR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/etc/" 2>/dev/null; done
+    snap_copy "$CSF_VAR/csf.tempban" "$d/var/csf.tempban"
+    snap_copy "$CSF_VAR/csf.tempallow" "$d/var/csf.tempallow"
+    snap_copy "$CSF_DIR/csf.allow" "$d/etc/csf.allow"
+    # csf.deny CSF_DIR'deyse kopyası da orada (o yolla okuyan da kopyayı görsün), değilse ayrı
+    if [ "$DENY_FILE" = "$CSF_DIR/csf.deny" ]; then snap_copy "$DENY_FILE" "$d/etc/csf.deny"; DENY_FILE="$d/etc/csf.deny"
+    else snap_copy "$DENY_FILE" "$d/deny"; DENY_FILE="$d/deny"; fi
+    CSF_VAR="$d/var"; CSF_DIR="$d/etc"
+    command -v flock >/dev/null 2>&1 && SNAP_LOCKED=1     # okuma CSF'in kilidine uydu (ip_info "locked_read")
+}
+case "$MODE" in ipinfo|objstate|status|lookup|inside|srcips|events|rplan) csf_snapshot ;; esac
 case "$MODE" in
     status) LOG_MODE=quiet; do_status; exit $? ;;
     lookup) LOG_MODE=quiet; do_lookup "${ARGS[0]}"; exit $? ;;

@@ -53,7 +53,16 @@ ST=/var/cpanel/csf_autogroup; S0=$(ls -la --time-style=+%s "$ST" 2>/dev/null | m
 call GET "a=tempban_check&ip=198.51.100.77"
 ok "uç durum dizinine dokunmaz (ag_bootstrap çağrılmaz)" "[ \"\$(ls -la --time-style=+%s '$ST' 2>/dev/null | md5sum)\" = '$S0' ]"
 FN=$(awk '/^function ag_tempban_check/ { f = 1 } f { print } f && /^}/ { exit }' "$W/api.php")
-ok "uç gövdesinde yazma / kilit / motor çağrısı yok (ag_run, file_put_contents, flock, exec, shell_exec, unlink)" "[ -n \"\$FN\" ] && ! printf '%s' \"\$FN\" | grep -qE 'ag_run|file_put_contents|flock|fopen|exec\\(|shell_exec|proc_open|unlink|rename|ag_bootstrap'"
+ok "uç gövdesinde yazma / yazma kilidi / motor çağrısı yok (ag_run, file_put_contents, LOCK_EX, exec, shell_exec, unlink)" "[ -n \"\$FN\" ] && ! printf '%s' \"\$FN\" | grep -qE \"ag_run|file_put_contents|LOCK_EX|fopen\\([^)]*'[wax+]|exec\\(|shell_exec|proc_open|unlink|rename|ag_bootstrap\""
+# 1.16.49: csf / lfd csf.tempban'ı yerinde yeniden yazar (LOCK_EX + sıfırla + geri yaz): uç onların kilidine uyar (LOCK_SH). Kilitli ve
+# o an boş dosya (lfd'nin yazdığı an) ile kilit kalkınca dolu dosya: kilitsiz okuyan "ban yok" derdi
+ok "tempban_check okumada paylaşımlı kilit alır (LOCK_SH)" "printf '%s' \"\$FN\" | grep -q 'flock(\$fh, LOCK_SH)'"
+cp "$W/csf/csf.tempban" "$W/tb.dolu"
+( flock -x 9; : > "$W/csf/csf.tempban"; sleep 2; cat "$W/tb.dolu" > "$W/csf/csf.tempban" ) 9<"$W/csf/csf.tempban" &
+sleep 0.5
+call GET "a=tempban_check&ip=198.51.100.77"
+wait
+ok "lfd dosyayı yazarken (kilitli, boş) sorulan banlı IP yine banlı görünür; yetenek işareti locked_read true (WHMCS eski sürümü bununla ayırır)" "printf '%s' \"\$BODY\" | grep -q '\"blocked\":true' && printf '%s' \"\$BODY\" | grep -q '\"locked_read\":true'"
 # ip_info (1.16.47, WHMCS ortak ucu): GET, CSRF'siz, salt okur; motoru çağırır. Geçersiz IP 400; motor bulunamazsa / yanıt vermezse
 # ok:false + 500 (çağıran bugünkü yoluna düşer, "engel yok" saymaz)
 call GET "a=ip_info&ip=198.51.100.300"
