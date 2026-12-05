@@ -1501,6 +1501,35 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const lvTxt = await page.evaluate(() => { const d = document.querySelector('.ag-drawer .ag-lv-t'); return d ? d.innerText : ''; });
       check('aralık banı: süreli /24 banından sonra kartın Blok satırı kalan süreyi gösterir', /(Blok|Block)[^\n]*\n?[^\n]*(kaldı|left)/.test(lvTxt), lvTxt.slice(0, 300));
       await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+      // 1.16.50: sayfa verisi bandan ESKİYKEN açılan kart. Canlıda (2026-12-05) tur geçici /24 koyduktan sonra gizli sekmede açılan kart
+      // "aralığın tamamı banlı" diyor, eylem olarak "Bloğu banla" sunuyor, "Banı kaldır" sunmuyordu (hüküm kartın taze sorgusundan,
+      // eylemler sayfanın eski verisinden). Burada sayfa, banın olmadığı eski durumla yeniden yüklenir; kart açılınca çelişkiyi görüp
+      // sayfa verisini yenilemeli, eylemler yeni veriyle gelmeli. Eski panel: kart "Bloğu banla" ile kalır
+      {
+        const sg0 = '198.51.100.0/24';
+        const old = async route => { const pd = route.request().postData() || '';
+          if (!/^a=status(&|$)/.test(pd)) return route.fallback();
+          const r = await route.fetch(); const j = await r.json().catch(() => null);
+          if (!j || !j.groups) return route.fulfill({ response: r });
+          j.groups = j.groups.filter(g => g.cidr !== sg0);
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
+        await page.route('**/api.php', old);
+        await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+        const eskiSayfa = !(await page.$(`.ag-item[data-row="${sg0}"]`));
+        await page.unroute('**/api.php', old);
+        await page.fill('#ag-lk-ip', sg0); await page.press('#ag-lk-ip', 'Enter');
+        await page.waitForSelector('.ag-drawer .ag-verdict', { timeout: 60000 }).catch(() => {});
+        const ilk = await page.evaluate(() => ({ sync: !!document.querySelector('.ag-drawer .ag-dr-sync'),
+          acts: Array.from(document.querySelectorAll('.ag-drawer .ag-dr-acts [data-act]')).map(b => b.getAttribute('data-act')) }));
+        await page.waitForFunction(() => !!document.querySelector('.ag-drawer .ag-dr-acts [data-act="unban"]') && !document.querySelector('.ag-drawer .ag-dr-sync'), null, { timeout: 60000 }).catch(() => {});
+        const son = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-drawer .ag-dr-acts [data-act]')).map(b => b.getAttribute('data-act')));
+        check('eski sayfa verisiyle açılan aralık kartı: kayıtla çelişkiyi görür, sayfa verisi yenilenince eylemler banın eylemleri (Banı kaldır var, Bloğu banla yok)',
+          eskiSayfa && son.includes('unban') && !son.includes('ban24'), JSON.stringify({ eskiSayfa, ilk, son }));
+        // yenileme sürerken kartın durum değiştiren düğmesi bekler (pencere açılmaz): ilk çizimde eşitleme notu vardı
+        check('eski sayfa verisiyle açılan kart: eşitleme sürerken "güncelleniyor" notu görünür', ilk.sync, JSON.stringify(ilk));
+        await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+        await page.waitForSelector(`.ag-item[data-row="${sg0}"]`, { timeout: 30000 }).catch(() => {});
+      }
       const gr = '198.51.100.0/24', gm = await page.$(`.ag-item[data-row="${gr}"] [data-act="menu"]`);
       const pill = await page.evaluate(c => { const r = document.querySelector(`.ag-item[data-row="${c}"] .ag-td-state`); return r ? Array.from(r.children).map(x => x.textContent.trim()).join(' | ') : ''; }, gr);
       // Faz B: Şu an hücresinde "elle" rozeti, altında kural / kalan süre düz yazı (önce ikisi tek rozette "elle · 59 dk kaldı")

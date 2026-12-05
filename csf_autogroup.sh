@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.49"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.50"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -6127,8 +6127,11 @@ function iwalk(ch, v, d, spec,  i, r, s, sp, t, res, pts, sx) {
     }
     return "" }
 BEGIN { now = now + 0; AP2[1] = 4; AP2[2] = 3; AP2[3] = 2; AP2[0] = 1
-    while ((getline l < tbf) > 0) { split(l, x, "|"); tn++; TA[tn] = x[1]; TE[tn] = x[3] + 0; TP[tn] = x[4]; TD[tn] = x[5] }
-    while ((getline l < dnf) > 0) { own = (l ~ /# csf_autogroup:/); sub(/[ \t#].*/, "", l)
+    # own = eklentinin yazdığı satır (yorumu Auto-grouped ya da csf_autogroup:) — kalıcı ve geçici listede aynı ölçüt. Geçici listede
+    # lfd kendi satırını "lfd - <sebep>" diye yazar (lfd.pl 16.33 ipblock); o satır eklentinin değildir
+    while ((getline l < tbf) > 0) { split(l, x, "|"); tn++; TA[tn] = x[1]; TE[tn] = x[3] + 0; TP[tn] = x[4]; TD[tn] = x[5]
+        TO[tn] = (x[6] !~ /^lfd - / && x[6] ~ /(Auto-grouped|csf_autogroup:)/) }
+    while ((getline l < dnf) > 0) { own = (l ~ /#[ \t]*(csf_autogroup:|Auto-grouped)/); sub(/[ \t#].*/, "", l)
         if (l ~ /[|]/) { nf = split(l, f, "|"); pr = "tcp"; dr = "in"; pt = ""; ad = ""
             for (i = 1; i <= nf; i++) { if (f[i] ~ /^(tcp|udp|icmp)$/) pr = f[i]; else if (f[i] ~ /^(in|out)$/) dr = f[i]
                 else if (f[i] ~ /^[sd]=/) { if (pt == "") pt = substr(f[i], 3); else if (ad == "") ad = substr(f[i], 3) } }
@@ -6172,7 +6175,7 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
       if (!(k in PS)) { PS[k] = 1; pa = pa SUBSEP k } }
   n = split(substr(pa, 2), q, SUBSEP)
   for (i = 1; i <= n; i += 2) { k = q[i] SUBSEP q[i + 1]; addk("port", q[i], "ports", PC[k], PU[k], 0, q[i + 1]); delete PC[k]; delete PU[k]; delete PS[k] }
-  for (i = 1; i <= tn; i++) { if (TL[i] <= lo && TH[i] >= hi) { addk("temp", TA[i], TP[i] == "" ? "all" : "ports", TP[i], "", TE[i], 0); if (TD[i] ~ /out/) BIDIR = 1 } }
+  for (i = 1; i <= tn; i++) { if (TL[i] <= lo && TH[i] >= hi) { addk("temp", TA[i], TP[i] == "" ? "all" : "ports", TP[i], "", TE[i], TO[i]); if (TD[i] ~ /out/) BIDIR = 1 } }
   a = 1; b = gn; kx = 0; while (a <= b) { c = int((a + b) / 2); if (GL[c] <= lo) { kx = c; a = c + 1 } else b = c - 1 }
   nm = 0; for (j = kx; j >= 1 && GX[j] >= hi; j--) if (GH[j] >= hi) { nm++; MQ[nm] = GQ[j]; MI2[nm] = j }
   for (j = 2; j <= nm; j++) { q0 = MQ[j]; i0 = MI2[j]; z = j - 1; while (z >= 1 && MQ[z] > q0) { MQ[z + 1] = MQ[z]; MI2[z + 1] = MI2[z]; z-- } MQ[z + 1] = q0; MI2[z + 1] = i0 }
@@ -6258,7 +6261,7 @@ do_ip_info() {
             ip|cidr)
                 [ "$t" = ip ] && kind=deny_ip || kind=deny_range
                 ln=$(grep -m1 -E "^${a//./\\.}([[:space:]#]|$)" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"
-                if [ "$ow" = 1 ] || [[ "$cm" == Auto-grouped* ]]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
+                if [ "$ow" = 1 ]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
                 elif [[ "$cm" == lfd:* ]] || [[ "$cm" == *"(NETBLOCK)"* ]]; then src=lfd; auto=true; fi ;;
             port)
                 kind=partial
@@ -6267,8 +6270,10 @@ do_ip_info() {
             temp)
                 [[ "$a" == */* ]] && kind=temp_range || kind=temp_ip
                 cm=$(awk -F'|' -v a="$a" '$2 == a { print $6; exit }' "$CSF_VAR/csf.tempban" 2>/dev/null)
-                if [[ "$cm" == Auto-grouped* ]] || [[ "$cm" == csf_autogroup* ]]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
-                elif [ -n "$cm" ] && [[ "$cm" != *csf_autogroup* ]]; then src=lfd; auto=true; fi ;;
+                # kaynak durum kaydının own'undan (kalıcı satırla aynı ölçüt); lfd yalnız kendi yazdığı biçimle ("lfd - <sebep>", lfd.pl
+                # ipblock). Önce boş olmayan her yorum lfd sayılıyordu: elle (csf -td "…") konan ban müşteriye lfd sebebiymiş gibi gidiyordu
+                if [ "$ow" = 1 ]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
+                elif [[ "$cm" == "lfd - "* ]]; then src=lfd; auto=true; fi ;;
             cc)  [ "$m" = all ] && kind=cc || kind=cc_ports ;;
             asn) [ "$m" = all ] && kind=asn || kind=asn_ports ;;
             cl)  kind=cloud_list; src=plugin; auto=true; cloud_label "$a"; jstr "$REPLY"; lst="[$REPLY]" ;;

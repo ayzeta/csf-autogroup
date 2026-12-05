@@ -2286,6 +2286,18 @@ mcheck "ip_info: aralık banı içindeki izinli IP blocked + allowed (düz izin)
 kok_on && printf '%s|151.80.10.5||inout|3600|lfd - (pop3d) Failed POP3 login from 151.80.10.5 (-): 10 in the last 3600 secs\n' "$(date +%s)" >> "$T"
 mcheck "ip_info: lfd geçici listeyi yazarken (kilitli, o an boş) sorulan IP yine temp_ip" \
     "cp '$T' '$R/tb.dolu'; ( flock -x 9; : > '$T'; sleep 2; cat '$R/tb.dolu' > '$T' ) 9<'$T' & sleep 0.5; o=\$(run --ip-info 151.80.10.5 2>/dev/null); wait; printf '%s' \"\$o\" | grep -q '\"kind\":\"temp_ip\",\"entry\":\"151.80.10.5\"' && printf '%s' \"\$o\" | grep -q '\"locked_read\":true}'"
+# KİM KOYDU tek ölçüt (1.16.50): eklentinin satırı (yorumu Auto-grouped ya da csf_autogroup:) kalıcı ve geçici listede durum kaydında
+# "own"; lfd geçici banını "lfd - <sebep>" diye yazar (lfd.pl 16.33 ipblock, ölçüldü). Önce geçici listedeki BOŞ OLMAYAN HER YORUM lfd
+# sayılıyordu (elle csf -td "(pop3d) …" müşteriye lfd sebebiymiş gibi gidiyordu) ve otomatik aralık banı durum kaydında eklentinin değildi
+# (panel kartı sayfa verisiyle çelişkiyi bu işaretle görür)
+kok_on && { n0=$(date +%s)
+  printf '%s|151.80.10.6||in|3600|(pop3d) Failed POP3 login from 151.80.10.6 (-): 10 in the last 3600 secs\n' "$n0" >> "$T"
+  printf '%s|151.80.10.7||inout|3600|csf_autogroup: elle geçici tekil ban (root) - x\n' "$n0" >> "$T"
+  printf '%s|151.80.11.0/24||inout|3600|Auto-grouped /24 (temp): 3 tekil\n' "$n0" >> "$T"; }
+mcheck "ip_info kaynağı: lfd yalnız 'lfd - ' biçimiyle; başka yorumlu geçici ban other; eklentinin geçici banları plugin (tekil ve otomatik aralık)" \
+    "run --ip-info 151.80.10.5 2>/dev/null | grep -q '\"entry\":\"151.80.10.5\",[^}]*\"source\":\"lfd\"' && run --ip-info 151.80.10.6 2>/dev/null | grep -q '\"entry\":\"151.80.10.6\",[^}]*\"source\":\"other\",\"auto\":false' && run --ip-info 151.80.10.7 2>/dev/null | grep -q '\"entry\":\"151.80.10.7\",[^}]*\"source\":\"plugin\",\"auto\":false' && run --ip-info 151.80.11.9 2>/dev/null | grep -q '\"kind\":\"temp_range\",\"entry\":\"151.80.11.0/24\",[^}]*\"source\":\"plugin\",\"auto\":true'"
+mcheck "durum kaydı own: eklentinin geçici banı ve otomatik kalıcı aralık banı own, lfd'nin geçici banı değil" \
+    "run --lookup 151.80.10.7 --json 2>/dev/null | grep -q '\"t\":\"temp\",\"a\":\"151.80.10.7\",[^}]*\"own\":1' && run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"t\":\"cidr\",\"a\":\"151.80.7.0/24\",[^}]*\"own\":1' && ! run --lookup 151.80.10.5 --json 2>/dev/null | grep -q '\"t\":\"temp\",\"a\":\"151.80.10.5\",[^}]*\"own\":1'"
 # tamlık: kaydın okumadığı bir kaynak varsa complete false + sebebi (WHMCS o sunucuda kaldırma yapmaz, kendi csf -g yoluna düşer)
 kok_on && { printf 'Include /etc/csf/baska.deny\n' >> "$D"; printf 'GLOBAL_DENY = "https://example.invalid/deny.txt"\n' >> "$R/etc/csf/csf.conf"; }
 mcheck "ip_info: csf.deny Include ve GLOBAL_DENY okunmaz → complete false, gaps deny_include + global_deny" \

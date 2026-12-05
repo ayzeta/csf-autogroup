@@ -3720,9 +3720,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // dr: eylem bir karttan (IP / aralık) geldiyse kart. Kartın verisi sayfa eskidikten SONRA istendiyse (STALE_T: son eylemin bitişi ya da
   // sekmeye dönüş) karar o taze veriyle verilmiştir: beklemez. Önce banladıktan sonra yeniden açılan kartta bir sonraki düğme de sayfanın
   // durumu yenilenene kadar (sunucuda ~8 sn) "biraz bekleyin" diyordu
-  var STALE_T = 0;
+  var STALE_T = 0, S_AT = 0;          // S_AT: sayfadaki durum verisinin isteğinin gönderildiği an (Date.now; kartın dr._t ile karşılaştırılır)
   function waitFresh(name, dr) {     // true: eylem bekletildi
-    if (!(STALE || BACK) || READ_ACTS.indexOf(' ' + name + ' ') >= 0) return false;
+    if (READ_ACTS.indexOf(' ' + name + ' ') >= 0) return false;
+    if (dr && dr._sync) { toast(t('t_wait_fresh'), 'ok'); return true; }   // kartın sayfa verisi yenileniyor (drSync)
+    if (!(STALE || BACK)) return false;
     if (dr && dr._t && dr._t >= STALE_T && STALE !== 'work') return false;
     toast(t('t_wait_fresh'), 'ok'); return true;
   }
@@ -3762,7 +3764,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var sent = Date.now() / 1000 - (performance.now() - p0) / 1000;
       // tur sırasında sorulan durum tur bittikten sonra gelir: runWatch bitişi gördüyse eski "çalışıyor" mavisi geri gelmesin
       if (d.running && RUN_END && w0 < RUN_END) d.running = false;
-      S = d; BACK = false; if (STALE !== 'work') STALE = false; LANG = d.lang === 'tr' ? 'tr' : 'en'; try { localStorage.setItem('ag-lang', LANG); } catch (e) {} CLOCK = d.now - sent; LAST_OK = d.now; tzSet(d); setConn(null); NET_FAIL = 0;
+      S = d; S_AT = w0; BACK = false; if (STALE !== 'work') STALE = false; LANG = d.lang === 'tr' ? 'tr' : 'en'; try { localStorage.setItem('ag-lang', LANG); } catch (e) {} CLOCK = d.now - sent; LAST_OK = d.now; tzSet(d); setConn(null); NET_FAIL = 0;
       if (SEEN0 === null) { SEEN0 = d.last_seen || 0; setTimeout(function () { api('seen').catch(function () {}); }, 1500); }
       document.documentElement.lang = LANG;
       if (wasRunning && !d.running) toast(t('t_done'), 'ok');
@@ -3770,6 +3772,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // CSF sağlayıcı kümelerini dolduruyorsa (lfd yeni başladı, boş küme var) sonucu bir dakika bekletme
       var filling = setsLoading() && (((d.prov || {}).asn || {}).sets || []).some(function (x) { return x.n === 0; });
       schedule(d.running ? 3000 : filling ? 10000 : runDue() ? 5000 : 60000);
+      // açık kartlar da yeni sayfa verisiyle (kendi sorgu verileriyle) yeniden çizilir: önce yalnız eylemden sonra (refreshStates)
+      // çiziliyordu, yoklama ile gelen yeni durum kartın eylemlerine / satırlarına hiç yansımıyordu. Değişmeyen kart dokunulmaz (body._h)
+      drRedraw();
       if (!busy && !(cfgTab() && CFG && changedKeys().length)) render();
       else if (!STALE) {          // çizilemedi (kaydedilmemiş ayar): bekleme görünümü yine de kalkmalı
         var wr = $app.querySelector('.ag-wrap.ag-stale'); if (wr) wr.classList.remove('ag-stale');
@@ -5354,6 +5359,30 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     document.querySelectorAll('.ag-drawer[data-asncard]').forEach(function (dr) { if (dr._draw) dr._draw(); });   // sağlayıcı kartı
   }
   function drRedraw() { document.querySelectorAll('.ag-drawer').forEach(function (dr) { if (dr._draw && dr._d) dr._draw(dr._d); }); }
+  /* KARTIN İKİ KAYNAĞI AYNI ANA AİT OLMALI. Kart hükmünü kendi taze sorgusundan (lookup / inside: tek durum kaydı d.st) çizer, eylemlerini
+     ve satırlarını (aktif banlar, Kontrol edilecekler, izlenenler, susturulanlar) sayfanın durum verisinden (S). Sayfa verisi karttan
+     eskiyse (sekme gizliyken yoklama durur; arada tur ya da lfd ban koydu / kaldırdı) ikisi çelişir: 2026-12-05 canlıda tur 07:18'de
+     koyduğu geçici /24'ün kartı "aralığın tamamı banlı" deyip "Bloğu banla" sunuyordu, "Banı kaldır" yoktu. Ölçüt eklentinin kendi
+     banı: kayıtta eklentinin satırı (own) ile sayfanın listesi (S.groups) aynı türü söylemiyorsa sayfa verisi yenilenir, o sürede kartın
+     durum değiştiren eylemleri bekler (waitFresh), yenilenince kart yeniden çizilir (refreshNow → drRedraw). Kart başına bir kez: veri
+     kartın sorgusundan yeniyse yeniden istenmez (S_AT ≥ dr._t) */
+  function ownKinds(st, a) {
+    return ((st && st.k) || []).filter(function (k) { return k.own && (k.a === a || k.a === a + '/32'); })
+      .map(function (k) { return k.t === 'temp' ? 'temp' : k.t === 'port' ? 'port' : 'deny'; });
+  }
+  function grpKind(g) { return !g ? '' : g.kind === 'partial' ? 'port' : (g.kind === 'temp' || (g.kind === 'manual' && g.ttl > 0)) ? 'temp' : 'deny'; }
+  function stDisagree(st, a) {
+    var f = ownKinds(st, a), gk = grpKind((S.groups || []).filter(function (o) { return o.cidr === a; })[0]);
+    return gk ? f.indexOf(gk) < 0 : f.length > 0;
+  }
+  function drSync(dr, st, a) {
+    if (dr._sync || !dr._t || S_AT >= dr._t || !stDisagree(st, a)) return;
+    dr._sync = 1;
+    var hd = dr.querySelector('.ag-drawer-h > div');
+    if (hd && !hd.querySelector('.ag-dr-sync')) { var n = document.createElement('div'); n.className = 'ag-dr-sync ag-muted'; n.innerHTML = backTxt(); hd.appendChild(n); }
+    var fin = function () { dr._sync = 0; var x = dr.querySelector('.ag-dr-sync'); if (x) x.remove(); };
+    refresh().then(fin, fin);
+  }
   function drAct(ev, close, reopen) {   // kart içindeki data-act düğmesi → ACTIONS (kart sayfa gövdesinde, $app dinleyicisinin dışında)
     var a = ev.target.closest('[data-act]');
     if (!a || a.disabled || !ACTIONS[a.getAttribute('data-act')]) return false;
@@ -5575,7 +5604,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // bilgisi olduğu için burada) · Üst seviyeler · Kim
       // bölümler ortak sırada (drSecs): Şu an · Açık bulgular (Kontrol edilecekler, susturma) · Kapsayanlar ve kurallar (izin kaydı,
       // lfd yoksayması, üst seviyeler tablosu) · Geçmiş (ban geçmişi, denenen hesaplar) · Etkisini ölç · Kim
-      body.innerHTML = drSecs({
+      var bh = drSecs({
         now: '<div class="ag-fact ag-fact-top">' + verdict(d, mb) + (own.length ? '<div class="ag-dr-sub">' + esc(t('l_own')) + '</div>' + own.join('<div style="height:8px"></div>') : '') + ipActs + '</div>',
         find: fact(t('s_review'), rvI.h) +
           fact(t('l_ign'), d.ign ? esc(d.ign) + (d.ign_by ? '<span class="ag-muted" title="' + esc(d.ign_t ? fmtDT(d.ign_t) : '') + '"> · ' + esc(d.ign_t ? t('ign_who', d.ign_by, rel(d.ign_t)) : d.ign_by) + '</span>' : '') + (function () { var ig = (S.ignored || []).filter(function (o) { return o.cidr === String(d.ign).split(' → ')[0]; })[0];   // öğenin susturma eylemleri (actsIgn)
@@ -5591,6 +5620,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           // AbuseIPDB itibarı (anahtar tanımlıysa; motor IP başına 24 saat önbellekte tutar)
           fact('AbuseIPDB', abuseHtml(d.abuse)) || '<div class="ag-fact ag-muted">' + esc(t('l_none')) + '</div>'   // sayfası kartın altındaki AbuseIPDB düğmesinde
       });
+      if (body._h !== bh) { body.innerHTML = bh; body._h = bh; }   // her yoklamada yeniden çizilir (drRedraw): değişmeyen kart dokunulmaz
+      drSync(dr, d.st, ip);
       // başlıkta sahip listelerle aynı bileşenle (bayrak · AS · kısa ad; 1.15.149 — önce "AS28126 · BR": ad yok, ülke ham kod)
       var sub = dr.querySelector('#ag-dr-sub');
       if (sub) sub.innerHTML = drSub('ip', ip, d);   // başlık tek kurucudan (aralık ve sağlayıcı kartıyla aynı)
@@ -6021,7 +6052,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var oo = ownerOf(cidr), oa = mixH ? null : oo.asn ? [0, String(oo.asn)] : /^AS(\d+)/.exec(d.owner || '');
       // bölümler IP kartıyla aynı sırada (drSecs): Şu an (hüküm, işlemler, izleme) · Açık bulgular · Kapsayanlar ve kurallar (izin kaydı,
       // lfd yoksayması, sunucu IP'si) · İçindekiler (aralığın IP'leri ve içindeki banlar) · Etkisini ölç · Kim
-      body.innerHTML = drSecs({
+      var bh = drSecs({
         now: fact(t('l_fw'), verdictH + (acts.length ? '<div class="ag-dr-acts">' + acts.join('') + '</div>' : '')) + (watchH ? fact(t('l_pending'), watchH) : '') + (!full && lvPaths((d.lvp || {}).lv, (d.lvp || {}).pp) ? fact(t('rg_l_cnt'), esc(lvPaths(d.lvp.lv, d.lvp.pp))) : ''),
         find: fact(t('s_review'), rvH),
         // 1.15.149: "doğrulanamadı" ara sonucu (wl_retry: ters DNS / ülke sorgusu cevapsız) ve lfd'nin yoksayma listeleri "İzin listesi"
@@ -6041,7 +6072,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           // sahip kartın başlığında (drSub; tek sahip, karışık sahip ya da "sağlayıcı yok"); burada yalnız karışık sahipli aralığın dökümü
           fact(t('l_owner'), mixH)
       });
-      abQuery(d);                                 // AbuseIPDB: önbellekte yoksa şimdi sorulur (kutu "sorgulanıyor" yazar)
+      if (body._h !== bh) { body.innerHTML = bh; body._h = bh; }   // IP kartı gibi: değişmeyen kart yoklamada dokunulmaz
+      drSync(dr, rst, cidr);                      // eylemler sayfa verisinden: kayıtla çelişiyorsa sayfa verisi yenilenir
+      abQuery(d);                                // AbuseIPDB: önbellekte yoksa şimdi sorulur (kutu "sorgulanıyor" yazar)
       // başlık tek kurucudan (IP ve sağlayıcı kartıyla aynı): sahip haritasında olmayan aralıkta (/16 ve genişi) motorun sahip metni
       var sub = dr.querySelector('#ag-dr-sub');
       if (sub) sub.innerHTML = drSub('rg', cidr, d);
@@ -6118,9 +6151,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     dr._draw = function () {
       var body = dr.querySelector('#ag-dr-b'), sub = dr.querySelector('#ag-dr-sub'); if (!body) return;
       var h = asnCardBody(a); if (body._h !== h) { body.innerHTML = h; body._h = h; }
+      dr._t = S_AT;   // kartın bütün verisi sayfanınki: verinin yaşı sayfa verisinin yaşıdır (eskiyken eylemler waitFresh ile bekler)
       var s = drSub('asn', a, { nm: nm }); if (sub && sub._h !== s) { sub.innerHTML = s; sub._h = s; }   // durum yenilenince ad gelebilir
     };
-    dr._d = 1; dr._t = Date.now(); dr._draw();
+    dr._d = 1; dr._draw();
   }
   // adres bağlantısının tek biçimi: tıklanan ne yazıyorsa o açılır (IP → IP kartı, aralık → aralık kartı; openDrawer yönlendirir).
   // Önce aralık yazan bağlantıların data-ip'si aralığın ilk IP'siydi: ana sayfa metne bakıp aralığı açıyordu, kartların içindeki

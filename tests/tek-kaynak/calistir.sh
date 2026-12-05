@@ -48,7 +48,7 @@ kural "\"Şu an\" alanı yalnız nowChip'te" "class=\"ag-now\"" "return '<span c
 kural "eski \"şu an\" notu (stateNote) yok" "stateNote[(]" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
 # Faz B kart bölüm sırası tek kaynak: IP kartı ve aralık kartı gövdesi drSecs ile (Şu an → Açık bulgular → Kapsayanlar ve kurallar →
 # Geçmiş / Aralığın içi → Etkisini ölç → Kim); önce IP kartı "Bu IP · Üst seviyeler · Kim", aralık kartı başlıksızdı
-nds=$(grep -c "body.innerHTML = drSecs(" "$J")
+nds=$(grep -c "var bh = drSecs(" "$J")   # 1.16.50: gövde değiştiyse yazılır (body._h), ikisi de drSecs'ten
 if [ "$nds" != 2 ]; then echo "DÜŞTÜ: IP kartı ve aralık kartı bölümleri drSecs'ten değil ($nds / 2)"; F=$((F + 1)); else echo "GEÇTİ: IP kartı ve aralık kartı bölüm sırası tek kaynaktan (drSecs)"; fi
 # sağlayıcı kartı da aynı sırada (1.15.171; önce "İhlal eden IP'ler ve etkisi" başlığının altında ölçüm tablonun dibindeydi)
 if awk '/^  function asnCardBody/ { f = 1 } f && /return drSecs[(]/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J"; then echo "GEÇTİ: sağlayıcı kartı bölümleri drSecs'ten"; else echo "DÜŞTÜ: sağlayıcı kartı bölümleri drSecs'ten değil"; F=$((F + 1)); fi

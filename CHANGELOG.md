@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.16.50 — 2026-12-05
+
+- Fixed: an IP or range card could offer the wrong actions. The card's verdict
+  comes from a fresh query, but its actions and list rows came from the page's
+  last status, which can be older (the page does not poll while the tab is
+  hidden). A range banned by a run in the meantime showed "the whole range is
+  banned" next to "Ban block", without "Unban". When the card's record and the
+  page disagree about the plugin's own ban, the card now refreshes the page
+  status first (actions wait meanwhile), and open cards follow every new
+  status.
+- Fixed: `ip_info` counted every commented temporary ban as placed by lfd. lfd
+  writes its temporary bans as `lfd - <reason>`; only those are now `lfd`, the
+  plugin's own lines are `plugin`, anything else is `other`.
+
 ## 1.16.49 — 2026-12-05
 
 - Fixed: a temporarily banned IP could be reported as "not banned" by

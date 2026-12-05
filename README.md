@@ -1310,8 +1310,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   `in_only` (incoming only) or `imunify`.
 - `by[].kind` is one of `deny_ip`, `deny_range`, `partial`, `temp_ip`,
   `temp_range`, `cc`, `cc_ports`, `asn`, `asn_ports`, `cloud_list`,
-  `blocklist`, `i360_black`, `i360_gray`. `source` is `plugin`, `lfd` or
-  `other`; `auto` says the ban was placed automatically. `rule` is `all` or
+  `blocklist`, `i360_black`, `i360_gray`. `source` is `plugin` (a line the
+  plugin wrote), `lfd` (a line in lfd's own form: `lfd: …` in `csf.deny`,
+  `lfd - …` in `csf.tempban`) or `other`; `auto` says the ban was placed automatically. `rule` is `all` or
   the closed ports, `until` the end of a temporary ban (0 = none), `comment`
   the line's comment, `lists` the rented-server list names.
 - `complete` is false when something the record does not read could also
