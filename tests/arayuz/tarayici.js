@@ -905,8 +905,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         return { off: ['RULE_B24_SLOW_N', 'RULE_B24_SLOW_WIN', 'RULE_B24_SLOW_DUR', 'RULE_B24_SLOW_REP', 'RULE_B24_SLOW_DND', 'RULE_B24_SLOW_WATCH'].filter(k => !off(k)), chipOff: off('RULE_B24_SLOW_ON'), same: off('RULE_B24_SAME_N'),
           sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', np: document.querySelectorAll('#ag-ld-sum p').length, bs: (document.querySelector('.ag-ld-bs[data-p="SLOW"]') || {}).textContent || '',
           chg: Array.from(document.querySelectorAll('#ag-ld-sum b.ag-chg')).map(x => x.innerText) }; });
-      check('blok banı tablosu: dört yolda Etkin / Devre dışı çipi; devre dışı yolun ayarları soluk (çipi ve öteki yollar değil); özet yalnız etkin yolları yazar, yolun kendi cümlesi devre dışı der; değişen eşik vurgulu',
-        chipN === 'RULE_B24_ALL_ON,RULE_B24_PERM_ON,RULE_B24_SAME_ON,RULE_B24_SLOW_ON' && !!ld2 && !ld2.off.length && !ld2.chipOff && !ld2.same && ld2.np === 2 && !/Dağınık/.test(ld2.sum) && /Dağınık geçici banlar devre dışı/.test(ld2.bs) && ld2.chg.length >= 1, chipN + ' ' + JSON.stringify(ld2));
+      // 1.16.51 (kullanıcı: "kapalıyken bir şey görünmüyor, hangi satır hangi ayardan anlaşılmıyor"): özet HER yolu yazar, cümle yolun
+      // adıyla başlar; devre dışı yol soluk ve "Devre dışı. Etkin olsaydı: …" — önce yalnız etkin yollar yazılıyordu
+      check('blok banı tablosu: dört yolda Etkin / Devre dışı çipi; devre dışı yolun ayarları soluk (çipi ve öteki yollar değil); özet her yolu adıyla yazar, devre dışı yol "etkin olsaydı" der; değişen eşik vurgulu',
+        chipN === 'RULE_B24_ALL_ON,RULE_B24_PERM_ON,RULE_B24_SAME_ON,RULE_B24_SLOW_ON' && !!ld2 && !ld2.off.length && !ld2.chipOff && !ld2.same && ld2.np === 4 && /Dağınık geçici banlar:? Devre dışı\. Etkin olsaydı:/.test(ld2.sum) && /Devre dışı\. Etkin olsaydı:/.test(ld2.bs) && ld2.chg.length >= 1, chipN + ' ' + JSON.stringify(ld2));
       await tik(page, '.ag-ladder [data-act="cfgchip"][data-k="RULE_B24_SLOW_ON"][data-v="1"]'); await page.waitForTimeout(400);
       // 1.15.183: kalıcıya alma sayısı ve silinmez işareti özette (önce "yine olursa kalıcı ve silinmez" sabit cümleydi)
       const ld3 = await page.evaluate(async () => { const set = (k, v) => { const s = document.querySelector('select[data-cfg="' + k + '"]'); if (s) { s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); } return !!s; };

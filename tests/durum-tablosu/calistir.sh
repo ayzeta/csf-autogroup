@@ -1759,6 +1759,13 @@ mcheck "otomatik aralık banı: son karardan sonra yeni bir tekil ban gelince ye
 mk ust16; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "otomatik ağ banı: /16 geçici banlanır, olay seviye n16" "grep -q '|151.80.0.0/16||in|43200|' '$T' && grep '\"type\":\"temp24\",\"cidr\":\"151.80.0.0/16\"' \"\$(EVF)\" | grep -q '\"lv\":\"n16\"' && [ \$(evn warn16 151.80.0.0/16) = 0 ]"
+# 1.16.51: alt basamak YALNIZ BİLDİRİRKEN üst basamağın otomatik banı yutulmaz — aralık (5 tekil, eşik 4) bildirilir, ağ (7 tekil, 2 alt
+# birim; ACT=ban) banlanır. Önce eşiği aşan aralığın tekilleri, aralık yalnız bildirse de ağ sayımından düşülüyordu: ağ 2 tekil sayıp hiç
+# banlanmıyordu
+mk ustwb; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
+    for x in 7.1 7.2 8.1 8.2 9.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
+mcheck "alt basamak yalnız bildirirken üst basamak banlar: aralık bildirilir, ağ (/16) geçici banlanır" \
+    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" && grep -q '|151.80.0.0/16||in|' '$T'"
 # 1.16.41 (bulgu 82): ağ bildiriminin alt birim sayısı kuralınki (2 duyurulan aralık), IP'lerin blok sayısı (4) değil; olay ikisini de taşır
 mk ust16w; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; }; quiet
@@ -2192,7 +2199,7 @@ mcheck "seviye satırı tek kaynak: sorgu kapalıyken de kart duyurulan aralığ
 mcheck "seviye satırı tek kaynak: aralık kartı (blok) IP kartının blok satırıyla aynı listeyi verir (lvp = blk)" \
     "grep -q '\"lvp\":{\"lv\":\"b24\",\"pp\":\[{\"p\":\"perm\",\"n\":2,' '$W/out/ulkperm.in24' && [ \"\$(lvpp ulkperm.in24 lvp)\" = \"\$(grep -o '\"blk\":{[^]]*\]' '$W/out/ulkperm.lk' | grep -o '\"pp\":.*')\" ]"
 mcheck "seviye satırı tek kaynak: üst seviyede birden çok etkin yol ayrı ayrı listelenir (türü fark etmeden + kalıcı tekil; her biri kendi eşiği ve sonucuyla)" \
-    "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"all\",\"n\":5,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1},{\"p\":\"perm\",\"n\":5,\"t\":3,\"r\":3,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/ulkperm2.lk'"
+    "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[{\"p\":\"perm\",\"n\":5,\"t\":3,\"r\":3,\"u\":3,\"su\":2,\"hit\":1},{\"p\":\"all\",\"n\":5,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/ulkperm2.lk'"   # 1.16.51: sıra her seviyede PERM SAME SLOW ALL
 wd uwid; printf '%s\n' RULE_WID_ALL_ON=1 RULE_WID_ALL_N=4 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/uwid.lk" 2>/dev/null
 mcheck "birim türü: IP kartında geniş ağ satırı (yalnız seviye etkinken; sayım, alt birim = ağ)" "grep -q '\"wnet\":{\"p\":\"151.80.0.0/12\",\"pp\":\[{\"p\":\"all\",\"n\":4,\"t\":4,\"r\":1,\"u\":3,\"su\":2,\"hit\":1}\]}' '$W/out/uwid.lk'"
 wd uwidoff; run --lookup 151.80.7.1 --json > "$W/out/uwidoff.lk" 2>/dev/null
@@ -2302,6 +2309,34 @@ mcheck "durum kaydı own: eklentinin geçici banı ve otomatik kalıcı aralık 
 kok_on && { printf 'Include /etc/csf/baska.deny\n' >> "$D"; printf 'GLOBAL_DENY = "https://example.invalid/deny.txt"\n' >> "$R/etc/csf/csf.conf"; }
 mcheck "ip_info: csf.deny Include ve GLOBAL_DENY okunmaz → complete false, gaps deny_include + global_deny" \
     "run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"complete\":false,\"gaps\":\[\"deny_include\",\"global_deny\"\]'"
+# 1.16.51: otomatik kaldırılan (expire) eski blok banı, içindeki eski tekillerle yeniden konmaz — son karar expire ise kalıcı yolda da
+# "son karardan beri yeni tekil" aranır; kaldırmadan sonra gelen yeni tekiller eşiği doldurursa yine banlanır
+mk expreb; kok_on && { od=$(date -d '-2 days' '+%a %b %e %T %Y'); for x in 7.1 7.2 7.3; do single 151.80.$x sshd "$od"; done
+    printf '{"t":%s,"type":"expire","cidr":"151.80.7.0/24"}\n' "$(( $(date +%s) - 86400 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; }; quiet
+mcheck "otomatik kaldırılan eski blok, içindeki eski tekillerle yeniden banlanmaz" "! grep -q '^151\.80\.7\.0/24' '$D'"
+kok_on && { for x in 7.4 7.5 7.6; do single 151.80.$x sshd; done; }; quiet
+mcheck "otomatik kaldırılan blok, kaldırmadan sonra eşik kadar yeni tekil gelince yeniden banlanır" "grep -q '^151\.80\.7\.0/24' '$D'"
+# 1.16.51: aynı anda yolu biten geçici blok banını, hâlâ banlı aynı eski tekillerle yeniden koymaz (son karardan beri yeni tekil gerekir)
+mk samereb; kok_on && { n0=$(date +%s); for x in 1 2 3; do printf '%s|151.80.7.%s||in|43200|lfd - (sshd) Failed SSH login from 151.80.7.%s\n' "$(( n0 - 5400 ))" "$x" "$x" >> "$T"; done
+    printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":3}\n' "$(( n0 - 3600 ))" >> "$R/var/lib/csf_autogroup/events.jsonl"; }; quiet
+mcheck "aynı anda yolu: biten blok banı, hâlâ banlı eski tekillerle yeniden konmaz" "! grep -q '|151.80.7.0/24|' '$T'"
+kok_on && printf '%s|151.80.7.4||in|43200|lfd - (sshd) Failed SSH login from 151.80.7.4\n' "$(date +%s)" >> "$T"; quiet
+mcheck "aynı anda yolu: karardan sonra yeni tekil gelince blok yeniden banlanır" "grep -q '|151.80.7.0/24|' '$T'"
+# BİRBİRİNİ BOZAN AYARLAR (1.16.51, cfg_cross): kapsayan yolun eşiği öteki açık yolunkinden küçük olamaz (eşit olabilir: eşitlikte
+# daha özel yol seçilir), tek alt birimle otomatik üst seviye banı, izlemeden uzun geçici ban, dönemden kısa olay kaydı reddedilir;
+# deneme turu da aynı tabloyla. Panel tabloyu --config get'ten alır
+mk xcross
+mcheck "çapraz kural: ALL eşiği öteki açık yolunkinden küçükse reddedilir, eşitse kabul; SLOW < SAME reddedilir" \
+    "! run --config set RULE_B24_PERM_ON=1 RULE_B24_PERM_N=3 RULE_B24_ALL_ON=1 RULE_B24_ALL_N=2 >/dev/null 2>&1 && run --config set RULE_B24_PERM_ON=1 RULE_B24_PERM_N=3 RULE_B24_ALL_ON=1 RULE_B24_ALL_N=3 >/dev/null 2>&1 && ! run --config set RULE_B24_SAME_ON=1 RULE_B24_SLOW_ON=1 RULE_B24_SAME_N=3 RULE_B24_SLOW_N=2 >/dev/null 2>&1 && grep -q '^RULE_B24_ALL_ON=1' '$R/app/config.env' && ! grep -q '^RULE_B24_ALL_N=2' '$R/app/config.env'"
+mcheck "çapraz kural: üst seviyede tek alt birimle otomatik ban, izlemeden uzun geçici ban, dönemden kısa olay kaydı reddedilir" \
+    "! run --config set RULE_PFX_ALL_ACT=ban RULE_PFX_ALL_SUB=1 >/dev/null 2>&1 && run --config set RULE_PFX_ALL_SUB=1 >/dev/null 2>&1 && ! run --config set RULE_B24_SAME_DUR=168 RULE_B24_SAME_WATCH=7 >/dev/null 2>&1 && ! run --config set EVENTS_DAYS=30 RULE_B24_ALL_ON=1 RULE_B24_ALL_WIN=60 >/dev/null 2>&1 && run --config set EVENTS_DAYS=30 RULE_B24_PERM_WIN=60 >/dev/null 2>&1"
+kok_on && printf 'LF_TRIGGER = "10"\nLF_TRIGGER_PERM = "1"\n' >> "$R/etc/csf/csf.conf"
+mcheck "ayar ekranı: lfd hatalı girişleri hep kalıcı banlıyorsa söyler (LF_TRIGGER_PERM 1), csf.deny'nin en eski tekili ve sınırı" \
+    "run --config get --json 2>/dev/null | grep -q '\"lfd_perm\":1,\"deny_old\":[0-9]*,\"deny_n\":[0-9]*,\"deny_lim\":[0-9]*'"
+kok_on && sed -i 's/^LF_TRIGGER_PERM = "1"$/LF_TRIGGER_PERM = "3600"/' "$R/etc/csf/csf.conf"
+mcheck "ayar ekranı: lfd geçici banlıyorsa (LF_TRIGGER_PERM 3600) uyarı yok" "run --config get --json 2>/dev/null | grep -q '\"lfd_perm\":0,'"
+mcheck "çapraz kural: deneme turu birbirini bozan ayarla koşmaz; ayar ekranı tabloyu verir" \
+    "! run --dry-run --set RULE_B24_SAME_ON=1 --set RULE_B24_SLOW_ON=1 --set RULE_B24_SAME_N=3 --set RULE_B24_SLOW_N=2 >/dev/null 2>&1 && run --config get --json 2>/dev/null | grep -q '\"cross\":\[\"ge|RULE_B24_ALL_N|RULE_B24_PERM_N|' && run --config get --json 2>/dev/null | grep -q '\"cross_csf\":[0-9]'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

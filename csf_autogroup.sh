@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.50"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.51"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -1000,6 +1000,16 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CFG_ONEOF="şunlardan biri: %s"
   M_CFG_UNKNOWN="Bu ayar buradan değiştirilemez: %s"
   M_CFG_RULE="do not delete eşiği (%s), /24 ban eşiğinden (%s) küçük olamaz"
+  M_CFG_X_GE="%s en az %s olmalı (%s)."
+  M_CFG_X_GT="%s, %s değerinden büyük olmalı (%s)."
+  M_CFG_X_LE="%s en çok %s olabilir (%s)."
+  M_CFG_X_DUR="%s (%s), izleme süresinden (%s = %s) kısa olmalı."
+  M_CFG_XR_all="Küçük olursa türü fark etmeden yolu hep önce davranır, öteki yolun kuralı bu birimlerde hiç işlemez."
+  M_CFG_XR_slow="Küçük olursa dağınık yol hep önce davranır, aynı anda yolunun kuralı hiç işlemez."
+  M_CFG_XR_rep="İkinci ban ancak birincisi bitince gelir; izleme süresi dolmuşsa kalıcıya alma hiç işlemez."
+  M_CFG_XR_sub1="Tek alt birimle otomatik ban, tek bloğa sığan ihlallerde bütün birimi banlar."
+  M_CFG_XR_subw="Bu genişlikteki birimde daha fazla alt birim yok; kural hiç tutmaz."
+  M_CFG_XR_evwin="Yeni tekil denetimi olay kaydına bakar; kayıt dönemden kısa tutulursa aynı eski tekiller birimi yeniden banlatır."
   M_CFG_SAVED="Ayarlar kaydedildi (%s değişiklik)"
   M_CFG_NOCHANGE="Değişiklik yok"
   M_CFG_LOG="AYAR (%s): %s: %s → %s"
@@ -1338,6 +1348,16 @@ else
   M_CFG_ONEOF="one of: %s"
   M_CFG_UNKNOWN="This setting can't be changed here: %s"
   M_CFG_RULE="the do not delete threshold (%s) can't be lower than the /24 ban threshold (%s)"
+  M_CFG_X_GE="%s must be at least %s (%s)."
+  M_CFG_X_GT="%s must be greater than %s (%s)."
+  M_CFG_X_LE="%s can be at most %s (%s)."
+  M_CFG_X_DUR="%s (%s) must be shorter than the watch period (%s = %s)."
+  M_CFG_XR_all="If lower, the any-kind path always acts first and the other path's rule never applies to these units."
+  M_CFG_XR_slow="If lower, the spread-out path always acts first and the same-time path's rule never applies."
+  M_CFG_XR_rep="A second ban only comes after the first one ends; if the watch has expired by then, making it permanent never happens."
+  M_CFG_XR_sub1="With a single sub-unit, an automatic ban bans the whole unit for violations that fit in one block."
+  M_CFG_XR_subw="A unit this wide has no more sub-units; the rule can never match."
+  M_CFG_XR_evwin="The new-single check reads the event log; if the log is kept shorter than the period, the same old single bans ban the unit again."
   M_CFG_SAVED="Settings saved (%s changes)"
   M_CFG_NOCHANGE="Nothing changed"
   M_CFG_LOG="SETTING (%s): %s: %s → %s"
@@ -1593,6 +1613,65 @@ cfg_rules() {    # T24 T24P → çapraz kural
     if [ "$2" -lt "$1" ]; then CFG_ERR=$(m "$M_CFG_RULE" "$2" "$1"); return 1; fi
     return 0
 }
+# ── AYARLARIN BİRBİRİNİ BOZMAMASI — TEK TABLO (1.16.51; kullanıcı: "kullanıcı bozamasın, tasarım engellesin") ──────────────────────
+# Bir ayar başka bir ayarın kuralını boşa çıkarıyorsa kaydedilmez. Tablo motorda; panel aynı tabloyu --config get --json "cross" ile alır
+# ve aynı biçimde denetler (iki yerde ayrı yazılmaz). Satır "TÜR|A|B|KOŞULLAR|SEBEP"; KOŞULLAR "K=V" ya da "K!=V" (virgüllü, hepsi
+# sağlanmalı; şemada olmayan koşul anahtarı yok sayılır). Türler:
+#   ge   A ≥ B (B ayar adı ya da sayı)        gt  A > B
+#   subw A ≤ 2^(TABAN − B)  (B: aralığın / geniş ağın genişliği; TABAN SEBEP'in önündeki sayı: "24:subw")
+#   durw A (geçici ban süresi, saat; "csf" = CSF'in süresi) < B gün × 24
+# Neden: lv_pick aynı turda eşiği aşan yollardan daha ağır sonucu, eşitlikte sıradaki ilk yolu seçer; ALL yolu öteki yolların saydığını
+# da sayar, SLOW yolu eşzamanlı geçicileri de. Eşiği daha küçük olan kapsayan yol hep önce tutar, birim banlanınca yeni tekil gelmez,
+# daha özel yolun kuralı (kalıcı ban, silinmez, izlemede kalıcıya alma) hiç işlemez (2026-12-05 envanteri, kod okuyarak doğrulandı)
+CFG_CROSS=()
+cfg_cross_init() {
+    local L P W
+    for L in $RULE_LV; do
+        for P in PERM SAME SLOW; do CFG_CROSS+=("ge|RULE_${L}_ALL_N|RULE_${L}_${P}_N|RULE_${L}_ALL_ON=1,RULE_${L}_${P}_ON=1|all"); done
+        CFG_CROSS+=("ge|RULE_${L}_SLOW_N|RULE_${L}_SAME_N|RULE_${L}_SLOW_ON=1,RULE_${L}_SAME_ON=1|slow")
+        for P in $RULE_PT; do
+            # otomatik geçici banın süresi izleme süresinden kısa olmalı: ikinci ban ancak birincisi bitince gelir (rng_chain, cnt_watched)
+            CFG_CROSS+=("durw|RULE_${L}_${P}_DUR|RULE_${L}_${P}_WATCH|RULE_${L}_${P}_ON=1,RULE_${L}_${P}_ACT=ban,RULE_${L}_${P}_BAN=temp,RULE_${L}_${P}_REP!=0|rep")
+            [ "$L" = B24 ] && continue
+            # üst seviyede tek alt birim (SUB 1) + otomatik ban: tek bloğa sığan saldırı bütün aralığı / ağı banlatır
+            CFG_CROSS+=("ge|RULE_${L}_${P}_SUB|2|RULE_${L}_${P}_ON=1,RULE_${L}_${P}_ACT=ban|sub1")
+        done
+    done
+    for P in $RULE_PT; do
+        CFG_CROSS+=("subw|RULE_PFX_${P}_SUB|RULE_PFX_WIDEST|RULE_PFX_${P}_ON=1|24:subw")
+        CFG_CROSS+=("subw|RULE_WID_${P}_SUB|RULE_WID_BITS|RULE_WID_${P}_ON=1|16:subw")
+    done
+    # "son karardan beri yeni tekil" denetimi birimin olaylarına bakar: olay kaydı dönemden kısa tutulursa eski tekiller yeniden banlatır
+    for L in $RULE_LV; do for W in PERM ALL; do CFG_CROSS+=("ge|EVENTS_DAYS|RULE_${L}_${W}_WIN|RULE_${L}_${W}_ON=1,RULE_${L}_${W}_ACT=ban,RULE_${L}_${W}_BAN=temp|evwin"); done; done
+}
+cfg_cross_init
+declare -A CX_NEW=()
+cx_val() { if [ -n "${CX_NEW[$1]+x}" ]; then REPLY="${CX_NEW[$1]}"; elif [[ "$1" =~ ^[0-9]+$ ]]; then REPLY="$1"; else REPLY="${!1:-}"; fi; }
+cfg_cross() {    # → 0 = tablo sağlanıyor; değilse CFG_ERR ilk ihlal (CX_NEW: kaydedilecek yeni değerler, öteki anahtarlar şimdiki değerle)
+    local r ty a b co sb c k v ok a1 b1 h IFS=$' \t\n'
+    CFG_ERR=""
+    for r in "${CFG_CROSS[@]}"; do
+        IFS='|' read -r ty a b co sb <<< "$r"
+        [ -n "${CFG_RULE[$a]+x}" ] || continue
+        ok=1
+        for c in ${co//,/ }; do
+            if [[ "$c" == *'!='* ]]; then k="${c%%!=*}"; v="${c#*!=}"; [ -n "${CFG_RULE[$k]+x}" ] || continue; cx_val "$k"; [ "$REPLY" != "$v" ] || { ok=0; break; }
+            else k="${c%%=*}"; v="${c#*=}"; [ -n "${CFG_RULE[$k]+x}" ] || continue; cx_val "$k"; [ "$REPLY" = "$v" ] || { ok=0; break; }; fi
+        done
+        [ "$ok" = 1 ] || continue
+        cx_val "$a"; a1="$REPLY"; cx_val "$b"; b1="$REPLY"
+        case "$ty" in
+            ge)   [[ "$a1" =~ ^[0-9]+$ && "$b1" =~ ^[0-9]+$ ]] && [ "$a1" -lt "$b1" ] && { cx_why "$sb"; CFG_ERR=$(m "$M_CFG_X_GE" "$a" "$b1" "$b")" $REPLY"; return 1; } ;;
+            gt)   [[ "$a1" =~ ^[0-9]+$ && "$b1" =~ ^[0-9]+$ ]] && [ "$a1" -le "$b1" ] && { cx_why "$sb"; CFG_ERR=$(m "$M_CFG_X_GT" "$a" "$b1" "$b")" $REPLY"; return 1; } ;;
+            subw) h=$(( 1 << (${sb%%:*} - b1) ))
+                  [[ "$a1" =~ ^[0-9]+$ ]] && [ "$a1" -gt "$h" ] && { cx_why "$sb"; CFG_ERR=$(m "$M_CFG_X_LE" "$a" "$h" "$b=$b1")" $REPLY"; return 1; } ;;
+            durw) if [[ "$a1" =~ ^[0-9]+$ ]] && [ "$a1" -gt 0 ]; then h=$(( a1 * 3600 )); else tb_csf_sec; h="$REPLY"; fi
+                  [[ "$b1" =~ ^[0-9]+$ ]] && [ "$h" -ge $(( b1 * 86400 )) ] && { cx_why "$sb"; CFG_ERR=$(m "$M_CFG_X_DUR" "$a" "$(dur_text "$h")" "$b" "$(dur_text $(( b1 * 86400 )))")" $REPLY"; return 1; } ;;
+        esac
+    done
+    return 0
+}
+cx_why() { local w="M_CFG_XR_${1#*:}"; REPLY="${!w:-}"; }
 if [ ${#SETS[@]} -gt 0 ]; then
     if [ "$MODE" != run ] || [ "$DRY" != 1 ]; then echo "$M_DRY_NOSET" >&2; exit 2; fi
     for kv in "${SETS[@]}"; do
@@ -1603,6 +1682,7 @@ if [ ${#SETS[@]} -gt 0 ]; then
     done
     watch_init
     cfg_rules "$RULE_B24_PERM_N" "$RULE_B24_PERM_DNDN" || { echo "$CFG_ERR" >&2; exit 2; }
+    cfg_cross || { echo "$CFG_ERR" >&2; exit 2; }   # deneme turu da birbirini bozan ayarlarla koşmaz (kaydetmeyle aynı tablo)
 fi
 
 # ── Panel link in emails ────────────────────────────────────────────────────
@@ -3061,6 +3141,19 @@ conf_val() {
     if [ "$CONF_OK" = 1 ]; then printf '%s\n' "${CONFV[$1]}"; return; fi
     grep -E "^[[:space:]]*$1[[:space:]]*=" "$CSF_CONF" | tail -1 | cut -d= -f2- | tr -d ' "\r'
 }
+# lfd'nin HATALI GİRİŞ banları hep kalıcı mı (ölçüldü, lfd 16.33 ~1685: LF_TRIGGER > 0 iken her hatalı giriş LF_TRIGGER_PERM'e bakar — 1
+# kalıcı, > 1 o kadar saniye geçici; LF_TRIGGER 0 iken her servisin kendi LF_*_PERM'i). 0 = hep kalıcı: kuralların geçici tekil sayan
+# yolları (aynı anda, dağınık) hatalı girişlerden hiçbir şey saymaz — Ayarlar → Ban kuralları bunu söyler (açık kalan yol boşa durmasın)
+lfd_login_perm() {
+    local lt k v any=0
+    lt=$(conf_val LF_TRIGGER)
+    if [[ "$lt" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ]; then [ "$(conf_val LF_TRIGGER_PERM)" = 1 ]; return; fi
+    for k in $(grep -oE '^[[:space:]]*LF_[A-Z0-9_]+_PERM' "$CSF_CONF" 2>/dev/null | tr -d ' \t' | sort -u); do
+        v=$(conf_val "${k%_PERM}"); [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -gt 0 ] || continue
+        any=1; [ "$(conf_val "$k")" = 1 ] || return 1
+    done
+    [ "$any" = 1 ]
+}
 wl_add() {       # CIDR LABEL [YORUM] — yorum: dosyadaki satırın # sonrası (kullanıcının kendi notu), panelde kaynağın yanında
     cidr_range "$1" || return
     WL_LO+=("$R_LO"); WL_HI+=("$R_HI"); WL_TXT+=("$2"); WL_CM+=("${3:-}")
@@ -4274,7 +4367,10 @@ watch_over() {   # IP → stdout "CIDR tarih": IP'yi içine alan, süresi içind
         [[ "$d" < "$(watch_cut "$k")" ]] || echo "$k $d"
     done < "$SAYAC_FILE"
 }
-RULE_UP_PT="ALL PERM SAME SLOW"     # üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*)
+# üst seviyelerde sayılan yollar (her birinin hücreleri: RULE_<SEVİYE>_<YOL>_*). 1.16.51: sıra bloktaki gibi, kapsayan ALL sonda —
+# eşitlikte (aynı turda aynı ağırlıkta sonuç) daha özel yol seçilir; önce ALL başta olduğundan eşit eşikte öteki yolların kuralı hiç
+# işlemiyordu. Çapraz kural (cfg_cross "all") ALL'ın eşiğinin ötekilerden küçük olmasını engeller
+RULE_UP_PT="PERM SAME SLOW ALL"
 nc_on() {        # YOL → 0 = o yol bir üst seviyede etkin (ALL her zaman sayılır: IP kartı ve Kontrol edilecekler sayıları)
     [ "$1" = ALL ] && return 0
     local L k; for L in PFX N16 WID; do k="RULE_${L}_$1_ON"; [ "${!k:-0}" != 0 ] && return 0; done; return 1
@@ -4405,11 +4501,12 @@ nc_bb1() {       # ETİKET → banlı bloklar duyurulan aralıkta alt birim say�
 }
 nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar aralıktaki tekiller başka aralıktaki tek bir blokla birlikte /16
     # uyarısını da doğuruyordu (aynı IP'ler iki bildirimde): eşiği aşan aralığın tekilleri burada sayılmaz
-    local T="$1" p16 ip p24 u pf k b
+    local T="$1" p16 ip p24 u pf k b ur
+    up_res N16 "$T"; ur=$REPLY   # alt basamak (aralık) bu hücrenin sonucu kadar ağır bir kararla ele aldıysa sayılmaz (pfx_anyhit)
     local -A PKG=() PK=()        # "aynı anda" yolu: sahibin ağdaki tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
     if [ "$T" = "SAME:" ]; then
         for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
-            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
             PKG[$T$p16|${OWN_A[$p24]}]+=" $ip"
         done; done
         for k in "${!PKG[@]}"; do peak_set ${PKG[$k]}; for ip in $REPLY; do PK[$ip]=1; done; done
@@ -4417,7 +4514,7 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; u="$REPLY"; pf="$NU_PF"
-            [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
             [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             k="$T$p16|${OWN_A[$p24]}"
             [ -n "${NO_N[$k]+x}" ] || NO_KEYS[$T$p16]+=" $k"
@@ -4431,19 +4528,20 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
         p16="${b%.*}"; k="$T$p16|${OWN_A[$b]}"
         [ -n "${NO_N[$k]+x}" ] || continue                 # o sahibin bu /16'da (sayılan) tekili yok: basamak yok
         net_unit "$b"; u="$REPLY"; pf="$NU_PF"
-        [ -n "$pf" ] && pfx_anyhit "$pf" && continue
+        [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
         [ -n "${NCOU[$k $u]}" ] || { NCOU[$k $u]=1; NO_U[$k]=$(( ${NO_U[$k]:-0} + 1 )); }
         [ -n "${NCOS[$k $b]}" ] || { NCOS[$k $b]=1; NO_SUB[$k]=$(( ${NO_SUB[$k]:-0} + 1 )); }
     done
 }
 nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt birim = ağ (/16)
     local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
-    local T="$1" p16 ip p24 pf w P T2
+    local T="$1" p16 ip p24 pf w P T2 ur
+    up_res WID "$T"; ur=$REPLY   # alt basamaklar (aralık, ağ) bu hücrenin sonucu kadar ağır bir kararla ele aldıysa sayılmaz
     local -A PKG=() PK=()        # "aynı anda" yolu: geniş ağın tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
     if [ "$T" = "SAME:" ]; then
         for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
-            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" && continue
-            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && continue 2; done
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && { cell_res N16 "$P"; [ "$REPLY" -ge "$ur" ]; } && continue 2; done
             wid_unit "$ip"; PKG[$REPLY]+=" $ip"
         done; done
         for w in "${!PKG[@]}"; do peak_set ${PKG[$w]}; for ip in $REPLY; do PK[$ip]=1; done; done
@@ -4451,8 +4549,8 @@ nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt biri
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"
-            [ -n "$pf" ] && pfx_anyhit "$pf" && continue
-            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && continue 2; done
+            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && { cell_res N16 "$P"; [ "$REPLY" -ge "$ur" ]; } && continue 2; done
             [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             wid_unit "$ip"; w="$REPLY"
             NW_N[$T$w]=$(( ${NW_N[$T$w]:-0} + 1 )); NW_IPS[$T$w]+=" $ip"
@@ -4475,9 +4573,14 @@ pfx_hit() {      # DUYURULAN_ARALIK [YOL] → 0 = o yolla eşiği aşıyor
     local P="${2:-ALL}" T="" a b c; [ "$P" = ALL ] || T="$P:"; a="RULE_PFX_${P}_ON"; b="RULE_PFX_${P}_N"; c="RULE_PFX_${P}_SUB"
     [ "${!a:-0}" != 0 ] && [ "${NP_N[$T$1]:-0}" -ge "${!b}" ] && [ "${NP_SUB[$T$1]:-0}" -ge "${!c}" ]
 }
-pfx_anyhit() {   # DUYURULAN_ARALIK → 0 = herhangi bir yolla eşiği aşıyor
+pfx_anyhit() {   # DUYURULAN_ARALIK [EN_AZ_SONUÇ] → 0 = herhangi bir yolla eşiği aşıyor (sonucu en az o kadar ağır olan yolla: 1 bildir,
+    # 2 geçici ban, 3 kalıcı ban — cell_res). Üst seviyenin sayımı bunu "alt basamak ele aldı" diye kullanır: alt basamak yalnız bildirirken
+    # üst basamak banlayacaksa IP'ler üstte sayılmaya devam eder (1.16.51; önce yalnız bildiren aralık ağın otomatik banını yutuyordu)
     local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
-    local P; for P in $RULE_UP_PT; do pfx_hit "$1" "$P" && return 0; done; return 1
+    local P; for P in $RULE_UP_PT; do pfx_hit "$1" "$P" || continue; cell_res PFX "$P"; [ "$REPLY" -ge "${2:-1}" ] && return 0; done; return 1
+}
+up_res() {       # SEVİYE ETİKET(""|"PERM:"…) → REPLY = o hücrenin eşik aşılınca sonucu (cell_res); üst seviyenin sayımında alt basamakla karşılaştırılır
+    local P="${2%:}"; [ -n "$P" ] || P=ALL; cell_res "$1" "$P"
 }
 net_hit_k() {    # SAHİP_ANAHTARI (etiketli "A.B|ASN") YOL → 0 = o sahibin tekilleri o yolla ağ eşiğini aşıyor
     local a="RULE_N16_$2_ON" b="RULE_N16_$2_N" c="RULE_N16_$2_SUB"
@@ -6563,9 +6666,12 @@ TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok 
 temp_block_sec() {   # [HÜCRE = B24_SAME | B24_SLOW | PFX_ALL | N16_ALL] → REPLY = o hücrenin geçici banının süresi (saniye; RULE_<HÜCRE>_DUR), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)
     # "CSF ile aynı": csf.conf'un açıklaması ve lfd ~1685 (ölçüldü 2026-11-29): LF_TRIGGER > 0 iken LF_TRIGGER_PERM 1 = kalıcı, > 1 = o kadar
     # saniye geçici; LF_TRIGGER 0 iken her servisin LF_*_PERM'i ayrı ve LF_TRIGGER_PERM kullanılmaz → tek süre yok, TEMP_BLOCK_DEF
-    local k="RULE_${1:-B24_SAME}_DUR" v lt lp; v="${!k:-csf}"
+    local k="RULE_${1:-B24_SAME}_DUR" v; v="${!k:-csf}"
     if [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -gt 0 ]; then REPLY=$(( v * 3600 )); TB_SRC=set; return 0; fi
-    lt=$(conf_val LF_TRIGGER); lp=$(conf_val LF_TRIGGER_PERM)
+    tb_csf_sec
+}
+tb_csf_sec() {   # → REPLY = "CSF ile aynı" seçeneğinin süresi (saniye), TB_SRC csf | def — temp_block_sec ve çapraz kural (cfg_cross) aynı hesap
+    local lt lp; lt=$(conf_val LF_TRIGGER); lp=$(conf_val LF_TRIGGER_PERM)
     if [[ "$lt" =~ ^[0-9]+$ && "$lp" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ] && [ "$lp" -gt 1 ]; then REPLY="$lp"; TB_SRC=csf; return 0; fi
     REPLY="$TEMP_BLOCK_DEF"; TB_SRC=def
 }
@@ -10333,6 +10439,8 @@ do_config() {
                     o+="$i\"$k\":{$v}"; i=,
                 done
                 o+="}"
+                # birbirini bozan ayarlar tablosu (cfg_cross): panel aynı satırları aynı biçimde denetler; "csf" süresi (durw) tb_csf_sec
+                o+=",\"cross\":["; i=""; for v in "${CFG_CROSS[@]}"; do jstr "$v"; o+="$i$REPLY"; i=,; done; tb_csf_sec; o+="],\"cross_csf\":$REPLY"
                 ALERT_MAIL=whm mail_to; jstr "$REPLY"; o+=",\"whm_contact\":$REPLY"
                 # AbuseIPDB: anahtarın kendisi panele gitmez — yalnız tanımlı mı, son 4 karakteri, bugünkü sorgu sayısı
                 local akt="" atd atb; abuse_key && akt="${REPLY: -4}"; abuse_today; atd=$REPLY; abuse_btoday; atb=$REPLY
@@ -10353,6 +10461,12 @@ do_config() {
                 temp_block_sec B24_SAME; o+=",\"tblk\":{\"s\":$REPLY,\"src\":\"$TB_SRC\",\"tp\":\"$(conf_val LF_TRIGGER_PERM)\""; temp_block_sec B24_SLOW; o+=",\"ss\":$REPLY,\"ssrc\":\"$TB_SRC\""
                 # "CSF ile aynı" seçeneğinin şu anki karşılığı (hücreden bağımsız: her hücrenin DUR alanı aynı kaynağı okur) ve kural modelinin sırası
                 local RULE_NONE_DUR=csf; temp_block_sec NONE; o+=",\"csf\":$REPLY,\"csrc\":\"$TB_SRC\"}"
+                # kuralların CSF'e bağlı sınırları (Ayarlar → Ban kuralları notları): lfd hatalı girişleri hep kalıcı mı banlıyor (geçici
+                # tekil sayan yollar boşa durur) ve csf.deny'deki en eski tarihli tekil ile liste sınırı (CSF liste dolunca en eskiyi siler:
+                # sayılan dönem fiilen o tarihe kadar gider)
+                local lperm=0 dold dn; lfd_login_perm && lperm=1
+                read -r dold dn < <(LC_ALL=C awk "$AWK_DEP"'/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+[ \t]/ { n++; t = deny_t($0); if (t > 0 && (m == 0 || t < m)) m = t } END { print m + 0, n + 0 }' "$DENY_FILE" 2>/dev/null)
+                o+=",\"lfd_perm\":$lperm,\"deny_old\":$(num "${dold:-0}"),\"deny_n\":$(num "${dn:-0}"),\"deny_lim\":$(num "$(conf_val DENY_IP_LIMIT)")"
                 o+=",\"rule\":{\"lv\":[\"${RULE_LV// /\",\"}\"],\"pt\":[\"${RULE_PT// /\",\"}\"],\"fd\":[\"${RULE_FD// /\",\"}\"]}"
                 # lfd'nin ağ banı (LF_NETBLOCK): Ayarlar → Ban kuralları kartı. mine = eklenti kapattı (geri açılabilir), w = csf.conf yazılabilir
                 local nbc nbi; nbc=$(conf_val LF_NETBLOCK_COUNT); nbi=$(conf_val LF_NETBLOCK_INTERVAL)
@@ -10426,6 +10540,8 @@ do_config() {
             done
             cfg_rules "${NEW[RULE_B24_PERM_N]:-$RULE_B24_PERM_N}" "${NEW[RULE_B24_PERM_DNDN]:-$RULE_B24_PERM_DNDN}" \
                 || { act_out 2 "$CFG_ERR"; return 2; }
+            CX_NEW=(); for k in "${!NEW[@]}"; do CX_NEW[$k]="${NEW[$k]}"; done
+            cfg_cross || { act_out 2 "$CFG_ERR"; return 2; }
             local lines="" changes="" n=0 old cron_new="" logs=() msg
             for k in $CFG_KEYS; do
                 [ -n "${NEW[$k]+x}" ] || continue
@@ -10875,8 +10991,14 @@ range_auto() {
     # yollar (kalıcı tekil, türü fark etmeden) GEÇİCİ ban veriyorsa: bloğun aynı anda yolu zaten yalnız son turdan beri olanı, dağınık
     # yolu bloğun son kararından sonraki banları sayar (temp_elig), kalıcı ban ise bir kez konur (elle kaldırılan blokta duran tekiller
     # eşiği dolduruyorsa yeniden banlanır: 1.15.27 kararı)
-    if [ "$L" != B24 ] || { [ "$kind" = temp ] && { [ "$P" = PERM ] || [ "$P" = ALL ]; }; }; then
-        lt=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' | tail -n 1 | grep -oE '^\{"t":[0-9]+' | cut -d: -f2)
+    # 1.16.51: blokta son karar OTOMATİK KALDIRMA (expire: eski blok banı) ise her yolda bu denetim yapılır — kaldırılan eski blok, içindeki
+    # tarihsiz ya da dönem içi tekillerle sonraki turda yeniden konuyordu (kaldırmanın amacını boşa çıkarıyordu). Elle kaldırmada 1.15.27
+    # kararı aynen: duran tekiller eşiği dolduruyorsa yeniden banlanır
+    local le; le=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' | tail -n 1)
+    # 1.16.51: blokta aynı anda yolu da (geçici ban): o yolun sayımı (temp_peak) şu an hâlâ geçici banlı eski tekilleri de sayar; blok banı
+    # tekillerin kendi banından önce biterse aynı tekiller bloğu hemen yeniden banlatıyor, izlemede ikinci sayılıp kalıcıya alıyordu
+    if [ "$L" != B24 ] || { [ "$kind" = temp ] && [ "$P" != SLOW ]; } || [[ "$le" == *'"type":"expire"'* ]]; then
+        lt=$(printf '%s' "$le" | grep -oE '^\{"t":[0-9]+' | cut -d: -f2)
         if [[ "$lt" =~ ^[0-9]+$ ]] && [ "$lt" -gt 0 ]; then
             # dağınık yol dönem içindeki eski banları da sayar: son karardan sonra eşik kadar yeni IP gerekir
             if [ "$P" = SLOW ]; then bk="RULE_${L}_SLOW_N"; need="${!bk}"; fi

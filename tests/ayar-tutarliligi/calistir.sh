@@ -115,10 +115,19 @@ cp "$ENG" "$R/app/csf_autogroup.sh"
 printf '%s\n' "MSG_LANG=tr" "DENY_FILE=$R/etc/csf/csf.deny" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$W/bin/csf" "CSF_VAR=$R/var/lib/csf" \
     "LOG_FILE=$R/log" "SAYAC_FILE=$R/var/lib/csf_autogroup/counter" > "$R/app/config.env"
 : > "$W/engine.out"
+# her değer VARSAYILAN ayarlardan sınanır (1.16.51): çapraz kural tablosu (cfg_cross) birbirini bozan birikimi reddeder; değerler üst üste
+# kaydedilince önceki örnek değerler sonrakiyle çakışıyordu (değerin kendisi geçerliyken)
+cp "$R/app/config.env" "$W/config.env.0"
+# değer geçerli ama varsayılan öteki ayarla birleşince birbirini bozuyorsa (ör. dağınık eşiği 2, aynı anda 3) ret çapraz kuraldandır:
+# değerin kendisi kabul edilmiş sayılır (kural ayrıca durum tablosu xcross kökünde sınanır). Tanıma: motorun sebep metinleri
+XR=$(sed -n 's/^  M_CFG_XR_[a-z0-9]*="\([^"]*\)".*/\1/p' "$ENG" | head -n 40)
 while IFS=$'\t' read -r key val; do
     [ -n "$key" ] || continue
+    cp "$W/config.env.0" "$R/app/config.env"
     out=$(env SIM_ROOT="$R" PATH="$W/bin:/usr/bin:/bin" AG_BY=test bash "$R/app/csf_autogroup.sh" --config set "$key=$val" --json 2>&1)
-    [[ "$out" == *'"ok":true'* ]] || printf 'MOTOR\t%s\t%s\t%s\n' "$key" "$val" "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)" >> "$W/engine.out"
+    [[ "$out" == *'"ok":true'* ]] && continue
+    xr=0; while IFS= read -r x; do [ -n "$x" ] && [[ "$out" == *"${x:0:40}"* ]] && { xr=1; break; }; done <<< "$XR"
+    [ "$xr" = 1 ] || printf 'MOTOR\t%s\t%s\t%s\n' "$key" "$val" "$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)" >> "$W/engine.out"
 done < "$W/values.tsv"
 # motor bilinmeyen kaynak adını ve aynı kaynağın iki adresini reddeder (SVC_URLS / CLOUD_URLS; 1.15.134'e kadar yorum söylüyordu, kod yapmıyordu)
 for bad in 'SVC_URLS=yok-boyle|https://ornek.com/a.json' 'CLOUD_URLS=yok|https://ornek.com/a.json' 'CLOUD_URLS=aws|https://ornek.com/a.json aws|https://ornek.com/b.json'; do
@@ -146,6 +155,20 @@ mp=$(grep -F "String(cv('ALERT_MAIL')) !== 'whm'" "$REPO/whm/assets/ag.js" | gre
 if [ -z "$me" ] || [ "$me" != "$mi" ] || [ "$me" != "$mp" ]; then printf 'ALERT_MAIL\t-\t-\tdesen farklı: motor «%s» kurulum «%s» panel «%s»\n' "$me" "$mi" "$mp" >> "$W/engine.out"; fi
 grep -E '^ *ALERT_MAIL\)' "$REPO/install.sh" | grep -q -- '-le 254' && grep -F "String(cv('ALERT_MAIL')).length > 254" "$REPO/whm/assets/ag.js" | grep -q . ||
     printf 'ALERT_MAIL\t-\t-\t254 karakter sınırı kurulumda ya da panelde yok\n' >> "$W/engine.out"
+# BİRBİRİNİ BOZAN AYARLAR TABLOSU (1.16.51, cfg_cross): tablodaki her anahtar (A, sayı değilse B, koşullar) şemada; her sebebin motorda
+# iki dilde (M_CFG_XR_*) ve panelde iki dilde (xr_*) metni var. Yeni ayar tabloya satır eklediğinde metni ya da anahtarı eksikse düşer
+grep -o '"cross":\[[^]]*\]' "$W/get.json" | grep -o '"[a-z]*|[^"]*"' | tr -d '"' > "$W/cross.txt"
+[ -s "$W/cross.txt" ] || printf 'CFG_CROSS\t-\t-\tayar ekranı çapraz kural tablosunu vermiyor\n' >> "$W/engine.out"
+sk=$(grep -o '"schema":{.*' "$W/get.json")
+while IFS='|' read -r ty a b co sb; do
+    for k in "$a" "$b" $(printf '%s' "$co" | tr ',' '\n' | sed 's/!\{0,1\}=.*//'); do
+        [[ "$k" =~ ^[0-9]+$ ]] && continue
+        printf '%s' "$sk" | grep -q "\"$k\":{" || printf 'CFG_CROSS\t%s\t-\tçapraz kuraldaki anahtar şemada yok\n' "$k" >> "$W/engine.out"
+    done
+    x="${sb#*:}"
+    [ "$(grep -c "^  M_CFG_XR_$x=" "$ENG")" = 2 ] || printf 'CFG_CROSS\t%s\t-\tsebep metni motorda iki dilde yok (M_CFG_XR_%s)\n' "$a" "$x" >> "$W/engine.out"
+    [ "$(grep -o "xr_$x: '" "$REPO/whm/assets/ag.js" | wc -l)" = 2 ] || printf 'CFG_CROSS\t%s\t-\tsebep metni panelde iki dilde yok (xr_%s)\n' "$a" "$x" >> "$W/engine.out"
+done < "$W/cross.txt"
 n=$(grep -c . "$W/values.tsv"); bad=$(cat "$W/panel.out" "$W/engine.out" | grep -c .)
 if [ "$bad" -eq 0 ]; then echo "Ayar tutarlılığı: $n değerin hepsi panelden ve motordan geçiyor"; exit 0; fi
 echo "Ayar tutarlılığı: $n değerden $bad tanesi reddedildi"; cat "$W/panel.out" "$W/engine.out" | sed 's/^/  ✗ /'

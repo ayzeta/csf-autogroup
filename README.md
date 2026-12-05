@@ -451,15 +451,22 @@ its own:
   the level (Block `/24` · Announced range · Network `/16` · Wide network);
   below it the same table for each: the paths a unit can be counted by are
   columns (permanent single bans, temp bans at the same time, spread-out
-  temp bans; at the upper levels also single bans of any kind) and each row
+  temp bans, single bans of any kind), each with a line under its name that
+  says what it counts, and each row
   is the same question for all of them — state
   (on / off; an off path keeps its settings), threshold, from at least how
   many sub-units, counted period, what happens when the threshold is reached
   (upper levels: report, the default, or ban automatically, temp or
   permanent), temp ban duration, watch period, what happens if it repeats
-  while watched, the *kept* (`do not delete`) mark. Above the table the rules
-  that are on are written out in plain sentences from the current values,
-  with unsaved changes highlighted; a level with unsaved changes is marked in
+  while watched, the *kept* (`do not delete`) mark. Above the table every
+  path's rule is written out in a plain sentence from the current values,
+  starting with the path's name (a path that is off says what it would do),
+  with unsaved changes highlighted. Values that would cancel another rule are
+  refused with the reason (the "any kind" threshold below another enabled
+  path's, spread-out below same-time, a temp ban longer than its watch period,
+  an automatic upper-level ban from a single sub-unit, an event log kept
+  shorter than the counted period); on a
+  tie between paths the more specific one wins; a level with unsaved changes is marked in
   the selector; fields not used with the current choice are greyed out (on a
   phone the table becomes one card per path and those fields are hidden).
   Counts use a − / + box, durations a list of plain choices. Then how

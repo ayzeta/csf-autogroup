@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.16.51 — 2026-12-05
+
+- Ban rules: each counting path now says what it counts under its column name,
+  and a path that is off still shows its sentence ("… off. If it were on: …")
+  in the summary. Before, a disabled path only said "off", and on a wide
+  screen not even that, so its purpose could not be read anywhere.
+- Ban rules: each summary sentence starts with the name of the path it
+  describes.
+- Settings that would cancel each other out can no longer be saved (panel,
+  `--config set` and dry runs with `--set` check the same table):
+  - the "any kind" path's threshold can't be lower than another enabled path's
+    at the same level, and the spread-out threshold can't be lower than the
+    same-time one (the wider path would always act first and the other
+    path's rule would never apply);
+  - an automatic temp ban must be shorter than its watch period when
+    "make permanent on repeat" is on;
+  - an automatic ban at the prefix / network / wide-network level needs at
+    least two sub-units, and can't ask for more sub-units than the unit has;
+  - the event log must be kept at least as long as the counted periods.
+- Fixed: when an announced range only reported (did not ban) and the network
+  level above it was set to ban, the network was never banned: the range's
+  single bans were left out of the network count whatever the range did.
+  Now they are left out only when the lower level decides at least as
+  strongly as the upper one.
+- Fixed: an old block ban removed automatically came back on the next run,
+  banned again by the same old single bans still inside it. After an
+  automatic removal the block needs a new single ban first (as after a temp
+  ban ends). Manual removal is unchanged.
+- Fixed: the same-time path re-banned a block whose temp ban had just ended,
+  using single bans that were already counted and were still running, and
+  could then make it permanent as a repeat. It now needs a new single ban
+  since its last decision, like the other paths.
+- Prefix, network and wide-network levels now try their paths in the same
+  order as the block level: on a tie the more specific path wins (before,
+  "any kind" won every tie).
+
 ## 1.16.50 — 2026-12-05
 
 - Fixed: an IP or range card could offer the wrong actions. The card's verdict

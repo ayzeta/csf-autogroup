@@ -48,6 +48,19 @@ kural "\"Şu an\" alanı yalnız nowChip'te" "class=\"ag-now\"" "return '<span c
 kural "eski \"şu an\" notu (stateNote) yok" "stateNote[(]" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
 # Faz B kart bölüm sırası tek kaynak: IP kartı ve aralık kartı gövdesi drSecs ile (Şu an → Açık bulgular → Kapsayanlar ve kurallar →
 # Geçmiş / Aralığın içi → Etkisini ölç → Kim); önce IP kartı "Bu IP · Üst seviyeler · Kim", aralık kartı başlıksızdı
+# BAN KURALLARI AÇIKLAMASI (1.16.51; kullanıcı: "panele bakan anlamıyor neyin ne olduğunu"): her yolun ne saydığı sütun başlığında
+# (rp_h_<YOL>, iki dilde) ve devre dışı yol da cümlesini "etkin olsaydı" ile verir (önce yalnız "X devre dışı." — masaüstünde o da yoktu)
+yb=0; for P in PERM SAME SLOW ALL; do [ "$(grep -o "rp_h_$P: '" "$J" | wc -l)" = 2 ] || { echo "DÜŞTÜ: rp_h_$P iki dilde yok"; yb=1; }; done
+grep -q "esc(t('rp_h_' + P))" "$J" || { echo "DÜŞTÜ: kural tablosunun sütun başlığı yolun açıklamasını (rp_h_) yazmıyor"; yb=1; }
+awk '/^  function rSentence\(/ { f = 1 } f && /sm_if/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J" || { echo "DÜŞTÜ: devre dışı yolun cümlesi ne yapacağını söylemiyor (sm_if)"; yb=1; }
+awk '/^  function rSum\(/ { f = 1 } f && /ag-ld-sp/ && /rp_/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J" || { echo "DÜŞTÜ: özet cümleleri hangi yola ait olduklarını (yolun adı) söylemiyor"; yb=1; }
+# BİRBİRİNİ BOZAN AYARLAR tek tablo (1.16.51): panel motorun tablosunu (CFG.cross) denetler; motorda tablo (CFG_CROSS) ve kayıtta çağrı
+awk '/^  function cfgErrors\(/ { f = 1 } f && /CFG\.cross/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J" || { echo "DÜŞTÜ: panel birbirini bozan ayarları motorun tablosundan (CFG.cross) denetlemiyor"; yb=1; }
+{ grep -q '^cfg_cross_init$' "$D/csf_autogroup.sh" && [ "$(grep -c 'cfg_cross || {' "$D/csf_autogroup.sh")" -ge 2 ] && grep -qF 'cross\":[' "$D/csf_autogroup.sh"; } || { echo "DÜŞTÜ: motor çapraz kural tablosunu kayıtta / deneme turunda uygulamıyor ya da panele vermiyor"; yb=1; }
+# CSF'e bağlı sınırlar ve tur aralığı (1.16.51): kural notları motorun lfd_perm / deny_old bilgisini, süre seçimi tur aralığını kullanır
+awk '/^  function ldNotes\(/ { f = 1 } f && /CFG\.lfd_perm/ { a = 1 } f && /CFG\.deny_old/ { b = 1 } f && /^  }/ { exit } END { exit !(a && b) }' "$J" || { echo "DÜŞTÜ: kural notları CSF'e bağlı sınırları (lfd_perm, deny_old) söylemiyor"; yb=1; }
+grep -q "u\[3\] === 'turn'" "$J" && grep -q "SLACK_BATCH_MIN: \[60, \[[^]]*\], 'slack_b0', 'turn'\]" "$J" || { echo "DÜŞTÜ: yalnız turda işlenen sürelerin seçenekleri tur aralığını söylemiyor"; yb=1; }
+if [ "$yb" = 0 ]; then echo "GEÇTİ: kural yollarının açıklaması başlıkta, özet cümleleri yolun adıyla, devre dışı yol cümlesiyle"; else F=$((F + 1)); fi
 nds=$(grep -c "var bh = drSecs(" "$J")   # 1.16.50: gövde değiştiyse yazılır (body._h), ikisi de drSecs'ten
 if [ "$nds" != 2 ]; then echo "DÜŞTÜ: IP kartı ve aralık kartı bölümleri drSecs'ten değil ($nds / 2)"; F=$((F + 1)); else echo "GEÇTİ: IP kartı ve aralık kartı bölüm sırası tek kaynaktan (drSecs)"; fi
 # sağlayıcı kartı da aynı sırada (1.15.171; önce "İhlal eden IP'ler ve etkisi" başlığının altında ölçüm tablonun dibindeydi)
