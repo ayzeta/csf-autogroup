@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.45 — 2026-12-05
+
+- A downloaded list (rented-server list or allowed service) now says how
+  many of its ranges were not taken because they are wider than the limit
+  (/10 for rented-server lists, /16 for allowed services, /12 for
+  Microsoft 365). They used to be dropped without a word.
+
 ## 1.16.44 — 2026-12-05
 
 - lfd's network-ban line ("(NETBLOCK) a.b.c.0/24 … *Blocked in csf*") is no

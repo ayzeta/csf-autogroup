@@ -41,6 +41,9 @@ MSG_LANG=tr; UA=test; . "$REPO/tools/fetch-lib.sh"     # indirme kitaplığı (1
 sz() { local exp="$1" lab="$2"; shift 2; N=$((N + 1)); local r; r=$("$@" | ipv4_list 10 | paste -sd' ' -)
        if [ "$r" = "$exp" ]; then echo "  ✓ süzgeç: $lab → $r"; else FAILS=$((FAILS + 1)); echo "  ✗ süzgeç: $lab → «$r» (beklenen «$exp»)"; fi; }
 FAILS=0
+# sınırdan geniş aralık alınmaz ve SAYILIR (1.16.45; önce sessizce düşüyordu): /8 ve iki kez yazılmış /9 → 2 farklı aralık; /33 geçersiz
+N=$((N + 1)); WF=$(mktemp); r=$(printf '1.0.0.0/8 2.0.0.0/9 2.0.0.0/9 3.0.0.0/24 4.0.0.0/33\n' | IPV4_WIDE_F="$WF" ipv4_list 10 | paste -sd' ' -); w=$(cat "$WF" 2>/dev/null); rm -f "$WF"
+if [ "$r" = "3.0.0.0/24" ] && [ "$w" = 2 ]; then echo "  ✓ ipv4_list: /10'dan geniş 2 farklı aralık alınmadı ve sayıldı"; else FAILS=$((FAILS + 1)); echo "  ✗ ipv4_list geniş aralık sayımı: «$r» sayı «$w» (beklenen 3.0.0.0/24, 2)"; fi
 sz "23.254.120.0/21 3.5.140.0/22" "AWS j:service=EC2 (AMAZON kaydı alınmaz)" perl "$SF" 'j:service=EC2' < "$O/aws-ip-ranges.json"
 sz "23.254.120.0/21 3.4.12.4/32 3.5.140.0/22" "AWS süzgeçsiz: dosyadaki her aralık" cat "$O/aws-ip-ranges.json"
 sz "4.144.0.0/14 4.148.0.0/15 4.150.0.0/18" "Azure j:name=AzureCloud (AzureCloud.westus bloğu alınmaz)" perl "$SF" 'j:name=AzureCloud' < "$O/azure-servicetags.json"

@@ -6,11 +6,15 @@
 # Kullanan araç önce UA (ve isterse BUA: tam tarayıcı kimliği) tanımlar.
 type tx >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/args-lib.sh"   # tx / txf (araç args-lib'i zaten okumuşsa atlanır)
 
-# IPv4 adres ve aralıkları; EN GENİŞ ÖNEK'ten geniş aralık ve geçersiz sekizli alınmaz (bozuk bir liste her şeyi açmasın / kapatmasın)
+# IPv4 adres ve aralıkları; EN GENİŞ ÖNEK'ten geniş aralık ve geçersiz sekizli alınmaz (bozuk bir liste her şeyi açmasın / kapatmasın).
+# IPV4_WIDE_F verilmişse sınırdan geniş olduğu için alınmayan farklı aralık sayısı oraya yazılır (1.16.45): araç durum dosyasına koyar,
+# panel kaynağın kutusunda söyler. Önce bu aralıklar sessizce düşüyordu
 ipv4_list() {     # [EN GENİŞ ÖNEK, varsayılan 16] — kiralık listeler 10, izinli servisler 16 (Microsoft 365 12)
     local mn="${1:-16}"
     grep -oE '(^|[^0-9.])[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?' | grep -oE '[0-9]{1,3}(\.[0-9]{1,3}){3}(/[0-9]{1,2})?' |
-        awk -F'[./]' -v mn="$mn" '{ ok = 1; for (i = 1; i <= 4; i++) if ($i > 255) ok = 0; if (NF == 5 && ($5 < mn || $5 > 32)) ok = 0; if (ok) print }' | sort -u
+        awk -F'[./]' -v mn="$mn" -v wf="${IPV4_WIDE_F:-}" '{ ok = 1; for (i = 1; i <= 4; i++) if ($i > 255) ok = 0; if (NF == 5 && $5 > 32) ok = 0
+            if (ok && NF == 5 && $5 < mn) { ok = 0; if (!($0 in WS)) { WS[$0] = 1; w++ } }
+            if (ok) print } END { if (wf != "") print w + 0 > wf }' | sort -u
 }
 link_re() {      # DESEN (harf, rakam, . _ ~ / : - ve * her şey) → REPLY = bağlantıyı bulan genişletilmiş düzenli ifade: https:// ile başlar, desendeki
     # metin harfi harfine aranır, * tırnak, boşluk ve köşeli ayraç dışında her şey

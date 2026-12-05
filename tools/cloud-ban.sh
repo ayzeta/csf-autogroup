@@ -250,9 +250,9 @@ while IFS= read -r s; do
     [[ "$flt" == *"|"* ]] && { lnk="${flt#*|}"; flt="${flt%%|*}"; }; [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old")
-    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""
+    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"
     if fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); else new=""; fi
-    rm -f "$raw"
+    rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
     if ! list_accept "$CACHE" "$name" "$n" "$prev"; then
@@ -267,7 +267,7 @@ while IFS= read -r s; do
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
-    st+="$name|$n|$ot|$err|$ff"$'\n'
+    st+="$name|$n|$ot|$err|$ff|$wd|10"$'\n'     # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır
 done <<< "${SRC:-}"
 printf '%s' "$st" > "$CACHE/status.tmp" && mv -f "$CACHE/status.tmp" "$CACHE/status"
 [ "${NOAPPLY:-0}" = 1 ] && exit 0          # yalnız indir (eklentinin yoklaması: seçili olmayan listeler, CSF'e yazılmaz)

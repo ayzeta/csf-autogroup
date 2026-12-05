@@ -155,7 +155,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.44"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.45"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -7778,7 +7778,7 @@ bkl_has() {      # IP → 0: etkin bir blok listesinde (REPLY = listenin adı)
 lst_over() {
     local st="$1" days="$2" kd="${3:-}" n c t e f k=0 now r; now=$(date +%s); LO_BAD=""; LO_BADR=""
     [ -r "$st" ] || { REPLY=0; return 0; }
-    while IFS='|' read -r n c t e f; do
+    while IFS='|' read -r n c t e f _; do   # 6. ve 7. alan (geniş aralık) burada kullanılmaz
         [ -n "$e" ] || continue
         [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -gt 0 ] || continue
         [ $(( now - f )) -gt $(( days * 86400 )) ] || continue
@@ -8091,9 +8091,9 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     local nm o s="" n c t e a sets="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" gt=0 cache
     cache="$(dirname "$SAYAC_FILE")/services"
     if [ -r "$cache/status" ]; then
-        while IFS='|' read -r n c t e f; do
+        while IFS='|' read -r n c t e f w wm; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45)
             [[ "$n" =~ ^[A-Za-z0-9._|-]+$ ]] || continue
-            jstr "$n"; s+="${s:+,}{\"n\":$REPLY,\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f")"; jstr "$e"; s+=",\"e\":$REPLY}"
+            jstr "$n"; s+="${s:+,}{\"n\":$REPLY,\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f")"; jstr "$e"; s+=",\"e\":$REPLY,\"w\":$(num "$w"),\"wm\":$(num "$wm")}"
         done < "$cache/status"
     fi
     prof prov_svc
@@ -8128,9 +8128,9 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     # bulut listeleri: kaynak başına sayı / son indirme, CSF zincirindeki küme boyutu
     local cs="" ccat="" cn=-1 cx
     if [ -r "$CLOUD_DIR/status" ]; then
-        while IFS='|' read -r n c t e f; do
+        while IFS='|' read -r n c t e f w wm; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45)
             [[ "$n" =~ ^[a-z0-9-]+$ ]] || continue
-            cs+="${cs:+,}{\"n\":\"$n\",\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f"),\"e\":\"${e//[^a-z0-9:]/}\"}"
+            cs+="${cs:+,}{\"n\":\"$n\",\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f"),\"e\":\"${e//[^a-z0-9:]/}\",\"w\":$(num "$w"),\"wm\":$(num "$wm")}"
         done < "$CLOUD_DIR/status"
     fi
     local cflt=""

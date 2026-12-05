@@ -114,9 +114,10 @@ for s in "${SOURCES[@]}"; do
     [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old"); FETCH_ERR=""; FETCH_CODE=""
+    mn=16; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"
     if [[ "$src" == http* ]]; then
         # Microsoft 365 kendi posta sunucuları için /13'e kadar aralık yayımlıyor (40.96.0.0/13); yalnız bu kaynakta izin verilir
-        mn=16; [[ "$name" == microsoft365* ]] && mn=12
+        [[ "$name" == microsoft365* ]] && mn=12
         FETCH_ERR=""; FETCH_CODE=""
         if [ -n "$lnk" ]; then           # sayfada desene uyan ilk bağlantı
             if page_link "$src" "$lnk"; then src="$REPLY"; else src=""; FETCH_ERR="$(tx "sayfada bağlantı bulunamadı" "no matching link on the page")"; FETCH_CODE="nolink"; fi
@@ -131,6 +132,7 @@ for s in "${SOURCES[@]}"; do
         new=$(printf '%s\n' "$src" | ipv4_list)
     fi
     n=$(printf '%s' "$new" | grep -c .)
+    wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
     if ! list_accept "$CACHE" "$name" "$n" "$prev" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
@@ -145,7 +147,7 @@ for s in "${SOURCES[@]}"; do
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
-    st+="$name|$n|$ot|$err|$ff"$'\n'
+    st+="$name|$n|$ot|$err|$ff|$wd|$mn"$'\n'     # 6. alan: sınırdan geniş olduğu için alınmayan aralık, 7. alan: sınır (/16; Microsoft 365 /12)
     printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
     total=$(( total + n ))
