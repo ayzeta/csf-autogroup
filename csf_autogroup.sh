@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.47"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.48"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -6053,10 +6053,10 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     ST_D=$(mktemp -d) || return 1
     trap 'rm -rf "$ST_D"' EXIT
     local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i
-    tb_lines > "$ST_D/tb"
-    [ "$WL_LOADED" = 1 ] || load_whitelist
+    pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
+    [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
-    wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"
+    wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
     # ülke / sağlayıcı (CSF verisi: bölge dosyası, sağlayıcı için ip2asn): "lo hi tür:KOD:all|ports"
     { for k in CC_DENY CC_DENY_PORTS; do
           for c in $(conf_val "$k" | LC_ALL=C tr '[:lower:],' '[:upper:] '); do
@@ -6079,10 +6079,10 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
         # aynı etiketin bitişik / örtüşen aralıkları birleşir (bir /16 iki bitişik /17 bölge satırıyla bütünüyle kapanabilir; eski
         # geo_ranges_cover da böyle birleştiriyordu), sonra başa göre sıralı (ikili arama); 4. alan etiketin ilk sırası (kayıttaki sıra)
         awk '{ if ($1 == t && $2 <= h + 1) { if ($3 > h) h = $3; next } if (t != "") printf "%.0f %.0f %s %s\n", l, h, t, q; t = $1; l = $2; h = $3; q = $4 }
-             END { if (t != "") printf "%.0f %.0f %s %s\n", l, h, t, q }' | LC_ALL=C sort -n -k1,1 > "$ST_D/geo"
+             END { if (t != "") printf "%.0f %.0f %s %s\n", l, h, t, q }' | LC_ALL=C sort -n -k1,1 > "$ST_D/geo"; pa "st · ülke / sağlayıcı / kiralık / blok listesi"
     # kiralık listelerin kuralı: "ad kip tcp udp" (cl_pol: all | svc kapatılan portlar | exc açık kalan portlar)
     : > "$ST_D/clp"
-    if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do cl_pol "$x"; printf '%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; fi
+    if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do cl_pol "$x"; printf '%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; fi; pa "st · kiralık liste kuralları"
     # Imunify: filtre tablosunun kuralları (yalnız imunify zincirleri) ve kurallarda geçen kümelerin üyeleri
     : > "$ST_D/imr"; : > "$ST_D/ims"
     if [ -z "${ST_IPT+x}" ]; then ST_IPT=$(iptables -S 2>/dev/null | grep -E '^-A (INPUT_imunify360|imunify360)'); fi
@@ -6092,6 +6092,7 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
             ipset list -o save "$x" 2>/dev/null | awk '$1 == "add"' >> "$ST_D/ims"
         done
     fi
+    pa "st · Imunify kuralları"
 }
 # Tek değerlendirici. Girdi satırları: "anahtar" (IP ya da CIDR). Çıktı: "anahtar<TAB>e<TAB>json"
 AWK_ST='
@@ -6237,8 +6238,9 @@ IPINFO_KINDS="deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_
 do_ip_info() {
     local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype
     if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip" || [[ "$ip" == */* ]]; then echo '{"ok":false,"error":"bad_ip"}'; return 2; fi
+    [ -n "${AG_PROF:-}" ] && { prof_now; PROF_T=$PROF_NOW; }
     obj_state1 "$ip" || { echo '{"ok":false,"error":"state"}'; return 1; }
-    st="$REPLY"
+    st="$REPLY"; pa "ii · durum kaydı (değerlendirme)"
     [[ "$st" =~ \"e\":\"([a-z]+)\" ]] && e="${BASH_REMATCH[1]}"
     while IFS= read -r k; do
         [ -n "$k" ] || continue
@@ -6291,10 +6293,10 @@ do_ip_info() {
     # TAMLIK (WHMCS'in kararı buna bağlı: complete false ise kaldırma yapmaz, kendi csf -g yoluna düşer). Kayıt csf.deny, csf.tempban,
     # izin listesi, ülke / sağlayıcı / blok listesi verisi, kiralık listeler ve Imunify kurallarını okur; şunları OKUMAZ: csf.deny'nin
     # Include ettiği dosyalar, GLOBAL_DENY, güvenlik duvarının kendisi (CSF yüklü değilse dosyalar ban der ama kural yoktur)
-    local gaps=""
+    pa "ii · satırlar ve yorumlar"; local gaps=""
     grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
-    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
+    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık"     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
     echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps]}"
 }
 do_lookup() {
@@ -10586,7 +10588,7 @@ case "$MODE" in
         # "nb": lfd'nin ağ banı açıksa lfd'nin bu blok için csf.tempip'te tuttuğu ban olayı sayısı ve eşiği (nb_count; kaldırma sayacı silmez)
         _b=""; if [ "$(conf_val LF_NETBLOCK)" = 1 ]; then nb_count "${ARGS[0]}"; _b=",\"nb\":{\"n\":$REPLY,\"c\":$(num "$NB_C"),\"h\":$(( $(num "$(conf_val LF_NETBLOCK_INTERVAL)") / 3600 ))}"; fi
         echo "{\"ok\":true,\"ips\":[$_o],\"in\":[$_n]$_b}"; exit 0 ;;
-    ipinfo) LOG_MODE=quiet; do_ip_info "${ARGS[0]:-}"; exit $? ;;
+    ipinfo) LOG_MODE=quiet; do_ip_info "${ARGS[0]:-}"; _rc=$?; prof_dump; exit $_rc ;;   # AG_PROF=1: adım süreleri stderr'e
     objstate) LOG_MODE=quiet
         for _k in "${ARGS[@]}"; do [[ "$_k" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$ ]] || { echo '{"ok":false,"error":"bad_input"}'; exit 2; }; done
         st_prep || exit 1

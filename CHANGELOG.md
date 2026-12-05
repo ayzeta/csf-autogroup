@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.48 — 2026-12-05
+
+- `AG_PROF=1 csf-autogroup ip-info IP` prints how long each step of building
+  the state record takes (pending files, allow lists, country / provider /
+  rented-server / blocklist ranges, Imunify360 rules). The same preparation is
+  used by `ip_info`, History's "Now" notes and Measure impact; on some servers
+  it takes several seconds and this shows where.
+
 ## 1.16.47 — 2026-12-05
 
 - New read-only call for other tools: `api.php?a=ip_info&ip=…` says what
