@@ -54,6 +54,14 @@ call GET "a=tempban_check&ip=198.51.100.77"
 ok "uç durum dizinine dokunmaz (ag_bootstrap çağrılmaz)" "[ \"\$(ls -la --time-style=+%s '$ST' 2>/dev/null | md5sum)\" = '$S0' ]"
 FN=$(awk '/^function ag_tempban_check/ { f = 1 } f { print } f && /^}/ { exit }' "$W/api.php")
 ok "uç gövdesinde yazma / kilit / motor çağrısı yok (ag_run, file_put_contents, flock, exec, shell_exec, unlink)" "[ -n \"\$FN\" ] && ! printf '%s' \"\$FN\" | grep -qE 'ag_run|file_put_contents|flock|fopen|exec\\(|shell_exec|proc_open|unlink|rename|ag_bootstrap'"
+# ip_info (1.16.47, WHMCS ortak ucu): GET, CSRF'siz, salt okur; motoru çağırır. Geçersiz IP 400; motor bulunamazsa / yanıt vermezse
+# ok:false + 500 (çağıran bugünkü yoluna düşer, "engel yok" saymaz)
+call GET "a=ip_info&ip=198.51.100.300"
+ok "ip_info: geçersiz IP 400, ok false bad_ip" "printf '%s' \"\$OUT\" | grep -qE '^Status: 400' && printf '%s' \"\$BODY\" | grep -q '\"ok\":false,\"error\":\"bad_ip\"'"
+call GET "a=ip_info&ip=198.51.100.77"
+ok "ip_info: motor yoksa ok false ve 500 (blocked alanı yok: çağıran 'engel yok' saymaz)" "printf '%s' \"\$OUT\" | grep -qE '^Status: 500' && printf '%s' \"\$BODY\" | grep -q '\"ok\":false' && ! printf '%s' \"\$BODY\" | grep -q '\"blocked\"'"
+call POST "a=ip_info&ip=198.51.100.77"
+ok "ip_info: POST ile istisna değil (CSRF denetimine düşer)" "! printf '%s' \"\$BODY\" | grep -q '\"bad_ip\"\\|\"blocked\"'"
 # istisna yalnız bu uç ve yalnız GET: başka eylem GET'le CSRF denetimine düşer, bu uç POST'la da öyle
 call GET "a=status"
 ok "başka eylem GET ile reddedilir (POST only)" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"POST only\"'"

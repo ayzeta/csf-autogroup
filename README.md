@@ -1290,6 +1290,43 @@ key, because it changes nothing; every other call stays POST with the key.
 - Versions before 1.15.110 answer this request with HTTP 405
   `{"ok":false,"error":"POST only"}`.
 
+### What blocks an IP (`ip_info`)
+
+The same kind of call tells what blocks an IP right now and who placed it,
+from the plugin's single state record (the one the IP card uses). It runs the
+engine, so it is slower than `tempban_check` (well under a second on a test
+server) and meant for occasional use, such as when a support ticket is opened:
+
+    GET https://SERVER:2087/cpsessNNNN/cgi/csf_autogroup/api.php?a=ip_info&ip=203.0.113.50
+
+    {"ok":true,"v":1,"ip":"203.0.113.50","blocked":true,"allowed":true,
+     "allow":{"type":"plain","src":"csf.allow: 203.0.113.50"},
+     "by":[{"kind":"deny_range","entry":"203.0.113.0/24","rule":"all","until":0,
+            "source":"plugin","auto":true,"comment":"Auto-grouped /24: …"}]}
+
+- `blocked`: something blocks the IP; `allowed`: an allow entry really lets it
+  through anyway (CSF applies allows before bans). `allow.type` is `plain`
+  (all ports), `temp` (`csf -ta`), `self` (the server's own address),
+  `in_only` (incoming only) or `imunify`.
+- `by[].kind` is one of `deny_ip`, `deny_range`, `partial`, `temp_ip`,
+  `temp_range`, `cc`, `cc_ports`, `asn`, `asn_ports`, `cloud_list`,
+  `blocklist`, `i360_black`, `i360_gray`. `source` is `plugin`, `lfd` or
+  `other`; `auto` says the ban was placed automatically. `rule` is `all` or
+  the closed ports, `until` the end of a temporary ban (0 = none), `comment`
+  the line's comment, `lists` the rented-server list names.
+- `complete` is false when something the record does not read could also
+  block the IP; `gaps` names it: `deny_include` (csf.deny includes another
+  file), `global_deny` (CSF's GLOBAL_DENY is set) or `fw_…` (the firewall is
+  not running normally: `fw_off`, `fw_testing`, `fw_norules`, `fw_missing`,
+  `fw_unknown`). A caller that removes bans should not act on an incomplete
+  answer.
+- Files and CSF's data are read at the time of the call (csf.deny,
+  csf.tempban, the allow files, Imunify360's rules); rented-server lists are
+  the ones the plugin applied in its last run.
+- On an error the answer is `{"ok":false,…}` with HTTP 500; the caller should
+  then fall back to its own check, not take it as "not blocked". Versions
+  before 1.16.47 do not have this call.
+
 ## Development
 
 `bash tests/durum-tablosu/calistir.sh` builds every ban state (single, temp,

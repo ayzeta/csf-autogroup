@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.47 — 2026-12-05
+
+- New read-only call for other tools: `api.php?a=ip_info&ip=…` says what
+  blocks an IP right now (range ban, single ban, temporary ban, country or
+  provider ban, rented-server list, blocklist, Imunify360), who placed it, its
+  comment, and whether an allow entry lets the IP through anyway. It comes
+  from the same state record as the IP card. Made for the WHMCS self-service
+  unblock module, which asks only when it opens a support ticket (see
+  README, "What blocks an IP").
+
 ## 1.16.46 — 2026-12-05
 
 - The Terms glossary is shorter: each entry says what the term is in one or

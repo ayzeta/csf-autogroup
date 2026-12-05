@@ -26,6 +26,13 @@ ok "WHMCS: tempban_check ucu var, GET istisnası yalnız onun (CSRF denetiminden
 FN=$(awk '/^function ag_tempban_check/ { f = 1 } f { print } f && /^}/ { exit }' "$A")
 ok "WHMCS: cevap alanları ok / rows / addr / until (o eklentinin okuduğu adlar)" "printf '%s' \"\$FN\" | grep -q \"'ok' => true\" && printf '%s' \"\$FN\" | grep -q \"'rows' =>\" && printf '%s' \"\$FN\" | grep -q \"'addr' =>\" && printf '%s' \"\$FN\" | grep -q \"'until' =>\""
 ok "WHMCS: uç adresi <WHM>/cgi/csf_autogroup/api.php (kurulum dizini)" "grep -q '^CGI=/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup\$' install.sh"
+# 1d (1.16.47): ip_info ucu — "bu IP'yi ne kapatıyor, kim koydu" (WHMCS oturumuyla birlikte tasarlandı, kullanıcı onayı 2026-12-05).
+# O eklenti yalnız talep açarken ve CSF çıktısında hem izin hem engel izi görünce sorar; uç zorunlu değildir. Alan adları ve tür kümesi
+# SÖZLEŞMEDİR: değişirse o eklentinin notu ve kararı bozulur
+ok "WHMCS: ip_info ucu GET, CSRF denetiminden önce ayrılır, motorun --ip-info kipini çağırır" "grep -qE \"'ip_info'\" $A && grep -q \"ag_run_json(\\['--ip-info', \\\$ip\\]\" $A && [ \"\$(grep -n \"'ip_info'\" $A | head -1 | cut -d: -f1)\" -lt \"\$(grep -n '^ag_csrf_check();' $A | cut -d: -f1)\" ]"
+IIF=$(awk '/^do_ip_info\(\) \{/ { f = 1 } f { print } f && /^\}/ { exit }' csf_autogroup.sh)
+ok "WHMCS: ip_info cevap alanları ok / v / ip / blocked / allowed / allow{type,src} / by[kind, entry, rule, until, source, auto, comment, lists] / complete / gaps" "( for x in ok v ip blocked allowed allow type src by kind entry rule until source auto comment lists complete gaps; do printf '%s' \"\$IIF\" | grep -q \"\\\\\\\\\\\"\$x\\\\\\\\\\\":\" || exit 1; done )"
+ok "WHMCS: ip_info tür kümesi sabit (13 tür; yeni tür o eklentide düz metin görünür, ad değişikliği bozar)" "[ \"\$(sed -n 's/^IPINFO_KINDS=\"\\(.*\\)\"\$/\\1/p' csf_autogroup.sh)\" = 'deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_ports cloud_list blocklist i360_black i360_gray' ] && ( for k in \$(sed -n 's/^IPINFO_KINDS=\"\\(.*\\)\"\$/\\1/p' csf_autogroup.sh); do printf '%s' \"\$IIF\" | grep -q \"\$k\" || exit 1; done )"
 # 1b
 ok "WHMCS: eylemsiz sayaç kümesi ag_hits (kuralında hedef yok: -j geçmez)" "grep -qE '^SET=ag_hits( |\$)' tools/block-hits.sh && grep -q '^RULE=(PREROUTING ! -i lo -m set --match-set \"\$SET\" src)\$' tools/block-hits.sh"
 ok "WHMCS: koruma zinciri AG_GUARD" "grep -qE '^CHAIN=AG_GUARD( |\$)' tools/ban-guard.sh"
@@ -65,4 +72,15 @@ rm -rf "$KT"
 # 3
 ok "birleşik servis dosyası: varsayılan yol /opt/csf-autogroup/services-all.txt" "grep -q 'SVCX_FILE=\"\${SVCX_FILE:-/opt/csf-autogroup/services-all.txt}\"' csf_autogroup.sh"
 ok "birleşik servis dosyası: tek adres /32'siz yazılır" "awk '/^svc_export\\(\\) \\{/ { f = 1 } f { print } f && /^\\}/ { exit }' csf_autogroup.sh | grep -q '/32'"
+# 4) SERVER STATUS MONITOR (ayrı depo: server-status-monitor, src/collector.sh ~1247-1324; o oturumun bildirdiği liste, 2026-12-05).
+#    Kurulu mu + betik yolu: root crontab'ında "csf_autogroup.sh" ile BİTEN alan; config.env betiğin dizininde. Tur: betiğin ARGÜMANSIZ
+#    çağrısı. Olay kaydı: EVENTS_FILE, yoksa SAYAC_FILE'ın dizini + /events.jsonl. Son '"type":"run"' satırı ^{"t":N, ile başlar; okunan
+#    alanlar t, added, temp_added, promoted, rng_added, rng_temp, rng_promoted (tırnaksız tam sayı). Güvenlik duvarı durum adları ortak.
+ok "monitör: crontab satırının alanı csf_autogroup.sh ile biter (install.sh CRON_LINE, SCRIPT=…/csf_autogroup.sh)" "grep -q '^SCRIPT=\"\$SRC/csf_autogroup.sh\"\$' install.sh && grep -q '^CRON_LINE=\"\$CRON_MIN \* \* \* \* \$SCRIPT >/dev/null 2>&1\"\$' install.sh"
+ok "monitör: argümansız çağrı turdur (varsayılan kip run)" "grep -q '^MODE=run;' csf_autogroup.sh"
+ok "monitör: olay kaydı SAYAC_FILE'ın dizininde events.jsonl" "grep -q '^EVENTS_FILE=\"\${EVENTS_FILE:-\$(dirname \"\$SAYAC_FILE\")/events.jsonl}\"' csf_autogroup.sh"
+ok "monitör: olay satırı \"t\" ile başlar (ev yazıcısı)" "awk '/^ev\\(\\) \\{/ { f = 1 } f && /line=\"\\{\\\\\"t\\\\\":\\\$ts,\\\\\"type\\\\\"/ { ok = 1 } f && /^\\}/ { exit } END { exit !ok }' csf_autogroup.sh"
+RUNL=$(awk '/^ev run "" "v=/ { f = 1 } f { print } f && !/\\$/ { exit }' csf_autogroup.sh)
+ok "monitör: tur satırında added / temp_added / promoted / rng_added / rng_temp / rng_promoted tırnaksız sayı" "( for x in added temp_added promoted rng_added rng_temp rng_promoted; do printf '%s' \"\$RUNL\" | grep -qE \"\\\"\$x=\\\\\\\$\" || exit 1; done )"
+ok "monitör: güvenlik duvarı durum adları (ok missing off testing norules unknown)" "( for x in ok missing off testing norules unknown; do grep -qE \"H_CSF=\$x\\b\" csf_autogroup.sh || exit 1; done )"
 echo "Dış sözleşmeler: $N kural, $F düştü"; [ "$F" -eq 0 ]

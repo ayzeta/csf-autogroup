@@ -56,6 +56,7 @@
 #   csf_autogroup.sh --version | --help
 #   Used by the WHM plugin and the tools:
 #     --asn-impact KEY [--states IP,…]  --src-ips KEY  --obj-state  --restore-plan CIDR  --abuse-block CIDR
+#     --ip-info IP   what blocks this IP and by whom (JSON; read by the WHMCS self-unblock addon)
 #     --prov-apply  --busy  --logrotate  --keep (ignored, kept for old callers)
 #
 # Exit codes (the engine, the short command and the tools):
@@ -126,6 +127,7 @@
 #   csf_autogroup.sh --version | --help
 #   WHM eklentisi ve araçlar kullanır:
 #     --asn-impact ANAHTAR [--states IP,…]  --src-ips ANAHTAR  --obj-state  --restore-plan CIDR  --abuse-block CIDR
+#     --ip-info IP   bu IP'yi ne kapatıyor, kim koydu (JSON; WHMCS kendi kendine ban kaldırma eklentisi okur)
 #     --prov-apply  --busy  --logrotate  --keep (yok sayılır, eski çağıranlar için duruyor)
 #
 # Çıkış kodları (motor, kısa komut ve araçlar):
@@ -155,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.46"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.47"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -629,6 +631,7 @@ while [ $# -gt 0 ]; do
         --asn-impact) MODE=asnimpact ;;
         --src-ips) MODE=srcips ;;
         --obj-state) MODE=objstate ;;   # tek durum kaydı (sınama ve araçlar): anahtarlar argüman ya da stdin
+        --ip-info) MODE=ipinfo ;;       # WHMCS ortak ucu (1.16.47): tek IP'yi ne kapatıyor — tek durum kaydından
         --restore-plan) MODE=rplan ;;   # kaldırma penceresi: otomatik blok banı kalkınca geri yüklenecek tekiller (restore_plan)
         --abuse-block) MODE=abuseblk ;;   # aralık kartındaki düğme: AbuseIPDB blok sorgusu (/16–/31; kart açılınca sorulmaz)
         --prov-apply) MODE=prov ;;
@@ -6223,6 +6226,77 @@ obj_state1() {   # ANAHTAR → REPLY = json (tek nesne). st_prep ana kabukta: al
     REPLY=$(printf '%s\n' "$1" | obj_state | cut -f3)
     [ -n "$REPLY" ] || REPLY='{"e":"none","k":[]}'
 }
+# ── WHMCS ORTAK UCU (1.16.47; csf-selfunblock oturumuyla birlikte tasarlandı, kullanıcı onayı 2026-12-05) ─────────────────────────
+# Tek IP'yi şu an NE kapatıyor ve KİM koydu: kaynak IP kartının da kullandığı TEK DURUM KAYDI (obj_state); yeni hesap yok. WHMCS
+# eklentisi yalnız talep açarken (personel notunda tam sebep) ve CSF çıktısında hem izin hem engel izi görünce (izin gerçekten geçiriyor
+# mu) sorar; ana sayfa kontrolü sormaz. Sözleşme (tests/sozlesme bekçisi): {ok, v, ip, blocked, allowed, allow?{type,src}, by:[{kind,
+# entry, rule, until, source, auto, comment?, lists?}]}. kind kümesi sabit: deny_ip deny_range partial temp_ip temp_range cc cc_ports
+# asn asn_ports cloud_list blocklist i360_black i360_gray. source: plugin (eklenti), lfd, other (elle / başka araç).
+# allow.type: plain (bütün portlar) temp (csf -ta) self (sunucunun kendi adresi) in_only (yalnız gelen yön) imunify (Imunify izni)
+IPINFO_KINDS="deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_ports cloud_list blocklist i360_black i360_gray"
+do_ip_info() {
+    local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype
+    if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip" || [[ "$ip" == */* ]]; then echo '{"ok":false,"error":"bad_ip"}'; return 2; fi
+    obj_state1 "$ip" || { echo '{"ok":false,"error":"state"}'; return 1; }
+    st="$REPLY"
+    [[ "$st" =~ \"e\":\"([a-z]+)\" ]] && e="${BASH_REMATCH[1]}"
+    while IFS= read -r k; do
+        [ -n "$k" ] || continue
+        t=""; a=""; m=""; tc=""; ud=""; en=0; ow=0; ws=0
+        [[ "$k" =~ \"t\":\"([a-z]+)\" ]] && t="${BASH_REMATCH[1]}"
+        [[ "$k" =~ \"a\":\"([^\"]*)\" ]] && a="${BASH_REMATCH[1]}"
+        [[ "$k" =~ \"m\":\"([a-z]+)\" ]] && m="${BASH_REMATCH[1]}"
+        [[ "$k" =~ \"tcp\":\"([^\"]*)\" ]] && tc="${BASH_REMATCH[1]}"
+        [[ "$k" =~ \"udp\":\"([^\"]*)\" ]] && ud="${BASH_REMATCH[1]}"
+        [[ "$k" =~ \"end\":([0-9]+) ]] && en="${BASH_REMATCH[1]}"
+        [[ "$k" == *'"own":1'* ]] && ow=1; [[ "$k" == *'"ws":1'* ]] && ws=1
+        if [ "$m" = all ]; then rule="all"; else rule="${tc:+tcp:$tc}${ud:+${tc:+ }udp:$ud}"; [ -n "$rule" ] || rule="ports"; fi
+        cm=""; lst=""; src="other"; auto=false
+        case "$t" in
+            ip|cidr)
+                [ "$t" = ip ] && kind=deny_ip || kind=deny_range
+                ln=$(grep -m1 -E "^${a//./\\.}([[:space:]#]|$)" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"
+                if [ "$ow" = 1 ] || [[ "$cm" == Auto-grouped* ]]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
+                elif [[ "$cm" == lfd:* ]] || [[ "$cm" == *"(NETBLOCK)"* ]]; then src=lfd; auto=true; fi ;;
+            port)
+                kind=partial
+                ln=$(grep -m1 -F "s=$a" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"
+                [ "$ow" = 1 ] && src=plugin ;;
+            temp)
+                [[ "$a" == */* ]] && kind=temp_range || kind=temp_ip
+                cm=$(awk -F'|' -v a="$a" '$2 == a { print $6; exit }' "$CSF_VAR/csf.tempban" 2>/dev/null)
+                if [[ "$cm" == Auto-grouped* ]] || [[ "$cm" == csf_autogroup* ]]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
+                elif [ -n "$cm" ] && [[ "$cm" != *csf_autogroup* ]]; then src=lfd; auto=true; fi ;;
+            cc)  [ "$m" = all ] && kind=cc || kind=cc_ports ;;
+            asn) [ "$m" = all ] && kind=asn || kind=asn_ports ;;
+            cl)  kind=cloud_list; src=plugin; auto=true; cloud_label "$a"; jstr "$REPLY"; lst="[$REPLY]" ;;
+            bk)  kind=blocklist ;;
+            imu) [ "$ws" = 1 ] && kind=i360_gray || kind=i360_black ;;
+            *)   continue ;;
+        esac
+        jstr "$a"; local ej="$REPLY"; jstr "$rule"; local rj="$REPLY"
+        by+="${by:+,}{\"kind\":\"$kind\",\"entry\":$ej,\"rule\":$rj,\"until\":$(num "$en"),\"source\":\"$src\",\"auto\":$auto"
+        [ -n "$cm" ] && { jstr "$cm"; by+=",\"comment\":$REPLY"; }
+        [ -n "$lst" ] && by+=",\"lists\":$lst"
+        by+="}"
+    done < <(printf '%s' "$st" | grep -oE '\{"t":"[a-z]+"[^{}]*\}')
+    local alj=""
+    if [[ "$st" =~ \"al\":\{\"ff\":(-?[0-9]+),\"src\":\"(([^\"\\]|\\.)*)\" ]]; then
+        aff="${BASH_REMATCH[1]}"; asrc="${BASH_REMATCH[2]}"
+        case "$aff" in 2) atype=self ;; 3) atype=in_only ;; 1) atype=plain ;; *) atype=ports ;; esac
+        [[ "$asrc" == csf.tempallow* ]] && [ "$aff" != 2 ] && atype=temp
+        [[ "$asrc" == Imunify:* ]] && atype=imunify
+        alj=",\"allow\":{\"type\":\"$atype\",\"src\":\"$asrc\"}"
+    fi
+    # TAMLIK (WHMCS'in kararı buna bağlı: complete false ise kaldırma yapmaz, kendi csf -g yoluna düşer). Kayıt csf.deny, csf.tempban,
+    # izin listesi, ülke / sağlayıcı / blok listesi verisi, kiralık listeler ve Imunify kurallarını okur; şunları OKUMAZ: csf.deny'nin
+    # Include ettiği dosyalar, GLOBAL_DENY, güvenlik duvarının kendisi (CSF yüklü değilse dosyalar ban der ama kural yoktur)
+    local gaps=""
+    grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
+    [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
+    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
+    echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps]}"
+}
 do_lookup() {
     local ip="$1" n host="" fwd=false txt asn="" pfx="" cc="" reg="" alloc="" asname="" a b c d i
     local deny="" temp="" tlsec="" tdir="" wl="" rig="" pend="" ign="" line t tip port dir to note now
@@ -10512,6 +10586,7 @@ case "$MODE" in
         # "nb": lfd'nin ağ banı açıksa lfd'nin bu blok için csf.tempip'te tuttuğu ban olayı sayısı ve eşiği (nb_count; kaldırma sayacı silmez)
         _b=""; if [ "$(conf_val LF_NETBLOCK)" = 1 ]; then nb_count "${ARGS[0]}"; _b=",\"nb\":{\"n\":$REPLY,\"c\":$(num "$NB_C"),\"h\":$(( $(num "$(conf_val LF_NETBLOCK_INTERVAL)") / 3600 ))}"; fi
         echo "{\"ok\":true,\"ips\":[$_o],\"in\":[$_n]$_b}"; exit 0 ;;
+    ipinfo) LOG_MODE=quiet; do_ip_info "${ARGS[0]:-}"; exit $? ;;
     objstate) LOG_MODE=quiet
         for _k in "${ARGS[@]}"; do [[ "$_k" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$ ]] || { echo '{"ok":false,"error":"bad_input"}'; exit 2; }; done
         st_prep || exit 1

@@ -2275,6 +2275,16 @@ kok_on && { printf '151.80.7.0/24 # elle - %s\n' "$DT" >> "$D"
   printf '{"t":%s,"type":"add24","cidr":"151.80.7.0/24","n":2,"ips":[{"ip":"151.80.7.5","why":"ozel \\"q\\" {b} | x"},{"ip":"151.80.7.6","why":"ikinci"}],"total":2}\n' "$(( $(date +%s) - 3600 ))" > "$R/var/lib/csf_autogroup/events.jsonl"; }
 mcheck "olay kaydı tek okuyucu: tırnak / süslü parantez içeren sebep aralık kartında bir kez kaçışlı, sonraki tekil kaybolmaz" \
     "run --inside 151.80.7.0/24 --json 2>/dev/null > '$R/in.json'; grep -qF 'ozel \\\"q\\\" {b}' '$R/in.json' && ! grep -qF '\\\\\\\"q' '$R/in.json' && grep -qF '\"ip\":\"151.80.7.6\"' '$R/in.json'"
+# WHMCS ORTAK UCU (1.16.47, --ip-info): IP'yi ne kapatıyor, kim koydu — tek durum kaydından. Otomatik aralık banı içindeki izinli IP:
+# blocked + allowed (izin türü düz izin) → WHMCS talep açmaz; lfd'nin tekili source lfd; temiz IP boş liste
+mk ipinf
+kok_on && { printf '151.80.7.0/24 # Auto-grouped /24: 3 kalıcı tekil ban - kalıcı ban - %s\n' "$DT" >> "$D"; printf '151.80.7.50 # ofis\n' >> "$A"; single 151.80.8.9 sshd; }
+mcheck "ip_info: aralık banı içindeki izinli IP blocked + allowed (düz izin), kayıt eklentinin otomatik banı; lfd tekili source lfd; temiz IP boş" \
+    "run --ip-info 151.80.7.50 2>/dev/null | grep -q '\"blocked\":true,\"allowed\":true,\"allow\":{\"type\":\"plain\",.*\"by\":\[{\"kind\":\"deny_range\",\"entry\":\"151.80.7.0/24\",\"rule\":\"all\",\"until\":0,\"source\":\"plugin\",\"auto\":true,\"comment\":\"Auto-grouped' && run --ip-info 151.80.8.9 2>/dev/null | grep -q '\"kind\":\"deny_ip\",\"entry\":\"151.80.8.9\",.*\"source\":\"lfd\"' && run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\],\"complete\":true,\"gaps\":\[\]'"
+# tamlık: kaydın okumadığı bir kaynak varsa complete false + sebebi (WHMCS o sunucuda kaldırma yapmaz, kendi csf -g yoluna düşer)
+kok_on && { printf 'Include /etc/csf/baska.deny\n' >> "$D"; printf 'GLOBAL_DENY = "https://example.invalid/deny.txt"\n' >> "$R/etc/csf/csf.conf"; }
+mcheck "ip_info: csf.deny Include ve GLOBAL_DENY okunmaz → complete false, gaps deny_include + global_deny" \
+    "run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"complete\":false,\"gaps\":\[\"deny_include\",\"global_deny\"\]'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

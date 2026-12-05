@@ -122,6 +122,21 @@ if (strtoupper(ag_env('REQUEST_METHOD') ?: 'GET') === 'GET' && (string) ($_GET['
     ag_guard();
     ag_tempban_check(trim((string) ($_GET['ip'] ?? '')));
 }
+/**
+ * ip_info — "bu IP'yi şu an ne kapatıyor, kim koydu" (1.16.47; dışarıdan çağıran: WHMCS CSF Self-Service Unblock, yalnız talep açarken ve
+ * CSF çıktısında hem izin hem engel izi görünce). tempban_check gibi GET, CSRF'siz, salt okur; motorun tek durum kaydını (--ip-info) verir.
+ * Sözleşme: {ok, v, ip, blocked, allowed, allow?{type,src}, by:[{kind, entry, rule, until, source, auto, comment?, lists?}]} — ayrıntı
+ * csf_autogroup.sh do_ip_info; bekçi tests/sozlesme ve tests/api-uc. Motor yanıt vermezse ok:false (çağıran bugünkü yoluna düşer).
+ */
+if (strtoupper(ag_env('REQUEST_METHOD') ?: 'GET') === 'GET' && (string) ($_GET['a'] ?? '') === 'ip_info') {
+    ag_guard();
+    $ip = trim((string) ($_GET['ip'] ?? ''));
+    if (!ag_valid(AG_RE_IP, $ip)) {
+        ag_json(['ok' => false, 'error' => 'bad_ip'], 400);
+    }
+    $r = ag_run_json(['--ip-info', $ip], 20);
+    ag_json($r, !empty($r['ok']) ? 200 : 500);
+}
 ag_bootstrap();
 ag_guard();
 ag_csrf_check();
