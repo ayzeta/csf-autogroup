@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.51"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.52"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -1714,7 +1714,10 @@ cidr_range() {   # "a.b.c.d[/n]" → R_LO..R_HI; geçersizse 1 döner (/0 da red
     R_LO=$(( REPLY - REPLY % size )); R_HI=$(( R_LO + size - 1 ))
 }
 # Satır başına sabitlenmiş arama: "1.2.3.0/24" artık "21.2.3.0/24" satırını bulmaz.
-deny_has() { grep -qE "^${1//./\\.}([[:space:]]|$)" "$DENY_FILE"; }
+# CSF dosyasını CSF'in kilidiyle okur (1.16.52): CSF / lfd csf.deny ve csf.tempban'ı kilit altında boşaltıp yeniden yazar; kilitsiz okuyan
+# o anda satırı yok görür (eylem "tutmadı" sayılır, ban kaldırılmış sanılır). Kilit 5 sn'de alınamazsa kilitsiz okunur
+csf_cat() { if command -v flock >/dev/null 2>&1; then flock -s -w 5 "$1" cat "$1" 2>/dev/null || cat "$1" 2>/dev/null; else cat "$1" 2>/dev/null; fi; }
+deny_has() { csf_cat "$DENY_FILE" | grep -E "^${1//./\\.}([[:space:]]|$)" >/dev/null; }
 perm_covers() {  # LO HI → csf.deny içindeki bir CIDR bu aralığın tamamını kapsıyor mu?
     local i
     for i in "${!DC_LO[@]}"; do (( DC_LO[i] <= $1 && DC_HI[i] >= $2 )) && return 0; done
@@ -3669,7 +3672,10 @@ deny_count() {
          l == "" || l ~ /^[ \t]*#/ || index(l, "Include") || tolower(l) ~ /do not delete/ { next }
          { n++ } END { print n + 0 }' "$DENY_FILE" 2>/dev/null || echo 0
 }
-deny_line() { grep -m1 -E "^${1//./\\.}([[:space:]]|$)" "$DENY_FILE"; }   # CIDR/IP → csf.deny satırı
+deny_line() {    # CIDR/IP → csf.deny satırı (CSF kilidiyle: csf_cat; ilk satır, boru erken kırılmaz)
+    local o; o=$(csf_cat "$DENY_FILE" | grep -E "^${1//./\\.}([[:space:]]|$)") || return 1
+    printf '%s\n' "${o%%$'\n'*}"
+}
 is_dnd()    { [[ "$1" =~ [Dd][Oo][[:space:]]+[Nn][Oo][Tt][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee] ]]; }
 
 # Tek seferde tek yazan: cron turu, elle çalıştırma ve eklentinin butonları aynı kilidi alır.
@@ -4388,6 +4394,18 @@ net_count() {
     for b in $( { for i in "${!DC_TXT[@]}"; do [[ "${DC_TXT[i]}" == */24 ]] && echo "${DC_TXT[i]%.0/24}"; done
                   tb_load; for i in "${TB_RI[@]}"; do [[ "${TB_A[i]}" == */24 ]] && echo "${TB_A[i]%.0/24}"; done
                   for i in "${!TURN_B24[@]}"; do echo "$i"; done; } | awk '!s[$0]++'); do NCBB+=("$b"); done
+    # yalnız bildiren bloklar (1.16.52): blokta en ağır tutan yolun sonucu "bildir" ise tekilleri, sonucu da "bildir" olan üst hücrenin
+    # sayımına girmez (aralık → ağ ile aynı kural: alt basamak üstün sonucu kadar ağır bir kararla ele aldıysa sayılmaz). Önce yalnız bu turda
+    # banlanan bloklar düşülüyordu: aynı IP'ler hem blok hem aralık bildiriminde çıkıyordu. Blokta bildir seçili yol yoksa hiç bakılmaz
+    declare -gA NCW24=(); NCW24=()
+    for P in $RULE_B24_PT; do a1="RULE_B24_${P}_ON"; a2="RULE_B24_${P}_ACT"; [ "${!a1:-0}" != 0 ] && [ "${!a2:-ban}" = warn ] && { a1=w; break; }; done
+    if [ "$a1" = w ]; then
+        tpk_load; b24_ta
+        for b in $(printf '%s\n' "${!count24[@]}" "${!ipsold24[@]}" "${!temp_count24[@]}" "${!TSL_N[@]}" "${!TA24[@]}" | awk 'NF && !s[$0]++'); do
+            [ -n "${TURN_B24[$b]+x}" ] && continue
+            lv_pick B24 "$b" && [ "$LV_R" = 1 ] && NCW24[$b]=1
+        done
+    fi
     # yolun tekil listesi: ALL / PERM / SAME sayılan tekillerden (her seviyede aynı liste); SLOW her seviyenin kendi dönemiyle
     nc_list() {      # YOL [SEVİYE] → lst
         local ip k; lst=()
@@ -4460,13 +4478,15 @@ nc_fill() {      # ETİKET IP… → yolun /16 başına listesini (NCX) baştan 
     done
 }
 nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duyurulan aralık); etiketsiz (ALL) ayrıca NC_*
-    local T="$1" ip p24 p16 pf pr; shift
+    local T="$1" ip p24 p16 pf pr ur; shift
+    up_res PFX "$T"; ur=$REPLY
     # "aynı anda" yolu: birimin sayısı o birimde AYNI ANDA geçici banlı en çok tekil (peak_set; bloktaki temp_peak ile aynı tanım). Ham
     # liste (NCX) bütün geçici tekilleri taşır: her üst birim kendi tepesini kendi kümesinden hesaplar. Önce üst seviyeler son turdan
     # beri geçici banlı olmuş bütün tekilleri sayıyordu (iki tur arasında art arda açılıp kapanan banlar "aynı anda" sayılıyordu)
     local -A PKG=() PK=()
     if [ "$T" = "SAME:" ]; then
-        for ip in "$@"; do p24="${ip%.*}"; [ -n "${TURN_B24[$p24]+x}" ] && continue; net_unit "$p24"; [ -n "$NU_PF" ] && PKG[$NU_PF]+=" $ip"; done
+        for ip in "$@"; do p24="${ip%.*}"; [ -n "${TURN_B24[$p24]+x}" ] && continue; [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && continue
+            net_unit "$p24"; [ -n "$NU_PF" ] && PKG[$NU_PF]+=" $ip"; done
         for pf in "${!PKG[@]}"; do peak_set ${PKG[$pf]}; for ip in $REPLY; do PK[$ip]=1; done; done
     fi
     for ip in "$@"; do
@@ -4485,6 +4505,7 @@ nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duy
         fi
         net_unit "$p24"; pf="$NU_PF"
         [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && pf=""
+        [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && pf=""     # yalnız bildiren blok, aralık da yalnız bildirecekse (net_count)
         if [ -n "$pf" ]; then
             NP_N[$T$pf]=$(( ${NP_N[$T$pf]:-0} + 1 )); NP_IPS[$T$pf]+=" $ip"
             if [ "$pr" = P ]; then NP_P[$T$pf]=$(( ${NP_P[$T$pf]:-0} + 1 )); else NP_T[$T$pf]=$(( ${NP_T[$T$pf]:-0} + 1 )); fi
@@ -4506,7 +4527,7 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
     local -A PKG=() PK=()        # "aynı anda" yolu: sahibin ağdaki tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
     if [ "$T" = "SAME:" ]; then
         for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
-            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue; [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && continue
             PKG[$T$p16|${OWN_A[$p24]}]+=" $ip"
         done; done
         for k in "${!PKG[@]}"; do peak_set ${PKG[$k]}; for ip in $REPLY; do PK[$ip]=1; done; done
@@ -4514,7 +4535,7 @@ nc_p2() {        # ETİKET → NO_* (ağ, sahip başına). Önce tek bir dar ara
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; u="$REPLY"; pf="$NU_PF"
-            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue; [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && continue
             [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             k="$T$p16|${OWN_A[$p24]}"
             [ -n "${NO_N[$k]+x}" ] || NO_KEYS[$T$p16]+=" $k"
@@ -4540,7 +4561,7 @@ nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt biri
     local -A PKG=() PK=()        # "aynı anda" yolu: geniş ağın tekillerinden yalnız tepe anındakiler (nc_p1'deki açıklama)
     if [ "$T" = "SAME:" ]; then
         for p16 in ${NCXK[k$T]}; do for ip in ${NCX[$T$p16]}; do
-            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"; [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue; [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && continue
             for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && { cell_res N16 "$P"; [ "$REPLY" -ge "$ur" ]; } && continue 2; done
             wid_unit "$ip"; PKG[$REPLY]+=" $ip"
         done; done
@@ -4549,7 +4570,7 @@ nc_p3() {        # ETİKET → NW_* (geniş ağ, sahipten bağımsız); alt biri
     for p16 in ${NCXK[k$T]}; do
         for ip in ${NCX[$T$p16]}; do
             p24="${ip%.*}"; net_unit "$p24"; pf="$NU_PF"
-            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue
+            [ -n "$pf" ] && pfx_anyhit "$pf" "$ur" && continue; [ -n "${NCW24[$p24]+x}" ] && [ "$ur" -le 1 ] && continue
             for P in $RULE_UP_PT; do T2=""; [ "$P" = ALL ] || T2="$P:"; net_hit_k "$T2$p16|${OWN_A[$p24]}" "$P" && { cell_res N16 "$P"; [ "$REPLY" -ge "$ur" ]; } && continue 2; done
             [ "$T" = "SAME:" ] && [ -z "${PK[$ip]+x}" ] && continue
             wid_unit "$ip"; w="$REPLY"
@@ -4771,7 +4792,10 @@ tb_load() {      # → TB_T başlangıç, TB_E bitiş, TB_A adres, TB_P portlar,
     [ -n "$TB_LD" ] && return 0; TB_LD=1
     TB_T=(); TB_E=(); TB_A=(); TB_P=(); TB_D=(); TB_C=(); TB_RI=(); TB_NL=0; declare -gA TB_IP=(); TB_IP=()
     [ -r "$CSF_VAR/csf.tempban" ] || return 0
-    local t a p d s c i=0
+    local t a p d s c i=0 tf="$CSF_VAR/csf.tempban" tc=""
+    # CSF'in kilidiyle alınmış kopyadan (1.16.52; deny_rd ile aynı sebep): lfd'nin ipunblock'ı dosyayı kilit altında boşaltıp yeniden yazar —
+    # tur o anda okursa geçici banlar bitmiş görünür (ban geçmişinde erken kapanır, sayım düşer)
+    if command -v flock >/dev/null 2>&1 && tc=$(mktemp 2>/dev/null); then snap_copy "$tf" "$tc"; tf="$tc"; fi
     while IFS='|' read -r t a p d s c || [ -n "$t$a" ]; do
         TB_NL=$((TB_NL + 1))
         # yalnız IPv4 (tek adres ya da aralık): lfd IPV6=1 iken IPv6 adresini de geçici banlar; satır ip2int'e girince bash
@@ -4782,7 +4806,9 @@ tb_load() {      # → TB_T başlangıç, TB_E bitiş, TB_A adres, TB_P portlar,
         TB_T+=("$t"); TB_E+=("$(( t + s ))"); TB_A+=("$a"); TB_P+=("$p"); TB_D+=("$d"); TB_C+=("$c")
         if [[ "$a" == */* ]]; then TB_RI+=("$i"); elif [ -z "${TB_IP[$a]+x}" ]; then TB_IP[$a]=$i; fi
         i=$((i + 1))
-    done < "$CSF_VAR/csf.tempban"
+    done < "$tf"
+    [ -n "$tc" ] && rm -f "$tc"
+    return 0
 }
 tb_reset() { TB_LD=""; }   # geçici listeye yazan eylemden (csf -td / -tr) sonra
 tb_lines() {     # → stdout "adres|başlangıç|bitiş|portlar|yön|yorum" (awk ile okuyanlar için; satır sırası dosyanınki; yorumdaki
@@ -4800,7 +4826,8 @@ tb_cover() {     # N(int) → REPLY = N'yi içine alan ilk satırın indisi (dos
     return 1
 }
 tb_present() {   # ADRES → 0 = dosyada şimdi (önbelleksiz; bir eylemin gerçekten tutup tutmadığını denetlemek için)
-    [ -r "$CSF_VAR/csf.tempban" ] && awk -F'|' -v a="$1" '$2 == a { f = 1; exit } END { exit !f }' "$CSF_VAR/csf.tempban"
+    [ -r "$CSF_VAR/csf.tempban" ] || return 1
+    csf_cat "$CSF_VAR/csf.tempban" | awk -F'|' -v a="$1" '$2 == a { f = 1 } END { exit !f }'     # kilitle (csf_cat): erken çıkmaz, boru kırılmaz
 }
 
 # ── Temp group bans: csf.tempban içinde bizim eklediğimiz /24'ler ────────────
@@ -10717,6 +10744,17 @@ snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yo
         flock -s -w 5 "$1" cat "$1" > "$2" 2>/dev/null || { cat "$1" > "$2" 2>/dev/null; SNAP_BUSY+="${SNAP_BUSY:+ }${1##*/}"; }
     else cat "$1" > "$2" 2>/dev/null; fi
 }
+# TUR: csf.deny'nin yokluğuna göre karar veren adımlar (ana okuma + ban geçmişi, sınır izleme, artık temizliği, görüntü) dosyanın CSF
+# kilidiyle alınmış kopyasını okur (1.16.52). CSF / lfd dosyayı kilit altında boşaltıp yeniden yazıyor (1.16.49'da ölçüldü); tur o anda
+# okursa banlar yok görünüyordu: gerçek CSF'te yanlış "otomatik ban eklenti dışında kaldırıldı" bildirimi, izleme ve ban geçmişinde biten
+# kalıcı banlar oldu; artık temizliği elle banın kurtarma kopyasını ve istisna izinlerini silebiliyordu. Tur csf.deny'ye yazdığı için
+# DENY_FILE bütün tur boyunca kopyaya çevrilmez (salt okur kiplerdeki csf_snapshot gibi): yalnız adımın süresince
+deny_rd() {      # KOMUT… (eval) → komut DENY_FILE kilitle alınmış kopyayken çalışır
+    local DENY_FILE="$DENY_FILE" c rc
+    if [ -e "$DENY_FILE" ] && c=$(mktemp); then snap_copy "$DENY_FILE" "$c"; DENY_FILE="$c"; fi
+    eval "$*"; rc=$?
+    [ -n "$c" ] && rm -f "$c"; return $rc
+}
 csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınmış tutarlı kopyaya
     local d x
     d=$(mktemp -d) || return 0; TMP_DIRS+=("$d"); mkdir -p "$d/var" "$d/etc" || return 0
@@ -10859,9 +10897,9 @@ fi
 # ── Read csf.deny: singles (grouping) + CIDRs (coverage) ────────────────────
 prof "turn geçici liste sınırı"
 INEFF_RESET=1         # ineff_load beyaz listeyi bıraksın: tur izinleri değiştirebilir (izinli servisler, sağlayıcı istisnası)
-parse_deny "$DENY_FILE" 1
-pa "turn csf.deny okuma"; [ "$DRY" = 1 ] || orphans_clean       # eklenti dışından kaldırılmış elle banların artıkları
-pa "turn artık temizliği"; [ "$DRY" = 1 ] || limit_watch         # CSF sınır dolunca sildiyse: izlemeye al, bildir
+deny_rd 'parse_deny "$DENY_FILE" 1'       # kilitle alınmış kopyadan (deny_rd): ban geçmişi de bu okumadan
+pa "turn csf.deny okuma"; [ "$DRY" = 1 ] || deny_rd orphans_clean       # eklenti dışından kaldırılmış elle banların artıkları
+pa "turn artık temizliği"; [ "$DRY" = 1 ] || deny_rd limit_watch # CSF sınır dolunca sildiyse: izlemeye al, bildir
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
@@ -11203,7 +11241,7 @@ jstr "${RULES_BAD# }"
 prof "turn sağlık"
 # CSF'in liste sınırı bu turun kendi banları yüzünden blok sildiyse (turun başındaki denetim bunu göremez): bildirim bu turun mailine
 # girsin; sonra eklentinin işaretsiz blok banlarının görüntüsü (sonraki tur karşılaştırır) — ana kilit altında, her turda
-[ "$DRY" = 1 ] || { limit_watch "${TURN_ADDED[@]}"; own_blocks_save; }
+[ "$DRY" = 1 ] || deny_rd 'limit_watch "${TURN_ADDED[@]}"; own_blocks_save'
 # ── Bu turun bildirimleri: tek mail ─────────────────────────────────────────
 mail_flush
 # kuyrukta yalnız Slack'e seçili sınıfların parçaları var (mail_flush IC_* denetler): hangi sınıftan olursa olsun boşaltılır

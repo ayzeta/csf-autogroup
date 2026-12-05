@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.16.52 — 2026-12-05
+
+- Fixed: the run read `csf.deny` and `csf.tempban` without CSF's own file lock.
+  CSF and lfd rewrite these files in place under that lock (empty first, then
+  write), so a run that read at that moment saw bans missing. On a real CSF
+  this produced a false "automatic ban removed outside the plugin" notice,
+  put the block under watch and closed its permanent bans in the ban history;
+  the clean-up of removed manual bans could also delete a manual ban's restore
+  copy and its exception allows. The run now reads these files under CSF's
+  shared lock (as the panel and `ip_info` do since 1.16.49).
+- Fixed: a block that only reports (block rule set to "report") was counted
+  again by an announced range or network that also only reports, so the same
+  IPs appeared in two notices. A reporting block is now left out of an upper
+  level that reports, and still counted when the upper level bans (the same
+  rule as announced range → network since 1.16.51).
+- Ban rules note: "csf.deny is full or nearly full" (it said "nearly full"
+  even when the list was at its limit).
+
 ## 1.16.51 — 2026-12-05
 
 - Ban rules: each counting path now says what it counts under its column name,

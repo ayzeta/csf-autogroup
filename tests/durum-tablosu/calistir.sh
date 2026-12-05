@@ -1766,6 +1766,21 @@ mk ustwb; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; 
     for x in 7.1 7.2 8.1 8.2 9.1 200.1 201.1; do single 151.80.$x sshd; done; echo "RULE_N16_ALL_ACT=ban" >> "$R/app/config.env"; }; quiet
 mcheck "alt basamak yalnız bildirirken üst basamak banlar: aralık bildirilir, ağ (/16) geçici banlanır" \
     "grep -q '\"type\":\"warnpfx\",\"cidr\":\"151.80.0.0/20\"' \"\$(EVF)\" && grep -q '|151.80.0.0/16||in|' '$T'"
+# 1.16.52: YALNIZ BİLDİREN BLOK, üstü de yalnız bildirecekse üstte sayılmaz (aralık → ağ ile aynı kural); üst basamak banlayacaksa sayılır.
+# Önce yalnız bu turda banlanan bloklar düşülüyordu: blok bildirimindeki 3 IP aralık bildiriminde yeniden çıkıyordu
+mk b24w; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done
+    for x in 7.1 7.2 7.3 8.1 9.1; do single 151.80.$x sshd; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; }; quiet
+mcheck "yalnız bildiren blok: blok bildirilir, tekilleri yalnız bildiren aralıkta yeniden sayılmaz (aralık eşiğin altında kalır)" \
+    "grep '\"type\":\"warnpfx\",\"cidr\":\"151.80.7.0/24\"' \"\$(EVF)\" | grep -q '\"lv\":\"b24\"' && [ \$(evn warnpfx 151.80.0.0/20) = 0 ]"
+mk b24wb; kok_on && { for p in 7 8 9; do own 151.80.$p 16276 OVH 151.80.0.0/20; done
+    for x in 7.1 7.2 7.3 8.1 9.1; do single 151.80.$x sshd; done; printf '%s\n' RULE_B24_PERM_ACT=warn RULE_PFX_ALL_ACT=ban >> "$R/app/config.env"; }; quiet
+mcheck "yalnız bildiren blok: aralık banlayacaksa bloğun tekilleri sayılır, aralık geçici banlanır" "grep -q '|151.80.0.0/20||in|' '$T'"
+# 1.16.52: TUR csf.deny'yi CSF'in kilidiyle okur — CSF / lfd dosyayı kilit altında boşaltıp yeniden yazarken çalışan tur banları yok görüp
+# "otomatik ban eklenti dışında kaldırıldı" (limit_gone) bildirimi çıkarıyor, ban geçmişinde kalıcı banları kapatıyordu (gerçek CSF'te ölçüldü)
+mk denyrd; kok_on && { for x in 7.1 7.2 7.3; do single 151.80.$x sshd; done; }; quiet
+kok_on && { _k=$(cat "$D"); ( flock -x 9; : > "$D"; sleep 2; printf '%s\n' "$_k" > "$D" ) 9<"$D" & sleep 0.3; quiet; wait; }
+mcheck "tur csf.deny'yi CSF kilidiyle okur: kilit altında boşaltılan dosyada blok banı kaldırılmış sayılmaz, ban geçmişi kapanmaz" \
+    "grep -q '^151\.80\.7\.0/24' '$D' && [ \$(evn limit_gone 151.80.7.0/24) = 0 ] && ! awk -F'|' '\$1 ~ /^151\.80\.7\./ && \$2 == \"p\" && \$4 > 0 { f = 1 } END { exit !f }' '$R/var/lib/csf_autogroup/banlog'"
 # 1.16.41 (bulgu 82): ağ bildiriminin alt birim sayısı kuralınki (2 duyurulan aralık), IP'lerin blok sayısı (4) değil; olay ikisini de taşır
 mk ust16w; kok_on && { for p in 7 8; do own 151.80.$p 16276 OVH 151.80.0.0/20; done; for p in 200 201; do own 151.80.$p 16276 OVH 151.80.192.0/20; done
     for x in 7.1 7.2 8.1 200.1 201.1; do single 151.80.$x sshd; done; }; quiet
