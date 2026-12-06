@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.53"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.54"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -1718,9 +1718,17 @@ cidr_range() {   # "a.b.c.d[/n]" → R_LO..R_HI; geçersizse 1 döner (/0 da red
 # o anda satırı yok görür (eylem "tutmadı" sayılır, ban kaldırılmış sanılır). Kilit 5 sn'de alınamazsa kilitsiz okunur
 csf_cat() { if command -v flock >/dev/null 2>&1; then flock -s -w 5 "$1" cat "$1" 2>/dev/null || cat "$1" 2>/dev/null; else cat "$1" 2>/dev/null; fi; }
 deny_has() { csf_cat "$DENY_FILE" | grep -E "^${1//./\\.}([[:space:]]|$)" >/dev/null; }
-perm_covers() {  # LO HI → csf.deny içindeki bir CIDR bu aralığın tamamını kapsıyor mu?
-    local i
-    for i in "${!DC_LO[@]}"; do (( DC_LO[i] <= $1 && DC_HI[i] >= $2 )) && return 0; done
+# perm_covers LO HI → csf.deny içindeki bir CIDR bu aralığın tamamını kapsıyor mu? Aralık banları ilk sekizliğe göre kovalanır (1.16.54):
+# kapsayan aralık LO'yu içerir, yalnız LO'nun /8 kovası dolaşılır. Önce her çağrı bütün aralık banlarını dolaşıyordu; tur ve durum bunu
+# her blok / IP için çağırıyor (ölçek bekçisinde katlanarak büyüyordu). Kova csf.deny yeniden okununca ya da ban eklenince baştan (DC_GEN)
+DC_GEN=0; declare -A DCB=(); DCB_K=""
+perm_covers() {
+    local i o IFS=$' \t\n'
+    if [ "$DCB_K" != "$DC_GEN:${#DC_LO[@]}" ]; then
+        DCB=(); DCB_K="$DC_GEN:${#DC_LO[@]}"
+        for i in "${!DC_LO[@]}"; do for (( o = DC_LO[i] >> 24; o <= DC_HI[i] >> 24; o++ )); do DCB[$o]+=" $i"; done; done
+    fi
+    for i in ${DCB[$(( $1 >> 24 ))]}; do (( DC_LO[i] <= $1 && DC_HI[i] >= $2 )) && return 0; done
     return 1
 }
 # CSF gelişmiş satırı: "tcp|in|d=22,80|s=1.2.3.0/24" (yorum hariç) → ADV_PROTO ADV_DIR ADV_PORTS ADV_CIDR
@@ -1759,12 +1767,28 @@ wide_load() {
 }
 under_of() {     # LO HI KENDİSİ → REPLY = kapsayan daha geniş aralık (yoksa boş)
     local i
+    if [ -n "${UNDER_M[$3]+x}" ] && [ "$UNDER_S" = "${#WD_LO[@]}" ]; then REPLY="${UNDER_M[$3]}"; [ -n "$REPLY" ]; return; fi   # under_prep
     REPLY=""
     for i in "${!WD_LO[@]}"; do
         [ "${WD_TXT[i]}" = "$3" ] && continue
         (( WD_LO[i] <= $1 && WD_HI[i] >= $2 )) && { REPLY="${WD_TXT[i]}"; return 0; }
     done
     return 1
+}
+# under_prep CIDR… → UNDER_M[cidr] = under_of'un cevabı, hepsi tek awk geçişinde (1.16.54): durum çıktısı her ban satırı için bütün geniş
+# banları bash döngüsünde tarıyordu (ölçek bekçisinde 4,3 kat). Sıra ve kural under_of'unkiyle aynı: WD sırasıyla ilk kapsayan, kendisi hariç
+declare -A UNDER_M=(); UNDER_S=""
+under_prep() {
+    local IFS=$' \t\n' c i a; [ "$UNDER_S" = "${#WD_LO[@]}" ] || { UNDER_M=(); UNDER_S="${#WD_LO[@]}"; }
+    [ $# -gt 0 ] || return 0
+    while read -r c a; do [ -n "$c" ] && UNDER_M[$c]="${a#-}"; done < <(
+        { for i in "${!WD_LO[@]}"; do echo "W ${WD_LO[i]} ${WD_HI[i]} ${WD_TXT[i]}"; done; printf 'C %s\n' "$@"; } | LC_ALL=C awk '
+            $1 == "W" { n++; L[n] = $2 + 0; H[n] = $3 + 0; X[n] = $4; next }
+            $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { c = $2; b = 32; ip = c; j = index(c, "/"); if (j) { b = substr(c, j + 1) + 0; ip = substr(c, 1, j - 1) }
+                if (b < 1 || b > 32) next
+                split(ip, o, "."); v = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + o[4]; z = 2 ^ (32 - b); lo = v - v % z; hi = lo + z - 1; r = "-"
+                for (k = 1; k <= n; k++) if (X[k] != c && L[k] <= lo && H[k] >= hi) { r = X[k]; break }
+                print c, r }')
 }
 temp_covers() {  # LO HI → aktif bir geçici CIDR ban bu aralığı kapsıyor mu?
     local i
@@ -3297,7 +3321,7 @@ rignore_load() { # FILE [DEPTH]
 }
 load_whitelist() {
     local ip
-    WL_LOADED=1
+    WL_LOADED=1; WL_GEN=$(( ${WL_GEN:-0} + 1 ))     # WL_GEN: izin listesi kovaları (wl_cands) yeniden kurulsun
     wl_load "$CSF_DIR/csf.allow"      "csf.allow"
     wl_load "$CSF_DIR/csf.ignore"     "csf.ignore"
     wl_load "$CSF_VAR/csf.gallow"     "GLOBAL_ALLOW"
@@ -3361,12 +3385,25 @@ load_whitelist() {
     pa "wl_cclist"; pc "wl_kayıt (toplam)" "${#WL_LO[@]}"
     [ -n "$WL_LOGGED" ] || logr "$(m "$M_WL_LOADED" "${#WL_LO[@]}" "${#RIGNORE[@]}")"; WL_LOGGED=1   # ineff_load ikinci kez yükletebilir
 }
+# wl_cands LO HI → WLCA = aralıkla çakışabilecek izin kayıtlarının indisleri, okuma sırasıyla (1.16.54). Kayıtlar ilk sekizliğe göre
+# kovalanır; aralık tek /8 içindeyse yalnız o kova, değilse bütün kayıtlar. Önce her aralık / IP kararı bütün izin listesini dolaşıyordu
+# (lin'de 3.253 kayıt; izinli servis listesi büyüdükçe kararlar yavaşlıyordu). Kayıt sırası korunur: "ilk çakışan" kuralı aynı kalır
+declare -A WLB=(); WLB_K=""; WLCA=()
+wl_cands() {
+    local i o IFS=$' \t\n'
+    if [ "$WLB_K" != "${WL_GEN:-0}:${#WL_LO[@]}" ]; then
+        WLB=(); WLB_K="${WL_GEN:-0}:${#WL_LO[@]}"
+        for i in "${!WL_LO[@]}"; do for (( o = WL_LO[i] >> 24; o <= WL_HI[i] >> 24; o++ )); do WLB[$o]+=" $i"; done; done
+    fi
+    if (( $1 >> 24 == $2 >> 24 )); then WLCA=(${WLB[$(( $1 >> 24 ))]}); else WLCA=("${!WL_LO[@]}"); fi   # dizi: çağıranın IFS'inden bağımsız
+}
 wl_overlap() {   # LO HI → WL_HIT = çakışan beyaz liste kaydı, satır yorumuyla ("csf.allow: IP (ofis)"); WL_HIT_CM yorum
     # Yorum her yerde aynı biçimde: panel, IP kartı, mail, olay ve ban penceresi (önce yalnız IP kartı ve satırlar gösteriyordu)
     local i
     WL_HIT=""; WL_HIT_CM=""
     [ "$WL_LOADED" = 1 ] || load_whitelist
-    for i in "${!WL_LO[@]}"; do
+    wl_cands "$1" "$2"
+    for i in "${WLCA[@]}"; do
         (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) && { WL_HIT="${WL_TXT[i]}${WL_CM[i]:+ (${WL_CM[i]})}"; WL_HIT_CM="${WL_CM[i]}"; return 0; }
     done
     return 1
@@ -3379,7 +3416,9 @@ wl_pair_txt() {  # İZİN_METNİ → 0 = gelişmiş satırın karşı yön satı
     wpr="${BASH_REMATCH[1]}"; wpp="${BASH_REMATCH[4]}"; wcd="${BASH_REMATCH[5]}"
     [ "${BASH_REMATCH[2]}" = in ] && wod=out || wod=in
     [ "${BASH_REMATCH[3]}" = d ] && wot=s || wot=d
-    for wi in "${!WL_TXT[@]}"; do
+    [ "$WL_LOADED" = 1 ] || load_whitelist
+    local R_LO R_HI; WLCA=(); cidr_range "$wcd" && wl_cands "$R_LO" "$R_HI"   # çift satır aynı adreste: yalnız o adresin kovası (1.16.54)
+    for wi in "${WLCA[@]}"; do
         [[ "${WL_TXT[wi]}" == *"($wpr $wod $wot=$wpp): $wcd" ]] && return 0
         [[ "$wpp" =~ ^[01][:_]65535$ ]] && [[ "${WL_TXT[wi]}" =~ \($wpr\ $wod\ [sd]=[01][:_]65535\):\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$wcd" ] && return 0
     done
@@ -3394,7 +3433,8 @@ wl_cut() {       # LO HI → 0 = çakışan izinlerden en az biri banla kesilir 
     local i
     WL_HIT=""; WL_HIT_CM=""; WL_PASS=""; WL_PASS_N=0
     [ "$WL_LOADED" = 1 ] || load_whitelist
-    for i in "${!WL_LO[@]}"; do
+    wl_cands "$1" "$2"
+    for i in "${WLCA[@]}"; do
         (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) || continue
         wl_full_idx "$i"
         # aralığın tamamına izin veren kayıt: ban hiçbir adresi kesmez, yalnız anlamsız satır olurdu → bugünkü gibi atlanır
@@ -3415,7 +3455,8 @@ wl_best() {      # LO HI → WL_HIT gibi, ama çakışan kayıtlardan bütün po
     local i b=-1
     WL_HIT=""; WL_HIT_CM=""
     [ "$WL_LOADED" = 1 ] || load_whitelist
-    for i in "${!WL_LO[@]}"; do
+    wl_cands "$1" "$2"
+    for i in "${WLCA[@]}"; do
         (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) || continue
         [ "$b" -lt 0 ] && b=$i
         wl_full_idx "$i"; [ "$REPLY" = 1 ] && { b=$i; break; }
@@ -3433,7 +3474,8 @@ self_overlap() { # LO HI → aralıkta sunucunun kendi IP'si var mı (SELF_HIT);
     local i
     SELF_HIT=""
     [ "$WL_LOADED" = 1 ] || load_whitelist
-    for i in "${!WL_LO[@]}"; do
+    wl_cands "$1" "$2"
+    for i in "${WLCA[@]}"; do
         [[ "${WL_TXT[i]}" == "$M_WL_SELF: "* ]] || continue
         (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) && { SELF_HIT="${WL_TXT[i]#*: }"; return 0; }
     done
@@ -3530,7 +3572,7 @@ wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir k
 # kapsama kontrolü Include dosyalarındaki CIDR'leri de görür. Aynı IP'nin tekrar
 # eden satırları (LF_REPEATBLOCK) tek IP sayılır.
 declare -A DENY_IP SINGLE_NOTE SGL_T SGL_OLDP count24 ips24 ipsold24 OLD_SGL DLINE IN_TNOTE IN_TEND   # SGL_T: kalıcı tekilin ban anı (satır tarihi, epoch); DLINE: ana csf.deny'de adres → satır (bir okumada); IN_TEND geçici banın bitişi
-DC_LO=(); DC_HI=(); DC_TXT=(); AGG=(); MANB=()   # MANB: elle konan tam banlar · AGG: CSF Auto-Group'un kendi eklediği bloklar (diğer CIDR'ler değil)
+DC_LO=(); DC_HI=(); DC_TXT=(); AGG=(); MANB=(); DC_GEN=$(( DC_GEN + 1 ))   # MANB: elle konan tam banlar · AGG: CSF Auto-Group'un kendi eklediği bloklar (diğer CIDR'ler değil)
 parse_deny() {   # FILE MAIN(1|0) [DEPTH]
     # csf.deny awk'ta bir kez okunur ve atama betiğine çevrilir, bash onu tek eval ile çalıştırır: satır başına bash düzenli
     # ifadeleri 3.000 satırlık listede ~0,8 sn sürüyordu (durum çıktısının her yenilemesinde). Kurallar önceki döngüyle aynı:
@@ -3542,7 +3584,7 @@ parse_deny() {   # FILE MAIN(1|0) [DEPTH]
         # ana okuma ikinci kez yapılırsa önceki sonuç silinir, üst üste eklenmez (count24 ikiye katlanır, 2 IP "4 tekil"
         # sayılıp /24 banlanırdı — 2026-10-23'te yarıda kalan durum çıktısının ardından çalışan turda oldu)
         if [ -n "${PD_DONE:-}" ]; then
-            DENY_IP=(); SINGLE_NOTE=(); count24=(); ips24=(); ipsold24=(); OLD_SGL=(); SGL_OLDP=(); DLINE=(); DC_LO=(); DC_HI=(); DC_TXT=(); AGG=(); MANB=(); SGL_T=()
+            DENY_IP=(); SINGLE_NOTE=(); count24=(); ips24=(); ipsold24=(); OLD_SGL=(); SGL_OLDP=(); DLINE=(); DC_LO=(); DC_HI=(); DC_TXT=(); DC_GEN=$(( DC_GEN + 1 )); AGG=(); MANB=(); SGL_T=()
         fi
         PD_DONE=1
     fi
@@ -3591,8 +3633,9 @@ wl_full_idx() {  # İZİN_İNDİSİ → REPLY = 1 bütün portlara izin (csf.all
         REPLY=0; c="${BASH_REMATCH[4]}"     # adres önce alınır: aşağıdaki [[ =~ ]] BASH_REMATCH'i ezer (önce c boş kalıyor, 1:65535
         # giriş+çıkış çifti bu yolda hiç tam izin sayılmıyordu; wl_ff_lines'ın awk kopyası doğruydu)
         if [ "${BASH_REMATCH[1]}" = tcp ] && [ "${BASH_REMATCH[2]}" = in ] && [[ "${BASH_REMATCH[3]}" =~ ^[01][:_]65535$ ]]; then
+            local R_LO R_HI; WLCA=(); cidr_range "$c" && wl_cands "$R_LO" "$R_HI"   # karşı yön satırı aynı adreste: yalnız o adresin kovası (1.16.54; cidr_range REPLY'yi ezer: önce)
             REPLY=3
-            for i in "${!WL_TXT[@]}"; do [[ "${WL_TXT[i]}" =~ \(tcp\ out\ [sd]=[01][:_]65535\):\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$c" ] && { REPLY=1; break; }; done
+            for i in "${WLCA[@]}"; do [[ "${WL_TXT[i]}" =~ \(tcp\ out\ [sd]=[01][:_]65535\):\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" = "$c" ] && { REPLY=1; break; }; done
         fi
     fi
     return 0
@@ -3929,27 +3972,46 @@ temp_peak() {    # stdin "ip|başlangıç|bitiş|…" → stdout "önek|en çok|
 # Önce tur bunu kendi döngüsünde, panel tpk_load'da (şu an duranları "şimdi"de saymadan), IP kartının ağ satırı da anlık sayıyla
 # (izinlileri de sayarak) ayrı ayrı yapıyordu.
 declare -A TPK_N=() TPK_I=() TEL_OK=() TEL_NOTE=() TEL_T=() TSL_N=() TSL_I=() TEL_IV=()
+# tel_cov IP… → TCV[ip] = 1: kalıcı aralık banının (csf.deny CIDR) ya da geçici aralık banının (TEL_RLO / TEL_RHI) içinde, 0: değil.
+# Tek awk geçişi (1.16.54): tel_ok önce her IP için bütün aralıkları bash döngüsünde tarıyordu; dağınık yollar açıkken 72 saatlik
+# pencerenin her IP'si iki kez (geçici eşik + üst seviyelerin dağınık listesi) — canlıda durum ve IP kartında ~3 sn. Aralık sayısı
+# değişince (yeni ban, yeniden okuma) önbellek baştan
+declare -A TCV=(); TCV_SIG=""
+tel_cov() {
+    local IFS=$' \t\n' ip i sig="$DC_GEN:${#DC_LO[@]}:${#TEL_RLO[@]}"; local -a w=()
+    [ "$sig" = "$TCV_SIG" ] || { TCV=(); TCV_SIG="$sig"; }
+    for ip in "$@"; do [ -n "$ip" ] && [ -z "${TCV[$ip]+x}" ] && w+=("$ip"); done
+    [ "${#w[@]}" -gt 0 ] || return 0
+    while read -r ip i; do [ -n "$ip" ] && TCV[$ip]=$i; done < <(
+        { for i in "${!DC_LO[@]}"; do echo "R ${DC_LO[i]} ${DC_HI[i]}"; done
+          for i in "${!TEL_RLO[@]}"; do echo "R ${TEL_RLO[i]} ${TEL_RHI[i]}"; done
+          printf 'I %s\n' "${w[@]}"; } | LC_ALL=C awk '$1 == "R" { n++; L[n] = $2 + 0; H[n] = $3 + 0
+                for (u = int(L[n] / 16777216); u <= int(H[n] / 16777216); u++) Q[u] = Q[u] " " n; next }   # /8 kovaları
+            { split($2, o, "."); v = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + o[4]; c = 0; m = split(Q[o[1] + 0], q, " ")
+              for (y = 1; y <= m; y++) { k = q[y] + 0; if (L[k] <= v && H[k] >= v) { c = 1; break } }
+              print $2, c }')
+}
 TEL_IPS=()
 temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar dosya sırasıyla, sonra pencereden gelenler), TEL_OK[ip]=1|0,
     # TEL_NOTE[ip] (ban sebebi), TEL_T[ip] (ban anı), TPK_N[önek] / TPK_I[önek] (blok başına en çok aynı anda banlı ve o IP'ler).
     # parse_deny'den sonra.
     local t0="$1" now="$2" twl ip n x tr ts cur=()
-    TEL_RLO=(); TEL_RHI=()
+    TEL_RLO=(); TEL_RHI=(); TCV=(); TCV_SIG=""
     TEL_IPS=(); TEL_OK=(); TEL_NOTE=(); TEL_T=(); TPK_N=(); TPK_I=()
     tb_load
     for x in "${TB_RI[@]}"; do cidr_range "${TB_A[x]}" && { TEL_RLO+=("$R_LO"); TEL_RHI+=("$R_HI"); }; done
     tel_ok() {   # IP → 0 = sayılır (geçici aralık banı sınırları TEL_RLO / TEL_RHI: genel — nc_slow_list de çağırır; önce yerel dizilerdi)
         [ -n "${DENY_IP[$1]+x}" ] || [ -n "${INEFF[$1]+x}" ] && return 1
-        ip2int "$1"; perm_covers "$REPLY" "$REPLY" && return 1
-        local k; for k in "${!TEL_RLO[@]}"; do (( REPLY >= TEL_RLO[k] && REPLY <= TEL_RHI[k] )) && return 1; done
-        return 0
+        [ -n "${TCV[$1]+x}" ] || tel_cov "$1"
+        [ "${TCV[$1]}" = 0 ]
     }
+    tel_cov $(for x in "${!TB_A[@]}"; do [[ "${TB_A[x]}" == */* ]] || echo "${TB_A[x]}"; done)
     for x in "${!TB_A[@]}"; do
         ip="${TB_A[x]}"; [[ "$ip" == */* ]] && continue; [ -n "${TEL_OK[$ip]+x}" ] && continue
         TEL_NOTE[$ip]="${TB_C[x]}"; TEL_T[$ip]="${TB_T[x]}"
         if tel_ok "$ip"; then TEL_OK[$ip]=1; TEL_IPS+=("$ip"); cur+=("$ip"); else TEL_OK[$ip]=0; fi
     done
-    twl=$(temp_window "$t0")
+    pa "· te · şu an duranlar"; twl=$(temp_window "$t0"); tel_cov $(printf '%s\n' "$twl" | cut -d'|' -f1); pa "· te · pencere okuma"
     while IFS='|' read -r ip ts _ tr; do
         [ -n "$ip" ] && [ -z "${TEL_OK[$ip]+x}" ] || continue
         [ -n "${TEL_NOTE[$ip]+x}" ] || TEL_NOTE[$ip]="$tr"
@@ -3959,6 +4021,7 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
     # bütün portlara izinli IP'nin banı işlemez, sayılmaz: geçici listede ya da csf.deny'de duranlar INEFF'te; yalnız günlük penceresinden
     # gelenler (liste satırı kalkmış) burada, tek awk geçişiyle. Önce sayılıyordu; izin çakışması bloğu zaten atlattığı için görünmüyordu
     # (1.15.176'dan beri izni geçen izinli bloğu atlatmıyor: izinli IP'nin banı eşiği doldurmamalı)
+    pa "· te · pencere süzgeci"
     if [ "${#TEL_IPS[@]}" -gt 0 ]; then
         local -A WFF=(); local keep=()
         while read -r ip; do [ -n "$ip" ] && WFF[$ip]=1; done < <(printf '%s\n' "${TEL_IPS[@]}" | wl_ff_ips)
@@ -3971,10 +4034,10 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
     # TSL_I. Süzgeçler aynı (tel_ok + bütün portlara izin). Bloğun son kararından (eklentinin bloğa banı, elle ban / kaldırma, eski blok ya
     # da liste sınırıyla kalkma) önce başlayan banlar sayılmaz: ban bitince aynı eski banlar bloğu yeniden banlatmasın. lin'in 38 günlük
     # verisinde "aynı anda" ölçütü bir bloktan her gün bir IP gelen saldırıyı kaçırıyordu (160.79.106.0/24: 33 günde 19 IP)
-    TSL_N=(); TSL_I=()
+    pa "· te · izin süzgeci"; TSL_N=(); TSL_I=()
     if [[ "${TSH_EFF:-0}" =~ ^[0-9]+$ ]] && [ "${TSH_EFF:-0}" -gt 0 ]; then
         local sw sc=() ts2; local -A SOK=() LB=()
-        sw=$(temp_window $(( now - RULE_B24_SLOW_WIN * 3600 )))
+        sw=$(temp_window $(( now - RULE_B24_SLOW_WIN * 3600 ))); tel_cov $(printf '%s\n' "$sw" | cut -d'|' -f1)
         while IFS='|' read -r ip ts2 _ tr; do
             [ -n "$ip" ] && [ -z "${SOK[$ip]+x}" ] || continue
             if [ -n "${TEL_OK[$ip]+x}" ]; then SOK[$ip]=${TEL_OK[$ip]}; continue; fi
@@ -3982,6 +4045,7 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
             if tel_ok "$ip"; then SOK[$ip]=1; sc+=("$ip"); else SOK[$ip]=0; fi
         done <<< "$sw"
         if [ "${#sc[@]}" -gt 0 ]; then while read -r ip; do [ -n "$ip" ] && SOK[$ip]=0; done < <(printf '%s\n' "${sc[@]}" | wl_ff_ips); fi
+        pa "· te · dağınık pencere"
         [ -r "$EVENTS_FILE" ] && while read -r x ts2; do [ -n "$x" ] && LB[$x]=$ts2; done < <(
             grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk '
                 match($0, /"cidr":"[0-9]+\.[0-9]+\.[0-9]+\.0\/24"/) { c = substr($0, RSTART + 8, RLENGTH - 9); sub(/\.0\/24$/, "", c)
@@ -3994,13 +4058,15 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
             TSL_N[$x]=$(( ${TSL_N[$x]:-0} + 1 )); TSL_I[$x]+=" $ip"
         done <<< "$sw"
     fi
-    local ok=" "; for ip in "${TEL_IPS[@]}"; do ok+="$ip "; done
+    pa "· te · dağınık sayım"; local ok=" "; for ip in "${TEL_IPS[@]}"; do ok+="$ip "; done
     # tepe sayımının girdisi (sayılan tekillerin ban aralıkları) saklanır: üst seviyelerin "aynı anda" yolu aynı tanımla sayar (peak_set)
     local pkin; pkin=$({ printf '%s\n' "$twl"; for ip in "${cur[@]}"; do printf '%s|%s|%s|\n' "$ip" "$now" "$((now + 1))"; done; } |
         awk -F'|' -v ok="$ok" 'NF >= 3 && index(ok, " " $1 " ")')
     TEL_IV=(); TEL_T0="$t0"; TEL_NOW="$now"
     while IFS='|' read -r ip ts x _; do [ -n "$ip" ] && TEL_IV[$ip]+=" ${ts:-0}:${x:-0}"; done <<< "$pkin"
     while IFS='|' read -r x n ip; do TPK_N[$x]=$n; TPK_I[$x]="$ip"; done < <(printf '%s\n' "$pkin" | temp_peak "$t0")
+
+    pa "· te · tepe"
 }
 # AYNI ANDA GEÇİCİ BANLI EN ÇOK TEKİL — her birim için tek tanım (temp_peak'in bloğa yaptığı hesap, verilen IP kümesine):
 # peak_set IP… → REPLY = " ip ip " (o andaki IP'ler), PK_N = sayı. Aday anlar her ban aralığının başı (pencereden önce başladıysa
@@ -4089,6 +4155,31 @@ cov_keep() {     # tur: defter bakımı — yürürlükteki her kapsama defterde
     COV_T=(); for k in "${!nw[@]}"; do COV_T[$k]="${nw[$k]}"; done
     return 0
 }
+# cov_rng IP… → COV_RD[ip] / COV_RT[ip]: IP'yi içine alan kalıcı (DC_*) ve geçici (TB_RI) aralık banlarının sıra numaraları, okuma sırasıyla
+# ("3 17"; yoksa boş). Tek awk geçişi (1.16.54): cov_decide önce her IP için bütün aralık banlarını bash döngüsünde tarıyordu (geçici
+# aralıkta her satır için cidr_range) — dağınık yolların 72 saatlik listesinde canlıda saniyeler. Aday listesi geniş tutulur (geçersiz
+# satır da aday olur); cov_decide her adayı eskisi gibi doğrular. Aralık sayısı değişince baştan
+declare -A COV_RD=() COV_RT=(); COV_RS=""
+cov_rng() {
+    local IFS=$' \t\n' ip i a b sig; tb_load
+    sig="$DC_GEN:${#DC_LO[@]}:${TB_GEN:-0}"; [ "$sig" = "$COV_RS" ] || { COV_RD=(); COV_RT=(); COV_RS="$sig"; }
+    [ $# -gt 0 ] || return 0
+    while read -r ip a b; do
+        [ -n "$ip" ] || continue; [ "$a" = - ] && a=""; [ "$b" = - ] && b=""; COV_RD[$ip]="${a//,/ }"; COV_RT[$ip]="${b//,/ }"
+    done < <(
+        { for i in "${!DC_LO[@]}"; do echo "D $i ${DC_LO[i]} ${DC_HI[i]}"; done
+          for i in "${TB_RI[@]}"; do echo "T $i ${TB_A[i]}"; done
+          printf 'I %s\n' "$@"; } | LC_ALL=C awk '
+            function v(s,  o) { split(s, o, "."); return ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + o[4] }
+            function kv(  o) { for (o = int(L[n] / 16777216); o <= int(H[n] / 16777216); o++) Q[o] = Q[o] " " n }   # /8 kovaları
+            $1 == "D" { n++; K[n] = "D"; X[n] = $2; L[n] = $3 + 0; H[n] = $4 + 0; kv(); next }
+            $1 == "T" { c = $3; b = 32; j = index(c, "/"); if (j) { b = substr(c, j + 1) + 0; c = substr(c, 1, j - 1) }
+                if (b < 1 || b > 32) next
+                lo = v(c); z = 2 ^ (32 - b); lo = lo - lo % z; n++; K[n] = "T"; X[n] = $2; L[n] = lo; H[n] = lo + z - 1; kv(); next }
+            $1 == "I" { x = v($2); d = ""; t = ""; m = split(Q[int(x / 16777216)], q, " ")
+                for (y = 1; y <= m; y++) { k = q[y] + 0; if (L[k] <= x && H[k] >= x) { if (K[k] == "D") d = d "," X[k]; else t = t "," X[k] } }
+                print $2, (d == "" ? "-" : substr(d, 2)), (t == "" ? "-" : substr(t, 2)) }')
+}
 cov_prep() {     # NOT_DİZİSİ_ADI IP… → kararın toplu hazırlığı (IP başına süreç açılmaz): COV_K[ip] servis (sebebin sınıfı), COV_G[ip]
     # CSF verisinde IP'yi kapsayan banlı kodlar (" FR AS123 "), kiralık liste (CLOUD_MEMO), PERMBLOCK'un önceki servisi (PERM_CLS)
     local -n CPN="$1"; shift
@@ -4096,6 +4187,7 @@ cov_prep() {     # NOT_DİZİSİ_ADI IP… → kararın toplu hazırlığı (IP 
     for ip in "$@"; do [ -n "${COV_K[$ip]+x}" ] || want+=("$ip"); done
     [ "${#want[@]}" -gt 0 ] || return 0
     pa "cp · öncesi"; cov_conf; pa "cp · cov_conf"; cov_load; pa "cp · cov_load"; pcv_load; pa "cp · pcv_load"
+    cov_rng "${want[@]}"; pa "cp · aralıklar"
     while IFS='|' read -r ip k; do
         [ -n "$ip" ] || continue
         COV_K[$ip]="$k"; [ "$k" = repeat ] && [ -z "${PERM_CLS[$ip]+x}" ] && rep+=("$ip")
@@ -4126,15 +4218,17 @@ cov_decide() {
     printf -v now '%(%s)T' -1
     k="${COV_K[$ip]}"; if [ "$k" = repeat ]; then perm_cls "$ip"; k="$REPLY"; fi
     ip2int "$ip"; n=$REPLY
+    local dl tl; tb_load
+    if [ -n "${COV_RD[$ip]+x}" ] && [ "$COV_RS" = "$DC_GEN:${#DC_LO[@]}:${TB_GEN:-0}" ]; then dl="${COV_RD[$ip]}"; tl="${COV_RT[$ip]}"   # cov_rng adayları
+    else dl="${!DC_LO[*]}"; tl="${TB_RI[*]}"; fi
     # 1) tam aralık banı, 2) geçici aralık banı: her şeyi kapatır
-    for i in "${!DC_LO[@]}"; do
+    for i in $dl; do
         (( DC_LO[i] <= n && DC_HI[i] >= n )) || continue
         key="ban:${DC_TXT[i]}"; st="${COV_T[$key]:-$now}"
         if [ "$t" -le $(( st + COV_PAY )) ]; then COV_KEY="$key"; COV_T0=$st; REPLY=once; return 0; fi
         [ -n "$und" ] || { und="$key"; ut=$st; }
     done
-    tb_load
-    for i in "${TB_RI[@]}"; do
+    for i in $tl; do
         cidr_range "${TB_A[i]}" && (( R_LO <= n && R_HI >= n )) || continue
         key="temp:${TB_A[i]}"; st="${COV_T[$key]:-$now}"
         if [ "$t" -le $(( st + COV_PAY )) ]; then COV_KEY="$key"; COV_T0=$st; REPLY=once; return 0; fi
@@ -4454,7 +4548,7 @@ nc_slow_list() { # SAAT → NSL = o süre içinde geçici banlanmış, eşikleri
     # aynı süre için bir kez (1.16.53): seviyeler (aralık, ağ, geniş ağ) çoğunlukla aynı dönemle sayar; her çağrı lfd günlüğünü okuyup her
     # IP'yi süzüyordu (canlıda iki seviyede dağınık yol açıkken durum çıktısına ~1,6 sn). Sayım baştan kurulunca (net_reset) silinir
     if [ -n "${NSL_M[$1]+x}" ]; then NSL=(${NSL_M[$1]}); return 0; fi
-    sw=$(temp_window $(( $(date +%s) - $1 * 3600 )))
+    pa "· nsl · öncesi"; sw=$(temp_window $(( $(date +%s) - $1 * 3600 ))); tel_cov $(printf '%s\n' "$sw" | cut -d'|' -f1); pa "· nsl · pencere"
     while IFS='|' read -r ip ts _ tr; do
         [ -n "$ip" ] || continue
         if [ -z "${TEL_T[$ip]+x}" ]; then TEL_T[$ip]="${ts:-0}"; mine[$ip]=1
@@ -4464,8 +4558,9 @@ nc_slow_list() { # SAAT → NSL = o süre içinde geçici banlanmış, eşikleri
         if [ -n "${TEL_OK[$ip]+x}" ]; then S[$ip]=${TEL_OK[$ip]}; elif tel_ok "$ip"; then S[$ip]=1; else S[$ip]=0; fi
         [ "${S[$ip]}" = 1 ] && [ -z "${INEFF[$ip]+x}" ] && { c+=("$ip"); sn[$ip]="${TEL_NOTE[$ip]}"; }
     done <<< "$sw"
+    pa "· nsl · süzme"; [ -n "${AG_PROF:-}" ] && { pc "nsl satır" "$(printf '%s\n' "$sw" | grep -c .)"; pc "nsl aday" "${#c[@]}"; }
     [ "${#c[@]}" -gt 0 ] || return 0
-    while read -r ip; do [ -n "$ip" ] && S[$ip]=0; done < <(printf '%s\n' "${c[@]}" | wl_ff_ips)
+    while read -r ip; do [ -n "$ip" ] && S[$ip]=0; done < <(printf '%s\n' "${c[@]}" | wl_ff_ips); pa "· nsl · izin"
     for ip in "${c[@]}"; do [ "${S[$ip]}" = 1 ] && k+=("$ip"); done
     [ "${#k[@]}" -gt 0 ] || return 0
     cov_prep sn "${k[@]}"
@@ -4484,6 +4579,7 @@ nc_fill() {      # ETİKET IP… → yolun /16 başına listesini (NCX) baştan 
 }
 nc_p1() {        # ETİKET IP… → NCX (yolun /16 başına listesi), NP_* (duyurulan aralık); etiketsiz (ALL) ayrıca NC_*
     local T="$1" ip p24 p16 pf pr ur; shift
+    pa "· nc · liste"; pc "nc_p1 IP ${T:-ALL}" $#
     up_res PFX "$T"; ur=$REPLY
     # "aynı anda" yolu: birimin sayısı o birimde AYNI ANDA geçici banlı en çok tekil (peak_set; bloktaki temp_peak ile aynı tanım). Ham
     # liste (NCX) bütün geçici tekilleri taşır: her üst birim kendi tepesini kendi kümesinden hesaplar. Önce üst seviyeler son turdan
@@ -4720,7 +4816,7 @@ RULE_B24_PT="PERM SAME SLOW ALL"    # blokta sayılan yollar; eşit ağırlıkta
 b24_hit() {
     local k="RULE_B24_$2_ON" thr IFS=$' \t\n'; BH_N=0; BH_IPS=""
     [ "${!k:-0}" != 0 ] || return 1
-    tpk_load; b24_ta        # geçici eşiğin sayımı (turda zaten yapılmış; durum kipinde ilk çağrıda) ve blok başına geçici tekiller
+    pa "lu · b24 öncesi"; tpk_load; b24_ta; pa "lu · b24 tpk"        # geçici eşiğin sayımı (turda zaten yapılmış; durum kipinde ilk çağrıda) ve blok başına geçici tekiller
     case "$2" in
         PERM) BH_N=${count24[$1]:-0}; BH_IPS="${ips24[$1]}"; thr="$RULE_B24_PERM_N" ;;
         SAME) BH_N=${TPK_N[$1]:-0}; BH_IPS="${TPK_I[$1]:-}"; thr="$RULE_B24_SAME_N" ;;
@@ -4729,7 +4825,7 @@ b24_hit() {
         ALL)  b24_all_perm "$1"; BH_P="$REPLY"; BH_IPS="$BH_P${TA24[$1]:-}"; set -- "$1" "$2" $BH_IPS; BH_N=$(( $# - 2 )); thr="$RULE_B24_ALL_N" ;;
         *) return 1 ;;
     esac
-    [ "$BH_N" -ge "$thr" ] || return 1
+    pa "lu · b24 sayı"; [ "$BH_N" -ge "$thr" ] || return 1
     ip2int "$1.0"; perm_covers "$REPLY" $((REPLY + 255)) && return 1
     case "$2" in
         PERM) open_count SINGLE_NOTE $BH_IPS ;;
@@ -4794,7 +4890,7 @@ own_pre() {
 TB_LD=""
 tb_load() {      # → TB_T başlangıç, TB_E bitiş, TB_A adres, TB_P portlar, TB_D yön, TB_C yorum (dosya sırasıyla, boş satırlar yok);
     # TB_IP[ip] = tek IP'nin ilk satırının indisi; TB_RI = aralık satırlarının indisleri; TB_NL = dosyanın satır sayısı (lfd'nin sınırı)
-    [ -n "$TB_LD" ] && return 0; TB_LD=1
+    [ -n "$TB_LD" ] && return 0; TB_LD=1; TB_GEN=$(( ${TB_GEN:-0} + 1 ))   # TB_GEN: her yeniden okumada artar (cov_rng önbelleği)
     TB_T=(); TB_E=(); TB_A=(); TB_P=(); TB_D=(); TB_C=(); TB_RI=(); TB_NL=0; declare -gA TB_IP=(); TB_IP=()
     [ -r "$CSF_VAR/csf.tempban" ] || return 0
     local t a p d s c i=0 tf="$CSF_VAR/csf.tempban" tc=""
@@ -5046,6 +5142,7 @@ do_status() {
     local -A PB_PP=() PB_UU=(); for c in "${!PB_P[@]}"; do PB_PP[$c]=$(uniq_ports "${PB_P[$c]}"); PB_UU[$c]=$(uniq_ports "${PB_U[$c]:-}"); pcl+=("$c:partial:${PB_PP[$c]}:${PB_S[$c]}:${PB_UU[$c]}"); done
     prov_covmap "${pcl[@]}"
     prof prov_covmap
+    under_prep "${g_tok[@]}" "${!PB_P[@]}" "${!TG_TTL[@]}"
     for gi in "${!g_tok[@]}"; do
         added="${g_ep[gi]:-0}"; [[ "$added" =~ ^[0-9]+$ ]] && [ "$added" -gt 86400 ] || added=0
         tok="${g_tok[gi]}"; kind="${g_kind[gi]}"; dnd="${g_dnd[gi]}"
@@ -6163,6 +6260,8 @@ geo_ips_load() {
         elif [[ "$c" =~ ^AS([0-9]+)$ ]] && [ -r "$geo" ]; then an+=" ${BASH_REMATCH[1]}"; GEO_HAS+="$c "; fi
     done
     [ $# -gt 0 ] && [ "$GEO_HAS" != " " ] || return 0
+    # eşleme ilk sekizliğe göre kovalanır (1.16.54): her IP yalnız kendi /8'ine düşen aralıklarla karşılaştırılır (önce her IP bütün
+    # bölge / ASN aralıklarıyla: binlerce aralık × yüzlerce IP). Çıktı sırası aynı (kovadaki aralıklar okuma sırasıyla)
     # bölge / ASN aralıkları süreçte bir kez okunur (1.16.53): kapsama hazırlığı (cov_prep) her yeni IP kümesi için çağırıyor, her çağrı
     # bütün bölge dosyalarını ve ip2asn'ı yeniden okuyordu (canlıda dağınık yol iki seviyede açıkken iki kez, ~0,9 sn)
     if [ "${GEO_RK:-}" != "$codes|${fz[*]}|$an" ]; then
@@ -6174,10 +6273,12 @@ geo_ips_load() {
             } 2>/dev/null )
     fi
     while read -r ip c; do GEOI[$ip]+=" $c "; done < <(
-        { printf '%s\n' "$@" | sed 's/^/I /'; [ -n "$GEO_RL" ] && printf '%s\n' "$GEO_RL"; } | awk '$1 == "R" { n++; K[n] = $2; L[n] = $3 + 0; H[n] = $4 + 0; next }
+        { printf '%s\n' "$@" | sed 's/^/I /'; [ -n "$GEO_RL" ] && printf '%s\n' "$GEO_RL"; } | awk '$1 == "R" { n++; K[n] = $2; L[n] = $3 + 0; H[n] = $4 + 0
+                for (o = int(L[n] / 16777216); o <= int(H[n] / 16777216); o++) B[o] = B[o] " " n; next }
             $1 == "I" { I[++m] = $2 }
             END { for (j = 1; j <= m; j++) { split(I[j], q, "."); v = ((q[1] * 256 + q[2]) * 256 + q[3]) * 256 + q[4]
-                      for (i = 1; i <= n; i++) if (v >= L[i] && v <= H[i] && !S[j, K[i]]++) print I[j], K[i] } }')
+                      c = split(B[q[1] + 0], ix, " ")
+                      for (x = 1; x <= c; x++) { i = ix[x] + 0; if (v >= L[i] && v <= H[i] && !S[j, K[i]]++) print I[j], K[i] } } }')
 }
 # ── TEK DURUM (obj_state, 1.15.136) ─────────────────────────────────────────────────────────────────────────────────────────
 # Bir nesnenin (tek IP ya da aralık) ŞU ANKİ koruma durumu tek yerde hesaplanır; IP kartı (--lookup), Etkisini ölç (--asn-impact),
@@ -11137,7 +11238,8 @@ rngban=0; rng_body=""; rngtemp=0; rngt_body=""; rngprom=0; rngp_body=""   # kal�
 warnwid=0; warnw_body=""; warnb24=0; warnb_body=""
 lv_unit() {      # SEVİYE(B24|PFX|N16|WID) BİRİM(a.b.c | aralık | A.B | geniş ağ) CIDR
     local L="$1" c="$3"
-    lv_pick "$L" "$2" || return 0
+    pa "lu · öncesi"; lv_pick "$L" "$2" || { pa "lu · seçim"; return 0; }
+    pa "lu · seçim"
     RA_NOBAN=""; RA_NOBANW=""; LW_NOBAN=""; LW_NOBANW=""
     [ "$L" = B24 ] || pc "t16 eşiği aşan birim"
     if [ "$LV_R" -ge 2 ]; then

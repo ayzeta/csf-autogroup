@@ -398,5 +398,38 @@ else echo "DÜŞTÜ: csfr_wins satır sayısıyla kesiyor ya da penceresi csfr_t
 RDR=$(grep -nE '(^|[^<0-9])< *("[^"]*"|[^ <(&"][^ ]*) +2>/dev/null' "$SHF" "${TOOLS:-$D/tools}"/*.sh "$D/install.sh" "$D/update.sh" 2>/dev/null | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
 if [ -z "$RDR" ]; then echo "GEÇTİ: susturulan okumalar 2>/dev/null'u yönlendirmeden önce kurar (dosya yokken hata basılmaz)"
 else echo "DÜŞTÜ: \"< DOSYA 2>/dev/null\" sırası (dosya yokken hata basılır):"; echo "$RDR" | cut -c1-160; F=$((F + 1)); fi
+# 1.16.54 (canlıda panel 15 sn, tur 2 → 10 sn; kullanıcı: "bash taramaları, döngüler… bir süre sonra sayfa açılmaz hâle geliyor"): büyük
+# aralık / izin tablolarını baştan sona dolaşan döngü HER ÖĞE İÇİN çağrılan işlevde olmaz — iç içe tarama veri büyüdükçe katlanır.
+# Öğe başına soru kovalı yardımcıdan sorulur (perm_covers, wl_cands, tel_cov, cov_rng, under_prep, geo_ips_load). Tam tarama yalnız
+# aşağıdaki işlevlerde (gerekçesiyle); yeni bir yer eklenecekse önce ölçülür (tests/olcek), sonra buraya gerekçesiyle yazılır.
+declare -A TARAMA_IZIN=(
+  [perm_covers]="kovayı kurar (DC_GEN değişince bir kez)"      [wl_cands]="kovayı kurar (WL_GEN değişince bir kez)"
+  [tel_cov]="toplu: bütün adaylar tek awk geçişinde"           [cov_rng]="toplu: bütün adaylar tek awk geçişinde"
+  [under_prep]="toplu: bütün aralıklar tek awk geçişinde"       [wide_load]="tablo kurucu (süreçte bir kez)"
+  [cov_keys]="tablo kurucu (turda bir kez)"                     [net_count]="sayım başına bir kez"
+  [temp_elig]="süreçte bir kez (tpk_load)"                      [tel_ok]="temp_elig'in içindeki bir kezlik döngüler (iç işlev adı)"
+  [do_status]="istek başına bir kez"                            [do_lookup]="istek başına bir kez"
+  [do_action]="eylem başına bir kez"                            [do_asn_impact]="istek başına bir kez"
+  [inside_scan]="aralık kartı başına bir kez"                   [read_temp_groups]="süreçte bir kez"
+  [listed_prefixes]="süreçte bir kez"                           [deny_prefixes]="süreçte bir kez"
+  [bf_order]="süreçte bir kez"                                  [asn_top]="süreçte bir kez"
+  [self_asns]="süreçte bir kez"                                 [cloud_enforce]="turda bir kez"
+  [lock_stuck]="kilit takılınca bir kez"                        [tb_lines]="geçici listeyi bir kez döker"
+  [tb_cover]="istek başına bir kez (IP kartı)"                  [sgl_inside]="eylem başına bir kez"
+  [lv_unit]="turun sonundaki bir kezlik döngü (üst düzey kod, işlev adı yanlış atanır)"
+  [cov_decide]="yalnız cov_rng hazırlamadıysa (tek IP sorusu)"   [under_of]="yalnız under_prep hazırlamadıysa"
+  [ign_covers]="susturulanlar (birkaç satır)"                   [rig_match]="csf.rignore desenleri (birkaç satır)"
+  [rig_pat]="csf.rignore desenleri (birkaç satır)"              [part_covers]="eklentinin kısmi banları (birkaç satır)"
+  [level_warn]="eklentinin kısmi banları (birkaç satır), bildirim başına"
+)
+TRM=$(awk '/^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { f = $1; sub(/\(\).*/, "", f) }
+    /^[^#]*for [a-z0-9_]+ in "\$\{(!(DC_LO|DC_TXT|WL_LO|WL_TXT|WD_LO|PCV_LO|PCV_C|TB_A|IGN_C)|TB_RI|RIGNORE)\[@\]\}"/ { print f "\t" NR }' "$SHF")
+TRB=""
+for tf in perm_covers:DCB wl_cands:WLB; do      # izinli kurucular gerçekten kovayı sorar (tam taramaya geri dönülmesin)
+    grep -q "${tf#*:}\[\$(( \$1 >> 24 ))\]" <<< "$(awk -v n="${tf%%:*}" '$0 ~ "^" n "\\(\\) *\\{" { f = 1 } f && /^\}/ { exit } f' "$SHF")" || TRB+="  ${tf%%:*}: kovasını (${tf#*:}) sormuyor"$'\n'
+done
+while IFS=$'\t' read -r tf tn; do [ -n "$tf" ] && [ -z "${TARAMA_IZIN[$tf]+x}" ] && TRB+="  $tn: $tf"$'\n'; done <<< "$TRM"
+if [ -z "$TRB" ]; then echo "GEÇTİ: büyük tabloları tam dolaşan döngüler yalnız bir kezlik / toplu işlevlerde (öğe başına soru kovalı yardımcıdan)"
+else echo "DÜŞTÜ: öğe başına çağrılabilecek işlevde büyük tablonun tam taraması (kovalı yardımcıyı kullan ya da ölçüp izin listesine gerekçesiyle ekle):"; printf '%s' "$TRB"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

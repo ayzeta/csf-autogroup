@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.16.54 — 2026-12-06
+
+- Faster runs, panel and IP card when several counting paths are on. Several
+  checks compared every IP (or every block) with every range ban, every
+  allow-list entry or every country / provider range, one by one. The time
+  grew with the square of the data: on one server turning on the spread-out
+  and same-time paths at the upper levels took a run from 2 to 10 seconds
+  and the panel to 15 seconds. These checks now look only at the ranges in
+  the same /8 (indexed once per change) or answer all IPs in one pass. The
+  output is unchanged (compared on a copy of a live server); on that copy
+  the IP card query went from 9.5 to about 6 seconds.
+- New test `tests/olcek`: the status, the IP card query and a dry run are
+  timed on the same data at 1× and 3× size; a step that grows faster than
+  the data fails the test. A second check rejects new full-table loops in
+  functions that run once per item.
+
 ## 1.16.53 — 2026-12-05
 
 - Fixed: a scheduled run that started while a panel action held the lock
