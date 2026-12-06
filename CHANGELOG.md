@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.56 — 2026-12-06
+
+- The "Now" badge of a watched block inside a wider ban ("104.28.0.0/16
+  banned, inside") wraps onto a second line in its column and grows with it;
+  before, the words ran out of the badge and were cut off.
+
 ## 1.16.55 — 2026-12-06
 
 - The panel opens much faster: the decisions (To check, Watched, provider

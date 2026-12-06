@@ -130,6 +130,7 @@ const ROL_IST = {
   '.ag-td-why .ag-link, .ag-tile .ag-link, .ag-mode-hint .ag-link, .ag-warnbox .ag-link': 'cümle içi bağlantı: çevresindeki metnin boyutunu alır',
   '.ag-lookup .ag-btn': 'IP sorgula: yanındaki büyük arama kutusuyla aynı yükseklik (38 px)',
   '.ag-th.on': 'seçili sıralama sütununun başlığı koyu (durum; boyutu ve kalınlığı öteki başlıklarla aynı)',
+  '.ag-pill .ag-cidr': 'dolu durum çipinin içindeki adres çipin yazı rengini alır (dolu rozet yazısı beyaz, 1.15.166; Şu an "1.2.0.0/16 banlı içinde")',
 };
 
 const INV = {};
@@ -339,6 +340,10 @@ async function layoutChecks(page, label, width) {
   check(`${label} · ${width} px · yatay taşma yok`, sw <= width, `belge ${sw}px`);
   const clipped = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-pill')).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()));
   check(`${label} · ${width} px · kesilen rozet yok`, clipped.length === 0, clipped.slice(0, 5).join(' | '));
+  // satıra sarılan rozet yüksekliğiyle büyür (1.16.56, canlı İzlenenler: "104.28.0.0/16 banlı içinde" 132 px sütunda iki satıra indi, kutu
+  // 18 px'te kaldı, ikinci satır rozetin dışına taştı); yukarıdaki kural yalnız genişliğe bakıyordu
+  const vclip = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-pill')).filter(e => e.offsetHeight && e.scrollHeight > e.clientHeight + 1).map(e => e.textContent.trim().slice(0, 40)));
+  check(`${label} · ${width} px · rozet yazısı aşağı taşmıyor`, vclip.length === 0, vclip.slice(0, 5).join(' | '));
   // liste satırının durum rozeti tek satır (C3, 1.15.131: "tekrar geldi, kalıcı" 132 px'lik sütunda iki satıra iniyordu, öteki rozetler tek)
   const wrapped = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-td-state .ag-pill')).filter(e => e.offsetHeight > 0 && e.getBoundingClientRect().height > 26).map(e => e.textContent.trim()));
   check(`${label} · ${width} px · durum rozeti iki satıra inmez`, wrapped.length === 0, wrapped.slice(0, 5).join(' | '));
@@ -480,7 +485,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (!(j.pending || []).length) j.pending = [{ prefix: '192.0.2', since: new Date((j.now - 5 * 86400) * 1000).toISOString().slice(0, 10), days_left: 2, temp_ttl: 0, s: 1, t: 0 }];
       // 1.16.5: izlenen ARALIK satırı (otomatik geçici banlanmış duyurulan aralık; anahtar CIDR, önek boş) — belgeleme ağı 198.18.16.0/20
       if (!(j.pending || []).some(p => p.cidr === '198.18.16.0/20')) j.pending.push({ prefix: '', since: new Date((j.now - 80 * 86400) * 1000).toISOString().slice(0, 10), days_left: 100, temp_ttl: 0, s: 0, t: 0, w: 180, cidr: '198.18.16.0/20' });
-      const LONG = ['64500', 'CN', 'TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
+      // 1.16.56: geniş bir aralık banının İÇİNDEKİ izlenen blok — Şu an çipi "198.18.0.0/15 banlı içinde" 132 px sütunda iki satıra iner
+      // (canlıda 104.28.162.0/24, kutu yüksekliği sabitken ikinci satır taşıyordu); test makinesinde böyle satır yoktu
+      if (!(j.pending || []).some(p => p.prefix === '198.18.80')) j.pending.push({ prefix: '198.18.80', since: new Date((j.now - 20 * 86400) * 1000).toISOString().slice(0, 10), days_left: 37, temp_ttl: 0, s: 0, t: 0 });
+      if (!j.sts || Array.isArray(j.sts)) j.sts = {};
+      j.sts['198.18.80.0/24'] = { e: 'ban', k: [{ t: 'cidr', a: '198.18.0.0/15', m: 'all', end: 0 }] };
+      const LONG = ['64500', 'CN','TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
       (j.pending || []).forEach(p => { const k = p.prefix || String(p.cidr).split('.').slice(0, 3).join('.'); if (!j.owners[k] || j.owners[k][0] === '-') j.owners[k] = LONG; });
       (j.groups || []).forEach(g => { const p = String(g.cidr || '').split('/')[0].split('.').slice(0, 3).join('.'); if (p && (!j.owners[p] || j.owners[p][0] === '-')) j.owners[p] = LONG; });
       // geçici blok banının olay kaydı (IP'leriyle): Kaldır penceresi geri yükleme kutusunu bu kayıttan kurar. Yalnız sahip dizinine
