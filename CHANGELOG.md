@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.16.55 — 2026-12-06
+
+- The panel opens much faster: the decisions (To check, Watched, provider
+  counts and rankings, activity chart, run history) are worked out once per
+  run and saved (`karar.json` in the state directory), instead of on every
+  page load. Bans, allows, muted addresses and the state of each address are
+  still read fresh on every load. Any command that changes the plugin's files
+  deletes the saved decisions first, so the next load works them out again.
+  On a copy of a live server the status went from about 16 to about 3.5
+  seconds; the output is the same.
+- Range bans in the Active range bans list (opened row): the "Now" column of
+  the IP table wraps instead of running out of the card.
+- Range bans that the plugin did not write (lines added to `csf.deny` by
+  hand or by another tool, lfd's temporary range bans) now get "Remove ban"
+  in every menu and card, at every width. Before, the card of such a range
+  had no action at all.
+- The range card and the IP card show the comment and date of the
+  `csf.deny` line that bans the range (for example why it was added), not
+  only "banned permanently (line not added by the plugin)".
+- The "Now" heading of the IP and range cards carries the state chip
+  (banned, partly banned, allowed, not banned), the same chip the lists use.
+- A watched block inside a wider permanent ban says that the watch has no
+  effect while the ban stands, and offers only "Stop watching" (it said the
+  repeat rule would apply on the next automatic temporary ban).
+- Watched list on phones: the start date has its own line; next to the days
+  left it did not fit and was cut off on the left. Owner names cut in narrow
+  columns end with "…".
+- New interface test rule: no text is cut by its box (also on the left),
+  except with "…".
+
 ## 1.16.54 — 2026-12-06
 
 - Faster runs, panel and IP card when several counting paths are on. Several

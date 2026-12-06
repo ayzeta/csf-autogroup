@@ -1003,8 +1003,20 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 `denemeler` (tried accounts), `cloud/`, `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, and the
-queues `mailq`, `slack_queue`, `slack_last`, `mail.err`, `slack.err`.
+`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `karar.json`
+(the panel's decisions from the last run, see below), and the queues `mailq`,
+`slack_queue`, `slack_last`, `mail.err`, `slack.err`.
+
+`karar.json` holds the part of the panel that the run decides: To check,
+Watched, the provider counts and rankings, the activity chart and the run
+history. Each run writes it in the background when it ends, and the panel
+reads it instead of working everything out again on every page load. Any
+command that changes the plugin's files (a run, an action from the panel or
+the command line, a settings change) deletes it first; the next page load
+then works it out and writes it again. The bans, allows, muted addresses and
+the state of each address are still read fresh on every page load. A change
+made outside the plugin (for example `csf -d` by hand) shows in those lists
+right away, and in To check and the counts after the next run.
 
 Outside the state directory the plugin writes:
 

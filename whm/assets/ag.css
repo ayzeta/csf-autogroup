@@ -206,7 +206,7 @@
 
 /* ── IP list (expand) ───────────────────────────────────────────── */
 /* satırın IP listesi: öteki IP tablolarıyla aynı bileşen (.ag-im-t, ipWhyCell); kutu yalnız çerçeve */
-.ag-ips { margin: 0 18px 12px; padding: 8px 12px 4px; border: 1px solid var(--ag-line-soft); border-radius: var(--ag-radius-sm); background: #fff; }
+.ag-ips { margin: 0 18px 12px; padding: 8px 12px 8px; border: 1px solid var(--ag-line-soft); border-radius: var(--ag-radius-sm); background: #fff; }
 .ag-ip-t .ag-ip-host { white-space: normal; overflow-wrap: break-word; text-decoration: none; }
 .ag-ip-own { font-size: 12.5px; margin: 0 0 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }   /* satırların ortak sahibi (B6) */
 .ag-im-t thead th { text-align: left; font-size: 11.5px; font-weight: 650; color: var(--ag-text-3); text-transform: uppercase; letter-spacing: .04em; padding: 0 10px 6px 0; white-space: nowrap; }
@@ -387,7 +387,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-th { background: none; border: 0; padding: 0; text-align: left; font-size: 11.5px; font-weight: 650; color: var(--ag-text-3); text-transform: uppercase; letter-spacing: .04em; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
 .ag-th:hover, .ag-th.on { color: var(--ag-text); }
 .ag-thead .ag-th { font-size: 11.5px; }   /* .ag-when / .ag-num-c gibi sütun sınıfları başlığın boyutunu ezmesin ("İşaretlendi" 12,5 px'ti) */
-.ag-sort { font-size: 11px; width: 8px; }
+.ag-sort { font-size: 11px; min-width: 8px; flex: none; }   /* 1.16.55: sabit 8 px'te ok kesiliyordu */
 /* üst / alt boşluk her satırda (tek satırlık satır 48 px'te kalır: 30 px içerik + 2 × 9): iki satırlı satır (Susturulanlar: adres +
    sahip) önce yalnız dar ekranda boşluk alıyordu, masaüstünde içerik satırın kenarına yapışıktı (üst 2 px, alt 0 px ölçüldü) */
 .ag-tr { min-height: 48px; padding-top: 9px; padding-bottom: 9px; border-top: 1px solid var(--ag-line-soft); transition: background .1s; }
@@ -401,6 +401,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-td .ag-pill svg { width: 11px; height: 11px; flex: none; }
 .ag-t-warn { color: var(--ag-warn); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .ag-th { overflow: hidden; white-space: nowrap; }
+.ag-th-l { white-space: nowrap; }   /* 1.16.55: sütun başlığı + sıralama oku sığacak genişlikte (İşaretlendi 112 px); kesilmez, bölünmez */
 .ag-td-own { display: flex; align-items: center; gap: 7px; overflow: hidden; white-space: nowrap; }
 .ag-own-s { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin-top: -2px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 12px; }   /* Susturulanlar: sahip satırın altında, kart genişliğinde */
 .ag-own-s .ag-org { white-space: normal; overflow-wrap: break-word; }
@@ -422,13 +423,14 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-gq { width: 180px; }
 .ag-msort { display: none; height: 32px; }
 /* izlenenler tablosu: blok · sahip · başlangıç · kalan · menü */
-.ag-tr-p { grid-template-columns: 176px 150px minmax(0, 1fr) 92px 104px 36px; }   /* Şu an sütunu 150 px (Faz B) */
+.ag-tr-p { grid-template-columns: 176px 132px minmax(0, 1fr) 92px 116px 36px; }   /* Şu an 132 px (Kontrol edilecekler ile aynı); Kalan izleme başlığı + sıralama oku 116 px (1.16.55) */
+.ag-tr-p .ag-td-own { flex-wrap: wrap; row-gap: 2px; }   /* 1.16.55: dar sahip sütununda bayrak + AS bir satır, ad sığmazsa kendi satırında (kesilmez, sözcük ortasından bölünmez) */
 @container agtbl (max-width: 760px) {
   .ag-thead:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i), .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) { grid-template-columns: 156px 152px minmax(0, 1fr) 104px 36px; }
   .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c, .ag-thead:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c { display: none; }
 }
 /* kontrol edilecekler: ağ · durum · neden · sahip · işaretlendi · öneri düğmesi · menü */
-.ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 150px 172px 132px minmax(0, 1fr) minmax(0, 1.2fr) 100px 36px; }   /* Şu an sütunu 132 px (Faz B) */   /* İşaretlendi başlığı 98 px (ölçüldü) */
+.ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 150px 172px 132px minmax(0, 1fr) minmax(0, 1.2fr) 112px 36px; }   /* Şu an sütunu 132 px (Faz B) */   /* İşaretlendi başlığı 98 px + sıralama oku 12 px (ölçüldü; 1.16.55) */
 .ag-tr.ag-tr-r { padding-top: 9px; padding-bottom: 4px; min-height: 40px; }
 .ag-tr-r .ag-td-why { min-width: 0; overflow-wrap: anywhere; }
 /* satırın notları: Durum sütunu hizasından başlar (18 + 150 + 12 px), satırla aynı zemin */
@@ -452,7 +454,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-tr-r .ag-td-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* dar kart (sağ sütunun yanında): sahip sütunu kalkar, not satırının başına geçer */
 @container agtbl (max-width: 860px) {
-  .ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 140px 172px 124px minmax(0, 1fr) 100px 32px; gap: 10px; }
+  .ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 140px 172px 124px minmax(0, 1fr) 112px 32px; gap: 10px; }
   .ag-tr-r .ag-td-own { display: none; }
   .ag-tr-note { padding-left: 168px; }
   .ag-own-n { display: flex; align-items: center; gap: 6px; color: var(--ag-text-2); margin-bottom: 2px; }
@@ -1022,7 +1024,7 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-0 + .ag-when { grid-column: 1 / -1; }
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-mob { display: inline; }
   /* izlenenler: 1) adres ····· kalan gün · menü  2) ülke · ASN · kurum (tam satır; çubukla aynı satırdayken ad "UAB _Cherry…" kesiliyordu) */
-  .ag-tbl > .ag-item > .ag-tr.ag-tr-p { grid-template-columns: max-content minmax(0, 1fr) 32px; grid-template-areas: "main left act" "now now now" "own own own";
+  .ag-tbl > .ag-item > .ag-tr.ag-tr-p { grid-template-columns: max-content minmax(0, 1fr) 32px; grid-template-areas: "main left act" "now now now" "own own own" "since since since";
     column-gap: 8px; row-gap: 5px; padding: 10px 10px 10px 16px; }
   .ag-tr.ag-tr-p .ag-td-stack { grid-area: main; padding: 0; }
   .ag-tr.ag-tr-p .ag-td-act { grid-area: act; }
@@ -1030,7 +1032,9 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-tr.ag-tr-p .ag-td-left { grid-area: left; }
   .ag-tr.ag-tr-p .ag-td-now { grid-area: now; }
   .ag-tr.ag-tr-p .ag-td-now .ag-now-l { display: inline; }   /* telefonda başlık satırı yok */
-  .ag-tr.ag-tr-p .ag-td-since { display: none; }
+  /* 1.16.55: başlangıç kendi satırında ("N gün kaldı · Başlangıç …" kalan günün yanında sığmayınca solu kesiliyordu: flex-end + nowrap) */
+  .ag-tr.ag-tr-p .ag-td-since { grid-area: since; font-size: 12px; }
+  .ag-tr.ag-tr-p .ag-td-since .ag-mob { display: inline; }
   /* 1.15.187: başlık satırı yok → kalan süre "2 gün kaldı" (masaüstünde sütun başlığı "Kalan izleme" söylüyor); sahip adı kesilmez, sarar */
   .ag-tr.ag-tr-p .ag-td-left .ag-dsk { display: none; } .ag-tr.ag-tr-p .ag-td-left .ag-mob { display: inline; }
   .ag-tr.ag-tr-p .ag-td-own .ag-org { white-space: normal; }
@@ -1387,7 +1391,7 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-lay .ag-kpi-m { white-space: normal; overflow: visible; }
 @media (max-width: 600px) { .ag-band-m { min-width: 0; } }   /* üç sütun telefonda sığsın; 120 px alt sınır hücreleri üst üste bindiriyordu */
 /* sahip hücresi: ad en az birkaç harf görünür; etiket de sığmazsa … ile kısalır (tam metni ipucunda) */
-.ag-td-own .ag-org { min-width: 56px; flex: 0 1 auto; white-space: nowrap; }
+.ag-td-own .ag-org { min-width: auto; flex: 0 1 auto; white-space: normal; overflow-wrap: normal; }   /* 1.16.55: ad harf ortasında kesiliyordu → sözcük arasından alt satıra geçer (en dar = en uzun sözcük) */
 .ag-td-own .ag-ctag, .ag-td-state .ag-ctag { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: break-word; }
 .ag-fill .ag-days { width: 140px; }   /* CSF liste sınırları: doluluk çubuğu */
 
@@ -1594,4 +1598,6 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-hd > summary { text-decoration: none; } .ag-hd > summary::before { content: "▸"; display: inline-block; width: 1.1em; }
 .ag-hd[open] > summary::before { content: "▾"; }
 .ag-stb-n.warn { color: var(--ag-warn); font-weight: 600; }
-.ag-ip-t td.ag-ipt-now, .ag-ip-t th.ag-ipt-now { white-space: nowrap; }   /* IP tablosunun Şu an sütunu (1.16.30) */
+.ag-ip-t th.ag-ipt-now { white-space: nowrap; }   /* IP tablosunun Şu an sütunu (1.16.30) */
+/* 1.16.55: hücre sarar (sözcük ortasından değil): "geçici banlı · 11 sa 53 dk kaldı" tek satırda tabloyu kartın sağından taşırıyordu */
+.ag-ip-t td.ag-ipt-now { white-space: normal; overflow-wrap: normal; min-width: 6em; }

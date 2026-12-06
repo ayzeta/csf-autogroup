@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.54"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.55"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -3618,7 +3618,8 @@ parse_deny() {   # FILE MAIN(1|0) [DEPTH]
           } }
         END { for (i = 1; i <= np; i++) { p = PL[i]; printf "count24[%s]=$(( ${count24[%s]:-0} + %d ));ips24[%s]+=%s\n", p, p, C[p], p, q(IPS[p]) } }' "$1")"
     # ban geçmişi ana süreçte bir kez (alt kabuktaki okuyucular — bl_tlines, temp_window — önbelleği görsün, her biri yeniden okumasın)
-    [ "$2" = 1 ] && [ "$depth" = 0 ] && { prof deny_read; ineff_load; bl_load; prof bl_load; }
+    # PD_HAM=1 (1.16.55): durum isteği karar dosyasını okurken — ban geçmişi ve etkisiz banlar yalnız karar hesabında gerekir
+    [ "$2" = 1 ] && [ "$depth" = 0 ] && [ "${PD_HAM:-0}" != 1 ] && { prof deny_read; ineff_load; bl_load; prof bl_load; }
 }
 wl_full_idx() {  # İZİN_İNDİSİ → REPLY = 1 bütün portlara izin (csf.allow ve Include'ları, GLOBAL_ALLOW, geçici izin, dyndns),
     # 2 sunucunun kendi IP'si, 3 yalnız gelen yönü kesen bana karşı tam izin, 0 değil. allow_atk_load ve ineff_load aynı ölçüt.
@@ -5079,12 +5080,48 @@ day_epoch() {    # YYYY-MM-DD → REPLY (epoch), aynı gün için tek date çağ
     [ -n "${DAYEP[$1]}" ] || DAYEP[$1]=$(date -d "$1" +%s 2>/dev/null || echo 0)
     REPLY="${DAYEP[$1]}"
 }
+# ── KARAR DOSYASI (1.16.55): KARAR TURDA, PANEL KARARI OKUR ──────────────────
+# Durum çıktısının karar bölümü (Kontrol edilecekler, İzlenenler, sağlayıcı sayımları, sıralamalar, grafik, tur geçmişi, denenen hesaplar)
+# turun sonunda arkada hesaplanıp bu dosyaya yazılır; durum isteği okur. Dosya değiştiren her komut (tur, elle işlem, ayar) başta dosyayı
+# siler (karar_drop): dosya yoksa durum isteği bugünkü gibi hesaplar ve yazar. Satır 1: karar bölümü (JSON parçası, "karar_v" sürümle);
+# satır 2: "Q adresler" (durum kayıtlarına giren karar adresleri); sonra "P cidr değer" (aralık banının sağlayıcı kapsaması), "S cidr json"
+# (kısmi banın bandan sonraki saldırıları). AG_KARAR=0: dosya okunmaz (sınama: hesap ve dosya aynı mı)
+karar_save() {   # KARAR_BÖLÜMÜ ADRESLER   (PCOV / PSINCE çağıranın dizileri)
+    [ "${#SETS[@]}" -eq 0 ] || return 0              # deneme ayarlarıyla hesaplanan sonuç dosyaya girmez
+    local f="${SAYAC_FILE%/*}/karar.json" t c
+    t="$f.tmp.$$"
+    { printf '%s\n' "$1"; printf 'Q %s\n' "$2"
+      for c in "${!PCOV[@]}"; do printf 'P %s %s\n' "$c" "${PCOV[$c]}"; done
+      for c in "${!PSINCE[@]}"; do printf 'S %s %s\n' "$c" "${PSINCE[$c]}"; done
+    } > "$t" 2>/dev/null && mv -f "$t" "$f" 2>/dev/null || rm -f "$t" 2>/dev/null
+    return 0
+}
+karar_load() {   # → KJ, KQ, KPC, KPS (çağıranın değişkenleri); 1: dosya yok, eski sürümün ya da okunmayacak
+    [ "${AG_KARAR:-1}" = 0 ] && return 1
+    local f="${SAYAC_FILE%/*}/karar.json" l k c v; local -a KL=()
+    [ -r "$f" ] && mapfile -t KL 2>/dev/null < "$f" || return 1     # tek okuma: dosya arada yenilense de satırlar aynı sürümden
+    [[ "${KL[0]:-}" == "\"karar_v\":\"$VERSION\","* ]] && [[ "${KL[1]:-}" == "Q "* ]] || return 1
+    KJ="${KL[0]}"; KQ="${KL[1]#Q }"
+    for l in "${KL[@]:2}"; do read -r k c v <<< "$l"; case "$k" in P) KPC[$c]="$v" ;; S) KPS[$c]="$v" ;; esac; done
+    return 0
+}
+karar_drop() { rm -f "${SAYAC_FILE%/*}/karar.json" 2>/dev/null; return 0; }
+karar_bg() {     # turun sonunda: karar bölümü arkada yazılır (tur süresi uzamaz; kilit tanımlayıcıları çocuğa geçmez)
+    ( STATUS_PART=karar "$SELF_DIR/${0##*/}" --status --json </dev/null >/dev/null 2>&1 9>&- 8>&- 7>&- 6>&- 5>&- & ) 2>/dev/null
+    return 0
+}
 do_status() {
     local now limit tlimit pc tc running=false last line tok kind dnd n added c u b
     local re_n=': ([0-9]+) '
     now=$(date +%s)
     prof start
-    parse_deny "$DENY_FILE" 1
+    # KARAR TURDA (1.16.55, kullanıcı onayı): Kontrol edilecekler, İzlenenler, sağlayıcı sayımları, grafik, tur geçmişi gibi KARAR
+    # hesapları turda yapılır ve karar dosyasına yazılır (karar_save); durum isteği onları dosyadan okur, yalnız ham durumu (banlar, izinler,
+    # susturulanlar, durum kayıtları, son olaylar) her istekte okur. Dosya yoksa (dosya değiştiren bir komut sildi) bugünkü gibi hesaplar ve
+    # yazar. Ölçüm (sunucu kopyası): durum süresinin %68'i karar hesabıydı
+    local SPK=1 KJ="" KQ=""; local -A KPC=() KPS=()
+    [ "$JSON" = 1 ] && [ "${STATUS_PART:-}" != karar ] && karar_load && SPK=0
+    [ "$SPK" = 0 ] && PD_HAM=1; parse_deny "$DENY_FILE" 1; PD_HAM=0
     prof parse_deny
     read_temp_groups; prof read_temp_groups
     hits_load; prof hits_load
@@ -5140,8 +5177,8 @@ do_status() {
     for gi2 in "${!g_tok[@]}"; do [ "${g_kind[gi2]}" = temp ] || pcl+=("${g_tok[gi2]}:${g_kind[gi2]}::"); done
     # kısmi banın port listesi bir kez (aşağıdaki kısmi ban satırları da kullanır; uniq_ports dört süreçli boru hattı)
     local -A PB_PP=() PB_UU=(); for c in "${!PB_P[@]}"; do PB_PP[$c]=$(uniq_ports "${PB_P[$c]}"); PB_UU[$c]=$(uniq_ports "${PB_U[$c]:-}"); pcl+=("$c:partial:${PB_PP[$c]}:${PB_S[$c]}:${PB_UU[$c]}"); done
-    prov_covmap "${pcl[@]}"
-    prof prov_covmap
+    if [ "$SPK" = 1 ]; then prov_covmap "${pcl[@]}"; prof prov_covmap
+    else for c in "${!KPC[@]}"; do PCOV[$c]="${KPC[$c]}"; done; prof "karar dosyası: kapsama"; fi
     under_prep "${g_tok[@]}" "${!PB_P[@]}" "${!TG_TTL[@]}"
     for gi in "${!g_tok[@]}"; do
         added="${g_ep[gi]:-0}"; [[ "$added" =~ ^[0-9]+$ ]] && [ "$added" -gt 86400 ] || added=0
@@ -5174,14 +5211,15 @@ do_status() {
     # attack_json'un girdisi (tekiller + ban geçmişindeki geçici banlar) kısmi ban başına değil bir kez: her ban için yeniden üretiliyordu
     # (sunucu kopyasında 5 kısmi ban × 1.111 tekil + 1.385 satır; ölçüldü 2026-11-25)
     local aj_in=""
-    [ ${#PB_P[@]} -gt 0 ] && aj_in=$(for x in "${!SINGLE_NOTE[@]}"; do printf '%s|%s\n' "$x" "${SINGLE_NOTE[$x]}"; done; bl_tlines)
+    [ "$SPK" = 1 ] && [ ${#PB_P[@]} -gt 0 ] && aj_in=$(for x in "${!SINGLE_NOTE[@]}"; do printf '%s|%s\n' "$x" "${SINGLE_NOTE[$x]}"; done; bl_tlines)
     for c in "${!PB_P[@]}"; do
         local pa=0 pp
         pp="${PB_PP[$c]}"
         [ -n "${PB_D[$c]}" ] && pa=$(LC_ALL=C date -d "${PB_D[$c]}" +%s 2>/dev/null || echo 0)
         local psince="{}"
         pa "gj kp · tarih+port"
-        if [ "$pa" -gt 0 ] && cidr_range "$c"; then
+        if [ "$SPK" = 0 ]; then [ -n "${KPS[$c]+x}" ] && psince="${KPS[$c]}"
+        elif [ "$pa" -gt 0 ] && cidr_range "$c"; then
             attack_json "$R_LO" "$R_HI" "$pa" "${PB_S[$c]}" <<< "$aj_in"
             psince="$REPLY"; PSINCE[$c]="$REPLY"
         fi
@@ -5200,6 +5238,8 @@ do_status() {
     done
 
     prof groups_json
+    local pending=() review=() rtext=() ptext=() rprev="" rwin=""
+    if [ "$SPK" = 1 ]; then   # ── KARAR: İzlenenler, Kontrol edilecekler ──
     # Terfi bekleyenler: sayaçtaki "a.b.c tarih" kayıtları
     local pending=() ptext=() age left ttl gu
     # Sayaç satırları tek awk geçişinde: kalan gün (day_epoch gibi yerel gece yarısı; geçersiz tarih 0 sayılır) ve kapsayan ilk
@@ -5543,6 +5583,7 @@ do_status() {
     done
 
     prof review_win
+    fi   # ── KARAR sonu (İzlenenler, Kontrol edilecekler) ──
     # Yoksayılanlar
     local ignored=() itext=()
     if [ -r "$IGNORE_FILE" ]; then
@@ -5570,6 +5611,8 @@ do_status() {
     fi
 
     prof recent_loghist
+    local owners=() tops=() btops=() imj='{"present":false}' daily="" dstart=0 runsj='{"n24":0,"first":0,"list":[]}'
+    if [ "$SPK" = 1 ]; then   # ── KARAR: sahipler, sıralamalar, Imunify, grafik, tur geçmişi ──
     # Sahipler (önbellekten; yukarıda yüklendi), en çok saldıran ağlar, son 30 günün günlük etkinliği
     local owners=() pfx_seen=() dstart daily=""
     for p in $( { deny_prefixes; pending_prefixes; listed_prefixes; } | sort -u); do
@@ -5683,16 +5726,60 @@ do_status() {
                   for (i = s; i <= NR; i++) o = o (o != "" ? "," : "") "[" T[i] "," D[i] ",\"" J[i] "\"," R[i] "," RM[i] "," LR[i] "," RX[i] ",\"" SP[i] "\"]"
                   printf "{\"n24\":%d,\"first\":%d,\"p7\":%d,\"t7\":%d,\"p30\":%d,\"t30\":%d,\"list\":[%s]}", n, f, (got ? p7 : -1), (got ? t7 : -1), (got30 ? p30 : -1), (got30 ? t30 : -1), o }')
     fi
+    fi   # ── KARAR sonu (sahipler, sıralamalar, Imunify, grafik, tur geçmişi) ──
 
     if [ "$JSON" = 1 ]; then
         local IFS=,
+        local gqk="" gq=() gx
+        if [ "$SPK" = 1 ]; then
+            # ── KARAR BÖLÜMÜ: banlı sağlayıcılar, Sağlayıcılar sekmesi, ModSecurity metinleri, banların kayıtları, denenen hesaplar,
+            # İzlenenler, Kontrol edilecekler. karar_save dosyaya yazar; durum isteği karar_load ile okur ──
+            # sıralamalardan çıkarılan, CSF'te banlı sağlayıcılar (panel listenin altında gösterir)
+            local bj="" ba bn
+            asn_banned
+            for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$REPLY}"; done
+            for ba in "${CLB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$REPLY,\"how\":\"cloud\",\"src\":\"${CLB_S[$ba]}\",\"n\":-1}"; done
+            prof "asn_banned_json (banlı sağlayıcılar)"
+            local prj; prov_json; prj="$REPLY"
+            prof prov_json
+            local msj=() msid
+            # (burada IFS=, olduğu için liste satır satır okunur, kelimelere bölünmez)
+            while read -r msid; do
+                modsec_msg "$msid"; [ -n "$REPLY" ] && { jstr "$REPLY"; msj+=("\"$msid\":$REPLY"); }
+            done < <( { cat "$EVENTS_FILE" "$CSF_VAR/csf.tempban" 2>/dev/null; grep -F 'mod_security' "$DENY_FILE" 2>/dev/null; } |
+                      grep -oE 'mod_security \(id:[0-9]+\)' | grep -oE '[0-9]+' | sort -u | head -n 100)
+            prof modsec
+            # Aktif ve izlenen blokların banı koyduran son kayıt (IP'ler + sebepler): son 300 olaya girmeyen eski
+            # bloklarda da panel IP'leri ve sebebi gösterebilsin. Yalnız bu bloklar → çıktı şişmez.
+            local evx=() want
+            want=$( { printf '%s\n' "${g_tok[@]}" "${!TG_TTL[@]}" "${!PB_P[@]}"; printf '%s\n' "${pending[@]}" | sed -n 's/.*"cidr":"\([0-9.\/]*\)".*/\1/p'; } | sort -u | paste -sd' ' -)
+            [ -r "$EVENTS_FILE" ] && [ -n "$want" ] && mapfile -t evx < <(awk -v want="$want" -v bt="\"type\":\"($EV_BAN_TYPES)\"" '
+                BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) W[w[i]] = 1 }
+                /"ips":\[\{/ && $0 ~ bt && match($0, /"cidr":"[0-9.\/]+"/) {
+                    c = substr($0, RSTART + 8, RLENGTH - 9); if (c in W) L[c] = $0 }
+                END { for (c in L) print L[c] }' "$EVENTS_FILE" | grep -E '^\{"t":[0-9]+,.*\}$')
+            prof evx
+            # Ayarlar → Eşikler: eşiğin etkisi panelde hesaplanmaz ("dist" çıktısı 1.15.86'da kalktı). Tam sonuç: deneme turu (--dry-run --set).
+            # ekrandaki IP'lerin posta günlüğünde yanlış şifreyle denediği hesaplar (IP listeleri ve IP kartı bu haritadan okur)
+            local -A AQ=(); local aj="" ax; local -a AXS=()
+            mapfile -t AXS < <(printf '%s\n' "${groups[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}" | grep -oE '"(ip|cidr)":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' | cut -d'"' -f4 | sort -u)
+            ACCT_RO=1; acct_need "${AXS[@]}"          # panel: önbelleği kurmaz (tur kurar)
+            for ax in "${AXS[@]}"; do
+                [ -n "${ACCTM[$ax]}" ] && [ -z "${AQ[$ax]}" ] && { AQ[$ax]=1; aj+="${aj:+,}\"$ax\":${ACCTM[$ax]}"; }
+            done
+            pa "dist accts"
+            KJ="\"karar_v\":\"$VERSION\",\"karar_t\":$now,\"review_prev\":$(num "$rprev"),\"review_win\":{$rwin},\"runs\":$runsj,\"daily\":{\"start\":$dstart,$daily},\"owners\":{${owners[*]}},\"asn_top\":[${tops[*]}],\"blocks_top\":[${btops[*]}],\"imunify\":$imj,\"asn_banned\":[$bj],\"prov\":$prj,\"modsec\":{${msj[*]}},\"evx\":[${evx[*]}],\"accts\":{$aj},\"accts_t\":${ACCT_T:-0},\"pending\":[${pending[*]}],\"review\":[${review[*]}]"
+            # durum kayıtlarına (sts) giren karar adresleri: Kontrol edilecekler satırları (IP'leriyle) ve izlenen birimler
+            gqk=$( { printf '%s\n' "${review[@]}" | grep -oE '"(cidr|ip)":"[0-9./]+"' | cut -d'"' -f4
+                     for gx in "${pending[@]}"; do [[ "$gx" =~ \"cidr\":\"([0-9./]+)\" ]] && printf '%s\n' "${BASH_REMATCH[1]}"; done; } | paste -sd' ' -)
+            karar_save "$KJ" "$gqk"
+            [ "${STATUS_PART:-}" = karar ] && return 0
+        else gqk="$KQ"; fi
         srv_tz
         # tz / tzo: panel saatleri sunucu saatiyle yazar (mail, günlük, csf.deny yorumları ve cron ile aynı saat)
         printf '{"ok":true,"version":"%s","lang":"%s","now":%s,"tz":"%s","tzo":%s,"running":%s,' "$VERSION" "$MSG_LANG" "$now" "$TZN" "$TZO" "$running"
-        prof runs
         health_check
         prof health_check
-        printf '"review_prev":%s,"review_win":{%s},' "$(num "$rprev")" "$rwin"
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
         printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(( REPEAT16_MIN < REVIEW_DAYS ? REPEAT16_MIN : REVIEW_DAYS ))"
         printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"spfx":%s,"s16":%s,"widb":%s,"lwarn":%s},' \
@@ -5702,7 +5789,7 @@ do_status() {
             "$(num "$RULE_PFX_ALL_SUB")" "$(num "$RULE_N16_ALL_SUB")" "$(wid_on && num "$RULE_WID_BITS" || echo 0)" "$(num "$LIST_WARN_PCT")"   # spfx / s16: üst seviyelerin alt birim eşiği (Terimler)
         printf '"usage":{"perm":[%s,%s],"temp":[%s,%s]},' "$(num "$pc")" "$limit" "$(num "$tc")" "$tlimit"
         printf '"last_run":%s,' "${last:-null}"
-        jstr "$cronm"; printf '"cron_min":%s,"runs":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s","fail":"%s"},' "$REPLY" "$runsj" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES" "$EV_FAIL_TYPES"
+        jstr "$cronm"; printf '"cron_min":%s,"evtypes":{"ban":"%s","ips":"%s","warn":"%s","new":"%s","health":"%s","fail":"%s"},' "$REPLY" "$EV_BAN_TYPES" "$EV_IPS_TYPES" "$EV_WARN_TYPES" "$EV_NEW_TYPES" "$EV_HEALTH_TYPES" "$EV_FAIL_TYPES"
         local wq=0; web_quic && wq=1       # panelin "Web kapalı mı" kararı motorla aynı ölçütle (UDP 443 yalnız HTTP/3 dinleniyorsa)
         # servis → TCP portları TEK TANIMDAN (svc_ports; T-2, 1.15.148): panelin kendi port tablosu (SVC_TCP) kalktı, bütün servisler
         # buradan. ssh / smtp / mread sunucudan okunur (sshd -T, Exim / Dovecot'un dinlediği portlar); eski anahtarlar (min, sync, mout,
@@ -5712,68 +5799,24 @@ do_status() {
         printf '"svcp":{%s"quic":%s},"svcpu":{%s},' "$svj" "$wq" "$svu"
         # ev_start: olay kaydının ilk satırının zamanı — panel, kaydı olmayan eski ban / izleme için "kayıt şu tarihte başladı" der
         local evs; evs=$(head -c 200 "$EVENTS_FILE" 2>/dev/null | sed -n '1s/^{"t":\([0-9]*\).*/\1/p')
-        printf '"cron_interval":%s,"ev_start":%s,"daily":{"start":%s,%s},"owners":{%s},"asn_top":[%s],"blocks_top":[%s],"imunify":%s,' \
-            "$(cron_interval "$cronm")" "$(num "$evs")" "$dstart" "$daily" "${owners[*]}" "${tops[*]}" "${btops[*]}" "$imj"
-        # sıralamalardan çıkarılan, CSF'te banlı sağlayıcılar (panel listenin altında gösterir)
+        printf '"cron_interval":%s,"ev_start":%s,' "$(cron_interval "$cronm")" "$(num "$evs")"
         prof header
-        local bj="" ba bn
-        asn_banned
-        for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$REPLY}"; done
-        for ba in "${CLB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$REPLY,\"how\":\"cloud\",\"src\":\"${CLB_S[$ba]}\",\"n\":-1}"; done
-        printf '"asn_banned":[%s],"dports":["%s","%s"],' "$bj" "$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:')" "$(conf_val CC_DENY_PORTS_UDP | tr -cd '0-9,:')"
+        printf '"dports":["%s","%s"],' "$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:')" "$(conf_val CC_DENY_PORTS_UDP | tr -cd '0-9,:')"
         local ccw; ccw=$(conf_val CC_DENY | LC_ALL=C tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9,')
         printf '"ccd":"%s",' "$ccw"
-        prof "asn_banned_json (banlı sağlayıcılar)"
         # listelerdeki her öğenin ve menülerinin önerdiği üstlerin (blok /24, ağ /16) TEK DURUM KAYDI (obj_state, 1.15.142): panelin
-        # "zaten kapalı mı" kararları ve liste etiketleri bundan okur. Önce ayrı iki alan vardı ("wide" geniş aralıklar, "gcov" ülke /
-        # sağlayıcı kodu): kiralık listeyi, blok listesini, Imunify'ı ve süreli aralık banını bilmiyorlardı
-        local gq=() gx
-        # öğenin kendisi ve menülerinin önerdiği üstleri (blok /24, ağ /16): panel bir IP'nin kapsamasını içindeki bloktan da okur
-        local gpend=""
-        for gx in "${pending[@]}"; do [[ "$gx" =~ \"cidr\":\"([0-9./]+)\" ]] && gpend+="${BASH_REMATCH[1]}"$'\n'; done
+        # "zaten kapalı mı" kararları ve liste etiketleri bundan okur. Ham: her istekte (karar bölümündeki adresler karar dosyasından)
         while read -r gx; do [ -n "$gx" ] && gq+=("$gx"); done < <( {
-            printf '%s\n' "${groups[@]}" "${review[@]}" "${ignored[@]}" "${recent[@]}" 2>/dev/null | grep -oE '"(cidr|ip)":"[0-9./]+"' | cut -d'"' -f4
-            printf '%s' "$gpend"
+            printf '%s\n' "${groups[@]}" "${ignored[@]}" "${recent[@]}" 2>/dev/null | grep -oE '"(cidr|ip)":"[0-9./]+"' | cut -d'"' -f4
+            [ -n "$gqk" ] && tr ' ' '\n' <<< "$gqk"     # burada IFS=,: boşluklu liste sözcüklere bölünmez, tr ile satıra
             printf '%s\n' "${!SINGLE_NOTE[@]}"; tb_load; printf '%s\n' "${!TB_IP[@]}"     # tekil ve geçici banlar (Geçmiş / IP kartı menüleri)
           } | awk -F'[./]' 'NF >= 4 { print; if (NF == 4 || $5 + 0 > 24) print $1 "." $2 "." $3 ".0/24"; if (NF == 4 || $5 + 0 > 16) print $1 "." $2 ".0.0/16" }' | sort -u)
-        prof "asn_banned_json (sts listesi ${#gq[@]})"
+        prof "sts listesi"      # etikette sayı yok: ölçek bekçisi 1 ↔ 3 kat koşuyu etiketle eşler
         st_prep
         prof "sts st_prep"
         # alan adı "sts": "now" zaten sunucunun saati (ilk denemede ezdi, panelin tarih hesabı çöktü)
         printf '"sts":{%s},' "$(printf '%s\n' "${gq[@]}" | obj_state | awk -F'\t' 'NF >= 3 { printf "%s\"%s\":%s", (n++ ? "," : ""), $1, $3 }')"
         prof "sts obj_state"
-        prov_json; printf '"prov":%s,' "$REPLY"
-        prof prov_json
-        local msj=() msid
-        # (burada IFS=, olduğu için liste satır satır okunur, kelimelere bölünmez)
-        while read -r msid; do
-            modsec_msg "$msid"; [ -n "$REPLY" ] && { jstr "$REPLY"; msj+=("\"$msid\":$REPLY"); }
-        done < <( { cat "$EVENTS_FILE" "$CSF_VAR/csf.tempban" 2>/dev/null; grep -F 'mod_security' "$DENY_FILE" 2>/dev/null; } |
-                  grep -oE 'mod_security \(id:[0-9]+\)' | grep -oE '[0-9]+' | sort -u | head -n 100)
-        printf '"modsec":{%s},' "${msj[*]}"
-        prof modsec
-        # Aktif ve izlenen blokların banı koyduran son kayıt (IP'ler + sebepler): son 300 olaya girmeyen eski
-        # bloklarda da panel IP'leri ve sebebi gösterebilsin. Yalnız bu bloklar → çıktı şişmez.
-        local evx=() want
-        want=$( { printf '%s\n' "${g_tok[@]}" "${!TG_TTL[@]}" "${!PB_P[@]}"; printf '%s\n' "${pending[@]}" | sed -n 's/.*"cidr":"\([0-9.\/]*\)".*/\1/p'; } | sort -u | paste -sd' ' -)
-        [ -r "$EVENTS_FILE" ] && [ -n "$want" ] && mapfile -t evx < <(awk -v want="$want" -v bt="\"type\":\"($EV_BAN_TYPES)\"" '
-            BEGIN { n = split(want, w, " "); for (i = 1; i <= n; i++) W[w[i]] = 1 }
-            /"ips":\[\{/ && $0 ~ bt && match($0, /"cidr":"[0-9.\/]+"/) {
-                c = substr($0, RSTART + 8, RLENGTH - 9); if (c in W) L[c] = $0 }
-            END { for (c in L) print L[c] }' "$EVENTS_FILE" | grep -E '^\{"t":[0-9]+,.*\}$')
-        printf '"evx":[%s],' "${evx[*]}"
-        prof evx
-        # Ayarlar → Eşikler: eşiğin etkisi panelde hesaplanmaz ("dist" çıktısı 1.15.86'da kalktı; panel "yaklaşık N blok" diyordu, tur
-        # izin / kapsama / susturma yüzünden o blokların bir kısmını banlamazdı). Tam sonuç: deneme turu (--dry-run --set).
-        # ekrandaki IP'lerin posta günlüğünde yanlış şifreyle denediği hesaplar (IP listeleri ve IP kartı bu haritadan okur)
-        local -A AQ=(); local aj="" ax; local -a AXS=()
-        mapfile -t AXS < <(printf '%s\n' "${groups[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}" | grep -oE '"(ip|cidr)":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' | cut -d'"' -f4 | sort -u)
-        ACCT_RO=1; acct_need "${AXS[@]}"          # panel: önbelleği kurmaz (tur kurar)
-        for ax in "${AXS[@]}"; do
-            [ -n "${ACCTM[$ax]}" ] && [ -z "${AQ[$ax]}" ] && { AQ[$ax]=1; aj+="${aj:+,}\"$ax\":${ACCTM[$ax]}"; }
-        done
-        printf '"accts":{%s},"accts_t":%s,' "$aj" "${ACCT_T:-0}"
-        pa "dist accts"
         # ELLE İZİNLER (1.16.24): panelden verilen izinler — csf.allow'da "csf_autogroup: elle izin (kim) - not - tarih", csf.tempallow'da
         # "zaman|IP|port|yön|süre|csf_autogroup: elle geçici izin (kim) - not". Yorum dili kaydın yazıldığı günün diliyle (ikisi de tanınır)
         local alw
@@ -5790,8 +5833,9 @@ do_status() {
             "$CSF_DIR/csf.allow" "$CSF_VAR/csf.tempallow" 2>/dev/null)
         printf '"allows":[%s],' "$alw"
         hr_json      # sağlık kaydı (1.16.18): süren arızalar — panelin sağlık bandı ve Sunucu gereksinimleri kartı bundan okur
-        printf '"groups":[%s],"pending":[%s],"review":[%s],"ignored":[%s],"events":[%s],"hrec":%s}\n' \
-            "${groups[*]}" "${pending[*]}" "${review[*]}" "${ignored[*]}" "${recent[*]}" "$REPLY"
+        # karar bölümü (KJ, sonu "review") eski yerinde: groups ile ignored arası — alan sırası eski çıktıyla aynı kalır
+        printf '"groups":[%s],%s,"ignored":[%s],"events":[%s],"hrec":%s}\n' \
+            "${groups[*]}" "$KJ" "${ignored[*]}" "${recent[*]}" "$REPLY"
         prof dist_end; prof_dump
         return 0
     fi
@@ -6193,7 +6237,11 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
             [ -n "$sk2" ] || continue
             if [ "$sk2" = "$c" ]; then o+=",\"st\":$sv2"; else sto+="${sto:+,}\"$sk2\":$sv2"; fi
         done <<< "$stl"
-        o+=",\"ipst\":{$sto}}"
+        o+=",\"ipst\":{$sto}"
+        # kapsayan csf.deny satırının kendisi (yorumu: neden, kim, ne zaman); eklenti dışı satırda kart başka hiçbir şey bilmiyordu
+        # (1.16.55: 104.28.0.0/16 "kalıcı banlı (eklenti dışı satır)" deyip satırdaki "Cloudflare WARP - persistent scanner" notunu göstermiyordu)
+        if [[ "$IN_COVER" == */* ]]; then local cl; cl="$(deny_line "$IN_COVER")"; [ -n "$cl" ] && { jstr "$cl"; o+=",\"cover_line\":$REPLY"; }; fi
+        o+="}"
         echo "$o"; return 0
     fi
     echo "$c${OWN_LONG:+  ($OWN_LONG)}"
@@ -10896,6 +10944,11 @@ csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınm�
     command -v flock >/dev/null 2>&1 && SNAP_LOCKED=1     # okuma CSF'in kilidine uydu (ip_info "locked_read")
 }
 case "$MODE" in ipinfo|objstate|status|lookup|inside|srcips|events|rplan) csf_snapshot ;; esac
+case "$MODE" in   # KARAR DOSYASI: okuyan komut silmez; dosya değiştiren her komut siler (sonraki durum isteği yeniden hesaplar)
+    ipinfo|objstate|status|lookup|inside|srcips|events|rplan|asnimpact|abuseblk|busy) ;;
+    run) [ "$DRY" = 1 ] || karar_drop ;;
+    *) karar_drop ;;
+esac
 case "$MODE" in
     status) LOG_MODE=quiet; do_status; exit $? ;;
     lookup) LOG_MODE=quiet; do_lookup "${ARGS[0]}"; _rc=$?; prof_dump; exit $_rc ;;   # AG_PROF=1: adım süreleri stderr'e
@@ -11463,4 +11516,5 @@ if [ "$EVENTFUL" = 0 ] && [ "$DRY" != 1 ] && [ "$LOG_MODE" = tee ]; then
 else
     logr "$(m "$M_END_T" "$RUN_DUR")"
 fi
+[ "$DRY" = 1 ] || karar_bg     # karar bölümü arkada (panel bir sonraki açılışta hazır okur)
 prof "turn son"; prof_dump

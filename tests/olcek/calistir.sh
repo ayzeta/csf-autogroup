@@ -72,7 +72,8 @@ kur() {      # KÖK ÇARPAN → kökü kurar
 kos() {      # KÖK → stdout "toplam_ms" ve her adım "ETİKET<TAB>ms" (durum + IP sorgusu + deneme turu)
     local R="$1" s e ip
     ip=$(awk -F'|' 'NR == 1 { print $2 }' "$R/var/lib/csf/csf.tempban")
-    st() { env SIM_ROOT="$R" PATH="$B/bin:/usr/bin:/bin" AG_BY=root "$@"; }
+    # ölçek hesabın kendisini ölçer: karar dosyası okunmaz (1.16.55; dosyalı yol aşağıda ayrıca sınanır)
+    st() { env SIM_ROOT="$R" PATH="$B/bin:/usr/bin:/bin" AG_BY=root AG_KARAR=0 "$@"; }
     st bash "$R/app/csf_autogroup.sh" --status --json > /dev/null 2>&1      # önbellekler
     : > "$B/prof"
     s=$(date +%s%N)
@@ -100,4 +101,26 @@ awk -F'\t' -v kat="$KAT" -v st="$SINIR_TOP" -v sa="$SINIR_ADIM" '
         exit bad }' "$B/a1" "$B/a2" "$B/b1" "$B/b2"
 rc=$?
 [ "$rc" = 0 ] && echo "Ölçek: geçti" || echo "Ölçek: BAŞARISIZ (iç içe tarama: büyük listeyi her öğe için yeniden dolaşan döngü)"
+
+# ── KARAR TURDA (1.16.55): karar turda hesaplanır, durum isteği dosyadan okur. Bekçiler (büyük kökte):
+#   1) dosyadan okuyan çıktı = hesaplayan çıktı;  2) okurken karar adımları çalışmaz (AG_PROF işaretleri);
+#   3) dosya değiştiren komut dosyayı siler;  4) tur bitince dosya arkada yeniden yazılır
+R="$B/k$KAT"; KF="$R/var/lib/csf_autogroup/karar.json"; kk=0
+ks() { env SIM_ROOT="$R" PATH="$B/bin:/usr/bin:/bin" AG_BY=root "$@"; }
+kok() { [ "$1" = 0 ] && echo "  ✓ $2" || { echo "  ✗ $2${3:+ → $3}"; kk=1; }; }
+ks env AG_KARAR=0 bash "$R/app/csf_autogroup.sh" --status --json > "$B/kh.json" 2>/dev/null
+rm -f "$KF"; ks bash "$R/app/csf_autogroup.sh" --status --json > /dev/null 2>&1
+[ -s "$KF" ]; kok $? "dosyasız durum isteği karar dosyasını yazar"
+s0=$(date +%s%N); ks env AG_PROF=1 bash "$R/app/csf_autogroup.sh" --status --json > "$B/kd.json" 2> "$B/kprof"; s1=$(date +%s%N)
+d=$(node "$H/karar-esit.js" "$B/kh.json" "$B/kd.json" 2>&1); kok $? "dosyadan okuyan durum çıktısı hesaplayanla aynı" "$d"
+x=$(grep -E '^PROF .* ms +(review_|rv_aa|pending|prov_|asn_top|daily|· · (nc|te|nsl) ·|bl_load|· asn ·)' "$B/kprof" | grep -vE ' 0 ms ' | head -n 5 | tr '\n' ';')
+[ -z "$x" ]; kok $? "dosyadan okurken karar adımları çalışmaz" "$x"
+echo "    dosyadan okuyan durum $(( (s1 - s0) / 1000000 )) ms"
+ks bash "$R/app/csf_autogroup.sh" --action unignore 192.0.2.1 > /dev/null 2>&1
+[ ! -e "$KF" ]; kok $? "dosya değiştiren komut (elle işlem) karar dosyasını siler"
+ks bash "$R/app/csf_autogroup.sh" --status --json > /dev/null 2>&1
+ks bash "$R/app/csf_autogroup.sh" > /dev/null 2>&1
+w=0; while [ ! -s "$KF" ] && [ "$w" -lt 120 ]; do sleep 1; w=$((w + 1)); done
+[ -s "$KF" ]; kok $? "tur karar dosyasını siler, bitince arkada yeniden yazar" "${w} sn"
+[ "$kk" = 0 ] && echo "Karar dosyası: geçti" || { echo "Karar dosyası: BAŞARISIZ"; rc=1; }
 exit "$rc"

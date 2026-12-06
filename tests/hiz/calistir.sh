@@ -7,6 +7,9 @@
 #
 #   bash tests/hiz/calistir.sh            # toplam süre ve 150 ms'yi geçen bölümler
 #   SINIR=15 bash tests/hiz/calistir.sh   # toplam bu kadar saniyeyi geçerse başarısız
+# KARAR DOSYASI (1.16.55): bu takım durum dosyalarını motorun dışından yazıp durum ister — karar dosyası okunmaz, her istek hesaplar
+# (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
+export AG_KARAR=0
 set -u
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 B="$(mktemp -d)"; trap 'rm -rf "$B"' EXIT

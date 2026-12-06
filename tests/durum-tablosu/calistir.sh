@@ -11,6 +11,9 @@
 #       (render.js) ve K7 bütün kökleri ister, atlanır. Kural tam koşuda bir kez daha koşulmadan bitmiş sayılmaz.
 #
 # Senaryolar: ağ 151.80.0.0/16, blok 151.80.7.0/24, IP 151.80.7.9 (taklit DNS'te AS16276, FR).
+# KARAR DOSYASI (1.16.55): bu takım durum dosyalarını motorun dışından yazıp durum ister — karar dosyası okunmaz, her istek hesaplar
+# (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
+export AG_KARAR=0
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 W="$(mktemp -d)"; trap '[ -n "${AG_KEEP:-}" ] && echo "kökler duruyor: $W" || rm -rf "$W"' EXIT   # AG_KEEP=1: inceleme için kökler silinmez
 mkdir -p "$W/out" "$W/bin"; cp "$H"/bin/* "$W/bin/"; chmod +x "$W"/bin/*
@@ -624,7 +627,7 @@ quiet --action ban1 151.80.7.50; quiet --action ban1 151.80.7.53 --mode svc --sv
 mcheck "tek IP: banlı IP ikinci kez banlanmaz, geçici ban servisle konmaz, sunucunun kendi IP'si banlanmaz" "[ \"\$(grep -c '^151.80.7.50 ' '$D')\" = 1 ] && ! grep -q '151.80.7.53' '$D' '$T' && ! grep -q '203.0.113.10' '$D' '$T'"
 # eklentinin kendi tek IP banları (kalıcı, süreli, kısmi) durum çıktısının ban listesinde: Geçmiş'in "şu an banlı" notu ve menüsü
 # buradan okur. 1.15.97'ye kadar tam tek IP banları listede yoktu: Geçmiş "artık banlı değil" diyor, IP kartı "tamamen banlı" (canlıda)
-gst() { run --status --json 2>/dev/null | grep -o '"groups":\[.*\],"pending"'; }
+gst() { run --status --json 2>/dev/null | grep -o '"groups":\[.*\],"karar_v"'; }     # 1.16.55: groups'tan sonra karar bölümü gelir
 mcheck "tek IP: eklentinin kalıcı ve süreli tek IP banı durum listesinde (elle; süreli olan kalan süreyle), kısmi olan da" "gst | grep -q '{\"cidr\":\"151.80.7.50\",\"kind\":\"manual\",\"dnd\":true' && gst | grep -q '{\"cidr\":\"151.80.7.51\",\"kind\":\"manual\",\"dnd\":false,\"n\":0,\"added\":[0-9]*,\"ttl\":3[0-9][0-9][0-9]' && gst | grep -q '{\"cidr\":\"151.80.7.52\",\"since\":{[^}]*},\"kind\":\"partial\"'"
 single 151.80.7.59 sshd
 mcheck "tek IP: lfd'nin tekil banı listeye girmez (yalnız eklentinin kendi banları)" "! gst | grep -q '\"cidr\":\"151.80.7.59\"'"

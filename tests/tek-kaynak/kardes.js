@@ -63,6 +63,15 @@ for (const lang of ['tr', 'en']) {
   chk(`${lang}: elle geçici /12 banında "Kalıcıya al"`, /(^|,)promote(,|$)/.test(menuOf('198.48.0.0/12')), menuOf('198.48.0.0/12'));
   chk(`${lang}: geçici aralık ve tek IP banında "Süreyi değiştir"`, /(^|,)chttl(,|$)/.test(menuOf('198.48.0.0/12')) && /(^|,)chttl(,|$)/.test(menuOf('198.51.100.9')), menuOf('198.48.0.0/12') + ' / ' + menuOf('198.51.100.9'));
   chk(`${lang}: geçici tek IP banında "Kalıcıya al"`, /(^|,)promote1(,|$)/.test(menuOf('198.51.100.9')), menuOf('198.51.100.9'));
+  // 1.16.55: eklenti dışı tam aralık satırı (csf.deny'ye elle ya da başka araçla yazılmış; lfd'nin geçici aralık banı) her genişlikte
+  // "Banı kaldır" alır — önce eklentinin listesinde olmayan aralığın kartında hiç düğme yoktu (canlı 104.28.0.0/16)
+  {
+    const X = ['100.64.0.0/10', '100.80.0.0/12', '100.96.0.0/16', '100.97.16.0/20', '100.98.1.0/24', '100.99.0.0/16'], S1 = JSON.parse(JSON.stringify(S0));
+    S1.sts = {}; X.forEach((c, i) => { S1.sts[c] = { e: 'ban', k: [{ t: i === 5 ? 'temp' : 'cidr', a: c, m: 'all', end: i === 5 ? 9e9 : 0 }] }; });
+    AG.set(S1, lang);
+    for (const c of X) chk(`${lang}: eklenti dışı ${c} satırının menüsünde "Banı kaldır"`, /(^|,)unban(,|$)/.test(menuOf(c)), menuOf(c));
+    AG.set(JSON.parse(JSON.stringify(S0)), lang);
+  }
   // susturulan öğe: Geçmiş menüsü (itemMenu) ve aralık kartı (objItems) Süreyi değiştir + Susturmayı bitir; Susturulanlar menüsü aynı
   const L = {}; globalThis.__MENU = (k, items) => { L[k] = items; }; try { AG.ignored(); } catch (e) { chk(`${lang}: Susturulanlar çizilir`, false, e.message); }
   globalThis.__MENU = null;

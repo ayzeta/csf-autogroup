@@ -315,6 +315,26 @@ async function layoutChecks(page, label, width) {
     return false;
   }).map(e => e.textContent.trim().slice(0, 20) + ' (' + String(e.className || e.tagName).slice(0, 20) + ' ⊂ ' + String((e.closest('.ag-item, .ag-card, .ag-drawer, .ag-modal') || {}).className || '').slice(0, 30) + ')'));
   check(`${label} · ${width} px · IP / aralık adı kesilmiyor`, cut.length === 0, cut.slice(0, 4).join(' | '));
+  // her yazı (1.16.55): gizleyen üst kutu yazıyı SOLDAN kesmez (flex-end + nowrap: "…ı kaldı · Başlangıç"), sağdan da yalnız "…" ile;
+  // scrollWidth sola taşmayı saymaz, yukarıdaki kural da yalnız kimliğe bakıyordu. Kaydırmalı kutu (auto / scroll) kesmez.
+  const tcut = await page.evaluate(() => {
+    const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const e = n.parentElement; if (!n.nodeValue.trim() || !e || !e.closest('[class*="ag-"]') || !e.offsetWidth) continue;
+      const rg = document.createRange(); rg.selectNodeContents(n); const r = rg.getBoundingClientRect(); if (!r.width) continue;
+      let ell = false;
+      for (let a = e; a && a !== document.body; a = a.parentElement) {
+        const o = getComputedStyle(a); if (o.textOverflow === 'ellipsis') ell = true;
+        if (a === e || o.overflowX === 'visible') continue;
+        if (/auto|scroll/.test(o.overflowX)) break;
+        const q = a.getBoundingClientRect();
+        if (r.left < q.left - 1 || (!ell && r.right > q.right + 1)) out.push(n.nodeValue.trim().slice(0, 30) + ' (' + String(e.className || e.tagName).slice(0, 20) + ')');
+        break;
+      }
+    }
+    return out;
+  });
+  check(`${label} · ${width} px · yazı kutusundan kesilmiyor`, tcut.length === 0, tcut.slice(0, 4).join(' | '));
   const sw = await page.evaluate(() => document.documentElement.scrollWidth);
   check(`${label} · ${width} px · yatay taşma yok`, sw <= width, `belge ${sw}px`);
   const clipped = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-pill')).filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.trim()));
@@ -561,6 +581,18 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (await tik(page, `.ag-tabs [data-tab="${tab}"]`)) await sakin(page);
       await layoutChecks(page, tab, width);
       await shot(`${tab}-${width}`);
+      // 1.16.55: açılmış satırlar da (satırın IP tablosu "Şu an" sütunuyla) — kapalı satırlarla ölçülüyordu; canlıda 480 px'lik WHM
+      // bölmesinde aralık banı satırının IP tablosu kartın sağından taşıp kesildi. Her listenin ilk açılır satırı açılır, ölçülür, kapatılır
+      if (tab === 'overview') {
+        const acW = width === 390 ? [390, 480] : [width];
+        const acn = await page.evaluate(() => { let n = 0; document.querySelectorAll('.ag-tbl').forEach(t => { const b = t.querySelector('[data-act="toggle"]'); if (b) { b.click(); n++; } }); return n; });
+        await page.waitForTimeout(600);
+        check(`${width} px · genel bakışta açılır satırlar var (açık hâl ölçülür)`, acn > 0, String(acn));
+        for (const w of acW) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'overview-acik', w); await shot(`overview-acik-${w}`); }
+        await page.setViewportSize({ width, height: 900 });
+        await page.evaluate(() => { document.querySelectorAll('.ag-tbl').forEach(t => { const b = t.querySelector('[data-act="toggle"][aria-expanded="true"], .open [data-act="toggle"]') || t.querySelector('[data-act="toggle"]'); if (b) b.click(); }); });
+        await page.waitForTimeout(400);
+      }
       if (tab === 'overview') {
         // Faz B: Kontrol edilecekler sütun adı "Bulgu" (satırın bulgusu), ayrıca "Şu an" sütunu; her satırda Şu an hücresi
         const rv = await page.evaluate(() => { const s = document.getElementById('ag-sec-review'); if (!s) return null;
@@ -1345,9 +1377,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // IP kartının düzeni: Bu IP · Üst seviyeler (tablo: blok, ağ… her seviyenin aralığı tıklanır, ban düğmesi kendi satırında) · Kim;
     // eski "Bloğun durumu" paragrafı ve kapsayan banların karışık listesi yok
     const kd = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); if (!d) return null;
-      const sec = Array.from(d.querySelectorAll('.ag-dr-sec')).map(x => x.textContent.trim());
+      // "Şu an" başlığı durum çipini taşır (1.16.55): bölümün adı çipin etiketi
+      const sec = Array.from(d.querySelectorAll('.ag-dr-sec')).map(x => (x.querySelector('.ag-now-l') || x).textContent.trim());
       const rows = Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).map(tr => ({ l: tr.cells[0].textContent.trim(), c: !!tr.cells[1].querySelector('[data-ip]'), b: Array.from(tr.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act')).join(','), x: tr.cells[2].textContent }));
-      return { sec, rows, eski: /Bloğun durumu|Bu IP'yi kapsayan banlar/.test(d.innerText), th: d.querySelectorAll('.ag-lv-t thead th').length }; });
+      return { sec, rows, chip: !!d.querySelector('.ag-dr-sec-now .ag-pill'), eski: /Bloğun durumu|Bu IP'yi kapsayan banlar/.test(d.innerText), th: d.querySelectorAll('.ag-lv-t thead th').length }; });
     const r24 = kd && kd.rows.filter(r => r.l === 'Blok')[0], r16 = kd && kd.rows.filter(r => r.l === 'Ağ')[0];
     // Faz B kart bölüm sırası (drSecs): Şu an → Açık bulgular → Kapsayanlar ve kurallar (üst seviyeler tablosu burada) → Geçmiş →
     // Etkisini ölç → Kim; boş bölüm yok. Önce "Bu IP · Üst seviyeler · Kim"
@@ -1355,7 +1388,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     const ix = kd ? kd.sec.map(s => ORD.indexOf(s)) : [];
     check('IP kartı düzeni: bölümler ortak sırada (Şu an ilk, Kapsayanlar ve kurallar, Kim); tabloda Blok ve Ağ satırı, aralık tıklanır, Bloğu / Ağı banla kendi satırında; eski bölümler yok',
       !!kd && ix[0] === 0 && ix.every((v, i) => v >= 0 && (i === 0 || v > ix[i - 1])) && ix.indexOf(2) > 0 && ix.indexOf(5) > 0 && kd.th === 3 &&
-      !!r24 && r24.c && r24.b === 'ban24' && !!r16 && r16.c && r16.b === 'ban16' && !kd.eski, JSON.stringify(kd));
+      !!r24 && r24.c && r24.b === 'ban24' && !!r16 && r16.c && r16.b === 'ban16' && !kd.eski && kd.chip, JSON.stringify(kd));
     // seviye satırının sayımı her seviyede aynı çiziciden (lvPaths): her etkin yol kendi sayısı / eşiğiyle, sonuca göre gruplu; sıfır
     // sayaç yazılmaz; üst seviyede alt birim yolun yanında. Önce üst seviyeler yalnız tek yolu yazıyordu
     check('IP kartı seviye satırı: blokta her etkin yol kendi sayımıyla, sonuca göre gruplu (sıfır sayaçlı yol yazılmaz)',
@@ -1757,8 +1790,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await tik(page, '#ag-lb-asn [data-act="asncard"][data-v="AS64501"]');
     await page.waitForSelector('.ag-drawer[data-asncard] .ag-dr-sec', { timeout: 15000 }).catch(() => {});
     const ac = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-asncard]'); if (!d) return null;
-      return { sec: Array.from(d.querySelectorAll('.ag-dr-sec')).map(x => x.textContent.trim()), imp: !!d.querySelector('.ag-dr-imp [data-act="asnimpact"]'), eski: !!d.querySelector('.ag-srcd-w') }; });
-    check('Sağlayıcı kartı: bölümler ortak sırada (Şu an, Geçmiş, Etkisini ölç), ölçüm kendi bölümünde', !!ac && ac.sec.join('|') === 'Şu an|Geçmiş|Etkisini ölç' && ac.imp && !ac.eski, JSON.stringify(ac));
+      return { sec: Array.from(d.querySelectorAll('.ag-dr-sec')).map(x => (x.querySelector('.ag-now-l') || x).textContent.trim()), chip: !!d.querySelector('.ag-dr-sec-now .ag-pill'), imp: !!d.querySelector('.ag-dr-imp [data-act="asnimpact"]'), eski: !!d.querySelector('.ag-srcd-w') }; });
+    check('Sağlayıcı kartı: bölümler ortak sırada (Şu an, Geçmiş, Etkisini ölç), ölçüm kendi bölümünde', !!ac && ac.sec.join('|') === 'Şu an|Geçmiş|Etkisini ölç' && ac.chip && ac.imp && !ac.eski, JSON.stringify(ac));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'saglayici-karti', w); }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});

@@ -37,7 +37,10 @@ IGF=/var/lib/csf_autogroup/ignored
 # testin belgeleme adresleri (198.51.100.0/24, 198.18.0.0/15, 192.0.2.0/24) silinir
 [ -f "$IGF" ] && sed -i -E '/^(198\.51\.100\.|198\.1[89]\.|192\.0\.2\.)/d' "$IGF"
 printf '192.0.2.77 9999-12-31 root %s\n' "$((NOWT - 86400))" >> "$IGF"
-cleanup() { [ -n "${PHPPID:-}" ] && kill "$PHPPID" 2>/dev/null; rm -rf "$W"; sed -i '/"arayuz_testi":1/d' "$EVF"; sed -i '/^192\.0\.2\.77 /d' "$IGF"; }
+# karar dosyası (1.16.55): olay kaydına ve susturma dosyasına motoru çağırmadan yazıldı; önceki bir turun karar.json'u bunları görmez
+# (gerçekte bu dosyalara yalnız motor yazar ve dosyayı başta siler). Silinince ilk durum isteği kararı yeniden hesaplar
+rm -f /var/lib/csf_autogroup/karar.json
+cleanup() { [ -n "${PHPPID:-}" ] && kill "$PHPPID" 2>/dev/null; rm -rf "$W"; sed -i '/"arayuz_testi":1/d' "$EVF"; sed -i '/^192\.0\.2\.77 /d' "$IGF"; rm -f /var/lib/csf_autogroup/karar.json; }
 trap cleanup EXIT
 # panelin kopyası: shebang satırları kalkar (cPanel'in PHP yolu), version.json install.sh'nin yazdığı biçimde
 mkdir -p "$W/panel" && cp -a "$REPO/whm/." "$W/panel/" && sed -i '1{/^#!/d}' "$W/panel/index.php" "$W/panel/api.php"
