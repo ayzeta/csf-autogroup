@@ -490,6 +490,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (!(j.pending || []).some(p => p.prefix === '198.18.80')) j.pending.push({ prefix: '198.18.80', since: new Date((j.now - 20 * 86400) * 1000).toISOString().slice(0, 10), days_left: 37, temp_ttl: 0, s: 0, t: 0 });
       if (!j.sts || Array.isArray(j.sts)) j.sts = {};
       j.sts['198.18.80.0/24'] = { e: 'ban', k: [{ t: 'cidr', a: '198.18.0.0/15', m: 'all', end: 0 }] };
+      // 1.16.57 STANDART: eklenti dışı aralık banı (CSF'te elle / başka araçla eklenmiş satır) Aktif banlar'da — kalıcısı notuyla, "do not
+      // delete" işaretiyle ve kısmen kapsayan kiralık listeyle; geçicisi kalan süresiyle. Test makinesinin csf.deny'sinde böyle satır yok
+      if (!(j.groups || []).some(g => g.kind === 'ext')) j.groups = (j.groups || []).concat([
+        { cidr: '198.18.96.0/20', kind: 'ext', dnd: true, n: 0, added: 0, ttl: 0, note: 'SPAM REQUEST - do not delete', pcovw: 'cloud:azure|svc|80,443|443' },
+        { cidr: '198.18.112.0/24', kind: 'ext', dnd: false, n: 0, added: j.now - 600, ttl: 3000, note: 'elle geçici aralık' }]);
       const LONG = ['64500', 'CN','TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
       (j.pending || []).forEach(p => { const k = p.prefix || String(p.cidr).split('.').slice(0, 3).join('.'); if (!j.owners[k] || j.owners[k][0] === '-') j.owners[k] = LONG; });
       (j.groups || []).forEach(g => { const p = String(g.cidr || '').split('/')[0].split('.').slice(0, 3).join('.'); if (p && (!j.owners[p] || j.owners[p][0] === '-')) j.owners[p] = LONG; });
@@ -505,6 +510,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       j.review = j.review || [];
       if (!mute('198.51.100.200')) j.review.push({ t: d1, type: 'under_ban', cidr: '198.51.100.200', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1, csfr: 1, cr_t: d1 - 240, cr_iv: 60, cdn: 1, cdn_s: 'www.site-c.example (other)', total: 1,
         ips: [uip('198.51.100.200', 'mod_security (id:2008) triggered', 'web')] });
+      // 1.16.57: bu IP'nin kendi geçici banı (canlıdaki gibi: kiralık listede ihlal, sonra lfd geçici banladı) → Şu an "geçici banlı",
+      // kalan süre çipin altında. Önce çipin içindeydi, dar sütunda çip üç satırlık bir kütleye dönüyordu (canlı, 20.38.175.95)
+      if (!j.sts || Array.isArray(j.sts)) j.sts = {};
+      j.sts['198.51.100.200'] = { e: 'ban', k: [{ t: 'temp', a: '198.51.100.200', m: 'all', end: j.now + 42600 }] };
       if (!mute('198.18.0.0/16')) j.review.push({ t: d1 - 60, type: 'warn16', cidr: '198.18.0.0/16', n: 5, perm: 5, temp: 0, subnets: 3, wl: '', total: 5,
         ips: ['198.18.7.1', '198.18.7.2', '198.18.8.1', '198.18.8.2', '198.18.9.1'].map(ip => uip(ip, '(sshd) Failed SSH login', 'ssh')),
         ub: { ck: 'part', cn: '198.18.0.0/16', cm: 'ports', tcp: '80,443', udp: '443', since: d0, n: 2, last: d1, csfr: 0, total: 2,
@@ -619,6 +628,36 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         check(`${width} px · Aktif aralık banları "Şu an" sütunu, Sahip'te kapsama etiketi yok; İzlenenler her satırda Şu an`,
           (!ob.gth || !ob.gth.length || ob.gth.some(x => /^(şu an|now)$/.test(x))) && ob.ownTag === 0 && ob.pnow === ob.prow, JSON.stringify(ob));   // boş listede başlık yok
         check(`${width} px · Kontrol edilecekler: Bulgu ve Şu an sütunu, her satırda Şu an hücresi`, rv === null || (rv.th.some(x => /^(bulgu|finding)$/.test(x)) && rv.th.some(x => /^(şu an|now)$/.test(x)) && rv.rows > 0 && rv.now === rv.rows), JSON.stringify(rv));
+        // 1.16.57 STANDART: CSF'teki her aralık banı Aktif banlar'da. Eklenti dışı satırlar (enjekte: kalıcı + geçici) "Eklenti dışı" süzgeciyle
+        // ayrılır; durum rozeti türü yazar, satırın notu ve kalan süresi kural satırında, kısmen kapsayan kiralık liste kuralıyla; ⋯ menüsünde
+        // Banı kaldır (önce bu satırlar listede hiç yoktu: canlı 104.28.0.0/16'da kaldırılacak yer yoktu)
+        const xc = '#ag-sec-groups [data-act="gf"][data-f="ext"]';
+        // listede yalnız eklenti dışı satır varsa süzgeç çipi çizilmez (Tümü ile aynı); o zaman "pill" denetimi her satırın bu türde olduğunu sınar
+        const xok = (await tik(page, xc)) || !(await page.locator('#ag-sec-groups .ag-item[data-row] .ag-td-state .ag-pill-t').evaluateAll(a => a.some(p => !/^(dış satır|external)$/.test(p.textContent.trim()))));
+        await page.waitForTimeout(400);
+        const ex = await page.evaluate(() => Array.from(document.querySelectorAll('#ag-sec-groups .ag-item[data-row]')).map(r => ({ c: r.getAttribute('data-row'),
+          pill: ((r.querySelector('.ag-td-state .ag-pill-t') || {}).textContent || '').trim(), rule: ((r.querySelector('.ag-td-state .ag-rule-t') || {}).textContent || ''),
+          tag: ((r.querySelector('.ag-td-state .ag-ctag') || {}).textContent || '').replace(/\s+/g, ' ').trim(), lock: !!r.querySelector('.ag-td-state .ag-pill svg') })));
+        const e96 = ex.find(x => x.c === '198.18.96.0/20') || {}, e112 = ex.find(x => x.c === '198.18.112.0/24') || {};
+        // test makinesinin csf.deny'sinde eklenti dışı satır olabilir: enjekte edilen iki satır listede olmalı, süzgeçteki her satır aynı türde
+        const xk = { xok, n: ex.length >= 2, pill: ex.every(x => /^(dış satır|external)$/.test(x.pill)), rule: /SPAM REQUEST/.test(e96.rule), lock: !!e96.lock && !e112.lock,
+          tag: /^(kiralık listede · kapalı: Web|in a rented-server list · closed: Web)$/.test(e96.tag), temp: /elle geçici aralık/.test(e112.rule) && /dk|min/.test(e112.rule) };
+        check(`${width} px · eklenti dışı aralık banları Aktif banlar'da: süzgeç, rozet, not, silinmez işareti, kısmen kapsayan liste, kalan süre`,
+          Object.values(xk).every(Boolean), JSON.stringify(xk) + ' ' + JSON.stringify([e96, e112]));
+        let xa = [];
+        if (await tik(page, '#ag-sec-groups .ag-item[data-row="198.18.96.0/20"] [data-act="menu"]')) {
+          await page.waitForTimeout(400);
+          xa = await page.evaluate(() => Array.from(document.querySelectorAll('#ag-sec-groups .ag-item[data-row="198.18.96.0/20"] .ag-menu [data-act]')).map(b => b.getAttribute('data-act')));
+          await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+        }
+        check(`${width} px · eklenti dışı aralık banının menüsünde Banı kaldır`, xa.includes('unban'), xa.join(','));
+        // Şu an çipi tek satır: geçici banın kalan süresi çipin içinde değil altında düz yazı (Aktif banlar'ın kural satırıyla aynı)
+        const tb = await page.evaluate(() => { const r = document.querySelector('#ag-sec-review .ag-item[data-row="198.51.100.200"] .ag-td-now');
+          if (!r) return null; const p = r.querySelector('.ag-pill'), s = r.querySelector('.ag-now-s');
+          return { pill: p ? p.textContent.trim() : '', h: p ? Math.round(p.getBoundingClientRect().height) : 0, sub: s ? s.textContent.trim() : '' }; });
+        check(`${width} px · Şu an: "geçici banlı" çipi tek satır, kalan süre altında`, !!tb && /^(geçici banlı|banned temporarily)$/.test(tb.pill) && tb.h <= 24 && /(kaldı|left)$/.test(tb.sub), JSON.stringify(tb));
+        await tik(page, '#ag-sec-groups [data-act="gf"][data-f="all"]'); await page.waitForTimeout(300);
+        await page.mouse.move(1, 1);   // fare tıklanan yerde kalırsa altındaki başlık :hover rengiyle ölçülür (görünüm envanteri)
       }
       // 1.15.187 (kullanıcı: "telefonda neyin ne olduğu anlaşılıyor mu"): telefonda sütun başlığı yok → değer kendi anlamını taşır. İzlenenler'de
       // kalan süre "… kaldı" (yalnız "2 gün" ne olduğu belirsizdi), sahip adı kesilmez; Geçmiş'te "Şu an" her satırda aynı yerde (rozetin
@@ -665,6 +704,20 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         check('1280: IP sorgula sağ sütunun başında (listelerle aynı hiza)', !!t12 && Math.abs(t12.lk - t12.ilk) <= 2 && t12.x > t12.ilkX, JSON.stringify(t12));
       }
       if (width === 1280 && tab === 'history') {
+        // 1.16.57 SAYFA BOYU: varsayılan listenin yerinden (Geçmiş tam sekme: 20); sayfa çubuğunda 5 seçilince sayfada 5 satır, seçim
+        // tarayıcıda hatırlanır (yeniden yüklemede de 5); 20'ye geri alınır. Önce boy her listede elle yazılı sayıydı (3–20)
+        const evN = () => page.evaluate(() => document.querySelectorAll('#ag-events .ag-ev').length);
+        const pgOn = () => page.evaluate(() => { const b = document.querySelector('.ag-pg-n.on[data-k="ep"]'); return b ? b.textContent : ''; });
+        const n0 = await evN(), on0 = await pgOn();
+        let n5 = -1, on5 = '', n5r = -1;
+        if (await tik(page, '.ag-pager .ag-pg-n[data-k="ep"][data-n="5"]')) {
+          await page.waitForTimeout(400); n5 = await evN(); on5 = await pgOn();
+          await page.reload({ waitUntil: 'networkidle' }); await ready(page); if (await tik(page, '.ag-tabs [data-tab="history"]')) await sakin(page);
+          n5r = await evN();
+          await tik(page, '.ag-pager .ag-pg-n[data-k="ep"][data-n="20"]'); await page.waitForTimeout(400); await page.mouse.move(1, 1);
+        }
+        check('Geçmiş: sayfa boyu varsayılanı 20, seçim (5) uygulanır ve tarayıcıda hatırlanır', on0 === '20' && n0 <= 20 && n0 > 5 && on5 === '5' && n5 <= 5 && n5r <= 5 && (await evN()) === n0,
+          JSON.stringify({ n0, on0, n5, on5, n5r }));
         // zaman sütunu bütün satırlarda aynı sağ kenarda (menüsüz satırlar 42 px sağa kayıyordu); her satırda menü hücresi var
         const r = await page.evaluate(() => { const rows = Array.from(document.querySelectorAll('#ag-events .ag-ev')); if (!rows.length) return null;
           const R = rows.map(x => { const t = x.querySelector('.ag-ev-time'); return t ? Math.round(t.getBoundingClientRect().right) : -1; }).filter(v => v > 0);
@@ -1509,10 +1562,13 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         check('eylem sürerken bekleme kutusu açık kartın üstünde görünür', ust.var && ust.ustte && ust.kart, JSON.stringify(ust));
         await evCevap; const yA = Date.now();
         const stCevap = page.waitForResponse(r => /^a=status(&|$)/.test(r.request().postData() || ''), { timeout: 60000 }).catch(() => null);
-        await page.waitForSelector('.ag-drawer [data-dr="unallow1"]', { timeout: 7000 }).catch(() => {});
+        // ölçüt sıra, süre değil (makine yükünde kartın sorgusu tek başına 7 sn'yi aşıyordu, 2026-12-06): kartın sorgusu eylem cevabından
+        // hemen sonra gider (durumun 8 sn'lik cevabını beklemez) ve kart sonunda yenilenir. Eski panel sorguyu durum cevabından sonra gönderiyordu
+        await page.waitForSelector('.ag-drawer [data-dr="unallow1"]', { timeout: 60000 }).catch(() => {});
         const yC = Date.now(), kartTaze = !!(await page.$('.ag-drawer [data-dr="unallow1"]'));
-        check('eylemden sonra kart sayfanın durumunu beklemeden yenilenir (durum 8 sn gecikmeli)', kartTaze && yC - yA < 7000,
-          'eylem ' + (yA - yT0) + ' ms, kart ' + (yC - yA) + ' ms sonra' + (kartTaze ? '' : await taniDurum(page, yT0)));
+        const lkQ = API_LOG.find(q => q._t0 >= yA - 500 && /^a=lookup(&|$)/.test(q.postData() || '')), lkG = lkQ ? lkQ._t0 - yA : -1;
+        check('eylemden sonra kart sayfanın durumunu beklemeden yenilenir (durum 8 sn gecikmeli)', kartTaze && lkQ && lkG < 4000,
+          'eylem ' + (yA - yT0) + ' ms, kartın sorgusu ' + lkG + ' ms, kart ' + (yC - yA) + ' ms sonra' + (kartTaze ? '' : await taniDurum(page, yT0)));
         if (kartTaze) {                          // durum hâlâ beklenirken karttaki sonraki düğme pencereyi açar, "biraz bekleyin" demez
           const tn = (await page.evaluate(() => (window.__agToasts || []).length));
           await page.click('.ag-drawer [data-dr="unallow1"]'); await page.waitForSelector('.ag-modal [data-m="ok"]', { timeout: 4000 }).catch(() => {});

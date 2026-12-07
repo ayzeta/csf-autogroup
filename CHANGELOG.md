@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.16.57 — 2026-12-06
+
+- *Active bans* lists every range ban in CSF, not only the plugin's own.
+  Range lines added by hand or by another tool (`csf.deny`, and temp range
+  bans in the temp list) show as *external*, with their note, the
+  *do not delete* mark and the time left for temp ones, under their own
+  filter. They can be removed from **⋯**. Before, these lines were in none of
+  the lists, so there was nothing to remove them from.
+- The "Now" badge of a temp ban says only "banned temporarily"; the time
+  left is plain text under it. Before, the whole sentence was inside the
+  badge and grew to three lines in a narrow column.
+- Every paged list has a "Per page" choice (5, 10, 20, 50) on its page bar,
+  remembered per list in this browser. The default comes from where the list
+  sits: full-page lists (History, settings history) 20, main-column lists
+  (To check, Active bans, Watched, provider ranking) 10, side cards 5,
+  tables inside cards and windows 10. Before, each list had its own fixed
+  number (3 to 20), so two cards side by side showed 5 and 10 rows.
+- A ban whose whole range is inside a rented-server list or a port-list
+  provider ban that closes only some ports is tagged with that rule (for
+  example "in a rented-server list · closed: Web"). Removing the ban would
+  open the other ports. Bans inside a rented-server list set to *Everything*
+  are counted as covered, like those inside a provider ban.
+- The status check of which list or provider ban covers each range ban is
+  faster: it searches the sorted ranges instead of walking every range of
+  every list.
+
 ## 1.16.56 — 2026-12-06
 
 - The "Now" badge of a watched block inside a wider ban ("104.28.0.0/16

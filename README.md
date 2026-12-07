@@ -211,10 +211,17 @@ settings, with no prompts. `config.env` is left untouched.
   the review period (*Days kept in the list*, default 7 days) after its last attempt,
   warning or violation. Rows are re-checked against today's data and drop earlier
   when they no longer apply. To silence a row before that, use Mute.
-- **Active bans** — the plugin's range bans and the single-IP bans set from
-  the panel (lfd's single bans are not listed): a sortable, paged table with
+- **Active bans** — every range ban in CSF (`csf.deny` and the temp list),
+  and the single-IP bans set from the panel (lfd's single bans are not
+  listed; they show on the IP card): a sortable, paged table with
   each entry's owner, searchable by CIDR, AS number or organisation. Filters
-  show their counts (*Single IP* shows the single-IP bans).
+  show their counts (*Single IP* shows the single-IP bans). Range bans the
+  plugin did not add (by hand or by another tool) show as *external*
+  with their line note, are counted under *Do not delete* when the
+  line says so, and can be removed from **⋯**; the plugin does not change
+  them otherwise. When a rented-server list or a port-list provider ban
+  covers the whole range but closes only some ports (for example only Web),
+  the row says so: removing the ban would open the other ports.
   Watched blocks that reached the temp threshold again are tagged *made
   permanent*; temp block bans show their time left. **⋯ → IPs** lists the IPs
   and ban reasons behind any block (from the event log). The
@@ -233,7 +240,7 @@ settings, with no prompts. `config.env` is left untouched.
   recomputed from the logs (violations from allowed IPs, open services,
   violations under a ban), so
   they stay after the review row is gone; back to the start of the event log:
-  20 per page, like the other lists; the last page's **›** loads older entries
+  paged like the other lists (20 per page by default); the last page's **›** loads older entries
   from the event log. The search box searches the whole event log on the
   server, not only the entries already loaded: an address, a range, an AS
   number or an owner's name. An IP also finds the range bans that contain
@@ -317,13 +324,16 @@ settings, with no prompts. `config.env` is left untouched.
   (and the weekly summary's). A provider banned with the port list only comes
   back to *Violations* while violations continue on services that list leaves open.
 
-  Each list shows 5 per page with the total in its header; on the
+  Each list shows 5 per page by default with the total in its header; on the
   Providers tab the ranking is 10 per page and, when longer than a page,
   searchable by AS number, name or country.
 
   Every long list in the panel pages the same way (**‹ ›** under the list
   with "1–10 of 43"); none of them is cut short behind a *Show more*
-  button.
+  button. The page bar has a *Per page* choice (5, 10, 20, 50), remembered
+  per list in your browser. The default depends on where the list sits:
+  full-page lists (History, settings history) 20, main-column lists 10,
+  side cards 5, tables inside cards and windows 10.
 - **Terms** (header button) — a short glossary of the words the panel uses
   (single, block, watched, partial, provider ban, rented-server list…).
 - **Since your last visit** — what happened since you last opened the page; new

@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.56"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.57"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -5092,17 +5092,18 @@ karar_save() {   # KARAR_BÖLÜMÜ ADRESLER   (PCOV / PSINCE çağıranın dizil
     t="$f.tmp.$$"
     { printf '%s\n' "$1"; printf 'Q %s\n' "$2"
       for c in "${!PCOV[@]}"; do printf 'P %s %s\n' "$c" "${PCOV[$c]}"; done
+      for c in "${!PCOVW[@]}"; do printf 'W %s %s\n' "$c" "${PCOVW[$c]}"; done
       for c in "${!PSINCE[@]}"; do printf 'S %s %s\n' "$c" "${PSINCE[$c]}"; done
     } > "$t" 2>/dev/null && mv -f "$t" "$f" 2>/dev/null || rm -f "$t" 2>/dev/null
     return 0
 }
-karar_load() {   # → KJ, KQ, KPC, KPS (çağıranın değişkenleri); 1: dosya yok, eski sürümün ya da okunmayacak
+karar_load() {   # → KJ, KQ, KPC, KPW, KPS (çağıranın değişkenleri); 1: dosya yok, eski sürümün ya da okunmayacak
     [ "${AG_KARAR:-1}" = 0 ] && return 1
     local f="${SAYAC_FILE%/*}/karar.json" l k c v; local -a KL=()
     [ -r "$f" ] && mapfile -t KL 2>/dev/null < "$f" || return 1     # tek okuma: dosya arada yenilense de satırlar aynı sürümden
     [[ "${KL[0]:-}" == "\"karar_v\":\"$VERSION\","* ]] && [[ "${KL[1]:-}" == "Q "* ]] || return 1
     KJ="${KL[0]}"; KQ="${KL[1]#Q }"
-    for l in "${KL[@]:2}"; do read -r k c v <<< "$l"; case "$k" in P) KPC[$c]="$v" ;; S) KPS[$c]="$v" ;; esac; done
+    for l in "${KL[@]:2}"; do read -r k c v <<< "$l"; case "$k" in P) KPC[$c]="$v" ;; W) KPW[$c]="$v" ;; S) KPS[$c]="$v" ;; esac; done
     return 0
 }
 karar_drop() { rm -f "${SAYAC_FILE%/*}/karar.json" 2>/dev/null; return 0; }
@@ -5119,7 +5120,7 @@ do_status() {
     # hesapları turda yapılır ve karar dosyasına yazılır (karar_save); durum isteği onları dosyadan okur, yalnız ham durumu (banlar, izinler,
     # susturulanlar, durum kayıtları, son olaylar) her istekte okur. Dosya yoksa (dosya değiştiren bir komut sildi) bugünkü gibi hesaplar ve
     # yazar. Ölçüm (sunucu kopyası): durum süresinin %68'i karar hesabıydı
-    local SPK=1 KJ="" KQ=""; local -A KPC=() KPS=()
+    local SPK=1 KJ="" KQ=""; local -A KPC=() KPW=() KPS=()
     [ "$JSON" = 1 ] && [ "${STATUS_PART:-}" != karar ] && karar_load && SPK=0
     [ "$SPK" = 0 ] && PD_HAM=1; parse_deny "$DENY_FILE" 1; PD_HAM=0
     prof parse_deny
@@ -5146,7 +5147,7 @@ do_status() {
         [[ "$pl" =~ $re_ex ]] && { EXC_S[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}"; EXC_X[${BASH_REMATCH[1]}]="${BASH_REMATCH[4]}"; }
     done < <(grep -F 'csf_autogroup: exception for' "$CSF_DIR/csf.allow" 2>/dev/null)
     prof partial_parse
-    local g_tok=() g_kind=() g_dnd=() g_n=() g_ds=() g_ep=()
+    local g_tok=() g_kind=() g_dnd=() g_n=() g_ds=() g_ep=() g_note=() gnote
     while IFS= read -r line; do
         tok="${line%%[[:space:]]*}"
         [[ "$tok" =~ $CIDR4_RE ]] || continue
@@ -5156,9 +5157,17 @@ do_status() {
         [[ "$tok" == */* ]] || [[ "$line" == *"csf_autogroup:"* ]] || continue
         # lfd'nin ağ banı (LF_NETBLOCK; satır "BLOK # lfd: (NETBLOCK) …", ölçüldü): eklentinin değil ama aralık banı; listede kendi türüyle
         # (lfdnet, 1.15.178) — önce hiçbir listede, Geçmiş'te ve ban geçmişinde yoktu, kart "eklenti dışı satır" diyordu
-        case "$line" in *Auto-grouped*|*csf_autogroup:*|*"lfd: (NETBLOCK)"*) ;; *) continue ;; esac
-        kind=perm; [[ "$line" == *"from temp"* ]] && kind=promoted; [[ "$line" == *csf_autogroup:* ]] && kind=manual
-        [[ "$line" == *"lfd: (NETBLOCK)"* ]] && kind=lfdnet
+        # 1.16.57 STANDART: CSF'te duran HER aralık banı listede. Eklenti dışı aralık satırı (elle eklenmiş, başka araçtan) kendi türüyle (ext)
+        # ve notuyla; önce listeye hiç girmiyordu: sunucu kopyasında 178 aralık satırının 144'ü görünmüyordu, kaldırılacak yer yoktu
+        # (canlı 104.28.0.0/16). Tek IP satırı yalnız eklentinin kendisininse (yukarıda)
+        gnote=""
+        case "$line" in
+            *Auto-grouped*|*csf_autogroup:*|*"lfd: (NETBLOCK)"*)
+                kind=perm; [[ "$line" == *"from temp"* ]] && kind=promoted; [[ "$line" == *csf_autogroup:* ]] && kind=manual
+                [[ "$line" == *"lfd: (NETBLOCK)"* ]] && kind=lfdnet ;;
+            *)  kind=ext; [[ "$line" == *"#"* ]] && { gnote="${line#*#}"; gnote="${gnote#"${gnote%%[![:space:]]*}"}"; gnote="${gnote:0:160}"; } ;;
+        esac
+        g_note+=("$gnote")
         dnd=false; is_dnd "$line" && dnd=true
         n=0; [[ "$line" =~ $re_n ]] && n="${BASH_REMATCH[1]}"
         added=""; [[ "$line" =~ $RE_DATE ]] && added="${BASH_REMATCH[1]}"
@@ -5173,12 +5182,12 @@ do_status() {
     fi
     prof groups_read
     # sağlayıcı banının içinde kalan banlar (geçici bloklar hariç: kendiliğinden kalkarlar)
-    local -A PCOV=(); local pcl=() gi2
+    local -A PCOV=() PCOVW=(); local pcl=() gi2
     for gi2 in "${!g_tok[@]}"; do [ "${g_kind[gi2]}" = temp ] || pcl+=("${g_tok[gi2]}:${g_kind[gi2]}::"); done
     # kısmi banın port listesi bir kez (aşağıdaki kısmi ban satırları da kullanır; uniq_ports dört süreçli boru hattı)
     local -A PB_PP=() PB_UU=(); for c in "${!PB_P[@]}"; do PB_PP[$c]=$(uniq_ports "${PB_P[$c]}"); PB_UU[$c]=$(uniq_ports "${PB_U[$c]:-}"); pcl+=("$c:partial:${PB_PP[$c]}:${PB_S[$c]}:${PB_UU[$c]}"); done
     if [ "$SPK" = 1 ]; then prov_covmap "${pcl[@]}"; prof prov_covmap
-    else for c in "${!KPC[@]}"; do PCOV[$c]="${KPC[$c]}"; done; prof "karar dosyası: kapsama"; fi
+    else for c in "${!KPC[@]}"; do PCOV[$c]="${KPC[$c]}"; done; for c in "${!KPW[@]}"; do PCOVW[$c]="${KPW[$c]}"; done; prof "karar dosyası: kapsama"; fi
     under_prep "${g_tok[@]}" "${!PB_P[@]}" "${!TG_TTL[@]}"
     for gi in "${!g_tok[@]}"; do
         added="${g_ep[gi]:-0}"; [[ "$added" =~ ^[0-9]+$ ]] && [ "$added" -gt 86400 ] || added=0
@@ -5200,10 +5209,15 @@ do_status() {
         local gx=""
         [ "$grn" -gt 0 ] && gx+=",\"restore\":$grn,\"rips\":\"$grip\""
         [ -n "${EXC_S[$tok]+x}" ] && gx+=",\"open\":\"${EXC_S[$tok]}\",\"open_extra\":\"${EXC_X[$tok]}\""
-        [ "$kind" != manual ] && [ "$kind" != lfdnet ] && [ "$dnd" = false ] && blk_old "$tok" "$added" "$now" && gx+=",\"old\":true"   # expire_blocks'un ölçütü (lfd'nin ağ banı eklentinin değil)
-        groups+=("{\"cidr\":\"$tok\",\"kind\":\"$kind\",\"dnd\":$dnd,${HIT[$tok]:+\"hit\":${HIT[$tok]},}\"n\":${g_n[gi]},\"added\":$added,\"ttl\":0${gu:+,\"under\":\"$gu\"}${PCOV[$tok]:+,\"pcov\":\"${PCOV[$tok]}\"}$gx}")
+        [ "$kind" != manual ] && [ "$kind" != lfdnet ] && [ "$kind" != ext ] && [ "$dnd" = false ] && blk_old "$tok" "$added" "$now" && gx+=",\"old\":true"   # expire_blocks'un ölçütü (lfd'nin ağ banı ve eklenti dışı satır eklentinin değil)
+        # eklenti dışı satırın notu (csf.deny yorumu); kısmen kapsayan liste / sağlayıcı banı (pcovw: aralığın tamamını içine alır ama bu
+        # banın kapattığı her şeyi kapatmaz — "Azure kiralık listesi yalnız Web'i kapatıyor, bu satır her şeyi")
+        local gn="${g_n[gi]}"; [ "$kind" = ext ] && gn=0      # tekil sayısı eklentinin yorumundan; eklenti dışı satırda yok
+        [ -n "${g_note[gi]}" ] && { jstr "${g_note[gi]}"; gx+=",\"note\":$REPLY"; }
+        [ -n "${PCOVW[$tok]}" ] && [ -z "${PCOV[$tok]}" ] && gx+=",\"pcovw\":\"${PCOVW[$tok]}\""
+        groups+=("{\"cidr\":\"$tok\",\"kind\":\"$kind\",\"dnd\":$dnd,${HIT[$tok]:+\"hit\":${HIT[$tok]},}\"n\":${gn},\"added\":$added,\"ttl\":0${gu:+,\"under\":\"$gu\"}${PCOV[$tok]:+,\"pcov\":\"${PCOV[$tok]}\"}$gx}")
         pa "gj · json satırı"
-        [ "$added" -gt 0 ] && [[ "$tok" == */* ]] && ghist+="$added $kind $tok"$'\n'      # grafik yalnız aralık banlarını sayar (tek IP banı değil)
+        [ "$kind" != ext ] && [ "$added" -gt 0 ] && [[ "$tok" == */* ]] && ghist+="$added $kind $tok"$'\n'      # grafik yalnız eklentinin aralık banlarını sayar (tek IP banı, eklenti dışı satır değil)
         [ "$JSON" = 1 ] || gtext+=("$(printf '%-18s %-9s %s' "$tok" "$kind" "$([ "$dnd" = true ] && echo 'do not delete')")")
     done
     pa "gj grup satırları"; pc "gj grup" "${#g_tok[@]}"; pc "gj kısmi ban" "${#PB_P[@]}"
@@ -5235,6 +5249,21 @@ do_status() {
         REPLY=""; cidr_range "$c" && under_of "$R_LO" "$R_HI" "$c"
         groups+=("{\"cidr\":\"$c\",\"kind\":\"${TG_K[$c]:-temp}\",\"dnd\":false,\"n\":$n,\"added\":${TG_T[$c]:-0},\"ttl\":${TG_TTL[$c]}${REPLY:+,\"under\":\"$REPLY\"}${PCOV[$c]:+,\"pcov\":\"${PCOV[$c]}\"}}")
         [ "$JSON" = 1 ] || gtext+=("$(printf '%-18s %-9s %s' "$c" "${TG_K[$c]:-temp}" "$(m "$M_S_TTL" "$(dur_text "${TG_TTL[$c]}")")")")
+    done
+    # eklenti dışı geçici aralık banı (csf -td ile elle ya da başka araçtan; lfd'nin geçici banları tek IP): o da listede, kalan süresiyle
+    # (1.16.57 standardı; aynı aralığın port başına satırları tek kayıt, en geç bitiş)
+    local -A XT_E=() XT_T=() XT_C=(); local xi xa
+    for xi in "${TB_RI[@]}"; do
+        xa="${TB_A[xi]}"; [ -n "${TG_TTL[$xa]+x}" ] && continue
+        [ "${TB_E[xi]:-0}" -gt "${XT_E[$xa]:-0}" ] && { XT_E[$xa]="${TB_E[xi]}"; XT_T[$xa]="${TB_T[xi]:-0}"; XT_C[$xa]="${TB_C[xi]}"; }
+    done
+    for c in "${!XT_E[@]}"; do
+        local xttl=$(( XT_E[$c] - now )) xg=""
+        [ "$xttl" -gt 0 ] || continue
+        [ -n "${XT_C[$c]}" ] && { jstr "${XT_C[$c]:0:160}"; xg=",\"note\":$REPLY"; }
+        REPLY=""; cidr_range "$c" && under_of "$R_LO" "$R_HI" "$c"
+        groups+=("{\"cidr\":\"$c\",\"kind\":\"ext\",\"dnd\":false,\"n\":0,\"added\":${XT_T[$c]:-0},\"ttl\":$xttl${REPLY:+,\"under\":\"$REPLY\"}$xg}")
+        [ "$JSON" = 1 ] || gtext+=("$(printf '%-18s %-9s %s' "$c" "ext" "$(m "$M_S_TTL" "$(dur_text "$xttl")")")")
     done
 
     prof groups_json
@@ -9999,17 +10028,18 @@ perm_cls_preload() { # tekillerin PERMBLOCK olanları → PERM_CLS (tek tarama)
 prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağıran local -A PCOV tanımlar)
     # Ban, CSF'in o sağlayıcı için YÜKLEDİĞİ aralıkların içinde kalıyorsa (ipset ile doğrulanır; ASN verisi farklı olabilir)
     # ve sağlayıcı banı bu banın kapattığı her şeyi kapatıyorsa: tam ban için "her şey", kısmi ban için portları listede.
-    local IFS=$' \t\n' x c k tp sv up a q="" el dt du rf ok pt
-    PCOV=()
+    local IFS=$' \t\n' x c k tp sv up a q="" el ew dt du rf ok pt
+    PCOV=(); PCOVW=()      # PCOVW: aralığı içine alan ama bu banın kapattığı her şeyi kapatmayan (1.16.57; çağıran local -A tanımlar)
     pa "pcov · öncesi"; asn_banned; pa "pcov · asn_banned"
     { [ ${#ASB_A[@]} -gt 0 ] && command -v ipset >/dev/null 2>&1; } || [ "$CLOUD_ON" = 1 ] || return 0
     dt=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; du=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"
-    local cx
+    local cx; local -A CPK1=()      # listenin kipi bir kez (satır başına cl_pol değil)
+    if [ "$CLOUD_ON" = 1 ]; then for cx in $CLOUD_ACTIVE; do cl_pol "$cx"; CPK1[$cx]="$CP_K"; done; fi
     for x in "$@"; do
         IFS=: read -r c k tp sv up <<< "$x"
         udp_live "$up"; up="$REPLY"                                         # yalnız trafik taşıyan UDP portları (443: HTTP/3 varsa)
         cidr_range "$c" || continue
-        el=""
+        el=""; ew=""
         for a in "${ASB_A[@]}"; do
             if [ "${ASB[$a]}" = all ]; then el+="${el:+,}$a"
             elif [ "$k" = partial ] && [ -n "$tp" ]; then
@@ -10017,8 +10047,14 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
                 for pt in ${tp//,/ }; do port_in "$pt" "$dt" || { ok=0; break; }; done
                 for pt in ${up//,/ }; do port_in "$pt" "$du" || { ok=0; break; }; done   # banın UDP satırları UDP listesinde
                 [ "$ok" = 1 ] && el+="${el:+,}$a"
+            elif [ "$k" != partial ]; then ew+=",w_$a"                          # port listeli sağlayıcı banı tam banın yalnız bir kısmını kapatır
             fi
         done
+        # kısmen kapsayan kiralık liste (1.16.57): tam banın aralığını içine alan ama yalnız seçili portları kapatan liste ("Azure yalnız Web")
+        if [ "$CLOUD_ON" = 1 ] && [ "$k" != partial ]; then
+            for cx in $CLOUD_ACTIVE; do [ "${CPK1[$cx]}" = all ] && el+="${el:+,}c_$cx" || ew+=",w_c_$cx"; done
+        fi
+        if [ -n "$el" ]; then el+="$ew"; else el="${ew#,}"; fi      # tam kapsayanlar önde, kısmen kapsayanlar (w_) sonra
         # bulut listesi (kendi port listesiyle; yalnız kısmi banlar — tam ban her şeyi kapatır, liste yalnız seçilen portları)
         if [ "$CLOUD_ON" = 1 ] && [ "$k" = partial ] && [ -n "$tp" ]; then
             for cx in $CLOUD_ACTIVE; do
@@ -10045,11 +10081,20 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
     fi
     pa "pcov · küme okuma"
     sort -k1,1 -k2,2n "$rf.a" > "$rf"; rm -f "$rf.a"; pa "pcov · sıralama"
-    while read -r c a; do [ -n "$a" ] || continue; if [[ "$a" == c_* ]]; then PCOV[$c]="cloud:${a#c_}"; else PCOV[$c]="AS$a"; fi; done < <(printf '%s' "$q" | awk -v rf="$rf" '
+    # w_ öneki: kısmen kapsayan (PCOVW); önce tam kapsayanlar denenir (dizide önde)
+    local wv wt wu
+    while read -r c a; do [ -n "$a" ] || continue; wv="${a#w_}"; if [[ "$wv" == c_* ]]; then wv="cloud:${wv#c_}"; else wv="AS$wv"; fi
+        # kısmen kapsayanın kuralı değerin içinde ("cloud:azure|svc|80,443|443"; exc'te TCP / UDP açık kalanlar): panel ayarları yüklemeden yazar
+        if [[ "$a" == w_c_* ]]; then cl_pol "${a#w_c_}"; PCOVW[$c]="$wv|$CP_K|$CP_T|$CP_U"
+        elif [[ "$a" == w_* ]]; then wt="${dt#,}"; wu="${du#,}"; PCOVW[$c]="$wv|svc|${wt%,}|${wu%,}"
+        else PCOV[$c]="$wv"; fi; done < <(printf '%s' "$q" | awk -v rf="$rf" '
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); a = x[1]; lo = x[2] + 0; hi = x[3] + 0; n = N[a] + 0
                     if (n && lo <= H[a, n] + 1) { if (hi > H[a, n]) H[a, n] = hi } else { N[a] = ++n; L[a, n] = lo; H[a, n] = hi } } }
         { lo = $2 + 0; hi = $3 + 0; k = split($4, as, ",")
-          for (j = 1; j <= k; j++) { a = as[j]; for (i = 1; i <= N[a] + 0; i++) if (L[a, i] <= lo && H[a, i] >= hi) { print $1, a; next } } }')
+          # birleşik aralıklar sıralı ve ayrık: ikili arama (1.16.57; önce her ban listenin bütün aralıklarını dolaşıyordu, iç içe tarama)
+          for (j = 1; j <= k; j++) { a = as[j]; b = a; sub(/^w_/, "", b); x0 = 1; x1 = N[b] + 0; f = 0
+              while (x0 <= x1) { m = int((x0 + x1) / 2); if (L[b, m] <= lo) { f = m; x0 = m + 1 } else x1 = m - 1 }
+              if (f && H[b, f] >= hi) { print $1, a; next } } }')
     rm -f "$rf"; pa "pcov · eşleme"
 }
 prov_near() {    # stdin "ip|sebep|asn" → 0: her IP banlı bir sağlayıcıda ya da bulut listesinde ama bazı saldırılar

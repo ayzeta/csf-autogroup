@@ -149,7 +149,7 @@ ml=$(grep -cE '#(b91c1c|dc2626|7c3aed|0d9488|2563eb|db2777|047857)' "$SHF")
 # "Açık" kapalıyla karışıyordu) → yeşil. "Bakılacak bir şey yok" çubuğu (okbar) bilgi: renksiz kalır
 # Yeşil = izinli ya da iyi. Değişim oku (▲ / ▼) ve ban özetindeki "Açık kalır" bilgi: yeşil / amber değil (azalan ban "iyi" değil)
 # 1.15.171: çip nowHtml'de (sağlayıcının "şu an"ı da aynı bileşen); nesnenin rengi yine noteSt'ten
-ns=$(( $(grep -c "return nowHtml(noteSt(c), txt, c)" "$J") * $(grep -c "addrPill(st, txt, t('st_tip')" "$J") )); okc=$(grep -cE '^\.ag-okbar .*--ag-ok\b|^\.ag-kpi-d\.(up|dn)[^}]*color: (#|var\(--ag-(ok|warn)\))|^\.ag-sum-k\.ok \{[^}]*--ag-ok\b' "${J%.js}.css")
+ns=$(( $(grep -c "return nowHtml(noteSt(c), txt, c, sub)" "$J") * $(grep -c "addrPill(st, txt, t('st_tip')" "$J") )); okc=$(grep -cE '^\.ag-okbar .*--ag-ok\b|^\.ag-kpi-d\.(up|dn)[^}]*color: (#|var\(--ag-(ok|warn)\))|^\.ag-sum-k\.ok \{[^}]*--ag-ok\b' "${J%.js}.css")
 hg=$(grep -cE '^\.ag-pulse i \{.*background: var\(--ag-ok\).*animation: ag-pulse|^\.st-bad \.ag-pulse \{.*\.ag-pulse i \{.*animation: none|^\.ag-hc\.ok \{.*color: var\(--ag-ok\)|^\.ag-st\.on \{ color: var\(--ag-ok\)' "${J%.js}.css")
 [ "$ns" = 1 ] && [ "$okc" = 0 ] && [ "$hg" = 4 ] || ml=$((ml + 1000))
 if [ "$ev" != 0 ] || [ "$sc" != 1 ] || [ "$sk" != 0 ] || [ "$rd" != "part perm prom temp " ] || [ "$ml" != 0 ]; then
@@ -431,5 +431,12 @@ done
 while IFS=$'\t' read -r tf tn; do [ -n "$tf" ] && [ -z "${TARAMA_IZIN[$tf]+x}" ] && TRB+="  $tn: $tf"$'\n'; done <<< "$TRM"
 if [ -z "$TRB" ]; then echo "GEÇTİ: büyük tabloları tam dolaşan döngüler yalnız bir kezlik / toplu işlevlerde (öğe başına soru kovalı yardımcıdan)"
 else echo "DÜŞTÜ: öğe başına çağrılabilecek işlevde büyük tablonun tam taraması (kovalı yardımcıyı kullan ya da ölçüp izin listesine gerekçesiyle ekle):"; printf '%s' "$TRB"; F=$((F + 1)); fi
+# SAYFA BOYU TEK TANIM (1.16.57): her liste boyunu yerinden alır (ltPage / ltGo'ya rol: full | main | side | card; PG_DEF), bakan kişinin
+# seçimi pgSize'dan. Önce her liste kendi sayısını taşıyordu (3, 5, 10, 12, 20; yan yana iki kart 5 ve 10 satır). Geçmiş'in ayrı
+# sayfalayıcısı da pgSize'dan okur; sayfa çubuğu boy seçimini taşır (pagerHtml'in size parametresi)
+pgb=$(grep -nE "ltPage\([^;]*, *[0-9]+\)|ltGo\([^;]*, *[0-9]+\);|var EVP = [0-9]|\bPAGE\b" "$J" | cut -c1-150)
+pgc=$(grep -c "function pgSize(id, role)" "$J"); pgr=$(grep -cE "ltPage\([^;]*, *(pv \? 'main' : 'side'|'(full|main|side|card)')\)" "$J"); pgt=$(grep -cE "ltPage\(" "$J")
+if [ -z "$pgb" ] && [ "$pgc" = 1 ] && [ "$pgr" = $((pgt - 1)) ] && grep -q "EVP = pgSize(pk, 'full')" "$J"; then echo "GEÇTİ: sayfa boyu tek tanımdan (listenin yeri + tarayıcıda hatırlanan seçim)"
+else echo "DÜŞTÜ: sayfa boyu elle yazılmış ya da rol verilmemiş (pgSize $pgc, rol verilen ltPage $pgr / $((pgt - 1)))"; [ -n "$pgb" ] && printf '%s\n' "$pgb" | head -6; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

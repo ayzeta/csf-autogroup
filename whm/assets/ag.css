@@ -416,10 +416,18 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 /* sağa yaslı başlıkta sıralama oku metnin solunda: sağdaki boş ok yeri metni sayıların 12 px solunda bitiriyordu (canlıda ölçüldü) */
 .ag-th.ag-th-r .ag-sort, .ag-th.ag-num-c .ag-sort { order: -1; }
 .ag-num-c { text-align: right; font-variant-numeric: tabular-nums; color: var(--ag-text-2); justify-content: flex-end; }
+.ag-th.ag-num-c { color: var(--ag-text-3); }   /* 1.16.57: sayı sütununun başlığı öteki başlıklarla aynı renk (Aktif banlar "Tekil" koyu görünüyordu) */
+.ag-th.ag-num-c:hover, .ag-th.ag-num-c.on { color: var(--ag-text); }
 .ag-when { font-size: 12.5px; color: var(--ag-text-3); white-space: nowrap; }
 .ag-td-act { display: flex; justify-content: flex-end; overflow: visible; }
-.ag-pager { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--ag-line-soft); font-size: 12.5px; color: var(--ag-text-3); }
+.ag-pager { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--ag-line-soft); font-size: 12.5px; color: var(--ag-text-3); }
 .ag-pager span { margin-right: 6px; font-variant-numeric: tabular-nums; }
+/* sayfa boyu seçimi (1.16.57): sayfa çubuğunun solunda; seçili boy vurgulu, tarayıcıda liste başına hatırlanır */
+.ag-pager .ag-pg-sz { margin-right: auto; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.ag-pg-n { font: inherit; font-size: 12px; min-width: 24px; height: 22px; padding: 0 5px; border: 1px solid var(--ag-line); border-radius: 6px; background: none; color: var(--ag-text-3); cursor: pointer; font-variant-numeric: tabular-nums; }
+.ag-pg-n:first-child { margin-left: 4px; }
+.ag-pg-n:hover { color: var(--ag-text); background: var(--ag-line-soft); }
+.ag-pg-n.on { color: var(--ag-accent); background: var(--ag-accent-soft); font-weight: 600; }   /* seçim: Dönem seçicisiyle aynı arayüz vurgusu */
 .ag-gq { width: 180px; }
 .ag-msort { display: none; height: 32px; }
 /* izlenenler tablosu: blok · sahip · başlangıç · kalan · menü */
@@ -1202,7 +1210,8 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 /* nesne satırının Şu an hücresi (Aktif aralık banları, İzlenenler): durum çipi, altında kural düz yazı, kapsayan ban eki — alt alta */
 .ag-tr:not(.ag-tr-r) > .ag-td-state { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
 .ag-rule-t { font-size: 12px; color: var(--ag-text-2); overflow-wrap: anywhere; }
-.ag-td-now .ag-now { white-space: normal; max-width: 100%; }
+.ag-td-now .ag-now { white-space: normal; max-width: 100%; flex-wrap: wrap; row-gap: 2px; }
+.ag-td-now .ag-now-s { flex-basis: 100%; }   /* 1.16.57: geçici banın kalan süresi çipin altında kendi satırında (Aktif banlar'daki kural satırı gibi); Geçmiş satırında çipin yanında */
 .ag-td-now .ag-pill { white-space: normal; flex-wrap: wrap; column-gap: 4px; row-gap: 0; max-width: 100%; height: auto; min-height: 18px; line-height: 1.35; padding-top: 2px; padding-bottom: 2px; }   /* "1.2.3.0/24 banlı içinde" sütuna sığmazsa sarar, kesilmez; 1.16.56: yükseklik sabitken ikinci satır kutudan taşıyordu (canlı, İzlenenler) */
 /* durum rengi olan rozet (dolu, kısmi çerçeve, izinli yeşil) kendi rengini korur: "aynı durum aynı renk" (1.15.171; Şu an çipindeki
    "kısmi banlı" gri yazılıydı, Banlı sağlayıcılar'daki "kapalı: Web" kırmızı) */

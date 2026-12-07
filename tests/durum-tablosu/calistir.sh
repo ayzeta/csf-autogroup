@@ -1595,6 +1595,14 @@ nbk() { mk "$1"; kok_on || return 0; mkdir -p "$R/bin"; printf '%s\n' '#!/bin/ba
 nbl() { printf '%s\n' "$1 # lfd: (NETBLOCK) $1 (FR/France/-) has had more than 4 blocks in the last 86400 secs - $DT" >> "$D"; }
 nbk nbgrp; nbl 151.80.7.0/24; for x in 1 2 3; do single 151.80.7.$x sshd; done
 mcheck "lfd ağ banı: Aktif banlar listesinde lfdnet türüyle, eski blok sayılmaz" "run --status --json 2>/dev/null | grep -o '{[^{}]*\"151.80.7.0/24\"[^{}]*}' | grep '\"kind\":\"lfdnet\"' | grep -vq '\"old\":true'"
+# STANDART (1.16.57): CSF'te duran HER aralık banı Aktif banlar'da. Eklenti dışı satır (elle ya da başka araçla eklenmiş: "SPAM REQUEST",
+# yorumsuz) ext türüyle ve notuyla, "do not delete" işaretiyle; eklenti dışı geçici aralık banı kalan süresiyle, port başına satırları tek
+# kayıt. Önce listeye hiç girmiyordu (canlı 104.28.0.0/16: kaldırılacak yer yoktu; sunucu kopyasında 178 aralık satırının 144'ü)
+mk extgrp; kok_on && { printf '%s\n' "151.80.0.0/16 # SPAM REQUEST - do not delete" "151.81.3.0/24" "151.82.4.0/24 # Auto-grouped /24: 3 IP - $DT" >> "$D"
+    xn=$(date +%s); printf '%s\n' "$xn|151.83.0.0/24||inout|3600|elle geçici aralık" "$xn|151.83.0.0/24|22|in|7200|elle geçici aralık" >> "$T"; dump extgrp; }   # dump: ekran tablosu (render.js) her .status.json için .lookup.json da ister
+mcheck "STANDART: CSF'teki her aralık banı Aktif banlar'da (csf.deny + geçici liste = liste)" "node '$REPO/tests/durum-tablosu/aralik-say.js' '$W/out/extgrp.status.json' '$D' '$T'"
+mcheck "eklenti dışı satır: ext türü, notu, do not delete işareti; tekil sayısı yok; eski blok sayılmaz" "grep -o '{[^{}]*\"151.80.0.0/16\"[^{}]*}' '$W/out/extgrp.status.json' | grep '\"kind\":\"ext\"' | grep '\"dnd\":true' | grep '\"note\":\"SPAM REQUEST - do not delete\"' | grep '\"n\":0' | grep -vq '\"old\"'"
+mcheck "eklenti dışı geçici aralık banı: tek kayıt, ext türü, en geç bitişin kalan süresi" "[ \$(grep -o '\"cidr\":\"151.83.0.0/24\"' '$W/out/extgrp.status.json' | wc -l) = 1 ] && grep -o '{[^{}]*\"151.83.0.0/24\"[^{}]*}' '$W/out/extgrp.status.json' | grep '\"kind\":\"ext\"' | grep -Eq '\"ttl\":7([01][0-9]{2}|200)[,}]'"
 nbk nbev; nbl 151.80.7.0/24; quiet
 mcheck "lfd ağ banı: ilk tur duranı Geçmiş'e yazmaz (güncelleme anı)" "! grep -q '\"lfd_netblock\"' '$R/var/lib/csf_autogroup/events.jsonl' 2>/dev/null"
 nbl 151.80.8.0/24; quiet
