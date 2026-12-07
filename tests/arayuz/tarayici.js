@@ -1443,6 +1443,30 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.unroute('**/api.php', abr);
   }
+  // BAN PENCERESİNİN ÖNERİSİ KARTIN DENEMELERİNDEN DE (1.16.61; canlıda 129.121.74.149: hiç banlanmamış IP'nin kartı "denenen posta hesapları"
+  // gösterirken pencere "kayıtlı ihlal sebebi yok" diyordu). Ban geçmişi boş, günlükte dovecot (okuma) denemesi olan IP: "Seçilen
+  // servisler"de Posta okuma işaretli, Posta gönderme ve SSH değil
+  if (await page.$('#ag-lk-ip')) {
+    const acr = async (route) => { const req = route.request(), pd = req.postData() || ''; const r = await route.fetch(); let j = null;
+      try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+      if (/^a=lookup/.test(pd) && j && j.ok && j.ip === '198.51.100.88') { j.bl = []; j.att = { mread: 1 }; j.acct = [{ s: 'mail', u: 'info@shop.test', n: 12, p: 'mread' }]; }
+      return route.fulfill({ response: r, body: JSON.stringify(j) }); };
+    await page.route('**/api.php', acr);
+    await page.fill('#ag-lk-ip', '198.51.100.88'); await page.press('#ag-lk-ip', 'Enter');
+    await page.waitForSelector('.ag-drawer [data-dr="ban1"]', { timeout: 20000 }).catch(() => {});
+    let ac = null;
+    if (await page.$('.ag-drawer [data-dr="ban1"]')) {
+      await tik(page, '.ag-drawer [data-dr="ban1"]'); await page.waitForSelector('.ag-modal [data-mode="svc"]', { timeout: 8000 }).catch(() => {});
+      ac = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); if (!m) return null; m.querySelector('[data-mode="svc"]').click();
+        const on = k => { const b = m.querySelector('[data-svc="' + k + '"]'); return !!b && b.classList.contains('on'); };
+        return { mread: on('mread'), smtp: on('smtp'), ssh: on('ssh'), not: (m.querySelector('#ag-hints') || {}).innerText || '' }; });
+      await page.keyboard.press('Escape'); await page.waitForTimeout(400);
+    }
+    check('IP banı önerisi kartın denemelerinden: dovecot denemesi olan, ban geçmişi olmayan IP\'de Posta okuma işaretli, öteki servisler değil',
+      !!ac && ac.mread && !ac.smtp && !ac.ssh && !/kayıtlı ihlal sebebi yok/.test(ac.not), JSON.stringify(ac));
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+    await page.unroute('**/api.php', acr);
+  }
   // Kontrol edilecekler satırları çoğunlukla aralık (aralık kartı açılır); tek IP banı IP sorgula'dan banlı olmayan bir IP'de sınanır
   if (!ipBanSinandi && await page.$('#ag-lk-ip')) {
     await page.fill('#ag-lk-ip', '198.51.100.77'); await page.press('#ag-lk-ip', 'Enter');

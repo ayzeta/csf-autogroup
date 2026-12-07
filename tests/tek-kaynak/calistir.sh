@@ -24,6 +24,9 @@ kural() {   # ad, desen, izinli satır deseni
 }
 kural "durum rengi sınıfı yalnız ST_CLS'te" "ag-pill-(ban|temp|prom|part|skip|dw|leak|n|ok|bad|acc|warn|info)[^a-z-]" "^  function stAttr"
 kural "rozet (class=\"ag-pill\") yalnız stAttr'da" "class=\"ag-pill[ \"]" "^  function stAttr"
+# ihlal edilen servisler motorun tek cevabı (sorgu "att", aralık "attacks": ban sebepleri + günlükteki denemeler; 1.16.61). Ban
+# penceresi ban geçmişini kendi sınıflamaz (önce yalnız ban geçmişine bakıyor, kartın gösterdiği denemeleri görmüyordu)
+kural "ban penceresinin ihlal servisleri panelde sınıflanmaz (motorun att / attacks alanı)" "\.bl \|\| \[\]\)\.forEach\(function \(x\) \{ var k = svcOfReason" "^\$"
 kural "adres bağlantısı yalnız cidrLink'te" "class=\"ag-cidr\"" "^  function cidrLink"
 kural "değiştirilebilen durum yalnız stLink'te (durumun kendisi tıklanır; ayrı \"Ne kapatılsın\" / \"Değiştir\" yok)" "class=\"ag-stlink\"" "^  function stLink"
 kural "kaynak ayrıntısı düğmesi yalnız detBtn'de (sağlayıcı, kiralık liste, blok listesi aynı düğme)" "data-act=\"srcinfo\" data-v=\"[^\"]*\" aria-expanded" "^  function detBtn"

@@ -261,7 +261,7 @@ printf '%s\n' "$(date +%F)"' 13:34:31 dovecot_login authenticator failed for H=(
     "$(date +%F)"' 05:07:23 dovecot_login authenticator failed for H=(site-a.example) [203.0.113.10]:38634: 535 Incorrect authentication data (set_id=info@site-a.example)' \
     "$(date +%F)"' 06:00:00 dovecot_login authenticator failed for H=(x) [203.0.113.99]:1: 535 Incorrect authentication data (set_id=baska@site.example)' > "$R/exim_mainlog"
 mcheck "sunucunun kendi IP'si yoksayıldı → 'Sunucunun kendi IP'si' (full=2), kaynak 'sunucu IP'si'" "rvrow 203.0.113.10 | grep -q '\"wl\":\"sunucu IP.si: 203.0.113.10\".*\"bk\":\"i\",\"cnt\":3,\"full\":2'"
-mcheck "kendi IP'si: posta günlüğündeki hesaplar çoktan aza, yalnız bu IP'ninkiler (satırda tarama yok)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1}]' && ! rvrow 203.0.113.10 | grep -q acct"
+mcheck "kendi IP'si: posta günlüğündeki hesaplar çoktan aza, yalnız bu IP'ninkiler (satırda tarama yok)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2,\"p\":\"smtp\"},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1,\"p\":\"smtp\"}]' && ! rvrow 203.0.113.10 | grep -q acct"
 # dovecot (POP3D_LOG / IMAPD_LOG, aynı dosya bir kez okunur): user=<hesap> … rip=IP; satır başına bir deneme (lfd gibi); exim ile birleşir
 mkl aaselfd; lfdl 600 "Failed IMAP login from 203.0.113.10 - ignored"
 printf 'SMTPAUTH_LOG = "%s"\nPOP3D_LOG = "%s"\nIMAPD_LOG = "%s"\n' "$R/exim_mainlog" "$R/maillog" "$R/maillog" >> "$R/etc/csf/csf.conf"
@@ -269,12 +269,12 @@ printf '%s\n' "$(date +%F)"' 05:07:23 dovecot_login authenticator failed for H=(
 printf '%s\n' "$(LC_ALL=C date '+%b %e')"' 04:28:26 lin dovecot[570645]: imap-login: Login aborted: Connection closed (auth failed, 3 attempts in 21 secs) (auth_failed): user=<info@site-c.example>, method=PLAIN, rip=203.0.113.10, lip=203.0.113.10, TLS, session=<a>' \
     "$(LC_ALL=C date '+%b %e')"' 04:28:46 lin dovecot[570645]: pop3-login: Login aborted: Connection closed (auth failed, 1 attempts in 2 secs) (auth_failed): user=<info@site-a.example>, method=PLAIN, rip=203.0.113.10, lip=203.0.113.10, TLS, session=<b>' \
     "$(LC_ALL=C date '+%b %e')"' 04:29:00 lin dovecot[570645]: imap-login: Login aborted: Connection closed (auth failed, 3 attempts in 18 secs) (auth_failed): user=<info>, method=PLAIN, rip=203.0.113.100, lip=203.0.113.10, TLS, session=<c>' > "$R/maillog"
-mcheck "kendi IP'si: dovecot satırı lfd gibi bir deneme sayılır, exim'inkilerle birleşir (1 + 1, 1)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"info@site-c.example\",\"n\":1}]'"
+mcheck "kendi IP'si: dovecot satırı lfd gibi bir deneme sayılır, exim'inkilerle birleşir (1 + 1, 1); servisler ayrı ayrı (exim gönderme, dovecot okuma)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2,\"p\":\"smtp,mread\"},{\"s\":\"mail\",\"u\":\"info@site-c.example\",\"n\":1,\"p\":\"mread\"}]'"
 # döndürülmüş günlük (exim_mainlog-YYYYMMDD.gz, pencere içinde): hesaplar oradan da okunur, kaynak adı asıl dosya
 mkl aaselfr; lfdl 600 "Failed SMTP AUTH login from 203.0.113.10 - ignored"
 printf 'SMTPAUTH_LOG = "%s"\n' "$R/exim_mainlog" >> "$R/etc/csf/csf.conf"; : > "$R/exim_mainlog"
 printf '%s\n' "$(date -d '-2 days' +%F)"' 05:07:23 dovecot_login authenticator failed for H=(site-r.example) [203.0.113.10]:38634: 535 Incorrect authentication data (set_id=info@site-r.example)' > "$R/exim_mainlog-20261011"; gzip -f "$R/exim_mainlog-20261011"
-mcheck "kendi IP'si: döndürülmüş (gz) posta günlüğündeki hesap da listelenir" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-r.example\",\"n\":1}]'"
+mcheck "kendi IP'si: döndürülmüş (gz) posta günlüğündeki hesap da listelenir" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"info@site-r.example\",\"n\":1,\"p\":\"smtp\"}]'"
 mkl aaselfa; printf '203.0.113.10 # kendi\n' >> "$A"; lfdl 600 "Failed SMTP AUTH login from 203.0.113.10 - ignored"
 mcheck "kendi IP'si csf.allow'da da olsa önce 'sunucu IP'si' sayılır" "rvrow 203.0.113.10 | grep -q '\"wl\":\"sunucu IP.si: 203.0.113.10\".*\"full\":2'"
 # Denemeler her IP için (sunucu IP'si değil de): durum haritası (IP listeleri), IP kartı, mail satırları. Tarihler bugün:
@@ -283,11 +283,20 @@ DTI=$(date '+%F %T'); DTS=$(LC_ALL=C date '+%b %e %H:%M:%S'); DTA=$(LC_ALL=C dat
 amail() { printf 'SMTPAUTH_LOG = "%s"\n' "$R/exim_mainlog" >> "$R/etc/csf/csf.conf"
     printf '%s dovecot_login authenticator failed for H=(x) [%s]:1: 535 Incorrect authentication data (set_id=%s)\n' "$DTI" "$1" info@site-a.example "$DTI" "$1" info@site-a.example "$DTI" "$1" info@site-b.example "$DTI" 198.51.100.77 baska@site.example > "$R/exim_mainlog"; }
 mkav avacct; amail 151.80.7.9; quiet
-mcheck "izinli IP: durumda deneme haritası (yalnız ekrandaki IP'ler), mail satırında denenen posta hesapları" "run --status --json 2>/dev/null | grep -q '\"accts\":{\"151.80.7.9\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1}\]}' && mtext | grep -q 'denenen posta hesapları: info@site-a.example (2 hatalı giriş), info@site-b.example (1 hatalı giriş)'"
+mcheck "izinli IP: durumda deneme haritası (yalnız ekrandaki IP'ler), mail satırında denenen posta hesapları" "run --status --json 2>/dev/null | grep -q '\"accts\":{\"151.80.7.9\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2,\"p\":\"smtp\"},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1,\"p\":\"smtp\"}\]}' && mtext | grep -q 'denenen posta hesapları: info@site-a.example (2 hatalı giriş), info@site-b.example (1 hatalı giriş)'"
 mk lkacct; amail 198.51.100.77
-mcheck "IP kartı: listede olmayan IP'nin de denedikleri (terminal önbelleği kurar, sonra JSON)" "run --lookup 198.51.100.77 2>/dev/null | grep -q 'Denemeler *denenen posta hesapları: info@site-a.example (2 hatalı giriş), baska@site.example (1 hatalı giriş), info@site-b.example (1 hatalı giriş)' && run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"acct\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2},{\"s\":\"mail\",\"u\":\"baska@site.example\",\"n\":1},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1}\]'"
+mcheck "IP kartı: listede olmayan IP'nin de denedikleri (terminal önbelleği kurar, sonra JSON)" "run --lookup 198.51.100.77 2>/dev/null | grep -q 'Denemeler *denenen posta hesapları: info@site-a.example (2 hatalı giriş), baska@site.example (1 hatalı giriş), info@site-b.example (1 hatalı giriş)' && run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"acct\":\[{\"s\":\"mail\",\"u\":\"info@site-a.example\",\"n\":2,\"p\":\"smtp\"},{\"s\":\"mail\",\"u\":\"baska@site.example\",\"n\":1,\"p\":\"smtp\"},{\"s\":\"mail\",\"u\":\"info@site-b.example\",\"n\":1,\"p\":\"smtp\"}\]'"
 # denemeler önbelleğinin yaşı (1.16.43, bulgu 10): IP sorgusu ve durum çıktısı önbelleğin kurulduğu anı taşır (kart "günlüklerden … okundu")
 mcheck "denemeler önbelleğinin zamanı IP sorgusunda ve durum çıktısında (önbellek dosyasının zamanı)" "at=\$(stat -c %Y '$R/var/lib/csf_autogroup/denemeler'); run --lookup 198.51.100.77 --json 2>/dev/null | grep -q \"\\\"acct_t\\\":\$at\" && run --status --json 2>/dev/null | grep -q '\"accts_t\":[0-9]'"
+# İHLAL EDİLEN SERVİSLER TEK CEVAP (1.16.61; canlıda 129.121.74.149: lfd eşiğinin altında kaldığı için hiç banlanmamış, kartı "denenen posta
+# hesapları" gösteriyor, ban penceresi "kayıtlı ihlal sebebi yok" diyordu). Ban geçmişi olmayan IP'nin exim denemesi: sorguda att smtp,
+# aralık sorgusunda o IP serviste sayılı ve kaynağı deneme ("a":1); dovecot denemesi eklenince okuma da
+mcheck "ihlal edilen servisler: hiç banlanmamış IP'nin günlükteki exim denemesi sorguda (att: Posta gönderme)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1}'"
+mcheck "ihlal edilen servisler: aynı IP aralık sorgusunda o serviste sayılır, kaynağı deneme" "run --inside 198.51.100.0/24 --json 2>/dev/null | grep -q '\"attacks\":{[^}]*\"smtp\":1.*\"attack_ips\":{.*{\"ip\":\"198.51.100.77\",\"why\":\"\",\"a\":1}'"
+printf 'POP3D_LOG = "%s"\nIMAPD_LOG = "%s"\n' "$R/maillog" "$R/maillog" >> "$R/etc/csf/csf.conf"
+printf '%s lin dovecot[1]: imap-login: Login aborted: Connection closed (auth failed, 1 attempts in 2 secs) (auth_failed): user=<info@site-a.example>, method=PLAIN, rip=198.51.100.77, lip=203.0.113.10, TLS, session=<a>\n' "$DTS" > "$R/maillog"
+rm -f "$R/var/lib/csf_autogroup/denemeler"; run --lookup 198.51.100.77 >/dev/null 2>&1
+mcheck "ihlal edilen servisler: dovecot denemesi Posta okuma olarak eklenir (gönderme + okuma)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1,\"mread\":1}'"
 mkm mailacct 1; amail 151.80.7.1; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
 mcheck "blok banı maili: tekil satırında denenen posta hesapları" "mtext | grep -q '151.80.7.1 .*denenen posta hesapları: info@site-a.example (2 hatalı giriş)'"
 mcheck "blok banı maili: IP satırı panelle aynı sırada (servis · sebep · hesaplar; 1.15.85'e kadar servis adı yoktu)" "mtext | grep -q '151.80.7.1 .*  SSH · .*sshd.* · denenen posta hesapları' && mtext | grep -q '151.80.7.2 .*  SSH · .*sshd'"
@@ -328,7 +337,7 @@ fi
 # sunucu IP'si satırının hesapları da IP kartıyla aynı pencerede (satırın kendi tarihi)
 mkl aaselfo; lfdl 600 "Failed SMTP AUTH login from 203.0.113.10 - ignored"; printf 'SMTPAUTH_LOG = "%s"\n' "$R/exim_mainlog" >> "$R/etc/csf/csf.conf"
 printf '%s dovecot_login authenticator failed for H=(x) [203.0.113.10]:1: 535 Incorrect authentication data (set_id=%s)\n' "$(date '+%F %T')" yeni@site.example "$(date -d '-9 days' '+%F %T')" eski@site.example > "$R/exim_mainlog"
-mcheck "sunucu IP'si satırı: 7 günden eski posta denemesi sayılmaz (IP kartıyla aynı)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"yeni@site.example\",\"n\":1}]'"
+mcheck "sunucu IP'si satırı: 7 günden eski posta denemesi sayılmaz (IP kartıyla aynı)" "sacct | grep -qF '[{\"s\":\"mail\",\"u\":\"yeni@site.example\",\"n\":1,\"p\":\"smtp\"}]'"
 # IP kartı: aynı IP için tek portluk ve tam izin satırı varsa tam izin gösterilir (ban işlemez)
 mk wlbest; printf '%s\n' 'tcp|in|d=22|s=151.80.7.9 # ssh ofis' '151.80.7.9 # tam izin' > "$A"
 mcheck "IP kartı: tam izin satırı tek portluk satırdan önce (karar 'ban işlemiyor')" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wl\":\"csf.allow: 151.80.7.9 (tam izin)\"'"
@@ -619,6 +628,18 @@ mcheck "Etkisini ölç: izinli servisin 403 aldığı istek örnekte (kod · sit
 # 11 günde 329 dizin, tmpfs'te ~950 MB. Ölçüm, eylem sonrası durum yenilemesi ve kaynak ayrıntısı geçici dizinde iz bırakmaz
 TMQ=$(mktemp -d)
 mcheck "geçici dizin: Etkisini ölç, durum yenilemesi (--states) ve kaynak ayrıntısı (--src-ips) çıkarken kendi dizinlerini siler" "TMPDIR='$TMQ' run --asn-impact AS15169 --json >/dev/null 2>&1; TMPDIR='$TMQ' run --asn-impact AS15169 --states 66.249.66.1 --json >/dev/null 2>&1; TMPDIR='$TMQ' run --src-ips AS15169 --json >/dev/null 2>&1; [ -z \"\$(ls -A '$TMQ')\" ]"
+# 1.16.61 TEK KÖK: 1.16.60 kurulduktan sonra lin'de yine bir st_prep dizini kaldı. Ölçüldü (bash 5.1.8): x=\$(işlev) kalıbında alt kabuğun
+# EXIT tuzağı çalışmıyor. Bütün geçici dizinler ana sürecin kökünün altında (tmp_dir): salt okur kiplerin hiçbiri iz bırakmaz; dizin
+# hangi alt kabukta açılırsa açılsın (kalıbın kendisi de sınanır: motorun tmp_dir'i komut ikamesindeki işlevden çağrılır)
+mcheck "geçici dizin: durum, IP sorgusu, aralık sorgusu, durum kaydı, IP bilgisi ve deneme turu da iz bırakmaz (tek kök)" "for a in '--status --json' '--lookup 151.80.7.9 --json' '--inside 151.80.7.0/24 --json' '--obj-state 151.80.7.9 --json' '--ip-info 151.80.7.9' '--events --json' '--dry-run'; do TMPDIR='$TMQ' run \$a >/dev/null 2>&1; done; [ -z \"\$(ls -A '$TMQ')\" ]"
+# yarıda ölen sürecin kökü ve eski sürümlerin sızdırdığı durum dizinleri: tur süpürür (2 saatten eski, sabit önek ya da tb + alw + ims
+# üçlüsü); taze kök ve başka programın dizini kalır
+mkdir -p "$TMQ/csf_autogroup.eskikok/tmp.x" "$TMQ/tmp.eskidurum" "$TMQ/tmp.baska" "$TMQ/csf_autogroup.tazekok"
+: > "$TMQ/tmp.eskidurum/tb"; : > "$TMQ/tmp.eskidurum/alw"; : > "$TMQ/tmp.eskidurum/ims"; : > "$TMQ/tmp.baska/tb"
+touch -d '3 hours ago' "$TMQ/csf_autogroup.eskikok" "$TMQ/tmp.eskidurum" "$TMQ/tmp.baska"
+mcheck "geçici dizin: tur, yarıda ölen sürecin kökünü ve eski sürümün sızdırdığı durum dizinini süpürür; taze kök ve yabancı dizin kalır" "TMPDIR='$TMQ' run >/dev/null 2>&1; [ \"\$(ls '$TMQ' | sort | tr '\\n' ' ')\" = 'csf_autogroup.tazekok tmp.baska ' ]"
+rm -rf "$TMQ"/*
+mcheck "geçici dizin açan her yer tmp_dir kullanır (motorda çıplak 'mktemp -d' yalnız kökün kendisi ve tmp_dir'in yedeği)" "[ \"\$(grep -c 'mktemp -d' '$R/app/csf_autogroup.sh')\" = \"\$(grep -c '^TMP_ROOT=\$(mktemp -d\\|^tmp_dir() {' '$R/app/csf_autogroup.sh')\" ]"
 
 # Tek IP banı (IP kartı, --action ban1): kalıcı, geçici (iki yönlü, süre), seçilen servisler (kalıcı kısmi satır, /udp dahil); aynı IP
 # ikinci kez banlanmaz, geçici ban servisle konmaz, sunucunun kendi IP'si ve beyaz liste (onaysız) reddedilir; kaldırma (unban) üçünde de
@@ -1284,6 +1305,13 @@ mcheck "ban altında ihlal satırı: aralık banında aralık başına tek satı
 mk cvtmp; printf '%s\n' "$(( NOW - 3 * 86400 ))|151.80.7.0/24||inout|864000|csf_autogroup: temp block 151.80.7.0/24" >> "$T"; quiet; cvback 172800
 printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$(date +%s)" >> "$T"; quiet
 mcheck "ban altında ihlal: geçici aralık banının içinde sonradan geçici banlanan tekil → olay (geçici aralık banı), csf -r yok (0)" "grep -q '\"type\":\"under_ban\",\"cidr\":\"151.80.7.0/24\",\"ck\":\"temp\".*\"n\":1,\"csfr\":0,' \"\$(EVF)\""
+# satır pencere boyunca kalır (1.16.61; canlıda 20.38.175.95: lfd'nin geçici banı bitince satır düşüyordu, panel "7 gün sonra düşer" diyordu):
+# tam aralık banının içinde lfd'nin geçici banı, sonra o geçici ban biter; karar ban geçmişindeki kayıttan
+mk ubexp; printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800
+printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$(date +%s)" >> "$T"; quiet
+sed -i '/|151\.80\.7\.9||/d' "$T"; quiet
+mcheck "ban altında ihlal satırı: tekilin geçici banı bittikten sonra da listede (REVIEW_DAYS penceresi, ban geçmişinden)" "! grep -q '|151\.80\.7\.9||' '$T' && rvrow 151.80.7.0/24 | grep -q '\"type\":\"under_ban\",\"cidr\":\"151.80.7.0/24\".*\"ips\":\[{\"ip\":\"151.80.7.9\"'"
+mcheck "ban altında ihlal: biten geçici ban için ikinci olay yazılmaz (olay yalnız ban anında)" "[ \"\$(uev)\" = 1 ]"
 # Sebep: CSF yeniden yüklenmesi. CSF her yüklemede csfpost.sh'ı çalıştırır; ban koruması / kiralık liste aracının --apply'ı zamanı
 # csfpost.times'a yazar (dışarıdan yapılan csf -r / csf -ra da). Banın lfd sayım penceresindeki (LF_INTERVAL) yükleme söylenir.
 CR4=$(( $(date +%s) - 240 ))

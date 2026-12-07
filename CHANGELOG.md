@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.16.61 — 2026-12-07
+
+- Review list: a "Violation under ban" row stays for the whole review period,
+  as its drop date says. A temporary single ban that ended (lfd's ban runs
+  out) still counts from the ban history; the row used to disappear when the
+  temporary ban ended. The event and its notification are unchanged (they
+  are written once, when the ban is seen).
+- Which services an address violated has one answer, used by the ban window
+  of an IP, the ban window of a range and the range card: the ban reasons
+  plus the failed logins found in the logs (mail, SSH, FTP, cPanel, web). An
+  IP that lfd never banned because it stayed under lfd's threshold showed
+  its mail attempts on the IP card while the ban window said "no violation
+  reasons are recorded", and was missing from the range card's IP list.
+  Mail attempts record whether they came through sending (SMTP, Exim) or
+  reading (IMAP/POP, Dovecot).
+- Temporary files: each run works inside one directory of its own
+  (`/tmp/csf_autogroup.XXXXXXXX`, set as `TMPDIR`), so everything the engine
+  and its tools create lands there and is removed with it when the run ends,
+  however it ends. A directory opened inside a command substitution that
+  calls a function was still left in /tmp after 1.16.59. If a run is killed
+  outright, the next run removes what it left (older than two hours), and
+  also the state directories earlier versions leaked.
+- History: a suspicious range or automatic range ban shows the "N permanent ·
+  M temporary" split only when the counting path counts both kinds, as the
+  email and Slack text does; other paths already name the kind ("0
+  permanent · 5 temporary · counted by: spread-out temp bans" was shown).
+
 ## 1.16.60 — 2026-12-07
 
 - In a measure impact table a service name that wraps onto two lines stays

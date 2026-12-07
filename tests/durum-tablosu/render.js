@@ -10,7 +10,7 @@ src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l, nw) { S = s; LANG = l || 'tr'; NOWST = nw || {}; NOWST_T = Date.now(); }, review: review, groupRows: groupRows,
   pending: pending, itemState: itemState, itemMenu: itemMenu, drActs: drActs, coverBits: coverBits, UI: UI, lvBanOf: typeof lvBanOf === 'function' ? lvBanOf : null,
-  ltSort: ltSort, G_SORT: G_SORT };\n` + src.slice(tail);
+  ltSort: ltSort, G_SORT: G_SORT, evDetail: evDetail };\n` + src.slice(tail);
 
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -181,7 +181,7 @@ for (const s of scen) {
     if (want && want !== got) fail(s, `K9 ${c}: kayıt "${rec.e}" ama IP kartının seviye satırı "${r ? r.s : 'banlı değil'}"`);
   });
 }
-// K11: Sahip sütununa göre sıralama ekranda görünen ada göre, Türkçe harf sırasıyla; sahibi bilinmeyen sonda (1.16.61; önce "AS13335 …"
+// K11: Sahip sütununa göre sıralama ekranda görünen ada göre, Türkçe harf sırasıyla; sahibi bilinmeyen sonda (1.16.60; önce "AS13335 …"
 // etiketiyle AS numarasının metin sırasına diziliyordu). AS numarası sırası ile ad sırası bilerek ters
 {
   AG.set({ owners: { '198.51.100': ['100', 'US', 'ZETA-AS - Zeta Net, US', ''], '198.51.101': ['200', 'TR', 'CAN-AS - Çamlıca Telekom, TR', ''],
@@ -190,6 +190,21 @@ for (const s of scen) {
   const L = ['198.51.100.0/24', '198.51.103.0/24', '198.51.101.0/24', '198.51.102.0/24'].map(c => ({ cidr: c }));
   const got = AG.ltSort('g', L, AG.G_SORT).map(g => g.cidr.split('.')[2]).join(',');
   if (got !== '102,101,100,103') { fails++; lines.push(`  ✗ K11: Sahip sıralaması ada göre değil (beklenen Alfa, Çamlıca, Zeta, bilinmeyen = 102,101,100,103; çıkan ${got})`); }
+}
+// K12: Birim olayının "N kalıcı · M geçici" dağılımı yalnız iki türü birlikte sayan yolda (ALL) ve yolu kayıtsız eski kayıtta; tek türlü
+// yolda (kalıcı / aynı anda / dağınık) yazılmaz — mail ve Slack de yalnız ALL'da yazar (1.16.61; canlıda "0 kalıcı · 5 geçici · sayan yol:
+// Dağınık geçici banlar"). Boş öğe ayırıcı bırakmaz.
+{
+  AG.set({ owners: {}, groups: [] }, 'tr', {});
+  const base = { t: 1, type: 'warn16', cidr: '198.51.0.0/16', lv: 'n16', n: 5, u: 4, perm: 0, temp: 5 };
+  const strip = h => String(h).replace(/<[^>]*>/g, '');
+  [['slow', false], ['same', false], ['perm', false], ['all', true], [null, true]].forEach(([p, want]) => {
+    const e = Object.assign({}, base); if (p) e.path = p;
+    const h = strip(AG.evDetail(e, '', ''));
+    const has = /kalıcı · \d+ geçici/.test(h);
+    if (has !== want) { fails++; lines.push(`  ✗ K12: yol ${p || 'kayıtsız'}: dağılım ${want ? 'yazılmalı' : 'yazılmamalı'} (${h.slice(0, 140)})`); }
+    if (/· +·/.test(h)) { fails++; lines.push(`  ✗ K12: yol ${p || 'kayıtsız'}: boş öğe ayırıcı bıraktı (${h.slice(0, 140)})`); }
+  });
 }
 console.log((QUIET ? lines.filter(l => l.startsWith('  ✗')) : lines).join('\n'));
 console.log('\n' + (fails ? fails + ' kural ihlali' : 'Bütün kurallar geçti'));

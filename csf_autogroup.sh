@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.60"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.61"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -5559,13 +5559,23 @@ do_status() {
     # (panelde satır = adres): aynı alanlar o satıra "ub" nesnesi olarak eklenir, panel ikinci rozeti ve notu oradan çizer.
     sgl_elig; csfr_wins
     local uip ukey ut urk uj uq usv ubj uri; local -A URK=() URI=() URT=() URL=() URC=() URR=() UCD=() UCS=()
-    for uip in "${!SGL_U[@]}"; do
-        ukey="${SGL_U[$uip]#*|}"; cov_parts "$ukey"
-        if [ -n "${SINGLE_NOTE[$uip]+x}" ]; then ut="${SGL_T[$uip]:-0}"; uq="${SINGLE_NOTE[$uip]}"; else ut="${TEL_T[$uip]:-0}"; uq="${TEL_NOTE[$uip]}"; fi
+    # geçici banı bitmiş tekiller (1.16.61): ban geçmişinde pencere içinde başlamış geçici banlar da aynı kararla (cov_decide, ban anı)
+    # satıra girer; önce satır yalnız şu an duran banlardan kuruluyordu, lfd'nin geçici banı bitince düşüyordu. Kalıcı tekili ya da
+    # şimdiki geçici banı olan IP'nin kaydı oradan gelir. UXU yalnız bu liste için: olay (under_events) SGL_U'yu okur, yinelenmez
+    local -A UXT=() UXN=() UXU=(); local uxa
+    while IFS='|' read -r uip uq ut; do ut="${ut#e:}"; [[ "$ut" =~ ^[0-9]+$ ]] && [ "$ut" -ge "$rvwin" ] || continue
+        [ -n "${SGL_U[$uip]+x}" ] || [ -n "${SINGLE_NOTE[$uip]+x}" ] || [ -n "${TEL_NOTE[$uip]+x}" ] || [ -n "${INEFF[$uip]+x}" ] && continue
+        [ "$ut" -gt "${UXT[$uip]:-0}" ] && { UXT[$uip]=$ut; UXN[$uip]="$uq"; }
+    done < <(bl_tlines "$rvwin")
+    if [ "${#UXT[@]}" -gt 0 ]; then cov_prep UXN "${!UXN[@]}"
+        for uip in "${!UXT[@]}"; do cov_decide "$uip" "${UXN[$uip]}" "${UXT[$uip]}"; [ "$REPLY" = under ] && UXU[$uip]="$COV_T0|$COV_KEY"; done; fi
+    for uip in "${!SGL_U[@]}" "${!UXU[@]}"; do
+        uxa="${SGL_U[$uip]:-${UXU[$uip]}}"; ukey="${uxa#*|}"; cov_parts "$ukey"
+        if [ -n "${SINGLE_NOTE[$uip]+x}" ]; then ut="${SGL_T[$uip]:-0}"; uq="${SINGLE_NOTE[$uip]}"; elif [ -n "${UXT[$uip]+x}" ]; then ut="${UXT[$uip]}"; uq="${UXN[$uip]}"; else ut="${TEL_T[$uip]:-0}"; uq="${TEL_NOTE[$uip]}"; fi
         [ "$ut" -ge "$rvwin" ] || continue
         ign_covers "$uip" && continue
         case "$CVK" in ban|temp|part) urk="$CVN"; ign_covers "$urk" && continue ;; *) urk="$uip" ;; esac
-        URK[$urk]="${SGL_U[$uip]}"; URI[$urk]+=" $uip"
+        URK[$urk]="$uxa"; URI[$urk]+=" $uip"
         { [ -z "${URT[$urk]}" ] || [ "$ut" -lt "${URT[$urk]}" ]; } && URT[$urk]=$ut
         [ "$ut" -gt "${URL[$urk]:-0}" ] && URL[$urk]=$ut
         # sebepler olayla (under_events) aynı işlevlerden: CSF yeniden yüklenmesi, CDN arkasındaki site
@@ -5577,7 +5587,7 @@ do_status() {
         cov_parts "${URK[$urk]#*|}"; uj=""; aan=0
         for uip in $(printf '%s\n' ${URI[$urk]} | sort -V); do
             aan=$((aan + 1)); [ "$aan" -le 40 ] || continue
-            if [ -n "${SINGLE_NOTE[$uip]+x}" ]; then ut="${SGL_T[$uip]:-0}"; uq="${SINGLE_NOTE[$uip]}"; else ut="${TEL_T[$uip]:-0}"; uq="${TEL_NOTE[$uip]}"; fi
+            if [ -n "${SINGLE_NOTE[$uip]+x}" ]; then ut="${SGL_T[$uip]:-0}"; uq="${SINGLE_NOTE[$uip]}"; elif [ -n "${UXT[$uip]+x}" ]; then ut="${UXT[$uip]}"; uq="${UXN[$uip]}"; else ut="${TEL_T[$uip]:-0}"; uq="${TEL_NOTE[$uip]}"; fi
             usv="${COV_K[$uip]:-other}"; if [ "$usv" = repeat ]; then perm_cls "$uip"; usv="${REPLY:-repeat}"; fi
             short_reason "$uq" "$uip"; jstr "$REPLY"; uq="$REPLY"; jstr "${OWN_L[${uip%.*}]}"
             uj+="${uj:+,}{\"ip\":\"$uip\",\"host\":\"\",\"why\":$uq,\"svc\":\"$usv\",\"t\":$ut,\"owner\":$REPLY,\"asn\":\"${OWN_A[${uip%.*}]}\",\"cc\":\"${OWN_C[${uip%.*}]}\",\"pfx\":\"${OWN_P[${uip%.*}]}\"}"
@@ -6117,16 +6127,32 @@ inside_attacks() { # CIDR → REPLY = {"ssh":12,"web":3,…}: aralıktaki IP'ler
         bl_load; printf '%s\n' "$BLV" | sort -t'|' -k3,3nr | awk -F'|' 'NF >= 5 { print $1 "|" $5 "|" $3 }'))   # en yeni kaydı önce (zamanı kartta)
     for x in "${AL[@]}"; do IFS='|' read -r ip k _ <<< "$x"; [ "$k" = repeat ] && rp+=("$ip"); done
     [ ${#rp[@]} -gt 0 ] && perm_cls_load "${rp[@]}"
-    local -A CN=() CJ=()
-    local bt
+    local -A CN=() CJ=() ASN=()
+    local bt sv
     for x in "${AL[@]}"; do
         IFS='|' read -r ip k why bt <<< "$x"
         [ "$k" = repeat ] && [ -n "${PERM_CLS[$ip]}" ] && k="${PERM_CLS[$ip]}"
+        ASN["$ip|$k"]=1
         CN[$k]=$(( ${CN[$k]:-0} + 1 ))
         [ "${CN[$k]}" -le 256 ] || continue
         [[ "$bt" =~ ^[1-9][0-9]*$ ]] || bt=""      # yalnız ban geçmişinden gelen IP'de: son banının başlangıcı (kartta tarihi)
         short_reason "$why" "$ip"; jstr "$REPLY"; CJ[$k]+="${CJ[$k]:+,}{\"ip\":\"$ip\",\"why\":$REPLY${bt:+,\"t\":$bt}}"
     done
+    # GÜNLÜKTEKİ DENEMELER DE İHLALDİR (1.16.61): lfd eşiğinin altında kaldığı için hiç banlanmamış IP'nin hatalı girişleri de servis
+    # sayımına girer (kartın "denenen hesaplar" satırı ile ban penceresinin önerisi aynı kaynaktan). IP + servis bir kez: ban sebebiyle
+    # o serviste sayılmış IP yeniden sayılmaz; izinli IP'nin denemesi sayılmaz (INEFF ve tam izin). Kayıtta "a":1 = kaynak deneme
+    local -A AWL=(); local ax; local IFS=$' \t\n'
+    local -a AR=(); mapfile -t AR < <(acct_range "$lo" "$hi")
+    if [ "${#AR[@]}" -gt 0 ]; then
+        while read -r ax; do [ -n "$ax" ] && AWL[$ax]=1; done < <(printf '%s\n' "${AR[@]%%|*}" | wl_ff_ips)
+        for x in "${AR[@]}"; do ip="${x%%|*}"; sv="${x#*|}"
+            [ -n "${AWL[$ip]}" ] || [ -n "${INEFF[$ip]+x}" ] && continue
+            for k in ${sv//,/ }; do [ -n "${ASN[$ip|$k]}" ] && continue; ASN["$ip|$k"]=1
+                CN[$k]=$(( ${CN[$k]:-0} + 1 )); [ "${CN[$k]}" -le 256 ] || continue
+                CJ[$k]+="${CJ[$k]:+,}{\"ip\":\"$ip\",\"why\":\"\",\"a\":1}"
+            done
+        done
+    fi
     REPLY=""; IN_ATKIPS=""
     for k in "${!CN[@]}"; do REPLY+="${REPLY:+,}\"$k\":${CN[$k]}"; IN_ATKIPS+="${IN_ATKIPS:+,}\"$k\":[${CJ[$k]}]"; done
     REPLY="{$REPLY}"; IN_ATKIPS="{$IN_ATKIPS}"
@@ -6376,7 +6402,7 @@ geo_ips_load() {
 ST_D=""
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
-    ST_D=$(mktemp -d) || return 1
+    ST_D=$(tmp_dir) || return 1
     tmp_reg "$ST_D"
     local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
@@ -6784,6 +6810,14 @@ do_lookup() {
             [ -n "$bk" ] || continue; short_reason "$br" "$ip"; jstr "$REPLY"; blj+="${blj:+,}[\"$bk\",$bs,$be,$REPLY,${bx:-$be},$([ "$bv" = e ] && echo 1 || echo 0)]"
         done < <(printf '%s\n' "$BLV" | awk -F'|' -v ip="$ip" '$1 == ip { print $2 "|" $3 "|" $4 "|" $5 "|" ($6 != "" ? $6 : $4) "|" $7 }' | sort -t'|' -k2,2nr | head -n 20)
         o+=",\"bl\":[$blj]"; pa "lk · ban geçmişi"
+        # ihlal edilen servisler (1.16.61): ban geçmişinin sebepleri (cls; tekrar banda önceki banın servisi) + günlükteki denemeler —
+        # aralıkta inside_attacks ile aynı iki kaynak. Ban penceresinin önerisi bunu okur (panel yeniden sınıflamaz)
+        local atk atj="" atS=" " atI="$IFS"; IFS=$' \t\n'     # liste kelimelere bölünür: çağıranın IFS'inden bağımsız
+        for atk in $(printf '%s\n' "$BLV" | awk -F'|' -v ip="$ip" "$AWK_CLS"'$1 == ip { print cls($5) }') ${ACCTS[$ip]//,/ }; do
+            if [ "$atk" = repeat ]; then perm_cls_load "$ip"; atk="${PERM_CLS[$ip]:-repeat}"; fi
+            [[ "$atk" =~ ^[a-z]+$ ]] && [[ "$atS" != *" $atk "* ]] || continue; atS+="$atk "; atj+="${atj:+,}\"$atk\":1"
+        done
+        IFS="$atI"; o+=",\"att\":{$atj}"
         # izlenen blok: olay kaydı başlamadan izlemeye alınmışsa sebebi ban geçmişinden (izleme gününe kadar o blokta geçici banlananlar)
         if [ -n "$pend" ]; then
             local pe1 pbj="" pi pw
@@ -7395,6 +7429,7 @@ state_prune() {  # tur sonunda: süresi dolmuş susturmalar, AbuseIPDB önbelle�
     [ "$DRY" = 1 ] && return 0
     local IFS=$' \t\n' sd l x names
     sd="$(dirname "$SAYAC_FILE")"
+    tmp_sweep
     # susturma: bitişi bugünden önce olan satırlar (ign_load / ign_covers zaten saymıyordu); tarihi okunamayan satıra dokunulmaz
     if [ -s "$IGNORE_FILE" ]; then
         awk -v t="$TODAY" '!($2 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && $2 < t)' "$IGNORE_FILE" > "$IGNORE_FILE.tmp.$$" 2>/dev/null &&
@@ -9018,7 +9053,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     since=$(date -d "@$se0" +%Y%m%d%H%M%S)
     # günlüğü pencereden sonra başlayan siteler arşivden tamamlanır; gerçekte ölçülen kapsam cevapta (cov): ekran "son 24 saat" demez
     pa "imp · hazırlık (aralıklar, izinler, site listesi)"
-    if [ -z "$IMP_STATES" ] && arcd=$(mktemp -d); then arch_fill "$lst" "$se0" "$since" "$arcd"; covj="$REPLY"; fi
+    if [ -z "$IMP_STATES" ] && arcd=$(tmp_dir); then arch_fill "$lst" "$se0" "$since" "$arcd"; covj="$REPLY"; fi
     pa "imp · arşivli web günlükleri"
     # web dışı servisler (1.16.59): aynı aralıklar, aynı izin dosyası, aynı pencere
     local svj=""; if [ -z "$IMP_STATES" ]; then svc_impact "$rng" "$alw" "$se0"; svj="$REPLY"; pa "imp · web dışı servisler"; fi
@@ -9943,7 +9978,7 @@ acct_files() {   # [csf.conf ANAHTARI …] → ACCT_FL = okunacak günlükler (b
     [ ${#ACCT_FL[@]} -gt 0 ]
 }
 ACCT_CACHE="$(dirname "$SAYAC_FILE")/denemeler"   # "IP<TAB>JSON<TAB>metin<TAB>web": bütün IP'lerin denemeleri, en çok 10 dakikalık
-acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(,"i":kural)}]; ACCTT[IP] = "servis:a (2), b (1)" parçaları,
+acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(,"i":kural)(,"p":"smtp,mread" posta servisi)}]; ACCTT[IP] = "servis:a (2), b (1)" parçaları,
     # ACCTW[IP] = "kural:site /adres (n)" parçaları (ayıraç \036). Bir IP'nin günlüklerde neyi denediği, lfd'nin saydığı satırlardan
     # (CSF 16.33 RegexMain.pm ifadeleri; hesabı lfd de aynı yerden çıkarır):
     #   mail  exim "authenticator failed for … [IP]… 535 … (set_id=hesap)"; dovecot "auth failed … user=<hesap>, … rip=IP," (lfd gibi satır başına 1)
@@ -9960,7 +9995,7 @@ acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(
     # Bu işlev yalnız önbelleği güncel tutar; satırlar acct_need ile, istenen IP'ler için yüklenir (kaba kuvvet alan sunucuda önbellekte
     # on binlerce IP olur: hepsini her durum isteğinde belleğe almak paneli saniyelerce yavaşlatıyordu, ölçüldü 40.000 IP ≈ 1,5 sn).
     [ -n "$ACCT_DONE" ] && return 0; ACCT_DONE=1
-    declare -gA ACCTM=() ACCTT=() ACCTW=() ACCTL=()
+    declare -gA ACCTM=() ACCTT=() ACCTW=() ACCTL=() ACCTS=()
     local ip now age; printf -v now '%(%s)T' -1
     # tur 10 dakikadan eski önbelleği yeniden kurar; panel ve IP kartı (ACCT_RO=1) yalnız önbellek yoksa ya da 2 saatten eskiyse:
     # büyük günlükte kurmak saniyeler sürer, sayfa beklemesin
@@ -9969,7 +10004,7 @@ acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(
         if [ "${ACCT_RO:-0}" = 1 ]; then
             # panel ve IP kartı: kurulum arka planda (istek beklemez, zaman aşımına düşüp her yoklamada yeniden denemez); bu istek
             # var olanı okur, önbellek henüz yoksa denemeler bir sonraki yenilemede gelir
-            ( acct_build ) </dev/null >/dev/null 2>&1 9>&- &
+            ( TMPDIR="${TMP_ORIG:-/tmp}"; acct_build ) </dev/null >/dev/null 2>&1 9>&- &     # ana süreçten uzun yaşar: kökü kullanmaz
         else acct_build; fi
     fi
 }
@@ -9987,18 +10022,21 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
                     p = index($0, "[" t " \""); if (!p) return ""
                     s = substr($0, p + length(t) + 3); return substr(s, 1, index(s, "\"") - 1)
                 }
-                function add(ip, s, u, n, id) { sub(/^::ffff:/, "", ip); if (ip == "" || u == "") return; N[ip "\t" s "\t" id "\t" u] += n }
+                # pr: posta denemesinin servisi (smtp = exim gönderme, mread = dovecot okuma; panelin servis anahtarları); aynı hesap iki
+                # serviste denenince sayı birleşir, servisler P dizisinde virgüllü (ban penceresi önerisi: ag.js ipBan)
+                function add(ip, s, u, n, id, pr,   k) { sub(/^::ffff:/, "", ip); if (ip == "" || u == "") return; k = ip "\t" s "\t" id "\t" u; N[k] += n
+                    if (pr != "" && index("," P[k] ",", "," pr ",") == 0) P[k] = P[k] (P[k] != "" ? "," : "") pr }
                 { k = dk(); if (k && k < since + 0) next }
                 (p = index($0, "authenticator failed for ")) > 0 {
                     r = substr($0, p)
                     if (match(r, /\[[0-9a-fA-F.:]+\]/)) { ip = substr(r, RSTART + 1, RLENGTH - 2) } else next
-                    if (index(r, " 535 ") && match(r, /\(set_id=[^)]*\)/)) add(ip, "mail", substr(r, RSTART + 8, RLENGTH - 9), 1, "")
+                    if (index(r, " 535 ") && match(r, /\(set_id=[^)]*\)/)) add(ip, "mail", substr(r, RSTART + 8, RLENGTH - 9), 1, "", "smtp")
                     next }
                 index($0, "auth failed") && match($0, /rip=[0-9a-fA-F.:]+,/) {
                     ip = substr($0, RSTART + 4, RLENGTH - 5)
                     if (!match($0, /user=<[^>]*>/)) next
                     u = substr($0, RSTART + 6, RLENGTH - 7); n = 1
-                    add(ip, "mail", u, n, ""); next }
+                    add(ip, "mail", u, n, "", "mread"); next }
                 / sshd(-session)?\[[0-9]+\]: / {
                     r = $0; sub(/^.* sshd(-session)?\[[0-9]+\]: /, "", r)
                     if (r ~ /^Failed (none|password|keyboard-interactive(\/pam)?) for /) {
@@ -10032,14 +10070,18 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
                 / \[error\] .*(password mismatch|was not found in).*, client: / {
                     match($0, /user "[^"]*"/); u = substr($0, RSTART + 6, RLENGTH - 7)
                     match($0, /, client: [^,]+,/); add(substr($0, RSTART + 10, RLENGTH - 11), "htp", u, 1, ""); next }
-                END { for (k in N) { split(k, a, "\t"); print a[1] "\t" a[2] "\t" a[3] "\t" N[k] "\t" a[4] } }' |
+                END { for (k in N) { split(k, a, "\t"); print a[1] "\t" a[2] "\t" a[3] "\t" N[k] "\t" a[4] "\t" P[k] } }' |
             LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3 -k4,4rn | LC_ALL=C awk -F'\t' '
-                function out() { if (ip != "") print ip "\t[" j "]\t" (t != "" ? t : "-") "\t" (w != "" ? w : "-") }
-                $1 != ip { out(); ip = $1; j = ""; t = ""; w = ""; g = ""; c = 0 }
+                function out() { if (ip != "") print ip "\t[" j "]\t" (t != "" ? t : "-") "\t" (w != "" ? w : "-") "\t" (sv != "" ? sv : "-") }
+                $1 != ip { out(); ip = $1; j = ""; t = ""; w = ""; g = ""; c = 0; sv = "" }
+                # 5. sütun: IP nin denedigi servisler, ban penceresinin anahtarlariyla (TEK ESLEME: posta = P alani smtp / mread, web sayfasi
+                # sifresi ve ModSecurity = web, digerleri kendi adi); sayfa siniri (c) burada gecerli degil
+                { m = ($2 == "mail") ? $6 : ($2 == "htp" ? "web" : $2); nm = split(m, MM, ",")
+                  for (q = 1; q <= nm; q++) if (MM[q] != "" && index("," sv ",", "," MM[q] ",") == 0) sv = sv (sv != "" ? "," : "") MM[q] }
                 ($2 "\t" $3) != g { g = $2 "\t" $3; c = 0; if ($2 != "web") t = t (t != "" ? "\036" : "") $2 ":" }
                 c < ($2 == "web" ? 5 : 10) {
                     u = $5; gsub(/[[:cntrl:]]/, " ", u); x = u; gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x)
-                    j = j (j != "" ? "," : "") "{\"s\":\"" $2 "\",\"u\":\"" x "\",\"n\":" $4 ($2 == "web" ? ",\"i\":\"" $3 "\"" : "") "}"
+                    j = j (j != "" ? "," : "") "{\"s\":\"" $2 "\",\"u\":\"" x "\",\"n\":" $4 ($2 == "web" ? ",\"i\":\"" $3 "\"" : "") ($6 != "" ? ",\"p\":\"" $6 "\"" : "") "}"
                     if ($2 == "web") w = w (w != "" ? "\036" : "") $3 ":" u " (" $4 ")"
                     else t = t (c ? ", " : "") u " (" $4 ")"
                     c++ }
@@ -10049,14 +10091,20 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
     exec 6>&-    # kilidi bırak (turun sonradan başlattığı süreçler devralmasın)
 }
 acct_need() {    # IP … → bu IP'lerin satırları ACCTM / ACCTT / ACCTW'ye (önbellekten tek awk geçişi; yüklenmiş olanlar atlanır)
-    local ip js tx wb q=""
+    local ip js tx wb sv q=""
     acct_all
     for ip in "$@"; do [ -n "$ip" ] && [ -z "${ACCTL[$ip]}" ] && { ACCTL[$ip]=1; q+="$ip"$'\n'; }; done
     [ -n "$q" ] && [ -s "$ACCT_CACHE" ] || return 0
     ACCT_T=$(stat -c %Y "$ACCT_CACHE" 2>/dev/null || echo 0)   # önbelleğin kurulduğu an (panel: "günlüklerden … okundu")
-    while IFS=$'\t' read -r ip js tx wb; do
+    while IFS=$'\t' read -r ip js tx wb sv; do
         ACCTM[$ip]="$js"; [ "$tx" != "-" ] && ACCTT[$ip]="$tx"; [ "$wb" != "-" ] && ACCTW[$ip]="$wb"
+        [ -n "$sv" ] && [ "$sv" != "-" ] && ACCTS[$ip]="$sv"     # denenen servisler (eski önbellek satırında yok)
     done < <(printf '%s' "$q" | LC_ALL=C awk -F'\t' 'NR == FNR { W[$1] = 1; next } ($1 in W)' - "$ACCT_CACHE")
+}
+acct_range() {   # LO HI → stdout "ip|servisler": önbellekte denemesi olan, aralıktaki IP'ler (önbelleğin tek geçişi)
+    acct_all; [ -s "$ACCT_CACHE" ] || return 0
+    LC_ALL=C awk -F'\t' -v lo="$1" -v hi="$2" '$5 != "" && $5 != "-" { split($1, p, "."); v = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
+        if (v >= lo && v <= hi) print $1 "|" $5 }' "$ACCT_CACHE"
 }
 acct_text() {    # IP [SEBEP] → REPLY = "denenen posta hesapları: a (2) · denenen SSH kullanıcıları: root (4) · hedef: site /x (3)";
     # sebepte ModSecurity kural numarası varsa (lfd "id:1302", kısa sebep "ModSecurity 1302") web hedefleri yalnız o kuralınkiler
@@ -11062,7 +11110,27 @@ TMP_DIRS=(); TMP_PIDS=(); SNAP_BUSY=""; SNAP_LOCKED=0
 # kurar ve yalnız kendi açtıklarını siler (kopyada duran ana kabuğun dizinlerine dokunmaz)
 tmp_clean() { local i; for i in "${!TMP_DIRS[@]}"; do [ "${TMP_PIDS[i]}" = "$BASHPID" ] && rm -rf "${TMP_DIRS[i]}"; done; return 0; }
 tmp_reg() { TMP_DIRS+=("$1"); TMP_PIDS+=("$BASHPID"); [ "$BASHPID" != "$$" ] && trap tmp_clean EXIT; return 0; }
-trap tmp_clean EXIT
+# TEK KÖK (1.16.61): alt kabuğun kendi tuzağına güvenilmez. Ölçüldü (bash 5.1.8, 2026-12-07): x=$(işlev) kalıbında, komut ikamesinin
+# içindeki işlevin kurduğu EXIT tuzağı çalışmıyor (ikame + düz komut, boru halkaları, arka plan alt kabuğunda çalışıyor); lin 1.16.60
+# kurulduktan sonra da bir st_prep dizini kaldı (server status monitor). Bütün geçici dizinler ana sürecin açtığı kökün altında
+# açılır (tmp_dir), ana süreç çıkarken kökü siler: hangi alt kabukta açıldığı fark etmez. Kök açılamazsa eski yol (tmp_reg) kalır
+# TMPDIR köke çevrilir: motorun ve çağırdığı araçların açtığı HER geçici dosya / dizin (düz mktemp, sort'un taşma dosyaları) kendiliğinden
+# kökün altına düşer; tek tek "rm" unutulsa ya da süreç yarıda kesilse de kökle birlikte gider. Ana süreçten uzun yaşayan arka plan işi
+# (acct_build) eski TMPDIR ile çalışır (TMP_ORIG): kök o bitmeden silinir. Süreç zorla öldürülürse (SIGKILL: tuzak çalışmaz) kalan kökü
+# sonraki tur süpürür (tmp_sweep): adı sabit önekli (csf_autogroup.), 2 saatten eski
+TMP_ORIG="${TMPDIR:-/tmp}"
+TMP_ROOT=$(mktemp -d "$TMP_ORIG/csf_autogroup.XXXXXXXX" 2>/dev/null) || TMP_ROOT=""
+[ -n "$TMP_ROOT" ] && export TMPDIR="$TMP_ROOT"
+tmp_dir() { if [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ]; then mktemp -d -p "$TMP_ROOT"; else mktemp -d; fi; }
+tmp_exit() { tmp_clean; [ -n "$TMP_ROOT" ] && rm -rf "$TMP_ROOT"; return 0; }
+tmp_sweep() {    # tur sonunda (state_prune): yarıda ölen sürecin kökleri + 1.16.61 öncesinin sızdırdığı durum dizinleri (tmp.* içinde tb, alw
+    # ve ims üçü birden: st_prep'in dosyaları; başka programın dizini bu üçünü birlikte taşımaz). Yalnız root'un, 2 saatten eski olanlar
+    local d
+    while IFS= read -r d; do [ -n "$d" ] && [ "$d" != "$TMP_ROOT" ] && rm -rf "$d"; done < <(find "$TMP_ORIG" -maxdepth 1 -type d -name 'csf_autogroup.*' -user "$(id -un)" -mmin +120 2>/dev/null)
+    while IFS= read -r d; do [ -n "$d" ] && [ -f "$d/tb" ] && [ -f "$d/alw" ] && [ -f "$d/ims" ] && rm -rf "$d"; done < <(find "$TMP_ORIG" -maxdepth 1 -type d -name 'tmp.*' -user "$(id -un)" -mmin +120 2>/dev/null)
+    return 0
+}
+trap tmp_exit EXIT
 snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yoksa hedef yok)
     [ -e "$1" ] || return 0
     rm -f "$2"
@@ -11083,7 +11151,7 @@ deny_rd() {      # KOMUT… (eval) → komut DENY_FILE kilitle alınmış kopyay
 }
 csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınmış tutarlı kopyaya
     local d x
-    d=$(mktemp -d) || return 0; tmp_reg "$d"; mkdir -p "$d/var" "$d/etc" || return 0
+    d=$(tmp_dir) || return 0; tmp_reg "$d"; mkdir -p "$d/var" "$d/etc" || return 0
     for x in "$CSF_VAR"/* "$CSF_VAR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/var/" 2>/dev/null; done
     for x in "$CSF_DIR"/* "$CSF_DIR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/etc/" 2>/dev/null; done
     snap_copy "$CSF_VAR/csf.tempban" "$d/var/csf.tempban"
