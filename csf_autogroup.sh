@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.59"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.60"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -9017,9 +9017,11 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     local se0 arcd="" covj=""; se0=$(( $(date +%s) - 86400 ))
     since=$(date -d "@$se0" +%Y%m%d%H%M%S)
     # günlüğü pencereden sonra başlayan siteler arşivden tamamlanır; gerçekte ölçülen kapsam cevapta (cov): ekran "son 24 saat" demez
+    pa "imp · hazırlık (aralıklar, izinler, site listesi)"
     if [ -z "$IMP_STATES" ] && arcd=$(mktemp -d); then arch_fill "$lst" "$se0" "$since" "$arcd"; covj="$REPLY"; fi
+    pa "imp · arşivli web günlükleri"
     # web dışı servisler (1.16.59): aynı aralıklar, aynı izin dosyası, aynı pencere
-    local svj=""; if [ -z "$IMP_STATES" ]; then pa "imp · hazırlık"; svc_impact "$rng" "$alw" "$se0"; svj="$REPLY"; pa "imp · web dışı servisler"; fi
+    local svj=""; if [ -z "$IMP_STATES" ]; then svc_impact "$rng" "$alw" "$se0"; svj="$REPLY"; pa "imp · web dışı servisler"; fi
     # dosyalar tek awk'a verilir (xargs çok dosyada gruplara bölüp yalnız son grubun sonucunu bırakıyordu)
     awk -v sts="$IMP_STATES" -v rf="$rng" -v lf="$lst" -v since="$since" -v af="$alw" -v cf="$clf" -v cdf="$CDN_FILE" -v cweb="$cweb" -v cact="$cwl" -v ban="$ban" -v bkey="$bkey" -v bkey2="$([ -n "$bkey" ] && date -d "@$(( bsince + 120 ))" +%Y%m%d%H%M%S)" -v bsince="$bsince" -v bweb="$bweb" -v now="$(date +%s)" -v se0="$se0" "$AWK_LGT"'
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); m++; LO[m] = x[1] + 0; HI[m] = x[2] + 0 }
@@ -9142,6 +9144,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
               printf "\"after\":{\"web\":%d,\"since\":%d,\"req\":%d,\"ips\":%d,\"ok\":%d,\"last\":\"%s\",\"late\":%d,\"ex\":[%s]},", bweb, bsince, btot, nbip, bok, blast, blate, aex
               printf "\"open\":{\"req\":%d,\"ips\":%d,\"ok\":%d,\"codes\":%s,\"last\":\"%s\",\"pt\":%s,\"top\":%s},\"ban\":%s}\n",
                   otot, noip, ook, obj(OC), olast, obj(OPT), topip(OR, 10, OOK, OSM), js(ban) }' /dev/null | grep . | { IFS= read -r L; b=$(cat "$bjf" 2>/dev/null); [ -n "$b" ] && L="${L%\}},\"bans\":$b}"; [ -n "$covj" ] && L="${L%\}},\"cov\":$covj}"; [ -n "$svj" ] && L="${L%\}},\"svcs\":$svj}"; printf '%s\n' "$L" | st_fill; } || echo '{"ok":true,"total":0,"ips":0,"ok2xx":0,"codes":{},"posts":[],"bots":[],"sites":[]}'
+    pa "imp · web günlükleri ve sonuç"
     rm -f "$rng" "$lst" "$alw" "$clf" "$clfa" "$bjf"; [ -n "$arcd" ] && rm -rf "$arcd"
 }
 svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → sağlık kaydı
@@ -10322,8 +10325,9 @@ asn_top() {      # [N] [evidence|blocks] → ASN_TOP satırları: "ASN|KURUM|CC|
     AWHY=()
     while IFS='|' read -r a k; do AWHY[$a]="$k"; done < <(for c in "${!ASG[@]}"; do p="${c%.*}"; [ -n "${OWN_A[$p]}" ] && printf '%s|%s\n' "${OWN_A[$p]}" "${ASG[$c]}"; done |
         # lfd ön eki yalnız başta ("lfd: " ya da geçici listedeki "lfd - "): önce [^:]*lfd[^:]*: "lfd - (mod_security) … (id:1206)"
-        # satırını "(id:"e kadar siliyordu, panelde "en sık: 1206) triggered" kalıyordu
-        awk -F'|' '{ r = $2; sub(/^[# \t]*lfd(:| -) */, "", r); sub(/ (from|by) [0-9].*$/, "", r); gsub(/[|"\\]/, " ", r); if (r == "") next
+        # satırını "(id:"e kadar siliyordu, panelde "en sık: 1206) triggered" kalıyordu. Sondaki CSF tarihi atılır (1.16.60: ban geçmişinden
+        # gelen geçici kaydın notuna son ihlal zamanı için eklenen tarih "en sık" sebebinde görünüyordu; IP'siz csf.deny yorumunda da)
+        awk -F'|' "$AWK_DEP"'{ r = deny_cut($2); sub(/^[# \t]*lfd(:| -) */, "", r); sub(/ (from|by) [0-9].*$/, "", r); gsub(/[|"\\]/, " ", r); if (r == "") next
                      C[$1, r]++; if (C[$1, r] > B[$1]) { B[$1] = C[$1, r]; W[$1] = r } } END { for (a in W) print a "|" substr(W[a], 1, 120) }')
     pa "asn en sık sebep"
     # bütün banları bulut listesinde kalan sağlayıcı sıralamaya girmez, "banlı" satırında listeyle görünür
@@ -11125,7 +11129,7 @@ case "$MODE" in
     inside) LOG_MODE=quiet
         [ -z "$IMP_STATES" ] || [[ "$IMP_STATES" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}(,[0-9]{1,3}(\.[0-9]{1,3}){3}){0,299}$ ]] || { echo '{"ok":false,"error":"bad_states"}'; exit 2; }
         do_inside "${ARGS[0]}"; exit $? ;;
-    asnimpact) LOG_MODE=quiet; do_asn_impact "${ARGS[0]}"; exit $? ;;
+    asnimpact) LOG_MODE=quiet; pa "imp · açılış"; do_asn_impact "${ARGS[0]}"; _rc=$?; prof_dump; exit $_rc ;;   # AG_PROF=1: adım süreleri stderr'e
     srcips) LOG_MODE=quiet; do_src_ips "${ARGS[0]}"; exit $? ;;
     prov)   LOG_MODE=file; take_lock || { act_out 3 "$M_BUSY"; exit 3; }
             svc_enforce 0; svc_export

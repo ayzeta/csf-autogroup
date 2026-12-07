@@ -833,6 +833,11 @@ mk asnw; OF="$R/var/lib/csf_autogroup/owners"
 printf '151.80.7|9999|FR|AGIR-AS - Agir, FR|%s|\n151.80.8|9999|FR|AGIR-AS - Agir, FR|%s|\n' "$NOW" "$NOW" > "$OF"
 single 151.80.7.9 sshd; quiet --action ban24 151.80.8
 mcheck "sağlayıcı sıralaması: ağırlık durum çıktısında, elle blok banı ağırlıksız (1 elle blok + 1 tekil → w 1)" "run --status --json 2>/dev/null | grep -o '\"asn_top\":\[[^]]*\]' | grep -q '\"asn\":\"9999\".*\"groups\":1,\"blocks\":0,\"singles\":1,\"w\":1,'"
+# sağlayıcının "en sık" sebebi tarihsiz (1.16.60; canlıda "… in 10 seconds - Mon Dec  7 12:00:26 2026"): ban geçmişinden gelen geçici
+# kaydın notuna son ihlal zamanı için lfd biçiminde tarih eklenir, sebep seçilirken atılmıyordu
+mk asnwhy; printf '151.80.7|9998|FR|WHY-AS - Why, FR|%s|\n' "$NOW" > "$R/var/lib/csf_autogroup/owners"
+printf '{"t":%s,"type":"temp24","cidr":"151.80.7.0/24","n":1,"ips":[{"ip":"151.80.7.21","why":"ModSecurity 2008: Blocked: 404 burst"}]}\n' "$(( NOW - 3600 ))" > "$R/var/lib/csf_autogroup/events.jsonl"; quiet
+mcheck "sağlayıcı sıralaması: en sık sebep CSF tarihi olmadan (ban geçmişindeki geçici ban)" "run --status --json 2>/dev/null | grep -o '\"asn_top\":\[[^]]*\]' | grep -q '\"asn\":\"9998\",\"name\":\"[^\"]*\",\"why\":\"ModSecurity 2008: Blocked: 404 burst\",'"
 
 # Tek IP'ye izin (IP kartı, --action allow1 / unallow1): süresiz csf -a (CSF kalıcı tekil satırı siler, "do not delete" satırı
 # kalır — ölçüldü), süreli csf -ta (iki yönlü); not satıra yazılır, geçersiz not ve zaten izinli IP reddedilir; IP kartı kendi

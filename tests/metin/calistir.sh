@@ -152,6 +152,10 @@ if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ ayar olan değer metinde s
 # yazıyordu). "beyaz liste" / "whitelist" yalnız Imunify360'ın kendi listesini anlatan metinde (ürünün adı) kalır.
 hits=$(texts | grep -iE "beyaz list|white-?list" | grep -v "Imunify")
 if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ «beyaz liste / whitelist» yerine «izin listesi / allow list» (Imunify360'ın listesi dışında):"; printf '%s\n' "$hits" | cut -c1-140 | sed 's/^/      /'; fi
+# Etkisini ölç bütün servisleri ölçer (1.16.59): ölçümün tamamını anlatan tanıtım, alt not ve bekleme metni yalnız web demez
+# (1.16.60, canlıda kart "sitelere gelen istekler" diyordu). "Web" bölümünün kendi metinleri (im_lead*, im_aft_*) sitelere der.
+hits=$(grep -oE "[ ,{](im_n_h_ip|im_n_h_rg|pv_imp_h|pv_imp_hb|pv_imp_hn|pv_imp_wait|sd_w_h): '([^'\\\\]|\\\\.)*'" "$JS" | grep -v "SSH")
+if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ Etkisini ölç'ün tamamını anlatan metin yalnız web diyor:"; printf '%s\n' "$hits" | cut -c1-140 | sed 's/^/      /'; fi
 # Türkçe panel metinlerinde CSF'in İngilizce terimi tek başına geçmez: "do not delete" yalnız "silinmez" açıklamasıyla
 tr_end=$(grep -n "^    en: {" "$JS" | head -n 1 | cut -d: -f1)
 hits=$(head -n "${tr_end:-1}" "$JS" | grep -oE "[a-z_0-9]+: '([^'\\\\]|\\\\.)*'" | grep -i "do not delete" | grep -vi "silinmez")

@@ -1149,8 +1149,9 @@ restoring `config.env` brings the provider bans back (see
   Services without traffic are named in one line. The web details follow, and
   each other service opens from its name: its senders or accounts, and its
   addresses with their state now.
-- **Measure impact** before saving: the last 24 hours of web logs, for that
-  provider — response codes, successful requests, successful POSTs (payment
+- **Measure impact** before saving: the last 24 hours of logs for that
+  provider (web, mail, FTP, cPanel and SSH, as above). For the web part —
+  response codes, successful requests, successful POSTs (payment
   notifications, webhooks), examples of failed requests (403, 404, 5xx…: code,
   site, request and an example IP) and non-browser clients, by site. Requests
   are split into sites behind a CDN (a ban does not affect them), allowed

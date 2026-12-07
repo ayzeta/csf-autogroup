@@ -370,7 +370,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-okbar span { margin-left: auto; opacity: .8; font-size: 12.5px; }
 /* telefonda açıklama alt satırda: aynı satırda "yok." tek başına kırılıyordu (1.15.149, canlıda 390 px) */
 @media (max-width: 560px) { .ag-okbar { flex-wrap: wrap; row-gap: 2px; } .ag-okbar span { margin-left: 27px; flex-basis: 100%; } }
-.ag-link { background: none; border: 0; padding: 0; color: var(--ag-accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.ag-link { background: none; border: 0; padding: 0; color: var(--ag-accent); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-align: inherit; }
 .ag-link { text-decoration: underline; text-decoration-color: var(--ag-accent-line); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .ag-link:hover { text-decoration-color: currentColor; }
 

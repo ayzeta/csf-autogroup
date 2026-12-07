@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.16.60 — 2026-12-07
+
+- In a measure impact table a service name that wraps onto two lines stays
+  aligned with the column; text links are aligned like the text around them
+  everywhere in the panel.
+- `AG_PROF=1` now prints step times for `--asn-impact` as well (preparation,
+  archived web logs, other services, web logs).
+- Measure impact: when no web request came, the web is named once, in the
+  "no traffic" line under the service table; the separate Web heading and
+  its "no requests" sentence are gone (the heading stays when it has the
+  ban check under it).
+- Measure impact: the introduction, the waiting message and the note under
+  the result name every service that is measured (web, mail, FTP, cPanel,
+  SSH); they still said web logs only.
+- Provider ranking: the most frequent ban reason no longer ends with CSF's
+  date ("… - Mon Dec  7 12:00:26 2026") when it comes from a temporary ban
+  in the ban history; ban reasons shown in the panel drop that date
+  everywhere.
+- Lists sorted by owner follow the owner's name as shown (with Turkish letter
+  order); they were sorted by the AS number as text. Owners not yet known
+  come last.
+- IP card: an IP's own temporary ban (lfd's or one set from the panel) offers
+  "Make permanent" and "Change duration" next to "Remove ban", as its menu
+  does; the card offered only "Remove ban".
+
 ## 1.16.59 — 2026-12-07
 
 - **Measure impact** covers every service, not only the web. It reads the

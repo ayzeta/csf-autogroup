@@ -354,6 +354,11 @@ async function layoutChecks(page, label, width) {
       .map(e => (e.closest('[data-row]') || {}).getAttribute ? e.closest('[data-row]').getAttribute('data-row') + ' ' + e.className : e.className));
     check(`${label} · ${width} px · tek başına "—" hücresi yok`, dash.length === 0, dash.slice(0, 4).join(' | '));
   }
+  // metin bağlantısı düğmesi (.ag-link) yazısını çevresinin hizasıyla dizer (1.16.60, canlı Etkisini ölç: iki satıra sarılan "Posta okuma (IMAP/POP)"
+  // tarayıcının düğme varsayılanıyla ortalanıp sütunun solundan içeri kayıyordu)
+  const lkAl = await page.evaluate(() => Array.from(document.querySelectorAll('button.ag-link')).filter(e => e.offsetWidth && e.parentElement)
+    .filter(e => getComputedStyle(e).textAlign !== getComputedStyle(e.parentElement).textAlign).map(e => e.textContent.trim().slice(0, 30)));
+  check(`${label} · ${width} px · bağlantı düğmesinin yazısı çevresiyle aynı hizada`, lkAl.length === 0, lkAl.slice(0, 5).join(' | '));
   // görünümün sağından taşan öğe (kart içinde kesilen düğme / seçenek sırası dahil)
   const over =await page.evaluate(w => Array.from(document.querySelectorAll('button, .ag-chip, .ag-pill, .ag-card, input, select')).filter(e => {
     const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1; }).map(e => (e.className || e.tagName) + ': ' + (e.textContent || '').trim().slice(0, 30)), width);
@@ -1482,8 +1487,13 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // IP kartında Etkisini ölç (1.15.129): sağlayıcıdaki aynı ölçüm, anahtar net:IP/32; yalnız tıklanınca, kart açık kalır, sonuç kartın
     // kutusunda; metinler adresin diliyle (sağlayıcı / liste sözü ve "Her şey ile banlarsanız" sorusu yok). Cevap taklit
     {
+      let webYok = false;   // ikinci ölçüm: web'e istek yok, yalnız gelen posta (1.16.60)
       const imr = async route => { const pd = route.request().postData() || '';
         if (!/^a=asn_impact/.test(pd) || !/asn=net%3A/.test(pd) || /states=/.test(pd)) return route.fallback();
+        if (webYok) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, total: 0, ips: 0, ok2xx: 0, areq: 0, aips: 0, codes: {},
+          ocodes: {}, posts: [], bots: [], sites: [], fails: [], afails: [], cloud: { web: false, lists: '', req: 0, ips: 0 }, cdn: { req: 0 }, crawl: { bots: [] },
+          after: { web: 0, since: 0, req: 0 }, open: { req: 0, ips: 0, ok: 0, codes: {}, last: '', pt: {}, top: [] }, ban: '',
+          svcs: { mailin: { n: 3, ok: 2, ips: 1, oips: 1, al: 0, top: [['sender.test > shop.test', 3, 2]], ex: [['198.51.100.77', 3, 2, null]] } } }) });
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, total: 4, ips: 1, ok2xx: 3, areq: 0, aips: 0, codes: { 200: 3, 404: 1 },
           ocodes: { 200: 3, 404: 1 }, posts: [], bots: [], sites: [['shop.test', 3, 0, '', '']], fails: [['404 · shop.test · GET /.env', 1, 0, '', '198.51.100.77']], afails: [],
           cloud: { web: false, lists: '', req: 0, ips: 0 }, cdn: { req: 0 }, crawl: { bots: [] }, after: { web: 0, since: 0, req: 0 },
@@ -1515,6 +1525,16 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         await tik(page, '.ag-drawer [data-impbox] [data-act="asnimpact"][data-again]').catch(() => {});   // yeniden ölç: kart yine açık
         await page.waitForTimeout(600);
         check('IP kartı Etkisini ölç: Yeniden ölç kartı kapatmaz', !!(await page.$('.ag-drawer [data-impbox]')));
+        // web'e istek yoksa Web yalnız tablonun "Trafik yok" satırında: ayrı Web başlığı ve "istek gelmemiş" cümlesi yinelenmez (1.16.60, canlıda
+        // ikisi alt alta yazıyordu); ban denetimi yoksa Web başlığının altında söylenecek bir şey kalmaz
+        webYok = true;
+        await tik(page, '.ag-drawer [data-impbox] [data-act="asnimpact"][data-again]').catch(() => {});
+        await page.waitForFunction(() => { const b = document.querySelector('.ag-drawer [data-impbox] .ag-imsv'); return b && b.querySelectorAll('tbody tr').length === 1; }, { timeout: 10000 }).catch(() => {});
+        const wy = await page.evaluate(() => { const b = document.querySelector('.ag-drawer [data-impbox]'); if (!b) return null;
+          return { h: Array.from(b.querySelectorAll('.ag-imsv-h')).map(x => x.innerText.trim()), lead: Array.from(b.querySelectorAll('.ag-im-lead')).map(x => x.innerText.trim()),
+            not: ((b.querySelector('.ag-imsv') || {}).nextElementSibling || {}).innerText || '' }; });
+        check('Etkisini ölç: web\'e istek yokken Web yalnız "Trafik yok" satırında (ayrı başlık ve "istek gelmemiş" cümlesi yok)',
+          !!wy && !wy.h.includes('Web') && wy.lead.length === 0 && /Web/.test(wy.not), JSON.stringify(wy));
       }
       await page.unroute('**/api.php', imr);
     }

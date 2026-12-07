@@ -9,7 +9,8 @@ let src = fs.readFileSync(AGJS, 'utf8');
 src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__MENU) globalThis.__MENU(key, items);');
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l, nw) { S = s; LANG = l || 'tr'; NOWST = nw || {}; NOWST_T = Date.now(); }, review: review, groupRows: groupRows,
-  pending: pending, itemState: itemState, itemMenu: itemMenu, drActs: drActs, coverBits: coverBits, UI: UI, lvBanOf: typeof lvBanOf === 'function' ? lvBanOf : null };\n` + src.slice(tail);
+  pending: pending, itemState: itemState, itemMenu: itemMenu, drActs: drActs, coverBits: coverBits, UI: UI, lvBanOf: typeof lvBanOf === 'function' ? lvBanOf : null,
+  ltSort: ltSort, G_SORT: G_SORT };\n` + src.slice(tail);
 
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -99,6 +100,14 @@ for (const s of scen) {
   // K4: IP kartı ile Geçmiş'teki aynı IP aynı ban eylemlerini sunar (Geçmiş bir şey sunuyorsa). "IP'yi banla" da (ban1; 1.15.142:
   // Geçmiş izinli IP'ye sunuyordu, kart sunmuyordu — kayıt artık sayfada, menü kartın kararını verir)
   const BAN4 = /^(ban16|ban24|banforce|promote|ban1)$/;
+  // K10: IP'nin kendi geçici banı (lfd'nin ya da elle; daha geniş tam ban yokken) kartta "Kalıcıya al" ve "Süreyi değiştir" ile sunulur —
+  // menünün geçici tek IP banı için sunduğu öğeler (objItems). lfd'nin tek IP banını sayfa verisi taşımadığı için Geçmiş menüsü onu bilemez
+  // ("Banı kaldır" gibi yalnız kartta); K4'e girmez. 1.16.60'a kadar kart yalnız "Banı kaldır" sunuyordu
+  const ownTemp = ((lk.st || {}).k || []).some(k => k.t === 'temp' && (k.a === IP || k.a === IP + '/32'));
+  if (ownTemp && !(mb < 32)) {
+    const ca = scr['IP kartı ' + IP].map(x => x[0]);
+    if (!ca.includes('promote1') || !ca.includes('chttl')) fail(s, `IP kartı ${IP}: kendi geçici banı var, "Kalıcıya al" / "Süreyi değiştir" yok (${ca.join(',')})`);
+  }
   const ka = scr['IP kartı ' + IP].filter(x => BAN4.test(x[0])).map(x => x[0]).sort().join(','),
         ha = scr['Geçmiş ' + IP].filter(x => BAN4.test(x[0])).map(x => x[0]).sort().join(',');
   if (ka !== ha) fail(s, `IP kartı [${ka || '—'}] ile Geçmiş [${ha || '—'}] farklı ban eylemleri sunuyor (${IP})`);
@@ -171,6 +180,16 @@ for (const s of scen) {
     const got = !r ? 'açık' : r.k === 'part' ? 'kısmi' : 'kapalı';
     if (want && want !== got) fail(s, `K9 ${c}: kayıt "${rec.e}" ama IP kartının seviye satırı "${r ? r.s : 'banlı değil'}"`);
   });
+}
+// K11: Sahip sütununa göre sıralama ekranda görünen ada göre, Türkçe harf sırasıyla; sahibi bilinmeyen sonda (1.16.61; önce "AS13335 …"
+// etiketiyle AS numarasının metin sırasına diziliyordu). AS numarası sırası ile ad sırası bilerek ters
+{
+  AG.set({ owners: { '198.51.100': ['100', 'US', 'ZETA-AS - Zeta Net, US', ''], '198.51.101': ['200', 'TR', 'CAN-AS - Çamlıca Telekom, TR', ''],
+    '198.51.102': ['300', 'DE', 'ALFA-AS - Alfa GmbH, DE', ''] }, groups: [] }, 'tr', {});
+  AG.UI.L = AG.UI.L || {}; AG.UI.L.g = { q: '', s: 'owner', d: 1, p: 0 };
+  const L = ['198.51.100.0/24', '198.51.103.0/24', '198.51.101.0/24', '198.51.102.0/24'].map(c => ({ cidr: c }));
+  const got = AG.ltSort('g', L, AG.G_SORT).map(g => g.cidr.split('.')[2]).join(',');
+  if (got !== '102,101,100,103') { fails++; lines.push(`  ✗ K11: Sahip sıralaması ada göre değil (beklenen Alfa, Çamlıca, Zeta, bilinmeyen = 102,101,100,103; çıkan ${got})`); }
 }
 console.log((QUIET ? lines.filter(l => l.startsWith('  ✗')) : lines).join('\n'));
 console.log('\n' + (fails ? fails + ' kural ihlali' : 'Bütün kurallar geçti'));
