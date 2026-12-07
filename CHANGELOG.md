@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.16.59 — 2026-12-07
+
+- **Measure impact** covers every service, not only the web. It reads the
+  mail, FTP, cPanel and SSH logs of the last 24 hours for the same addresses
+  and starts with one row per service: entries and IPs, successful entries,
+  what the ban does to that service (cut, failures only, stays open, closed)
+  and entries from allowed addresses. The web details follow as before; the
+  other services open from their name (incoming mail shows sender domain →
+  recipient domain, the logins show the accounts) with their addresses and
+  state now. Before, only web requests were measured, so successful mail or
+  logins that a ban would cut were not visible.
+- Provider ban, port list: when a provider on the port list hits a service the
+  list does not close, it is said on that provider's row (service, number of
+  IPs, the addresses), both in the provider ban card and in *Banned providers*.
+  The shared list card suggests adding the service only when two or more
+  providers hit it, with the number of providers and IPs. Before, one IP from
+  one provider made the card suggest closing the service for every provider
+  on the list.
+- Fixed: every **Measure impact**, source details window and refresh after an
+  action left a temporary directory (about 3 MB) in `/tmp`. The state data
+  was prepared in a subshell, and only the main shell cleaned up on exit.
+  Now each temporary directory is removed by the process that created it.
+  Directories left by earlier versions are not removed automatically. They
+  hold the files `alw`, `ims` and `tb`; as root,
+  `find /tmp -maxdepth 1 -type d -name 'tmp.*' -user root -mmin +60 -exec test -f '{}/ims' -a -f '{}/tb' -a -f '{}/alw' \; -print -exec rm -rf '{}' +`
+  removes the ones older than an hour.
+
 ## 1.16.58 — 2026-12-07
 
 - On a phone, a range ban with no date (an external line without a date in

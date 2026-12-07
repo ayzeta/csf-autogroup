@@ -615,6 +615,10 @@ kok_on && { mkdir -p "$R/var/lib/csf_autogroup/services"; printf '66.249.64.0/19
 # 1.16.32 (canlıda görüldü): izinli servis kutusunun ayrıntısından Etkisini ölç (svc:) — önce motor "geçerli bir AS numarası değil" diyordu
 mcheck "Etkisini ölç: izinli servis kutusu anahtarı (svc:) ölçülür, istekler izinli kovada" "run --asn-impact svc:googlebot --json 2>/dev/null | grep -q '\"ok\":true' && ! run --asn-impact svc:googlebot --json 2>/dev/null | grep -q bad_asn"
 mcheck "Etkisini ölç: izinli servisin 403 aldığı istek örnekte (kod · site · istek ×2, servis, örnek IP); başarılı istek listede değil" "run --asn-impact AS15169 --json 2>/dev/null | grep -q '\"afails\":\[\[\"403 · site.test · GET /gizli\",2,0,\"googlebot\",\"66.249.66.1\"\]\]'"
+# 1.16.59 (server status monitor, lin): durum kaydının geçici dizini (st_prep) boru hattının alt kabuğunda açılınca silinmiyordu —
+# 11 günde 329 dizin, tmpfs'te ~950 MB. Ölçüm, eylem sonrası durum yenilemesi ve kaynak ayrıntısı geçici dizinde iz bırakmaz
+TMQ=$(mktemp -d)
+mcheck "geçici dizin: Etkisini ölç, durum yenilemesi (--states) ve kaynak ayrıntısı (--src-ips) çıkarken kendi dizinlerini siler" "TMPDIR='$TMQ' run --asn-impact AS15169 --json >/dev/null 2>&1; TMPDIR='$TMQ' run --asn-impact AS15169 --states 66.249.66.1 --json >/dev/null 2>&1; TMPDIR='$TMQ' run --src-ips AS15169 --json >/dev/null 2>&1; [ -z \"\$(ls -A '$TMQ')\" ]"
 
 # Tek IP banı (IP kartı, --action ban1): kalıcı, geçici (iki yönlü, süre), seçilen servisler (kalıcı kısmi satır, /udp dahil); aynı IP
 # ikinci kez banlanmaz, geçici ban servisle konmaz, sunucunun kendi IP'si ve beyaz liste (onaysız) reddedilir; kaldırma (unban) üçünde de

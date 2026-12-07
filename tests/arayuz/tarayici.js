@@ -1487,7 +1487,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, total: 4, ips: 1, ok2xx: 3, areq: 0, aips: 0, codes: { 200: 3, 404: 1 },
           ocodes: { 200: 3, 404: 1 }, posts: [], bots: [], sites: [['shop.test', 3, 0, '', '']], fails: [['404 · shop.test · GET /.env', 1, 0, '', '198.51.100.77']], afails: [],
           cloud: { web: false, lists: '', req: 0, ips: 0 }, cdn: { req: 0 }, crawl: { bots: [] }, after: { web: 0, since: 0, req: 0 },
-          open: { req: 4, ips: 1, ok: 3, codes: { 200: 3, 404: 1 }, last: '', pt: { 443: 4 }, top: [['198.51.100.77', 4, 3, 'shop.test · GET /', '']] }, ban: '' }) }); };
+          open: { req: 4, ips: 1, ok: 3, codes: { 200: 3, 404: 1 }, last: '', pt: { 443: 4 }, top: [['198.51.100.77', 4, 3, 'shop.test · GET /', '']] }, ban: '',
+          // web dışı servisler (1.16.59, motor svc_impact): biri başarılı trafikli (gelen posta), biri yalnız hatalı (SSH)
+          svcs: { mailin: { n: 3, ok: 2, ips: 1, oips: 1, al: 0, top: [['sender.test > shop.test', 3, 2]], ex: [['198.51.100.77', 3, 2, null]] },
+            ssh: { n: 5, ok: 0, ips: 1, oips: 0, al: 0, top: [['root', 5, 0]], ex: [['198.51.100.77', 5, 0, null]] } } }) }); };
       await page.route('**/api.php', imr);
       const kb = await page.$('.ag-drawer [data-impbox="net:198.51.100.77/32"] [data-act="asnimpact"]');
       check('IP kartı: Etkisini ölç bölümü (anahtar net:IP/32, yalnız tıklanınca)', !!kb);
@@ -1496,6 +1499,17 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         await page.waitForSelector('.ag-drawer [data-impbox] .ag-im-lead', { timeout: 10000 }).catch(() => {});
         const ki = await page.evaluate(() => { const b = document.querySelector('.ag-drawer [data-impbox]'); return { kart: !!document.querySelector('.ag-drawer'), t: b ? b.innerText.replace(/\s+/g, ' ') : '' }; });
         check('IP kartı Etkisini ölç: kart açık kalır, sonuç kartta; adresin metinleri (sağlayıcı / liste / "Her şey" yok)', ki.kart && /bu adresten|this address/.test(ki.t) && /198\.51\.100\.77/.test(ki.t) && !/sağlayıcı|provider|listenin|Her şey|Everything/i.test(ki.t), ki.t.slice(0, 300));
+        // servis özeti (1.16.59): web dışı servisler de tek tabloda — servis başına satır, banın sonucu; trafiği olmayanlar tek notta;
+        // ayrıntı servis adına tıklanınca (kimden → kime). Eski panel yalnız web gösteriyordu (kullanıcı: "posta, SSH hiç yok")
+        const sv = await page.evaluate(() => { const b = document.querySelector('.ag-drawer [data-impbox] .ag-imsv'); if (!b) return null;
+          return { satir: Array.from(b.querySelectorAll('tbody tr')).map(r => r.cells[0].innerText.trim() + '=' + r.cells[3].innerText.trim()),
+            not: (b.nextElementSibling || {}).innerText || '', dt: !!document.querySelector('.ag-drawer #ag-imsv-mailin') }; });
+        check('Etkisini ölç servis özeti: Web, gelen posta (başarılı trafik kesilir) ve SSH (yalnız hatalı) satırları; trafiği olmayanlar tek notta',
+          !!sv && sv.satir.length === 3 && /^Web=/.test(sv.satir[0]) && /(Gelen posta|Incoming mail).*=(kesilir|cut): 2/.test(sv.satir[1]) && /SSH=(yalnız hatalı|failures only)/.test(sv.satir[2]) &&
+          /FTP/.test(sv.not) && sv.dt, JSON.stringify(sv));
+        await tik(page, '.ag-drawer .ag-imsv [data-act="imsv"][data-k="mailin"]').catch(() => {});
+        const so = await page.evaluate(() => { const d = document.querySelector('.ag-drawer #ag-imsv-mailin'); return d ? { open: d.open, t: d.innerText.replace(/\s+/g, ' ') } : null; });
+        check('Etkisini ölç servis özeti: servis adına tıklayınca ayrıntısı açılır (kimden → kime, adres)', !!so && so.open && /sender\.test → shop\.test/.test(so.t) && /198\.51\.100\.77/.test(so.t), JSON.stringify(so));
         for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ip-etki', w); await shot('ip-etki-' + w); }
         await page.setViewportSize({ width: 1280, height: 900 });
         await tik(page, '.ag-drawer [data-impbox] [data-act="asnimpact"][data-again]').catch(() => {});   // yeniden ölç: kart yine açık
@@ -2018,25 +2032,32 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('kutular: ekranda ham liste adı yok', ham.length === 0, ham.join(', '));
     // sağlayıcı banının ortak port listesi: servis adlarıyla özet ve CSF'e yazılan değer; "Değiştir" servis çipli pencere (hariç kipi
     // yok); SSH seçilince CSF değeri TCP 22,80,443 olur, Uygula taslağa yazar
-    // port listesinin önerisi ihlalin KAYNAĞINI söyler (1.15.179; kullanıcı: "SMTP'ye de ihlal var diyor ama hangisinde olduğu yok"): test sağlayıcısının
-    // ayrıntı verisine bir SMTP ihlali enjekte edilir → öneride sağlayıcı (AS rozeti) ve IP (adres bağlantısı)
+    // port listesi önerisi (1.16.59; kullanıcı: "tek bir IP için tüm sağlayıcıların ortak listesine posta okumayı öneriyor; yalnız ilgili satıra akıllı
+    // öneri"): tek sağlayıcıdan gelen ihlal o sağlayıcının SATIRINDA (servis, IP sayısı, adres bağlantısı; seçenek satırın Her şey çipi), ortak listeye
+    // ekleme önerisi ancak aynı servise İKİ sağlayıcıdan ihlal varsa ve kaç sağlayıcıyı etkilediğini söyler (posta servisinde port 25 uyarısı).
+    // Test sağlayıcılarının ayrıntı verisine SMTP ihlali enjekte edilir: önce yalnız AS64500, sonra AS64503 de
     const spr = async route => { const pd = route.request().postData() || '';
-      if (!/^a=src_ips/.test(pd) || !/asn=AS64500/.test(pd)) return route.continue();
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ips: [['198.51.100.25', 'smtp', 0, '']] }) }); };
+      if (!/^a=src_ips/.test(pd) || !/asn=AS6450[03]/.test(pd)) return route.continue();
+      const ip = /AS64503/.test(pd) ? '198.51.100.26' : '198.51.100.25';
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, ips: [[ip, 'smtp', 0, '']] }) }); };
     await page.route('**/api.php', spr);
     await ac('ASN_BAN'); await page.waitForSelector('#ag-asn-add', { timeout: 10000 }).catch(() => {});
     await page.fill('#ag-asn-add', 'AS64500').catch(() => {}); await tik(page, '[data-act="asnaddin"]'); await page.waitForTimeout(600);
-    await page.waitForSelector('#ag-prov-card .ag-mode-hint .ag-att-src', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('#ag-prow-AS64500 .ag-prow-x .ag-cidr', { timeout: 10000 }).catch(() => {});
     const ap0 = await page.evaluate(() => { const b = document.querySelector('#ag-prov-card .ag-ports [data-act="asnports"]'); const s = b ? b.closest('.ag-sec') : null; return s ? s.innerText : null; });
     check('sağlayıcı port listesi: servis adıyla özet ve CSF\'e yazılan değer', !!ap0 && /Kapalı: Web/.test(ap0) && /TCP 80,443 · UDP 443/.test(ap0), JSON.stringify(ap0));
-    const apSrc = await page.evaluate(() => { const r = document.querySelector('#ag-prov-card .ag-mode-hint .ag-att-src'); return r ? { t: r.innerText.replace(/\s+/g, ' '), ip: !!r.querySelector('.ag-cidr[data-ip="198.51.100.25"]'), asn: /64500/.test(r.innerHTML) } : null; });
-    check('sağlayıcı port listesi: öneri ihlalin hangi sağlayıcıdan ve IP\'den geldiğini söyler (IP bağlantılı)', !!apSrc && apSrc.ip && apSrc.asn, JSON.stringify(apSrc));
-    // 1.15.182 (kullanıcı: "SMTP ekle hepsine mi ekliyor"): ortak liste düğmesi kaç sağlayıcıyı etkilediğini söyler, ihlalin geldiği satırda hedefli
-    // "yalnız bu sağlayıcıyı tamamen banla" (asnmode all, satırdaki Her şey ile aynı eylem), posta servisinde port 25 uyarısı
-    const apAct = await page.evaluate(() => { const h = document.querySelector('#ag-prov-card .ag-ports ~ .ag-mode-hint, #ag-prov-card .ag-mode-hint'); if (!h) return null;
-      const one = h.querySelector('.ag-att-src [data-act="asnmode"][data-k="AS64500"][data-v="all"]'), all = h.querySelector('[data-act="asnsvcadd"]');
-      return { one: !!one, all: all ? all.innerText : '', mail: /port 25/.test(h.innerText) }; });
-    check('sağlayıcı port listesi: ortak liste düğmesi sağlayıcı sayısını söyler, ihlalin geldiği sağlayıcıya hedefli seçenek, posta uyarısı', !!apAct && apAct.one && /ortak listeye ekle \(\d+ sağlayıcı\)/.test(apAct.all) && apAct.mail, JSON.stringify(apAct));
+    const apSrc = await page.evaluate(() => { const r = document.querySelector('#ag-prow-AS64500'); const n = r && Array.from(r.querySelectorAll('.ag-prow-x')).find(x => x.querySelector('.ag-cidr[data-ip="198.51.100.25"]'));
+      return { not: n ? n.innerText.replace(/\s+/g, ' ') : '', kart: !!document.querySelector('#ag-prov-card .ag-ports ~ .ag-mode-hint, #ag-prov-card .ag-sec .ag-mode-hint [data-act="asnsvcadd"]') }; });
+    check('sağlayıcı port listesi: tek sağlayıcının ihlali kendi satırında (servis, IP sayısı, adres); ortak listeye ekleme önerilmez', /Posta gönderme \(SMTP\) 1 IP/.test(apSrc.not) && !apSrc.kart, JSON.stringify(apSrc));
+    await page.fill('#ag-asn-add', 'AS64503').catch(() => {}); await tik(page, '[data-act="asnaddin"]'); await page.waitForTimeout(600);
+    await page.waitForSelector('#ag-prov-card [data-act="asnsvcadd"]', { timeout: 10000 }).catch(() => {});
+    const apAct = await page.evaluate(() => { const a = document.querySelector('#ag-prov-card [data-act="asnsvcadd"]'); const h = a && a.closest('.ag-mode-hint'); if (!h) return null;
+      return { t: h.innerText.replace(/\s+/g, ' '), all: a.innerText, mail: /port 25/.test(h.innerText), ip: !!h.querySelector('.ag-cidr') }; });
+    check('sağlayıcı port listesi: iki sağlayıcıdan aynı servise ihlal → ortak liste önerisi sağlayıcı ve IP sayısıyla, etkilediği sağlayıcı sayısı, posta uyarısı; adres dökümü kartta değil satırlarda',
+      !!apAct && /2 sağlayıcı, 2 IP/.test(apAct.t) && /ortak listeye ekle \(\d+ sağlayıcı\)/.test(apAct.all) && apAct.mail && !apAct.ip, JSON.stringify(apAct));
+    await page.click('#ag-prow-AS64503 [data-act="asnrm"]').catch(() => {}); await page.waitForTimeout(400);
+    // eklenen sağlayıcının ayrıntısı kendiliğinden açılır, kaldırılınca kapanır: AS64500'ünki yeniden açılır
+    if (!(await page.$('#ag-prov-card #ag-srcd'))) { await tik(page, '#ag-prow-AS64500 [data-act="srcinfo"][data-v="AS64500"]'); await page.waitForSelector('#ag-prov-card #ag-srcd', { timeout: 10000 }).catch(() => {}); }
     // işlev tutarlılığı turu (1.15.182): sağlayıcı ayrıntısının önerisi sağlayıcının KİPİNE göre. Port listesindeyken hedefli seçenek + ortak listenin
     // kapsamı (N sağlayıcı); hedefli seçenekle Her şey'e geçince "bütün portları kapalı" der, ona uygulanmayan ortak listeyi önermez. Sonra geri alınır
     const sdA = await page.evaluate(() => { const d = document.querySelector('#ag-prov-card .ag-srcd'); if (!d) return null;

@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.58"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.59"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -6377,7 +6377,7 @@ ST_D=""
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
     ST_D=$(mktemp -d) || return 1
-    TMP_DIRS+=("$ST_D")
+    tmp_reg "$ST_D"
     local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
@@ -8790,6 +8790,101 @@ arch_fill() {    # LİSTE SINCE_EPOCH _ DİZİN → pencereden sonra başlayan g
     printf '%s\n' "$o" | sed -n 's/^F\t//p' >> "$lf"
     REPLY=$(printf '%s\n' "$o" | sed -n 's/^C\t//p'); [ -n "$REPLY" ] || REPLY='{}'
 }
+svc_impact() {   # ARALIK_DOSYASI İZİN_DOSYASI BAŞLANGIÇ(epoch) → REPLY = JSON: web dışı servislerde bu aralıklardan gelen trafik (Etkisini ölç,
+    # 1.16.59). Kullanıcı: "etkisini ölç yalnız web günlüklerine bakıyor; başarılı posta alışverişi var mı, kimden kime, SSH'ye saldırı var mı".
+    # Satır biçimleri lin'de ölçüldü (2026-12-06): exim "<= gönderen H=ad [IP]:port P=esmtps … for alıcı" (gelen posta; P=esmtpa A=…:hesap
+    # kimliği doğrulanmış gönderim), "H=(helo) [IP]:port F=<…> rejected RCPT <alıcı>:" (reddedilen gelen posta), "authenticator failed for …
+    # [IP]… (set_id=hesap)"; dovecot 2.4 "imap-login: Logged in: user=<hesap>, method=…, rip=IP," ve "… (auth failed, …) … user=<hesap>, …
+    # rip=IP,"; pure-ftpd "(?@IP) [INFO] hesap is now logged in" / "[WARNING] Authentication failed for user [hesap]"; cPanel login_log
+    # yalnız hatalı girişi yazar ("[tarih] info [webmaild] IP - hesap \"…\" FAILED LOGIN"), başarılı giriş session_log'da ("[tarih] info
+    # [cpaneld] IP NEW hesap:oturum address=IP,app=cpaneld,…"). sshd "Accepted yöntem for hesap from IP port …" / "Failed yöntem for (invalid
+    # user )hesap from IP port …" (OpenSSH). Günlükler acct_files ile (csf.conf'un günlük yolları + döndürülmüş kopyalar), satırın kendi
+    # saatiyle son 24 saat. Servis anahtarları panelin servis adları: mailin (gelen posta), smtp (posta gönderme), mread (posta okuma),
+    # ftp, cp (cPanel / WHM / webmail), ssh. Servis başına {n: olay, ok: başarılı, ips, oips: başarılı IP, al: izinli adreslerden olay,
+    # top: [[etiket, olay, başarılı]], ex: [[IP, olay, başarılı, durum]]}; durum yer tutucusu st_fill ile dolar
+    local rf="$1" af="$2" se0="$3" REVIEW_DAYS=1 f sl
+    acct_files SMTPAUTH_LOG POP3D_LOG IMAPD_LOG SSHD_LOG FTPD_LOG CPANEL_LOG || { REPLY='{}'; return 0; }
+    for f in $(conf_val CPANEL_LOG); do sl="$(dirname "$f")/session_log"; [ -r "$sl" ] && ACCT_FL+=("$sl"); done
+    REPLY=$(for f in "${ACCT_FL[@]}"; do zcat -f "$f" 2>/dev/null; done |
+        { LC_ALL=C grep -aF -e ' <= ' -e 'rejected RCPT' -e 'authenticator failed for' -e 'auth failed' -e 'Logged in: ' -e 'sshd' \
+            -e 'pure-ftpd' -e ' FAILED LOGIN' -e ' NEW ' || true; } |
+        LC_ALL=C awk -v rf="$rf" -v af="$af" -v since="$(date -d "@$se0" +%Y%m%d%H%M%S)" -v cy="$(date +%Y)" -v cm="$(date +%m)" '
+        BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); m++; LO[m] = x[1] + 0; HI[m] = x[2] + 0 }
+                while ((getline l < af) > 0) { split(l, x, " "); an++; AL[an] = x[1] + 0; h = x[2] + 0
+                    if (an == 1 || h > AP[an - 1]) AP[an] = h; else AP[an] = AP[an - 1] }
+                split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", MN, " "); for (i = 1; i <= 12; i++) MO[MN[i]] = i
+                ns = split("mailin smtp mread ftp cp ssh", SV, " ") }
+        function v4(ip,  p) { if (split(ip, p, ".") != 4) return -1; return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
+        function inr(ip,  v, a, b, c) { v = v4(ip); if (v < 0) return 0; a = 1; b = m
+            while (a <= b) { c = int((a + b) / 2); if (v < LO[c]) b = c - 1; else if (v > HI[c]) a = c + 1; else return 1 }
+            return 0 }
+        function isal(ip,  v, a, b, c, k) { if (!an) return 0; v = v4(ip); a = 1; b = an; k = 0
+            while (a <= b) { c = int((a + b) / 2); if (AL[c] <= v) { k = c; a = c + 1 } else b = c - 1 }
+            return (k && AP[k] >= v) }
+        function tk(  a, mo, y) {      # satırın zamanı YYYYMMDDHHMMSS; tanınmazsa 0 (sayılır)
+            if (match($0, /^\[?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) { a = substr($0, RSTART, RLENGTH); gsub(/[^0-9]/, "", a); return a }
+            if ($0 ~ /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) { mo = MO[substr($0, 1, 3)]; y = cy; if (mo > cm + 0) y--
+                a = $3; gsub(/:/, "", a); return sprintf("%04d%02d%02d%s", y, mo, $2, a) }
+            return 0 }
+        function dom(s) { gsub(/^<|>$/, "", s); if (s == "") return "<>"; sub(/.*@/, "", s); return tolower(s) }
+        function add(s, ip, lb, ok) { if (!inr(ip)) return; N[s]++; if (ok) K[s]++; I[s, ip] = 1; if (ok) OI[s, ip] = 1
+            T[s, lb]++; if (ok) TK[s, lb]++; X[s, ip]++; if (ok) XK[s, ip]++; if (!(ip in AW)) AW[ip] = isal(ip); if (AW[ip]) A[s]++ }
+        function js(s) { gsub(/\\/, "/", s); gsub(/"/, "", s); gsub(/[[:cntrl:]]/, " ", s); return "\"" s "\"" }
+        function top(s, P, Q, k,  o, n, i, b, bk, sp) { o = ""
+            for (n = 0; n < k; n++) { b = 0; bk = ""; for (i in P) { split(i, sp, SUBSEP); if (sp[1] == s && P[i] > b) { b = P[i]; bk = i } }
+                if (bk == "") break; split(bk, sp, SUBSEP)
+                o = o (o == "" ? "" : ",") "[" js(sp[2]) "," b "," (Q[bk] + 0) "]"; delete P[bk] }
+            return "[" o "]" }
+        function topx(s, k,  o, n, i, b, bk, sp) { o = ""
+            for (n = 0; n < k; n++) { b = 0; bk = ""; for (i in X) { split(i, sp, SUBSEP); if (sp[1] == s && X[i] > b) { b = X[i]; bk = i } }
+                if (bk == "") break; split(bk, sp, SUBSEP)
+                o = o (o == "" ? "" : ",") "[" js(sp[2]) "," b "," (XK[bk] + 0) ",\"\001" sp[2] "\"]"; delete X[bk] }
+            return "[" o "]" }
+        { t = tk(); if (t && t < since) next }
+        (p = index($0, " <= ")) > 0 && match($0, / H=[^[]*\[[0-9.]+\]/) {
+            h = substr($0, RSTART, RLENGTH); match(h, /\[[0-9.]+\]/); ip = substr(h, RSTART + 1, RLENGTH - 2)
+            r = substr($0, p + 4); split(r, W, " "); fr = W[1]
+            if (match($0, / A=[^ ]+/)) { u = substr($0, RSTART + 3, RLENGTH - 3); sub(/^[^:]*:/, "", u); add("smtp", ip, u, 1); next }
+            to = ""; if (match($0, / for [^ ]+/)) to = substr($0, RSTART + 5, RLENGTH - 5)
+            add("mailin", ip, dom(fr) " > " dom(to), 1); next }
+        index($0, " rejected RCPT ") && match($0, / H=[^[]*\[[0-9.]+\]/) {
+            h = substr($0, RSTART, RLENGTH); match(h, /\[[0-9.]+\]/); ip = substr(h, RSTART + 1, RLENGTH - 2)
+            fr = ""; if (match($0, / F=<[^>]*>/)) fr = substr($0, RSTART + 3, RLENGTH - 3)
+            to = ""; if (match($0, /rejected RCPT <?[^ :>]*/)) { to = substr($0, RSTART + 14, RLENGTH - 14) }
+            add("mailin", ip, dom(fr) " > " dom(to), 0); next }
+        (p = index($0, "authenticator failed for ")) > 0 {
+            r = substr($0, p); if (!match(r, /\[[0-9.]+\]/)) next; ip = substr(r, RSTART + 1, RLENGTH - 2)
+            u = "?"; if (match(r, /\(set_id=[^)]*\)/)) u = substr(r, RSTART + 8, RLENGTH - 9); add("smtp", ip, u, 0); next }
+        index($0, "-login: ") && match($0, /rip=[0-9.]+,/) {
+            ip = substr($0, RSTART + 4, RLENGTH - 5); u = "?"; if (match($0, /user=<[^>]*>/)) u = substr($0, RSTART + 6, RLENGTH - 7)
+            if (index($0, "-login: Logged in: ")) add("mread", ip, u, 1); else if (index($0, "auth failed") && u != "") add("mread", ip, u, 0)
+            next }
+        / pure-ftpd(\[[0-9]+\])?: \(\?@[0-9.]+\) / {
+            match($0, /\(\?@[0-9.]+\)/); ip = substr($0, RSTART + 3, RLENGTH - 4)
+            if (match($0, /\[INFO\] [^ ]+ is now logged in/)) { u = substr($0, RSTART + 7, RLENGTH - 24); add("ftp", ip, u, 1) }
+            else if (match($0, /Authentication failed for user \[[^]]*\]/)) { u = substr($0, RSTART + 31, RLENGTH - 32); add("ftp", ip, u, 0) }
+            next }
+        / FAILED LOGIN/ && $0 ~ /^\[[^ ]+ [^ ]+ [^ ]+\] [A-Za-z0-9_]+ \[[A-Za-z0-9_]+\] [0-9.]+ - / {
+            sv = $5; gsub(/[][]/, "", sv); sv = sv == "whostmgrd" ? "WHM" : sv == "cpaneld" ? "cPanel" : sv == "webmaild" ? "Webmail" : sv
+            add("cp", $6, $8 " · " sv, 0); next }
+        / NEW / && $0 ~ /^\[[^ ]+ [^ ]+ [^ ]+\] [A-Za-z0-9_]+ \[(cpaneld|whostmgrd|webmaild)\] [0-9.]+ NEW / {
+            sv = $5; gsub(/[][]/, "", sv); sv = sv == "whostmgrd" ? "WHM" : sv == "cpaneld" ? "cPanel" : "Webmail"
+            u = $8; sub(/:.*/, "", u); add("cp", $6, u " · " sv, 1); next }
+        / sshd(-session)?\[[0-9]+\]: (Accepted|Failed|Invalid user|Illegal user) / {
+            # olmayan hesap: bağlantı başına bir "Invalid user" satırı, şifre denemesinde ayrıca "Failed password for invalid user" — ikincisi
+            # sayılmaz (aynı deneme iki kez sayılırdı). Yanlış anahtar INFO düzeyinde satır yazmaz (WSL OpenSSH 9.9, 2026-12-07 ölçüldü)
+            r = $0; sub(/^.* sshd(-session)?\[[0-9]+\]: /, "", r); ok = (substr(r, 1, 9) == "Accepted ")
+            if (r ~ /^(Invalid|Illegal) user /) { sub(/^[^ ]+ user /, "", r) }
+            else { sub(/^[^ ]+ [^ ]+ for /, "", r); if (r ~ /^(invalid|illegal) user /) next }
+            split(r, W, " "); if (W[2] == "from") add("ssh", W[3], W[1], ok); next }
+        END { o = ""
+            for (j = 1; j <= ns; j++) { s = SV[j]; if (!N[s]) continue; ni = 0; no = 0
+                for (i in I) { split(i, sp, SUBSEP); if (sp[1] == s) ni++ }; for (i in OI) { split(i, sp, SUBSEP); if (sp[1] == s) no++ }
+                o = o (o == "" ? "" : ",") "\"" s "\":{\"n\":" N[s] ",\"ok\":" (K[s] + 0) ",\"ips\":" ni ",\"oips\":" no ",\"al\":" (A[s] + 0) \
+                    ",\"top\":" top(s, T, TK, 10) ",\"ex\":" topx(s, 8) "}" }
+            print "{" o "}" }')
+    [ -n "$REPLY" ] || REPLY='{}'
+}
 do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin web günlüklerinde bu sağlayıcıdan / kiralık listeden / CSF
     # blok listesinden / adresten (tek IP /32 ya da aralık /8–/32: IP ve aralık kartı) gelen istekler
     local a="$1" n="" dir="" d files rng rc
@@ -8923,6 +9018,8 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     since=$(date -d "@$se0" +%Y%m%d%H%M%S)
     # günlüğü pencereden sonra başlayan siteler arşivden tamamlanır; gerçekte ölçülen kapsam cevapta (cov): ekran "son 24 saat" demez
     if [ -z "$IMP_STATES" ] && arcd=$(mktemp -d); then arch_fill "$lst" "$se0" "$since" "$arcd"; covj="$REPLY"; fi
+    # web dışı servisler (1.16.59): aynı aralıklar, aynı izin dosyası, aynı pencere
+    local svj=""; if [ -z "$IMP_STATES" ]; then pa "imp · hazırlık"; svc_impact "$rng" "$alw" "$se0"; svj="$REPLY"; pa "imp · web dışı servisler"; fi
     # dosyalar tek awk'a verilir (xargs çok dosyada gruplara bölüp yalnız son grubun sonucunu bırakıyordu)
     awk -v sts="$IMP_STATES" -v rf="$rng" -v lf="$lst" -v since="$since" -v af="$alw" -v cf="$clf" -v cdf="$CDN_FILE" -v cweb="$cweb" -v cact="$cwl" -v ban="$ban" -v bkey="$bkey" -v bkey2="$([ -n "$bkey" ] && date -d "@$(( bsince + 120 ))" +%Y%m%d%H%M%S)" -v bsince="$bsince" -v bweb="$bweb" -v now="$(date +%s)" -v se0="$se0" "$AWK_LGT"'
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); m++; LO[m] = x[1] + 0; HI[m] = x[2] + 0 }
@@ -9044,7 +9141,7 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
               printf "\"crawl\":%s,", crawl()
               printf "\"after\":{\"web\":%d,\"since\":%d,\"req\":%d,\"ips\":%d,\"ok\":%d,\"last\":\"%s\",\"late\":%d,\"ex\":[%s]},", bweb, bsince, btot, nbip, bok, blast, blate, aex
               printf "\"open\":{\"req\":%d,\"ips\":%d,\"ok\":%d,\"codes\":%s,\"last\":\"%s\",\"pt\":%s,\"top\":%s},\"ban\":%s}\n",
-                  otot, noip, ook, obj(OC), olast, obj(OPT), topip(OR, 10, OOK, OSM), js(ban) }' /dev/null | grep . | { IFS= read -r L; b=$(cat "$bjf" 2>/dev/null); [ -n "$b" ] && L="${L%\}},\"bans\":$b}"; [ -n "$covj" ] && L="${L%\}},\"cov\":$covj}"; printf '%s\n' "$L" | st_fill; } || echo '{"ok":true,"total":0,"ips":0,"ok2xx":0,"codes":{},"posts":[],"bots":[],"sites":[]}'
+                  otot, noip, ook, obj(OC), olast, obj(OPT), topip(OR, 10, OOK, OSM), js(ban) }' /dev/null | grep . | { IFS= read -r L; b=$(cat "$bjf" 2>/dev/null); [ -n "$b" ] && L="${L%\}},\"bans\":$b}"; [ -n "$covj" ] && L="${L%\}},\"cov\":$covj}"; [ -n "$svj" ] && L="${L%\}},\"svcs\":$svj}"; printf '%s\n' "$L" | st_fill; } || echo '{"ok":true,"total":0,"ips":0,"ok2xx":0,"codes":{},"posts":[],"bots":[],"sites":[]}'
     rm -f "$rng" "$lst" "$alw" "$clf" "$clfa" "$bjf"; [ -n "$arcd" ] && rm -rf "$arcd"
 }
 svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredir indirilemeyenler → sağlık kaydı
@@ -10953,8 +11050,14 @@ fi
 # kilidiyle aynı) kopyalanır ve o çalışma tutarlı kopyayı okur; CSF_VAR ve CSF_DIR'in öteki girdileri kopyaya bağlantıdır. Kilit 5 sn'de
 # alınamazsa dosya yine kopyalanır, SNAP_BUSY o dosyaları sayar (ip_info: complete false, "csf_busy"). Tur ve eylemler (csf'e yazan
 # yollar) bu kopyayı kullanmaz: yazarken zaten csf'in kilidini tutarlar
-TMP_DIRS=(); SNAP_BUSY=""; SNAP_LOCKED=0
-tmp_clean() { [ ${#TMP_DIRS[@]} -gt 0 ] && rm -rf "${TMP_DIRS[@]}"; }
+TMP_DIRS=(); TMP_PIDS=(); SNAP_BUSY=""; SNAP_LOCKED=0
+# Geçici dizinler TEK KAYITTAN (tmp_reg; 1.16.59). Her dizin onu açan süreçle (BASHPID) kaydedilir, o süreç çıkarken silinir. Önce yalnız
+# ana kabuğun EXIT tuzağı siliyordu: st_prep boru hattının alt kabuğunda (st_fill: --src-ips, --asn-impact ve panelin durum yenilemesi
+# --asn-impact --states) çağrılınca dizin alt kabuğun dizi kopyasına giriyor, alt kabuk ana kabuğun tuzağını çalıştırmıyordu
+# (WSL bash 5.1'de ölçüldü). lin'de 11 günde 329 dizin, tmpfs'te ~950 MB (server status monitor, 2026-12-07). Alt kabuk kendi tuzağını
+# kurar ve yalnız kendi açtıklarını siler (kopyada duran ana kabuğun dizinlerine dokunmaz)
+tmp_clean() { local i; for i in "${!TMP_DIRS[@]}"; do [ "${TMP_PIDS[i]}" = "$BASHPID" ] && rm -rf "${TMP_DIRS[i]}"; done; return 0; }
+tmp_reg() { TMP_DIRS+=("$1"); TMP_PIDS+=("$BASHPID"); [ "$BASHPID" != "$$" ] && trap tmp_clean EXIT; return 0; }
 trap tmp_clean EXIT
 snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yoksa hedef yok)
     [ -e "$1" ] || return 0
@@ -10976,7 +11079,7 @@ deny_rd() {      # KOMUT… (eval) → komut DENY_FILE kilitle alınmış kopyay
 }
 csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınmış tutarlı kopyaya
     local d x
-    d=$(mktemp -d) || return 0; TMP_DIRS+=("$d"); mkdir -p "$d/var" "$d/etc" || return 0
+    d=$(mktemp -d) || return 0; tmp_reg "$d"; mkdir -p "$d/var" "$d/etc" || return 0
     for x in "$CSF_VAR"/* "$CSF_VAR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/var/" 2>/dev/null; done
     for x in "$CSF_DIR"/* "$CSF_DIR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/etc/" 2>/dev/null; done
     snap_copy "$CSF_VAR/csf.tempban" "$d/var/csf.tempban"

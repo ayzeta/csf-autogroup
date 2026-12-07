@@ -897,6 +897,21 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-im-note { margin: 12px 0 0; color: var(--ag-text-3); font-size: 12.5px; }
 .ag-im-foot { margin: 10px 0 0; color: var(--ag-text-3); font-size: 12.5px; }
 .ag-im-stm { display: none; }
+/* Etkisini ölç servis özeti (1.16.59): servis başına tek satır; telefonda satır kart (ad + banın sonucu üstte, sayılar adlarıyla altta) */
+.ag-imsv { margin-top: 10px; }
+.ag-imsv th { text-align: left; font-weight: 500; font-size: 12px; color: var(--ag-text-3); padding: 0 10px 6px 0; }
+.ag-imsv .ag-num-c { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ag-imsv td.ag-imsv-c { white-space: nowrap; }
+.ag-imsv-h { margin: 16px 0 0; font-weight: 600; color: var(--ag-text); font-size: 13px; }
+@media (max-width: 560px) {
+  .ag-imsv thead { display: none; }
+  .ag-imsv tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 8px 0; border-top: 1px solid var(--ag-line-soft); }
+  .ag-imsv td { border: 0; padding: 0; }
+  .ag-imsv td.ag-imsv-n { flex: 1 1 auto; }
+  .ag-imsv td.ag-num-c { order: 2; text-align: left; font-size: 12px; color: var(--ag-text-3); }
+  .ag-imsv td.ag-num-c::before { content: attr(data-l) ": "; }
+  .ag-imsv td.ag-imsv-0 { display: none; }
+}
 /* tablolar yatay kaydırılmaz (kullanıcı kararı 2026-11-06): dar alanda hücre içindeki uzun metin (istek yolu, sebep, ad) kırılır;
    IP / aralık hücreleri bölünmez. Önce ≤600 px'te tablo kaydırılabilir bloğa dönüyordu, kartta yatay çubuk çıkıyordu */
 .ag-im-t td { overflow-wrap: anywhere; }

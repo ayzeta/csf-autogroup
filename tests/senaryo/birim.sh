@@ -228,6 +228,8 @@ N=$((N + 1)); if ms=$(bash "$H/mangle-sira.sh" 2>&1); then echo "  ✓ ${ms##*$'
 N=$((N + 1)); if ms=$(timeout 60 bash "$H/guard-kural.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
 # posta portları: ss -ltnp tek çağrı + kısa süreli dosya (ayrı betik, taklit ss)
 N=$((N + 1)); if ms=$(bash "$H/mail-ss.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
+# Etkisini ölç web dışı servisler: sunucuda ölçülen posta / FTP / cPanel ve gerçek OpenSSH satırlarıyla (ayrı betik)
+N=$((N + 1)); if ms=$(bash "$H/svc-etki.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
 # short_reason: geri yüklenen tekilin notu sebep sınırına girmez, tam kalır (1.15.149; canlıda "- 172.94.9.0/..." diye kesiliyordu)
 eval "$(awk '/^short_reason\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"
 eval "$(grep -E '^RE_(DATE|DCUT)=' "$REPO/csf_autogroup.sh")"   # csf.deny tarih tek tanımı (1.15.173; short_reason tarihi onunla ayırır)

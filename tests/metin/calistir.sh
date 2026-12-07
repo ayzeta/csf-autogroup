@@ -134,7 +134,8 @@ texts() {
 bad=0
 for e in "${YASAK[@]}"; do
   old="${e%%|*}"; new="${e#*|}"
-  hits=$(texts | grep -F "$old")
+  # yalnız metnin DEĞERİ taranır: anahtar adı (svc_mailin) kullanıcıya görünmez
+  hits=$(texts | awk -v o="$old" '{ v = $0; sub(/^[^:=]*[:=] */, "", v); if (index(v, o)) print }')
   [ -z "$hits" ] && continue
   bad=$((bad + 1)); echo "  ✗ «$old» yerine «$new»:"; printf '%s\n' "$hits" | cut -c1-140 | sed 's/^/      /'
 done

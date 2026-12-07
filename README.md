@@ -256,8 +256,8 @@ settings, with no prompts. `config.env` is left untouched.
   and why the ban was added (and, for partial bans, violations on other services
   since then); the IP card has three parts: *This IP* (result, its own ban,
   allow list, ban history and what the address tried in each service,
-  *Attempts*, and **Measure impact**: the last 24 hours of web requests from
-  this address, as for a provider; if the address is banned it shows whether
+  *Attempts*, and **Measure impact**: the last 24 hours of web requests, mail
+  and logins from this address, as for a provider; if the address is banned it shows whether
   requests still got through after the ban; the range card has the same
   section), *Wider levels* (one row each for the block, announced range,
   network, country, provider and rented-server list, with its state, how far it
@@ -1096,8 +1096,8 @@ restoring `config.env` brings the provider bans back (see
   for both: whether and how the source is banned now, how many offending IPs
   it has and on which services, a hint on which ports would cut them, and a
   table of those IPs (IP, service, last record, where it was recorded, what
-  covers it now). The last 24 hours of web requests (**Measure impact**) are
-  read only when asked, because large logs can take a minute.
+  covers it now). The last 24 hours of web requests, mail and logins
+  (**Measure impact**) are read only when asked, because large logs can take a minute.
   `csf_autogroup.sh --src-ips ASnnn` (or `cl:list`) prints the same IP list as JSON.
 - **What Measure impact reads, and where it can fall short** — the cPanel site
   logs (domlogs) of the last 24 hours. cPanel's statistics run (`cycle_hours`
@@ -1130,7 +1130,25 @@ restoring `config.env` brings the provider bans back (see
   request cannot be told apart, so the whole CDN site counts as "may come
   through the CDN".
 
-  Only web requests are measured.
+  Since 1.16.59 the other services are measured too, from the logs that CSF's
+  `csf.conf` names (the same files lfd reads, with their rotated copies), each
+  line by its own time:
+  - incoming mail (Exim, received and rejected: sender domain → recipient
+    domain),
+  - mail sending (authenticated SMTP and failed SMTP logins: account),
+  - mail reading (Dovecot IMAP/POP logins and failed logins: account),
+  - FTP (Pure-FTPd logins and failed logins: account),
+  - cPanel, WHM and Webmail (cPanel's `session_log` for logins, `login_log`
+    for failed logins: account and application),
+  - SSH (OpenSSH `Accepted` lines, `Invalid user` once per connection, failed
+    passwords of existing accounts).
+
+  The result starts with one row per service: entries and IPs, successful
+  entries, what the ban (or the ban being considered) does to that service
+  (cut, failures only, stays open, closed) and entries from allowed addresses.
+  Services without traffic are named in one line. The web details follow, and
+  each other service opens from its name: its senders or accounts, and its
+  addresses with their state now.
 - **Measure impact** before saving: the last 24 hours of web logs, for that
   provider — response codes, successful requests, successful POSTs (payment
   notifications, webhooks), examples of failed requests (403, 404, 5xx…: code,
