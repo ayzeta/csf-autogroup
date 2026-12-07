@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.16.58 — 2026-12-07
+
+- On a phone, a range ban with no date (an external line without a date in
+  its comment) no longer shows a lone "—" under the owner.
+
 ## 1.16.57 — 2026-12-06
 
 - *Active bans* lists every range ban in CSF, not only the plugin's own.

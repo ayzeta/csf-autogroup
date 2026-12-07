@@ -1030,6 +1030,7 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c:not(.ag-num-0) { grid-column: 1 / -1; }
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c:not(.ag-num-0) + .ag-when { display: none; }   /* zaman tekil hücresinde */
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-0 + .ag-when { grid-column: 1 / -1; }
+  .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-when.ag-when-0 { display: none; }   /* tarihsiz satırda tek başına "—" yok */
   .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-mob { display: inline; }
   /* izlenenler: 1) adres ····· kalan gün · menü  2) ülke · ASN · kurum (tam satır; çubukla aynı satırdayken ad "UAB _Cherry…" kesiliyordu) */
   .ag-tbl > .ag-item > .ag-tr.ag-tr-p { grid-template-columns: max-content minmax(0, 1fr) 32px; grid-template-areas: "main left act" "now now now" "own own own" "since since since";

@@ -1479,8 +1479,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         '<div class="ag-td ag-td-state"><span ' + stAttr(grpSt(g), '', kindTip(g) + (g.dnd ? ' ' + t('kind_dnd_h') : '') + (gnote ? ' · ' + gnote : '') + (g.hit ? ' · ' + t('g_hit', rel(g.hit)) : '')) + '>' + (g.dnd ? IC.lock : '') +
           '<span class="ag-pill-t">' + esc(t('kind_' + g.kind)) + '</span></span>' + (gshort ? '<span class="ag-rule-t">' + esc(gshort) + '</span>' : '') + gtag + '</div>' +
         '<div class="ag-td ag-td-own">' + (o.asn ? ownerHtml(o, true) : ownNone(o)) + '</div>' +
-        '<div class="ag-td ag-num-c' + (g.n ? '' : ' ag-num-0') + '">' + (g.n ? num(grpN(g)) + '<span class="ag-mob"> ' + esc(t('singles_s')) + ' · ' + when + '</span>' : '—') + '</div>' +
-        '<div class="ag-td ag-when">' + when + '</div>' +
+        '<div class="ag-td ag-num-c' + (g.n ? '' : ' ag-num-0') + '">' + (g.n ? num(grpN(g)) + '<span class="ag-mob"> ' + esc(t('singles_s')) + (g.added ? ' · ' + when : '') + '</span>' : '—') + '</div>' +
+        // tarihsiz satır (eklenti dışı aralık banı): masaüstünde sütun hizası için "—", telefonda tek başına tire satırı yok (1.16.58)
+        '<div class="ag-td ag-when' + (g.added ? '' : ' ag-when-0') + '">' + when + '</div>' +
         '<div class="ag-td ag-td-act">' + menu('gm:' + g.cidr, items) + '</div></div>' +
         (open && ev ? ipTable(ev.ips, ev.total, key) : '') + '</div>';
     }).join('');

@@ -347,8 +347,15 @@ async function layoutChecks(page, label, width) {
   // liste satırının durum rozeti tek satır (C3, 1.15.131: "tekrar geldi, kalıcı" 132 px'lik sütunda iki satıra iniyordu, öteki rozetler tek)
   const wrapped = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-td-state .ag-pill')).filter(e => e.offsetHeight > 0 && e.getBoundingClientRect().height > 26).map(e => e.textContent.trim()));
   check(`${label} · ${width} px · durum rozeti iki satıra inmez`, wrapped.length === 0, wrapped.slice(0, 5).join(' | '));
+  // telefon kart düzeninde yalnız "—" yazan görünür hücre yok (1.16.58, canlı Aktif banlar: tarihsiz eklenti dışı aralık banında
+  // sahip satırının altında tek başına tire); masaüstü tablosunda tire sütun hizası için kalır
+  if (width < 761) {
+    const dash = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-item .ag-td')).filter(e => e.offsetWidth && e.innerText.trim() === '—')
+      .map(e => (e.closest('[data-row]') || {}).getAttribute ? e.closest('[data-row]').getAttribute('data-row') + ' ' + e.className : e.className));
+    check(`${label} · ${width} px · tek başına "—" hücresi yok`, dash.length === 0, dash.slice(0, 4).join(' | '));
+  }
   // görünümün sağından taşan öğe (kart içinde kesilen düğme / seçenek sırası dahil)
-  const over = await page.evaluate(w => Array.from(document.querySelectorAll('button, .ag-chip, .ag-pill, .ag-card, input, select')).filter(e => {
+  const over =await page.evaluate(w => Array.from(document.querySelectorAll('button, .ag-chip, .ag-pill, .ag-card, input, select')).filter(e => {
     const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1; }).map(e => (e.className || e.tagName) + ': ' + (e.textContent || '').trim().slice(0, 30)), width);
   check(`${label} · ${width} px · sağdan taşan öğe yok`, over.length === 0, over.slice(0, 4).join(' | '));
   // tutarlılık: tablo başlığının sütun sayısı satırın hücre sayısına eşit (başlık, altındaki satırla örtüşmeli)
