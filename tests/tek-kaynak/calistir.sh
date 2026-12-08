@@ -445,5 +445,16 @@ if [ -z "$pgb" ] && [ "$pgc" = 1 ] && [ "$pgr" = $((pgt - 1)) ] && grep -q "EVP 
 else echo "DÜŞTÜ: sayfa boyu elle yazılmış ya da rol verilmemiş (pgSize $pgc, rol verilen ltPage $pgr / $((pgt - 1)))"; [ -n "$pgb" ] && printf '%s\n' "$pgb" | head -6; F=$((F + 1)); fi
 # ORTAK awk PARÇALARI GENEL DİZİYE YAZMAZ (1.16.63; awk-genel.js başındaki açıklama)
 node "$(dirname "$0")/awk-genel.js" "$SHF" || F=$((F + 1))
+# SAĞLAYICININ ÜLKESİ TEK KURAL (1.16.64; canlıda AS31898 üç yerde üç ülkeyle): sağlayıcı satırı ve kartı ülkeyi asnCc'den alır (bilinen
+# blokları ayrı ülkelerdeyse ülke yok); motorun satırdaki "cc" alanı ya da asnInfo'nun ilk bloğu doğrudan yazılmaz
+ccb=$(grep -nE "ownerHtml\(\{ asn: a\.asn, cc: a\.cc|cc: i\.cc \|\| top\.cc" "$J" | cut -c1-150)
+if [ -z "$ccb" ] && [ "$(grep -c "function asnCc(asn, fb)" "$J")" = 1 ] && grep -q "e.multi = 1" "$J"; then echo "GEÇTİ: sağlayıcının ülkesi tek kuraldan (asnCc)"
+else echo "DÜŞTÜ: sağlayıcı satırında ülke asnCc'den gelmiyor"; [ -n "$ccb" ] && printf '%s\n' "$ccb"; F=$((F + 1)); fi
+# ARALIK KARTININ IP TABLOSU durum adını ortak sözlükten alır (kalıcı banlı / geçici banlı; kendi "Kalıcı" sözü yok)
+if ! grep -q "rg_st_perm" "$J" && grep -q "statePill('perm', t('im_st_deny'), '', 'ag-pill-xs')" "$J"; then echo "GEÇTİ: aralık kartı IP tablosunun durum adı ortak sözden"
+else echo "DÜŞTÜ: aralık kartı IP tablosu kendi durum sözünü yazıyor (rg_st_perm)"; F=$((F + 1)); fi
+# BAN PENCERESİ: her şey kipinde öneri çıkmasa da ihlal görülen servisler yazılır (1.16.64; canlıda 3 serviste ihlalli ağda pencere boştu)
+if grep -q "M.mode === 'all' && !h.length" "$J" && [ "$(grep -c "h_att_all: '" "$J")" = 2 ] && [ "$(grep -c "h_try_all: '" "$J")" = 2 ]; then echo "GEÇTİ: ban penceresi her şey kipinde ihlal bilgisini yazar"
+else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_all / h_try_all)"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

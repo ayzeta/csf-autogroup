@@ -290,4 +290,12 @@ for c in "cloud_label|aws|AWS" "cloud_label|x-hetzner|Hetzner Bulut ü" "cloud_l
     "svc_label|extra-odeme--yeni|Ödeme sağlayıcı · yeni" "svc_label|extra-baska|baska"; do
     IFS='|' read -r f a w <<< "$c"; N=$((N + 1)); "$f" "$a"
     if [ "$REPLY" = "$w" ]; then echo "  ✓ $f $a → $REPLY"; else F=$((F + 1)); echo "  ✗ $f $a → «$REPLY» (beklenen «$w»)"; fi; done
+# acct_files (1.16.64): çağıranın IFS'i ne olursa olsun aynı günlük listeye bir kez girer (POP3D_LOG = IMAPD_LOG; önce iki kez
+# okunuyor, posta okuma denemeleri iki katı sayılıyordu)
+AD=$(mktemp -d); echo x > "$AD/maillog"; echo y > "$AD/exim_mainlog"; REVIEW_DAYS=7
+conf_val() { case "$1" in SMTPAUTH_LOG) echo "$AD/exim_mainlog" ;; POP3D_LOG|IMAPD_LOG) echo "$AD/maillog" ;; esac; }
+eval "$(awk '/^acct_files\(\) *\{/ { f = 1 } f { print } f && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"
+for c in "bosluk: " "satir:"$'\n' "virgul:," "boru:|"; do N=$((N + 1)); OI="$IFS"; IFS="${c#*:}"; acct_files; g=${#ACCT_FL[@]}; IFS="$OI"
+    if [ "$g" = 2 ]; then echo "  ✓ acct_files IFS ${c%%:*} → 2 günlük"; else F=$((F + 1)); echo "  ✗ acct_files IFS ${c%%:*} → $g günlük (beklenen 2: aynı dosya iki kez)"; fi; done
+unset -f conf_val; rm -rf "$AD"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

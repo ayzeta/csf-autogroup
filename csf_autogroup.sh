@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.63"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.64"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -9972,6 +9972,10 @@ acct_files() {   # [csf.conf ANAHTARI …] → ACCT_FL = okunacak günlükler (b
     # dosya adları. Varsayılan posta günlükleri. Döndürülmüş kopya yanında (secure-YYYYMMDD, exim_mainlog-YYYYMMDD.gz) ya da
     # cPanel'in arşivinde (/usr/local/cpanel/logs/archive/login_log-AA-YYYY.gz: cPanel günlüklerini boyutla döndürür).
     local f r k dir base since=$(( $(date +%s) - REVIEW_DAYS * 86400 ))
+    # liste boşlukla birleştirilip aranır: çağıranın IFS'i değişikse (tur / durum çıktısının bazı adımları) "zaten listede" denetimi
+    # tutmuyor, POP3D_LOG ile IMAPD_LOG aynı dosyayken günlük İKİ KEZ okunuyordu → posta okuma denemeleri iki katı sayılıyordu (lin
+    # 1.16.63: aynı hesap bir kurulumda 6, sonrakinde 3 hatalı giriş; ölçüldü: IFS satır sonu / virgül / boru iken 2 yerine 3 dosya)
+    local IFS=$' \t\n'
     ACCT_FL=(); ACCT_LB=()
     [ $# -gt 0 ] || set -- SMTPAUTH_LOG POP3D_LOG IMAPD_LOG
     for k in "$@"; do for f in $(conf_val "$k"); do

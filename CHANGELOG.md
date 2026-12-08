@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.16.64 — 2026-12-08
+
+- Fix: failed mail-reading logins (IMAP / POP) could be counted twice.
+  When POP3D_LOG and IMAPD_LOG point to the same file, some code paths
+  read that log twice, so the same account showed twice as many failed
+  logins after one rebuild of the attempts cache and the correct number
+  after the next.
+- Ban window, "Everything" mode: when violations are spread over three or
+  more services (so no narrower ban is suggested) the window still lists
+  the services with violations and, on its own line, the services tried
+  in the logs. Before, that information only appeared after switching to
+  "Selected services".
+- A provider's country: a country belongs to a block, not to a provider.
+  Provider rows and the provider card now show a country only when every
+  known block of that provider is in the same country; the same provider
+  could show three different countries in three places. The owner cell of
+  a wide range follows the same rule for the IPs it counts.
+- History: the owner of a wide range is taken from the IPs of the event
+  when their blocks are not in the owner map (the same network could read
+  "at least 2 providers" in History and a single provider in To review).
+- Range card, IP table: the state uses the common wording ("permanently
+  banned", "temp banned · … left") instead of its own.
+- Wording fix in the single-IP suggestion (Turkish).
+
 ## 1.16.63 — 2026-12-08
 
 - Failed logins found in the logs are no longer counted as violations. A
