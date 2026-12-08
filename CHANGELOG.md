@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.16.66 — 2026-12-08
+
+- Rows that list what an address tried (IP tables in the panel, notification
+  emails and Slack messages) show the first three accounts per service
+  followed by "and N more". The full list stays on the IP card under
+  Attempts; when a service has more entries than the card keeps, the card
+  and the terminal lookup say how many more there are.
+
 ## 1.16.65 — 2026-12-08
 
 - A provider's country follows one rule everywhere: the list of providers

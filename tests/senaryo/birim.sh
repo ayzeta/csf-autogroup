@@ -298,4 +298,15 @@ eval "$(awk '/^acct_files\(\) *\{/ { f = 1 } f { print } f && /^\}/ { exit }' "$
 for c in "bosluk: " "satir:"$'\n' "virgul:," "boru:|"; do N=$((N + 1)); OI="$IFS"; IFS="${c#*:}"; acct_files; g=${#ACCT_FL[@]}; IFS="$OI"
     if [ "$g" = 2 ]; then echo "  ✓ acct_files IFS ${c%%:*} → 2 günlük"; else F=$((F + 1)); echo "  ✗ acct_files IFS ${c%%:*} → $g günlük (beklenen 2: aynı dosya iki kez)"; fi; done
 unset -f conf_val; rm -rf "$AD"
+# acct_text SINIR (1.16.66): satırda servis başına ilk SINIR kayıt + "ve N tane daha"; sınırsız çağrıda (IP kartı) hepsi, toplam
+# önbellek sınırından büyükse yine ek; çağıranın IFS'inden bağımsız
+for fn in m acct_text; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+acct_need() { :; }
+M_ACCT_mail="hesap: %s"; M_ACCT_ssh="ssh: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hg"; M_ACCT_NW="eng"; M_ACCT_MORE="ve %s tane daha"
+declare -A ACCTM=([1.1.1.1]="[x]") ACCTT=([1.1.1.1]="mail:a@x (5), b@x (4), c@x (3), d@x (2), e@x (1)"$'\036'"ssh:root (2)") ACCTN=([1.1.1.1]="mail=37,web:1302=9")
+declare -A ACCTW=([1.1.1.1]="1302:s.example /a (4)"$'\036'"1302:s.example /b (3)"$'\036'"1302:s.example /c (2)"$'\036'"1302:s.example /d (1)"$'\036'"1302:s.example /e (1)")
+for c in "3|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), ve 34 tane daha · ssh: root (2 hg) · hedef: s.example: /a (4 eng), /b (3 eng), /c (2 eng); ve 6 tane daha" \
+         "|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), d@x (2 hg), e@x (1 hg), ve 32 tane daha · ssh: root (2 hg) · hedef: s.example: /a (4 eng), /b (3 eng), /c (2 eng), /d (1 eng), /e (1 eng); ve 4 tane daha"; do
+    N=$((N + 1)); OI="$IFS"; IFS=','; acct_text 1.1.1.1 "" "${c%%|*}"; IFS="$OI"
+    if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ acct_text sınır «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ acct_text sınır «${c%%|*}» → «$REPLY»"; fi; done
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

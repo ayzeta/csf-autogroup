@@ -157,7 +157,8 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.65"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.66"   # sürüm — başlangıç log satırında görünür
+ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -784,7 +785,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"
   # günlüklerde denenenler (acct_text; panelde ac_*)
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
-  M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"
+  M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"; M_ACCT_MORE="ve %s tane daha"
   M_PERMB="Tekrar ban (PERMBLOCK): son %s içinde en az %s geçici ban aldı, kalıcıya alındı"; M_PB_SVC="önceki ban: %s"
   # servis adları panelle aynı (ag.js svc_*)
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Gelen posta"; M_SVCN_mout="Giden posta"; M_SVCN_wout="Giden web"
@@ -1135,7 +1136,7 @@ else
   M_AVIOL_SUBJ="%s violations from allowed IPs"; M_AVIOL_BODY="IPs that reached lfd's ban threshold but were not banned or whose ban does not work (allowed, ignored or the server's own address); once per IP per day:"
   M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
-  M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"
+  M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"; M_ACCT_MORE="and %s more"
   M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Incoming mail"; M_SVCN_mout="Outgoing mail"; M_SVCN_wout="Outgoing web"
   M_SVCN_smtp="Mail sending (SMTP)"; M_SVCN_mread="Mail reading (IMAP/POP)"; M_SVCN_sync="Mail client"; M_SVCN_dns="DNS"; M_SVCN_scan="port scan"; M_SVCN_repeat="banned repeatedly"; M_SVCN_other="other"; M_SVCN_norec="reason not recorded"
@@ -1902,7 +1903,7 @@ allow_viol_events() {
         svc_names "${CLSM[av$i]:-other}"; local avs="$src"; [ "$kind" = s ] && avs=""     # sunucu IP'sinde tür kaynağı zaten söylüyor (panelle aynı)
         avw="$REPLY · $(m "$M_AV_N" "${AA_N[i]}") · ${!kt}${avs:+ · $(m "$M_AV_SRC" "$avs")}"
         [ -n "${AA_R[i]}" ] && avw+=" · $(m "$M_AV_LAST" "${AA_R[i]}" "$(date -d "@${AA_T[i]:-0}" '+%d.%m %H:%M' 2>/dev/null)")"
-        acct_text "$ip" "${AA_R[i]}"; [ -n "$REPLY" ] && avw+=" · $REPLY"   # günlüklerde neyi denediği (posta, SSH, FTP, cPanel, web)
+        acct_text "$ip" "${AA_R[i]}" "$ACCT_ROW"; [ -n "$REPLY" ] && avw+=" · $REPLY"   # günlüklerde neyi denediği (posta, SSH, FTP, cPanel, web)
         avw=$(tr -s ' ' <<< "${avw//$'\t'/ }")      # tabloda alan ayıracı iki boşluk: alan içinde çift boşluk kalmasın
         AV_MAIL+=("   - $ip  $avh  ${avo:+[$avo]  }$avw")   # mail (IE_REVIEW) ve Slack (IC_REVIEW)
         new+=("$ip")
@@ -3062,7 +3063,7 @@ ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN 
     # ipWhyCell'i ile aynı; olay kaydındaki metin değişmez — panel tekrar banı o sözcükle tanır)
     local wd="$why"; [ "$sv" = repeat ] && [[ "$wd" =~ ^(Tekrar\ ban|Repeat\ ban)\ \(PERMBLOCK\)[[:space:]]*[:–-]?[[:space:]]*(.*)$ ]] && wd="${BASH_REMATCH[2]}"
     [ -n "$wd" ] && why="$svt · $wd" || why="$svt"
-    acct_text "$1" "$why"; [ -n "$REPLY" ] && why+="${why:+ · }$REPLY"
+    acct_text "$1" "$why" "$ACCT_ROW"; [ -n "$REPLY" ] && why+="${why:+ · }$REPLY"
     [ -n "${ACCTM[$1]}" ] && IPJ+=",\"acct\":${ACCTM[$1]}"
     IPJ+="}"
     [ -n "$why" ] && out+="  $why"
@@ -10005,14 +10006,15 @@ acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(
     # Bu işlev yalnız önbelleği güncel tutar; satırlar acct_need ile, istenen IP'ler için yüklenir (kaba kuvvet alan sunucuda önbellekte
     # on binlerce IP olur: hepsini her durum isteğinde belleğe almak paneli saniyelerce yavaşlatıyordu, ölçüldü 40.000 IP ≈ 1,5 sn).
     [ -n "$ACCT_DONE" ] && return 0; ACCT_DONE=1
-    declare -gA ACCTM=() ACCTT=() ACCTW=() ACCTL=() ACCTS=()
+    declare -gA ACCTM=() ACCTT=() ACCTW=() ACCTL=() ACCTS=() ACCTN=()
     local ip now age; printf -v now '%(%s)T' -1
     # tur 10 dakikadan eski önbelleği yeniden kurar; panel ve IP kartı (ACCT_RO=1) yalnız önbellek yoksa ya da 2 saatten eskiyse:
     # büyük günlükte kurmak saniyeler sürer, sayfa beklemesin
     age=$(( now - $(stat -c %Y "$ACCT_CACHE" 2>/dev/null || echo 0) ))
     # eski biçimli önbellek (5. sütun = denenen servisler yok; 1.16.61 öncesi) eskimiş sayılır: güncellemeden sonra panel 2 saate kadar
     # servissiz satır okuyor, ban penceresinin önerisi boş kalıyordu (canlıda ölçüldü). Boş dosya biçimce geçerlidir
-    local fmt=1; [ -s "$ACCT_CACHE" ] && { LC_ALL=C awk -F'\t' 'NR == 1 { exit !(NF >= 5) }' "$ACCT_CACHE" || fmt=0; }
+    # 1.16.66: 6. sütun (kesilen grupların gerçek sayısı) da biçimin parçası
+    local fmt=1; [ -s "$ACCT_CACHE" ] && { LC_ALL=C awk -F'\t' 'NR == 1 { exit !(NF >= 6) }' "$ACCT_CACHE" || fmt=0; }
     if ! [ -f "$ACCT_CACHE" ] || [ "$fmt" = 0 ] || { [ "${ACCT_RO:-0}" != 1 ] && [ "$age" -gt 600 ]; } || [ "$age" -gt 7200 ]; then
         if [ "${ACCT_RO:-0}" = 1 ]; then
             # panel ve IP kartı: kurulum arka planda (istek beklemez, zaman aşımına düşüp her yoklamada yeniden denemez); bu istek
@@ -10085,16 +10087,23 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
                     match($0, /, client: [^,]+,/); add(substr($0, RSTART + 10, RLENGTH - 11), "htp", u, 1, ""); next }
                 END { for (k in N) { split(k, a, "\t"); print a[1] "\t" a[2] "\t" a[3] "\t" N[k] "\t" a[4] "\t" P[k] } }' |
             LC_ALL=C sort -t$'\t' -k1,1 -k2,2 -k3,3 -k4,4rn | LC_ALL=C awk -F'\t' '
-                function out() { if (ip != "") print ip "\t[" j "]\t" (t != "" ? t : "-") "\t" (w != "" ? w : "-") "\t" (sv != "" ? sv : "-") }
-                $1 != ip { out(); ip = $1; j = ""; t = ""; w = ""; g = ""; c = 0; sv = "" }
+                # 6. sutun: sinirdan (10; web kural basina 5) fazla kaydi olan gruplarin GERCEK sayisi ("mail=37,web:1302=9"); ayni sayi
+                # JSON da grubun ilk ogesinde "of". Satirda "ve N tane daha" bundan (acct_text, ag.js acctParts); kesilmeyen grupta yok
+                function gend() { if (gi && gc > c) { X[gi] = ",\"of\":" gc; tot = tot (tot != "" ? "," : "") gk "=" gc } gi = 0 }
+                function out(   i, j) { gend(); if (ip == "") return
+                    j = ""; for (i = 1; i <= nj; i++) j = j (i > 1 ? "," : "") J[i] X[i] "}"
+                    print ip "\t[" j "]\t" (t != "" ? t : "-") "\t" (w != "" ? w : "-") "\t" (sv != "" ? sv : "-") "\t" (tot != "" ? tot : "-") }
+                $1 != ip { out(); ip = $1; nj = 0; split("", X); t = ""; w = ""; g = ""; c = 0; gc = 0; sv = ""; tot = "" }
                 # 5. sütun: IP nin denedigi servisler, ban penceresinin anahtarlariyla (TEK ESLEME: posta = P alani smtp / mread, web sayfasi
                 # sifresi ve ModSecurity = web, digerleri kendi adi); sayfa siniri (c) burada gecerli degil
                 { m = ($2 == "mail") ? $6 : ($2 == "htp" ? "web" : $2); nm = split(m, MM, ",")
                   for (q = 1; q <= nm; q++) if (MM[q] != "" && index("," sv ",", "," MM[q] ",") == 0) sv = sv (sv != "" ? "," : "") MM[q] }
-                ($2 "\t" $3) != g { g = $2 "\t" $3; c = 0; if ($2 != "web") t = t (t != "" ? "\036" : "") $2 ":" }
+                ($2 "\t" $3) != g { gend(); g = $2 "\t" $3; c = 0; gc = 0; gk = ($2 == "web") ? "web:" $3 : $2; if ($2 != "web") t = t (t != "" ? "\036" : "") $2 ":" }
+                { gc++ }
                 c < ($2 == "web" ? 5 : 10) {
                     u = $5; gsub(/[[:cntrl:]]/, " ", u); x = u; gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x)
-                    j = j (j != "" ? "," : "") "{\"s\":\"" $2 "\",\"u\":\"" x "\",\"n\":" $4 ($2 == "web" ? ",\"i\":\"" $3 "\"" : "") ($6 != "" ? ",\"p\":\"" $6 "\"" : "") "}"
+                    J[++nj] = "{\"s\":\"" $2 "\",\"u\":\"" x "\",\"n\":" $4 ($2 == "web" ? ",\"i\":\"" $3 "\"" : "") ($6 != "" ? ",\"p\":\"" $6 "\"" : "")
+                    if (!c) gi = nj
                     if ($2 == "web") w = w (w != "" ? "\036" : "") $3 ":" u " (" $4 ")"
                     else t = t (c ? ", " : "") u " (" $4 ")"
                     c++ }
@@ -10104,13 +10113,14 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
     exec 6>&-    # kilidi bırak (turun sonradan başlattığı süreçler devralmasın)
 }
 acct_need() {    # IP … → bu IP'lerin satırları ACCTM / ACCTT / ACCTW'ye (önbellekten tek awk geçişi; yüklenmiş olanlar atlanır)
-    local ip js tx wb sv q=""
+    local ip js tx wb sv tn q=""
     acct_all
     for ip in "$@"; do [ -n "$ip" ] && [ -z "${ACCTL[$ip]}" ] && { ACCTL[$ip]=1; q+="$ip"$'\n'; }; done
     [ -n "$q" ] && [ -s "$ACCT_CACHE" ] || return 0
     ACCT_T=$(stat -c %Y "$ACCT_CACHE" 2>/dev/null || echo 0)   # önbelleğin kurulduğu an (panel: "günlüklerden … okundu")
-    while IFS=$'\t' read -r ip js tx wb sv; do
+    while IFS=$'\t' read -r ip js tx wb sv tn; do
         ACCTM[$ip]="$js"; [ "$tx" != "-" ] && ACCTT[$ip]="$tx"; [ "$wb" != "-" ] && ACCTW[$ip]="$wb"
+        [ -n "$tn" ] && [ "$tn" != "-" ] && ACCTN[$ip]="$tn"     # sınırdan fazla kaydı olan grupların gerçek sayısı
         [ -n "$sv" ] && [ "$sv" != "-" ] && ACCTS[$ip]="$sv"     # denenen servisler (eski önbellek satırında yok)
     done < <(printf '%s' "$q" | LC_ALL=C awk -F'\t' 'NR == FNR { W[$1] = 1; next } ($1 in W)' - "$ACCT_CACHE")
 }
@@ -10121,28 +10131,46 @@ acct_range() {   # LO HI → stdout "ip|servisler": önbellekte denemesi olan, a
 }
 acct_text() {    # IP [SEBEP] → REPLY = "denenen posta hesapları: a (2) · denenen SSH kullanıcıları: root (4) · hedef: site /x (3)";
     # sebepte ModSecurity kural numarası varsa (lfd "id:1302", kısa sebep "ModSecurity 1302") web hedefleri yalnız o kuralınkiler
-    local p s k rid="" wt="" out="" wn=0; local -a PA=(); local -A SV=()
+    # 3. parametre SINIR (1.16.66): servis başına en çok o kadar kayıt (bildirim satırı ACCT_ROW; panelin IP tabloları AC_ROW, aynı
+    # sayı). Verilmezse önbellekteki bütün kayıtlar (IP kartının Denemeler'i gibi). Gösterilen gerçek toplamdan azsa sona
+    # "ve N tane daha" (toplam: ACCTN, yoksa kayıt sayısı) — panelin acctParts'ıyla aynı kural
+    local p s k rid="" wt="" out="" wn=0 max="${3:-0}" us=$'\037' e n tot sh i str; local -a PA=() IT=(); local -A SV=() GT=()
+    local IFS=$' \t\n'
     acct_need "$1"; REPLY=""
     [ -n "${ACCTM[$1]}" ] || return 0
+    for e in ${ACCTN[$1]//,/ }; do GT[${e%%=*}]="${e##*=}"; done
     IFS=$'\036' read -r -a PA <<< "${ACCTT[$1]}"
     for p in "${PA[@]}"; do [ -n "$p" ] && SV[${p%%:*}]="${p#*:}"; done
     # sayı ne demek yazılsın (önce yalnız "(282)"): hesaplarda hatalı giriş satırı, web'de ModSecurity'nin reddettiği istek (ag.js ac_n / ac_nw)
     for s in mail cp ssh ftp htp; do       # panelle aynı sıra (ag.js AC_ORD)
         [ -n "${SV[$s]}" ] || continue; k="M_ACCT_$s"
-        out+="${out:+ · }$(m "${!k}" "$(sed -E "s/ \(([0-9]+)\)(, |\$)/ (\1 $M_ACCT_N)\2/g" <<< "${SV[$s]}")")"
+        IFS="$us" read -r -a IT <<< "${SV[$s]//), /)$us}"
+        n=${#IT[@]}; tot="${GT[$s]:-$n}"; sh=$n; [ "$max" -gt 0 ] && [ "$sh" -gt "$max" ] && sh=$max
+        str=""; for (( i = 0; i < sh; i++ )); do str+="${str:+, }${IT[i]}"; done
+        str=$(sed -E "s/ \(([0-9]+)\)(, |\$)/ (\1 $M_ACCT_N)\2/g" <<< "$str")
+        [ "$tot" -gt "$sh" ] && str+=", $(m "$M_ACCT_MORE" "$(( tot - sh ))")"
+        out+="${out:+ · }$(m "${!k}" "$str")"
     done
     [[ "$2" =~ (id:|ModSecurity\ )([0-9]+) ]] && rid="${BASH_REMATCH[2]}"
     IFS=$'\036' read -r -a PA <<< "${ACCTW[$1]}"
     # web hedefinde site her yolda yinelenmez ("site /a (3), site /b (2)" → "site: /a (3), /b (2)"; panelin acctParts'ıyla aynı)
-    local -A WH=(); local -a WO=(); local x h r
+    local -A WH=() WC=(); local -a WO=(); local x h r wl=5 wtot=0
+    [ "$max" -gt 0 ] && [ "$max" -lt 5 ] && wl=$max
     for p in "${PA[@]}"; do
         [ -n "$p" ] || continue; [ -n "$rid" ] && [ "${p%%:*}" != "$rid" ] && continue
-        wn=$((wn + 1)); [ "$wn" -le 5 ] || break; x="${p#*:}"
+        r="${p%%:*}"; WC[$r]=$(( ${WC[$r]:-0} + 1 ))
+        wn=$((wn + 1)); [ "$wn" -le "$wl" ] || continue; x="${p#*:}"
         if [[ "$x" =~ ^([^/\ ][^\ ]*)\ (/.*)$ ]]; then h="${BASH_REMATCH[1]}"; r="${BASH_REMATCH[2]}"; else h="-"; r="$x"; fi
         [ -n "${WH[$h]+y}" ] || WO+=("$h"); WH[$h]+="${WH[$h]:+, }$r"
     done
     for h in "${WO[@]}"; do wt+="${wt:+; }$([ "$h" = "-" ] || printf '%s: ' "$h")${WH[$h]}"; done
-    [ -n "$wt" ] && out+="${out:+ · }$(m "$M_ACCT_web" "$(sed -E "s/ \(([0-9]+)\)(, |; |\$)/ (\1 $M_ACCT_NW)\2/g" <<< "$wt")")"
+    if [ -n "$wt" ]; then
+        wt=$(sed -E "s/ \(([0-9]+)\)(, |; |\$)/ (\1 $M_ACCT_NW)\2/g" <<< "$wt")
+        for r in "${!WC[@]}"; do wtot=$(( wtot + ${GT[web:$r]:-${WC[$r]}} )); done      # kural başına gerçek sayı (kesildiyse ACCTN)
+        [ "$wn" -gt "$wl" ] && wn=$wl
+        [ "$wtot" -gt "$wn" ] && wt+="; $(m "$M_ACCT_MORE" "$(( wtot - wn ))")"
+        out+="${out:+ · }$(m "$M_ACCT_web" "$wt")"
+    fi
     REPLY="$out"
 }
 aa_ipj() {       # İNDİS … → REPLY = IP listesi JSON'u (izinli saldırganlar: sebep, servis, izin kaydı, kaç kez)

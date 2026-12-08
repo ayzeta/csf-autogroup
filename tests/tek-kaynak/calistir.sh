@@ -453,6 +453,12 @@ ccb=$(grep -nE "ownerHtml\(\{ asn: a\.asn, cc: a\.cc|cc: i\.cc \|\| top\.cc" "$J
 ccb="$ccb$(grep -nE "add\(\{ asn: o\[0\], cc: o\[1\]" "$J" | cut -c1-150)"
 if [ -z "$ccb" ] && [ "$(grep -c "function asnCc(asn, fb)" "$J")" = 1 ] && grep -q "e.multi = 1" "$J" && grep -q "C\[a\].mx || asnInfo(a).multi" "$J"; then echo "GEÇTİ: sağlayıcının ülkesi tek kuraldan (asnCc)"
 else echo "DÜŞTÜ: sağlayıcı satırında ülke asnCc'den gelmiyor"; [ -n "$ccb" ] && printf '%s\n' "$ccb"; F=$((F + 1)); fi
+# DENEME KAYDI SATIR SINIRI TEK SAYI (1.16.66): bildirim / olay satırı (motor ACCT_ROW) ve panelin IP tabloları (AC_ROW) servis başına
+# aynı sayıda kayıt gösterir, fazlası "ve N tane daha"; iki bildirim çağıranı ve tablo hücresi sınırı geçirir
+ar_m=$(sed -n 's/^ACCT_ROW=\([0-9]*\).*/\1/p' "$E" | head -n 1); ar_p=$(sed -n 's/^  var AC_ROW = \([0-9]*\);.*/\1/p' "$J" | head -n 1)
+if [ -n "$ar_m" ] && [ "$ar_m" = "$ar_p" ] && [ "$(grep -c 'acct_text "[^"]*" "[^"]*" "\$ACCT_ROW"' "$E")" = 2 ] && [ "$(grep -c 'acctParts([^;]*, AC_ROW)' "$J")" = 2 ] \
+    && grep -q "M_ACCT_MORE=" "$E" && grep -q "ac_more:" "$J"; then echo "GEÇTİ: deneme kaydı satır sınırı tek sayı (ACCT_ROW = AC_ROW = $ar_m)"
+else echo "DÜŞTÜ: deneme kaydı satır sınırı motor ($ar_m) ve panelde ($ar_p) aynı değil ya da bir çağıran sınırı geçirmiyor"; F=$((F + 1)); fi
 # ARALIK KARTININ IP TABLOSU durum adını ortak sözlükten alır (kalıcı banlı / geçici banlı; kendi "Kalıcı" sözü yok)
 if ! grep -q "rg_st_perm" "$J" && grep -q "statePill('perm', t('im_st_deny'), '', 'ag-pill-xs')" "$J"; then echo "GEÇTİ: aralık kartı IP tablosunun durum adı ortak sözden"
 else echo "DÜŞTÜ: aralık kartı IP tablosu kendi durum sözünü yazıyor (rg_st_perm)"; F=$((F + 1)); fi

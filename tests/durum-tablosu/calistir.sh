@@ -331,6 +331,12 @@ mcheck "cPanel/WHM: hesap ve giriş türü, API anahtarı ayrı; 2024 tarihli sa
 mcheck "web şifresi (htpasswd): Apache 2.2 ve 2.4 biçimi (pid, client:port)" "grep -q 'denenen web şifresi kullanıcıları: webadmin (1 hatalı giriş), webadmin2 (1 hatalı giriş)' <<< \"\$AL\""
 mcheck "ModSecurity: yalnız Access denied satırlarının site ve adresi; Warning (404 izleme) sayılmaz" "grep -q 'hedef: site-a.example: /wp-login.php (2 engellendi); site-b.example: /x (1 engellendi)' <<< \"\$AL\" && ! grep -q '/2399' <<< \"\$AL\""
 mcheck "IP kartı JSON'unda servis ve web kuralı" "run --lookup 198.51.100.50 --json 2>/dev/null | grep -q '{\"s\":\"web\",\"u\":\"site-a.example /wp-login.php\",\"n\":2,\"i\":\"1302\"}'"
+# sınırdan (servis başına 10) fazla deneme (1.16.66): gösterilenin ardından "ve N tane daha"; gerçek toplam önbellekte (6. sütun) ve
+# JSON'da grubun ilk öğesinde "of" (panelin satırı ve kartı ondan)
+mk acmore; printf 'SSHD_LOG = "%s"\n' "$R/secure" >> "$R/etc/csf/csf.conf"
+for x in 01 02 03 04 05 06 07 08 09 10 11 12; do printf '%s lin sshd[1%s]: Failed password for invalid user kul%s from 198.51.100.60 port 40%s ssh2\n' "$DTS" "$x" "$x" "$x" >> "$R/secure"; done
+run --lookup 198.51.100.60 >/dev/null 2>&1
+mcheck "sınırdan fazla deneme: 10 kayıt + 've 2 tane daha', JSON'da gerçek toplam (of), önbellekte 6. sütun" "run --lookup 198.51.100.60 2>/dev/null | grep '^  Denemeler' | grep -q '(1 hatalı giriş), ve 2 tane daha' && run --lookup 198.51.100.60 --json 2>/dev/null | grep -q '\"n\":1,\"of\":12}' && grep -q \$'\\tssh=12\$' '$R/var/lib/csf_autogroup/denemeler'"
 # posta servisi (smtp / mread) öteki günlüklerin satırları okunduktan sonra da kalır: tarih çözücü (dk) servis dizisiyle aynı adlı genel
 # diziye yazıyordu, ModSecurity / cPanel biçimli her satır servisleri siliyordu (lin'de 1.16.61-62: sorguda att boş; test verisinde posta
 # günlüğünden sonra başka günlük yoktu)
