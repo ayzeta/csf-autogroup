@@ -1449,7 +1449,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   if (await page.$('#ag-lk-ip')) {
     const acr = async (route) => { const req = route.request(), pd = req.postData() || ''; const r = await route.fetch(); let j = null;
       try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
-      if (/^a=lookup/.test(pd) && j && j.ok && j.ip === '198.51.100.88') { j.bl = []; j.att = { mread: 1 }; j.acct = [{ s: 'mail', u: 'info@shop.test', n: 12, p: 'mread' }]; }
+      if (/^a=lookup/.test(pd) && j && j.ok && j.ip === '198.51.100.88') { j.bl = []; j.att = {}; j['try'] = { mread: 1 }; j.acct = [{ s: 'mail', u: 'info@shop.test', n: 12, p: 'mread' }]; }
       return route.fulfill({ response: r, body: JSON.stringify(j) }); };
     await page.route('**/api.php', acr);
     await page.fill('#ag-lk-ip', '198.51.100.88'); await page.press('#ag-lk-ip', 'Enter');
@@ -1463,7 +1463,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.keyboard.press('Escape'); await page.waitForTimeout(400);
     }
     check('IP banı önerisi kartın denemelerinden: dovecot denemesi olan, ban geçmişi olmayan IP\'de Posta okuma işaretli, öteki servisler değil',
-      !!ac && ac.mread && !ac.smtp && !ac.ssh && !/kayıtlı ihlal sebebi yok/.test(ac.not), JSON.stringify(ac));
+      !!ac && ac.mread && !ac.smtp && !ac.ssh && /ban geçmişi yok/.test(ac.not) && /Günlüklerdeki hatalı girişler \(ban sebebi değil\)/.test(ac.not) && !/ihlal görülen/.test(ac.not), JSON.stringify(ac));
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.unroute('**/api.php', acr);
   }

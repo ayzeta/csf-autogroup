@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.16.63 — 2026-12-08
+
+- Failed logins found in the logs are no longer counted as violations. A
+  violation is an IP that lfd banned; an IP that stayed below the lfd
+  trigger and was never banned does not enter the "violated services"
+  counts or the IP table of a range. The ban window shows the two
+  separately: the services in the ban reasons, and on its own line the
+  services tried in the logs ("not a ban reason"). Both are pre-selected,
+  and when there is no ban reason the suggestion comes from the log
+  attempts.
+- Fixed: the mail service of a log attempt (sending or reading) was lost
+  whenever ModSecurity or cPanel log lines were read after the mail log,
+  so the ban window had nothing to suggest for an IP that only tried mail
+  logins.
+- Range card, range wider than /24: the providers of the IPs in the table
+  are shown above it, each with its number of IPs. The card title shows
+  who owns the range, which can differ from who the offending IPs belong
+  to.
+- Rule count table: no stray separator at the end of a row in the narrow
+  layout; the provider being counted in a network (/16) is shown without
+  a country tag.
+
 ## 1.16.62 — 2026-12-07
 
 - Owner of a range wider than /24 (announced range, /16, wide network) in

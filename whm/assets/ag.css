@@ -1151,14 +1151,14 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-lvt.st .ag-lvt-c { display: inline; }
 .ag-lvt.st .ag-lvt-c.w { display: block; margin-top: 5px; font-weight: 600; }
 .ag-lvt.st .ag-lvt-c[data-l]::before { content: attr(data-l) ' '; color: var(--ag-text-2); font-weight: 400; }
-.ag-lvt.st .ag-lvt-c[data-l]:not(:last-child)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
+.ag-lvt.st .ag-lvt-c[data-l]:not(.r)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
 @media (max-width: 560px) {
   .ag-lvt { display: block; }
   .ag-lvt .ag-lvt-c.h, .ag-lvt .ag-lvt-c:empty { display: none; }
   .ag-lvt .ag-lvt-c { display: inline; }
   .ag-lvt .ag-lvt-c.w { display: block; margin-top: 5px; font-weight: 600; }
   .ag-lvt .ag-lvt-c[data-l]::before { content: attr(data-l) ' '; color: var(--ag-text-2); font-weight: 400; }
-  .ag-lvt .ag-lvt-c[data-l]:not(:last-child)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
+  .ag-lvt .ag-lvt-c[data-l]:not(.r)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
 }
 /* satırın IP'leri birden çok sağlayıcıdan: her sağlayıcı kendi satırında, IP sayısıyla (ownerHtml o.all) */
 .ag-own-l { display: block; }

@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.62"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.63"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -6106,7 +6106,7 @@ inside_attacks() { # CIDR → REPLY = {"ssh":12,"web":3,…}: aralıktaki IP'ler
     # tekiller, geçici banlar, içteki banların olay kaydındaki IP sebepleri, ban geçmişi. Her IP bir kez, izinli IP'nin işlemeyen
     # banı yok; PERMBLOCK'un servisi tekil listesiyle aynı yoldan (perm_cls_load: ban geçmişi).
     local c="$1" ip x want="" lo hi k why
-    IN_ATKIPS="{}"
+    IN_ATKIPS="{}"; IN_TRY="{}"
     cidr_range "$c" || { REPLY="{}"; return; }
     lo=$R_LO; hi=$R_HI
     for x in "${IN_BLK[@]}" "${IN_OTH[@]}" "${IN_OWNP[@]}" "$c"; do want+=" $x"; done
@@ -6140,21 +6140,20 @@ inside_attacks() { # CIDR → REPLY = {"ssh":12,"web":3,…}: aralıktaki IP'ler
         [[ "$bt" =~ ^[1-9][0-9]*$ ]] || bt=""      # yalnız ban geçmişinden gelen IP'de: son banının başlangıcı (kartta tarihi)
         short_reason "$why" "$ip"; jstr "$REPLY"; CJ[$k]+="${CJ[$k]:+,}{\"ip\":\"$ip\",\"why\":$REPLY${bt:+,\"t\":$bt}}"
     done
-    # GÜNLÜKTEKİ DENEMELER DE İHLALDİR (1.16.61): lfd eşiğinin altında kaldığı için hiç banlanmamış IP'nin hatalı girişleri de servis
-    # sayımına girer (kartın "denenen hesaplar" satırı ile ban penceresinin önerisi aynı kaynaktan). IP + servis bir kez: ban sebebiyle
-    # o serviste sayılmış IP yeniden sayılmaz; izinli IP'nin denemesi sayılmaz (INEFF ve tam izin). Kayıtta "a":1 = kaynak deneme
-    local -A AWL=(); local ax; local IFS=$' \t\n'
+    # GÜNLÜKTEKİ DENEMELER İHLAL DEĞİL (1.16.63; kullanıcı kararı): ihlal = lfd'nin banladığı IP. Eşiğin altında kalıp hiç banlanmamış
+    # IP'nin hatalı girişleri servis sayımına (attacks / attack_ips) GİRMEZ — 1.16.61 katıyordu, "6 ihlal var, niye banlanmadı" diye
+    # okunuyordu. Ayrı alan: IN_TRY = {"servis": o servisi deneyen IP sayısı} (banlı olsun olmasın; izinli IP hariç). Ban penceresi
+    # bunu "günlüklerdeki hatalı girişler" diye ayrı satırda söyler; tablosu Etkisini ölç'te
+    local -A AWL=() TN=(); local ax; local IFS=$' \t\n'
     local -a AR=(); mapfile -t AR < <(acct_range "$lo" "$hi")
     if [ "${#AR[@]}" -gt 0 ]; then
         while read -r ax; do [ -n "$ax" ] && AWL[$ax]=1; done < <(printf '%s\n' "${AR[@]%%|*}" | wl_ff_ips)
         for x in "${AR[@]}"; do ip="${x%%|*}"; sv="${x#*|}"
             [ -n "${AWL[$ip]}" ] || [ -n "${INEFF[$ip]+x}" ] && continue
-            for k in ${sv//,/ }; do [ -n "${ASN[$ip|$k]}" ] && continue; ASN["$ip|$k"]=1
-                CN[$k]=$(( ${CN[$k]:-0} + 1 )); [ "${CN[$k]}" -le 256 ] || continue
-                CJ[$k]+="${CJ[$k]:+,}{\"ip\":\"$ip\",\"why\":\"\",\"a\":1}"
-            done
+            for k in ${sv//,/ }; do [[ "$k" =~ ^[a-z]+$ ]] && TN[$k]=$(( ${TN[$k]:-0} + 1 )); done
         done
     fi
+    IN_TRY=""; for k in "${!TN[@]}"; do IN_TRY+="${IN_TRY:+,}\"$k\":${TN[$k]}"; done; IN_TRY="{$IN_TRY}"
     REPLY=""; IN_ATKIPS=""
     for k in "${!CN[@]}"; do REPLY+="${REPLY:+,}\"$k\":${CN[$k]}"; IN_ATKIPS+="${IN_ATKIPS:+,}\"$k\":[${CJ[$k]}]"; done
     REPLY="{$REPLY}"; IN_ATKIPS="{$IN_ATKIPS}"
@@ -6234,7 +6233,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         jarr "${IN_OWNP[@]}"; o+=",\"own_partial\":$REPLY,\"partial_svc\":\"$IN_PSVC\",\"partial_extra\":\"$IN_PEXTRA\""
         ssh_ports; o+=",\"ssh\":\"$REPLY\""
         ftp_passive; o+=",\"ftp_pasv\":\"$REPLY\""
-        inside_attacks "$c"; o+=",\"attacks\":$REPLY,\"attack_ips\":$IN_ATKIPS"
+        inside_attacks "$c"; o+=",\"attacks\":$REPLY,\"attack_ips\":$IN_ATKIPS,\"tries\":$IN_TRY"
         # aralıktaki IP'lerin denediği hesaplar (posta, SSH, FTP, cPanel, web; IP kartıyla aynı kaynak): ban kararından önce, hatalı
         # girişler bir müşterinin kendi hesabına mı görülsün
         local aip aj="" al=()
@@ -6815,11 +6814,13 @@ do_lookup() {
         # ihlal edilen servisler (1.16.61): ban geçmişinin sebepleri (cls; tekrar banda önceki banın servisi) + günlükteki denemeler —
         # aralıkta inside_attacks ile aynı iki kaynak. Ban penceresinin önerisi bunu okur (panel yeniden sınıflamaz)
         local atk atj="" atS=" " atI="$IFS"; IFS=$' \t\n'     # liste kelimelere bölünür: çağıranın IFS'inden bağımsız
-        for atk in $(printf '%s\n' "$BLV" | awk -F'|' -v ip="$ip" "$AWK_CLS"'$1 == ip { print cls($5) }') ${ACCTS[$ip]//,/ }; do
+        for atk in $(printf '%s\n' "$BLV" | awk -F'|' -v ip="$ip" "$AWK_CLS"'$1 == ip { print cls($5) }'); do
             if [ "$atk" = repeat ]; then perm_cls_load "$ip"; atk="${PERM_CLS[$ip]:-repeat}"; fi
             [[ "$atk" =~ ^[a-z]+$ ]] && [[ "$atS" != *" $atk "* ]] || continue; atS+="$atk "; atj+="${atj:+,}\"$atk\":1"
         done
-        IFS="$atI"; o+=",\"att\":{$atj}"
+        # günlükteki denemelerin servisleri AYRI alanda (1.16.63): ihlal değil; ban penceresi ayrı satırda söyler
+        local trk trj=""; for trk in ${ACCTS[$ip]//,/ }; do [[ "$trk" =~ ^[a-z]+$ ]] && trj+="${trj:+,}\"$trk\":1"; done
+        IFS="$atI"; o+=",\"att\":{$atj},\"try\":{$trj}"
         # izlenen blok: olay kaydı başlamadan izlemeye alınmışsa sebebi ban geçmişinden (izleme gününe kadar o blokta geçici banlananlar)
         if [ -n "$pend" ]; then
             local pe1 pbj="" pi pw
@@ -9953,14 +9954,17 @@ rig_pat() {      # HOST(küçük harf) → 0: bir csf.rignore kaydıyla eşleşi
 # syslog "Oct 20 …" (yıl yok: bu yıl, ay ileride ise geçen yıl), Apache "[Tue Oct 20 … 2026]", nginx "2026/10/20 …", eski
 # login_log "[10/20/2026:…". acct_build kullanır.
 AWK_DK='
-                function dk(   a, m, y) {       # satırın günü YYYYMMDD; tanınmazsa 0 (sayılır)
-                    if (!MOI) { MOI = split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", A, " "); for (i = 1; i <= 12; i++) MO[A[i]] = i }
+                # DİKKAT: bu işlev başka awk programlarının başına eklenir; kullandığı her dizi YEREL olmalı (parametre listesinde).
+                # 1.16.61-62: split(a, P, …) genel P dizisine yazıyordu, acct_build posta servisini (smtp / mread) aynı adlı dizide
+                # tutuyordu → ModSecurity / cPanel biçimli her satır servisleri siliyordu (lin: ban penceresinin önerisi hep boş)
+                function dk(   a, m, y, dp, da, di) {       # satırın günü YYYYMMDD; tanınmazsa 0 (sayılır)
+                    if (!DK_MOI) { DK_MOI = split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", da, " "); for (di = 1; di <= 12; di++) DK_MO[da[di]] = di }
                     if (match($0, /^\[?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) { a = substr($0, RSTART, RLENGTH); sub(/^\[/, "", a); gsub(/-/, "", a); return a + 0 }
-                    if ($0 ~ /^[A-Z][a-z][a-z] +[0-9]+ [0-9]/) { m = MO[substr($0, 1, 3)]; y = cy; if (m > cm + 0) y--; return y * 10000 + m * 100 + $2 }
+                    if ($0 ~ /^[A-Z][a-z][a-z] +[0-9]+ [0-9]/) { m = DK_MO[substr($0, 1, 3)]; y = cy; if (m > cm + 0) y--; return y * 10000 + m * 100 + $2 }
                     if (match($0, /^\[[A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9:.]+ [0-9][0-9][0-9][0-9]\]/)) {
-                        a = substr($0, RSTART + 1, RLENGTH - 2); split(a, P, / +/); return P[5] * 10000 + MO[P[2]] * 100 + P[3] }
+                        a = substr($0, RSTART + 1, RLENGTH - 2); split(a, dp, / +/); return dp[5] * 10000 + DK_MO[dp[2]] * 100 + dp[3] }
                     if (match($0, /^[0-9][0-9][0-9][0-9]\/[0-9][0-9]\/[0-9][0-9] /)) { a = substr($0, 1, 10); gsub(/\//, "", a); return a + 0 }
-                    if (match($0, /\[[0-9][0-9]\/[0-9][0-9]\/[0-9][0-9][0-9][0-9]:/)) { a = substr($0, RSTART + 1, 10); split(a, P, "/"); return P[3] * 10000 + P[1] * 100 + P[2] }
+                    if (match($0, /\[[0-9][0-9]\/[0-9][0-9]\/[0-9][0-9][0-9][0-9]:/)) { a = substr($0, RSTART + 1, 10); split(a, dp, "/"); return dp[3] * 10000 + dp[1] * 100 + dp[2] }
                     return 0
                 }
 '

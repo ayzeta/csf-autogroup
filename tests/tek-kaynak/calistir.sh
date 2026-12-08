@@ -24,9 +24,10 @@ kural() {   # ad, desen, izinli satır deseni
 }
 kural "durum rengi sınıfı yalnız ST_CLS'te" "ag-pill-(ban|temp|prom|part|skip|dw|leak|n|ok|bad|acc|warn|info)[^a-z-]" "^  function stAttr"
 kural "rozet (class=\"ag-pill\") yalnız stAttr'da" "class=\"ag-pill[ \"]" "^  function stAttr"
-# ihlal edilen servisler motorun tek cevabı (sorgu "att", aralık "attacks": ban sebepleri + günlükteki denemeler; 1.16.61). Ban
+# ihlal edilen servisler motorun tek cevabı (sorgu "att", aralık "attacks": ban sebepleri; günlükteki denemeler ayrı alanda "try" /
+# "tries", 1.16.63). Ban
 # penceresi ban geçmişini kendi sınıflamaz (önce yalnız ban geçmişine bakıyor, kartın gösterdiği denemeleri görmüyordu)
-kural "ban penceresinin ihlal servisleri panelde sınıflanmaz (motorun att / attacks alanı)" "\.bl \|\| \[\]\)\.forEach\(function \(x\) \{ var k = svcOfReason" "^\$"
+kural "ban penceresinin ihlal servisleri panelde sınıflanmaz (motorun att / attacks alanı)" "[.]bl [|][|] [[][]][)][.]forEach[(]function [(]x[)] [{] var k = svcOfReason" "^\$"   # köşeli sınıflarla: awk -v ters bölüleri yiyor, eski desen (\.bl \|\| \[\]…) geçersizdi ve kural hiç çalışmıyordu (1.16.63'te fark edildi)
 kural "adres bağlantısı yalnız cidrLink'te" "class=\"ag-cidr\"" "^  function cidrLink"
 kural "değiştirilebilen durum yalnız stLink'te (durumun kendisi tıklanır; ayrı \"Ne kapatılsın\" / \"Değiştir\" yok)" "class=\"ag-stlink\"" "^  function stLink"
 kural "kaynak ayrıntısı düğmesi yalnız detBtn'de (sağlayıcı, kiralık liste, blok listesi aynı düğme)" "data-act=\"srcinfo\" data-v=\"[^\"]*\" aria-expanded" "^  function detBtn"
@@ -442,5 +443,7 @@ pgb=$(grep -nE "ltPage\([^;]*, *[0-9]+\)|ltGo\([^;]*, *[0-9]+\);|var EVP = [0-9]
 pgc=$(grep -c "function pgSize(id, role)" "$J"); pgr=$(grep -cE "ltPage\([^;]*, *(pv \? 'main' : 'side'|'(full|main|side|card)')\)" "$J"); pgt=$(grep -cE "ltPage\(" "$J")
 if [ -z "$pgb" ] && [ "$pgc" = 1 ] && [ "$pgr" = $((pgt - 1)) ] && grep -q "EVP = pgSize(pk, 'full')" "$J"; then echo "GEÇTİ: sayfa boyu tek tanımdan (listenin yeri + tarayıcıda hatırlanan seçim)"
 else echo "DÜŞTÜ: sayfa boyu elle yazılmış ya da rol verilmemiş (pgSize $pgc, rol verilen ltPage $pgr / $((pgt - 1)))"; [ -n "$pgb" ] && printf '%s\n' "$pgb" | head -6; F=$((F + 1)); fi
+# ORTAK awk PARÇALARI GENEL DİZİYE YAZMAZ (1.16.63; awk-genel.js başındaki açıklama)
+node "$(dirname "$0")/awk-genel.js" "$SHF" || F=$((F + 1))
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

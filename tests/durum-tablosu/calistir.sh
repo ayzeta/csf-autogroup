@@ -291,17 +291,18 @@ mcheck "denemeler önbelleğinin zamanı IP sorgusunda ve durum çıktısında (
 # İHLAL EDİLEN SERVİSLER TEK CEVAP (1.16.61; canlıda 129.121.74.149: lfd eşiğinin altında kaldığı için hiç banlanmamış, kartı "denenen posta
 # hesapları" gösteriyor, ban penceresi "kayıtlı ihlal sebebi yok" diyordu). Ban geçmişi olmayan IP'nin exim denemesi: sorguda att smtp,
 # aralık sorgusunda o IP serviste sayılı ve kaynağı deneme ("a":1); dovecot denemesi eklenince okuma da
-mcheck "ihlal edilen servisler: hiç banlanmamış IP'nin günlükteki exim denemesi sorguda (att: Posta gönderme)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1}'"
-mcheck "ihlal edilen servisler: aynı IP aralık sorgusunda o serviste sayılır, kaynağı deneme" "run --inside 198.51.100.0/24 --json 2>/dev/null | grep -q '\"attacks\":{[^}]*\"smtp\":1.*\"attack_ips\":{.*{\"ip\":\"198.51.100.77\",\"why\":\"\",\"a\":1}'"
+mcheck "hiç banlanmamış IP'nin günlükteki exim denemesi sorguda ayrı alanda (try: Posta gönderme), ihlal (att) boş" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{},\"try\":{\"smtp\":1}'"
+# 1.16.63: deneme ihlal değil — aralık sorgusunda ihlal sayısına ve IP listesine GİRMEZ, ayrı alanda (tries) sayılır
+mcheck "günlükteki deneme aralığın ihlal sayısına girmez, ayrı alanda (tries) sayılır" "x=\$(run --inside 198.51.100.0/24 --json 2>/dev/null); grep -q '\"tries\":{[^}]*\"smtp\":1' <<< \"\$x\" && ! grep -q '\"attacks\":{[^}]*\"smtp\"' <<< \"\$x\" && ! grep -q '\"a\":1' <<< \"\$x\""
 printf 'POP3D_LOG = "%s"\nIMAPD_LOG = "%s"\n' "$R/maillog" "$R/maillog" >> "$R/etc/csf/csf.conf"
 printf '%s lin dovecot[1]: imap-login: Login aborted: Connection closed (auth failed, 1 attempts in 2 secs) (auth_failed): user=<info@site-a.example>, method=PLAIN, rip=198.51.100.77, lip=203.0.113.10, TLS, session=<a>\n' "$DTS" > "$R/maillog"
 rm -f "$R/var/lib/csf_autogroup/denemeler"; run --lookup 198.51.100.77 >/dev/null 2>&1
-mcheck "ihlal edilen servisler: dovecot denemesi Posta okuma olarak eklenir (gönderme + okuma)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1,\"mread\":1}'"
+mcheck "günlükteki denemeler: dovecot denemesi Posta okuma olarak eklenir (try: gönderme + okuma)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{},\"try\":{\"smtp\":1,\"mread\":1}'"
 # eski biçimli önbellek (5. sütunsuz; güncellemeden kalan) taze olsa da eskimiş sayılır: yeniden kurulur, servisler gelir (1.16.62;
 # canlıda 1.16.61 kurulduktan sonra öneri 2 saate kadar boş kalıyordu)
 printf '198.51.100.77\t[{"s":"mail","u":"eski@site.example","n":1}]\tmail:eski@site.example (1)\t-\n' > "$R/var/lib/csf_autogroup/denemeler"
 run --lookup 198.51.100.77 >/dev/null 2>&1
-mcheck "denemeler önbelleği eski biçimdeyse (servis sütunu yok) taze olsa da yeniden kurulur" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1,\"mread\":1}'"
+mcheck "denemeler önbelleği eski biçimdeyse (servis sütunu yok) taze olsa da yeniden kurulur" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{},\"try\":{\"smtp\":1,\"mread\":1}'"
 mkm mailacct 1; amail 151.80.7.1; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
 mcheck "blok banı maili: tekil satırında denenen posta hesapları" "mtext | grep -q '151.80.7.1 .*denenen posta hesapları: info@site-a.example (2 hatalı giriş)'"
 mcheck "blok banı maili: IP satırı panelle aynı sırada (servis · sebep · hesaplar; 1.15.85'e kadar servis adı yoktu)" "mtext | grep -q '151.80.7.1 .*  SSH · .*sshd.* · denenen posta hesapları' && mtext | grep -q '151.80.7.2 .*  SSH · .*sshd'"
@@ -330,6 +331,12 @@ mcheck "cPanel/WHM: hesap ve giriş türü, API anahtarı ayrı; 2024 tarihli sa
 mcheck "web şifresi (htpasswd): Apache 2.2 ve 2.4 biçimi (pid, client:port)" "grep -q 'denenen web şifresi kullanıcıları: webadmin (1 hatalı giriş), webadmin2 (1 hatalı giriş)' <<< \"\$AL\""
 mcheck "ModSecurity: yalnız Access denied satırlarının site ve adresi; Warning (404 izleme) sayılmaz" "grep -q 'hedef: site-a.example: /wp-login.php (2 engellendi); site-b.example: /x (1 engellendi)' <<< \"\$AL\" && ! grep -q '/2399' <<< \"\$AL\""
 mcheck "IP kartı JSON'unda servis ve web kuralı" "run --lookup 198.51.100.50 --json 2>/dev/null | grep -q '{\"s\":\"web\",\"u\":\"site-a.example /wp-login.php\",\"n\":2,\"i\":\"1302\"}'"
+# posta servisi (smtp / mread) öteki günlüklerin satırları okunduktan sonra da kalır: tarih çözücü (dk) servis dizisiyle aynı adlı genel
+# diziye yazıyordu, ModSecurity / cPanel biçimli her satır servisleri siliyordu (lin'de 1.16.61-62: sorguda att boş; test verisinde posta
+# günlüğünden sonra başka günlük yoktu)
+mk acdk; amail 198.51.100.77; ornek
+run --lookup 198.51.100.77 >/dev/null 2>&1
+mcheck "posta servisi öteki günlüklerin (ModSecurity, cPanel) satırlarından sonra da kalır" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{},\"try\":{\"smtp\":1}'"
 mkm acweb 1; ornek
 printf '%s\n' "198.51.100.50 # lfd: (mod_security) mod_security (id:9999) triggered by 198.51.100.50 (FR/France/-): 5 in the last 3600 secs - $DT" >> "$D"
 for x in 51 52; do single 198.51.100.$x sshd; done; quiet
