@@ -762,7 +762,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       C[o.asn] = C[o.asn] || { o: o, n: 0 }; if (++C[o.asn].n > (best ? C[best].n : 0)) best = o.asn;
       if ((o.cc || '') !== (C[o.asn].o.cc || '')) C[o.asn].mx = 1;      // IP'ler ayrı ülkelerde: ortak satırda ülke yazılmaz
     });
-    Object.keys(C).forEach(function (a) { if (C[a].mx) C[a].o = noCc(C[a].o); });
+    // sağlayıcının bilinen blokları ayrı ülkelerdeyse de yazılmaz (asnCc ile aynı kural): satırın ve kartın IP kümeleri farklı olunca
+    // aynı ağ bir yerde ülkesiz, öbüründe "IN" görünüyordu (canlı 1.16.64, 129.121.0.0/16)
+    Object.keys(C).forEach(function (a) { if (C[a].mx || asnInfo(a).multi) C[a].o = noCc(C[a].o); });
     if (best) {      // IP'ler birden çok sağlayıcıdansa HEPSİ listelenir (all: çoktan aza, her biri IP sayısıyla); nesnenin kendisi ilki
       var r = fin(C[best].o), K = Object.keys(C).sort(function (x, y) { return C[y].n - C[x].n || x - y; });
       if (K.length > 1) r.all = K.map(function (a) { return { o: C[a].o, n: C[a].n }; });
@@ -6414,7 +6416,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var lo = ipNum(cidr), hi = lo + Math.pow(2, 32 - b) - 1;
       Object.keys(S.owners || {}).forEach(function (k) {
         var v = ipNum(k + '.0'), o = S.owners[k];
-        if (v >= lo && v <= hi && o && o[0] && o[0] !== '-') add({ asn: o[0], cc: o[1] || '', name: ownName(o[2] || ''), label: 'AS' + o[0] + ' ' + (o[2] || ''), pfx: o[3] || '' });
+        if (v >= lo && v <= hi && o && o[0] && o[0] !== '-') add({ asn: o[0], cc: asnCc(o[0], o[1]), name: ownName(o[2] || ''), label: 'AS' + o[0] + ' ' + (o[2] || ''), pfx: o[3] || '' });
       });
     }
     return { L: L, an: an, known: known };

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.16.65 — 2026-12-08
+
+- A provider's country follows one rule everywhere: the list of providers
+  that own a wide range (range card heading, ban window) and the owner of
+  the addresses counted on a row no longer show a country when the
+  provider's known blocks are registered in different countries. The same
+  network could appear without a country on its list row and with one on
+  its card.
+
 ## 1.16.64 — 2026-12-08
 
 - Fix: failed mail-reading logins (IMAP / POP) could be counted twice.

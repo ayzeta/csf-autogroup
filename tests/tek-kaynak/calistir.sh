@@ -448,7 +448,10 @@ node "$(dirname "$0")/awk-genel.js" "$SHF" || F=$((F + 1))
 # SAĞLAYICININ ÜLKESİ TEK KURAL (1.16.64; canlıda AS31898 üç yerde üç ülkeyle): sağlayıcı satırı ve kartı ülkeyi asnCc'den alır (bilinen
 # blokları ayrı ülkelerdeyse ülke yok); motorun satırdaki "cc" alanı ya da asnInfo'nun ilk bloğu doğrudan yazılmaz
 ccb=$(grep -nE "ownerHtml\(\{ asn: a\.asn, cc: a\.cc|cc: i\.cc \|\| top\.cc" "$J" | cut -c1-150)
-if [ -z "$ccb" ] && [ "$(grep -c "function asnCc(asn, fb)" "$J")" = 1 ] && grep -q "e.multi = 1" "$J"; then echo "GEÇTİ: sağlayıcının ülkesi tek kuraldan (asnCc)"
+# (1.16.65: aralığın sağlayıcı listesi rgOwners ve satırın IP'lerinden kurulan wideOwner da aynı kural — canlıda 129.121.0.0/16 satırı
+# ülkesiz, kartı ve ban penceresi "IN" yazıyordu)
+ccb="$ccb$(grep -nE "add\(\{ asn: o\[0\], cc: o\[1\]" "$J" | cut -c1-150)"
+if [ -z "$ccb" ] && [ "$(grep -c "function asnCc(asn, fb)" "$J")" = 1 ] && grep -q "e.multi = 1" "$J" && grep -q "C\[a\].mx || asnInfo(a).multi" "$J"; then echo "GEÇTİ: sağlayıcının ülkesi tek kuraldan (asnCc)"
 else echo "DÜŞTÜ: sağlayıcı satırında ülke asnCc'den gelmiyor"; [ -n "$ccb" ] && printf '%s\n' "$ccb"; F=$((F + 1)); fi
 # ARALIK KARTININ IP TABLOSU durum adını ortak sözlükten alır (kalıcı banlı / geçici banlı; kendi "Kalıcı" sözü yok)
 if ! grep -q "rg_st_perm" "$J" && grep -q "statePill('perm', t('im_st_deny'), '', 'ag-pill-xs')" "$J"; then echo "GEÇTİ: aralık kartı IP tablosunun durum adı ortak sözden"
