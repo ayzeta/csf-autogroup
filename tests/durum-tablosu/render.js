@@ -10,7 +10,7 @@ src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l, nw) { S = s; LANG = l || 'tr'; NOWST = nw || {}; NOWST_T = Date.now(); }, review: review, groupRows: groupRows,
   pending: pending, itemState: itemState, itemMenu: itemMenu, drActs: drActs, coverBits: coverBits, UI: UI, lvBanOf: typeof lvBanOf === 'function' ? lvBanOf : null,
-  ltSort: ltSort, G_SORT: G_SORT, evDetail: evDetail };\n` + src.slice(tail);
+  ltSort: ltSort, G_SORT: G_SORT, evDetail: evDetail, ownerOf: ownerOf, ownerHtml: ownerHtml };\n` + src.slice(tail);
 
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -205,6 +205,28 @@ for (const s of scen) {
     if (has !== want) { fails++; lines.push(`  ✗ K12: yol ${p || 'kayıtsız'}: dağılım ${want ? 'yazılmalı' : 'yazılmamalı'} (${h.slice(0, 140)})`); }
     if (/· +·/.test(h)) { fails++; lines.push(`  ✗ K12: yol ${p || 'kayıtsız'}: boş öğe ayırıcı bıraktı (${h.slice(0, 140)})`); }
   });
+}
+// K13: /24'ten GENİŞ ARALIĞIN SAHİBİ satırın saydığı IP'lerden gelir; saldıran her sağlayıcı IP sayısıyla listelenir (1.16.62; canlıda
+// 129.121.0.0/16: on IP'nin onu da Oracle ağından, satır ağın İLK bloğunun sahibini — Unified Layer — yazıyordu). IP yoksa: bloklar tek
+// sağlayıcıya aitse o, birden çoğuna aitse "N ayrı sağlayıcı"; ilk blok sahip sanılmaz. /24 ve dar aralık eskisi gibi
+{
+  const OW = { '129.121.0': ['46606', 'US', 'UNIFIEDLAYER-AS-1 - Unified Layer, US', '129.121.0.0/20'], '129.121.74': ['31898', 'US', 'ORACLE-BMC-31898 - Oracle Corporation, US', '129.121.72.0/22'],
+    '129.121.52': ['31898', 'US', 'ORACLE-BMC-31898 - Oracle Corporation, US', '129.121.48.0/21'], '198.18.5': ['64500', 'DE', 'TEK-AS - Tek GmbH, DE', ''], '198.18.9': ['64500', 'DE', 'TEK-AS - Tek GmbH, DE', ''] };
+  AG.set({ owners: OW, groups: [] }, 'tr', {});
+  const bad = (m) => { fails++; lines.push('  ✗ K13: ' + m); };
+  const strip = h => String(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  let o = AG.ownerOf('129.121.0.0/16', [{ ip: '129.121.74.149' }, { ip: '129.121.52.181' }, { ip: '129.121.52.239' }]);
+  if (o.asn !== '31898' || o.all) bad(`IP'lerin hepsi tek sağlayıcıdan: sahip o olmalı, ilk blok değil (asn ${o.asn}, all ${JSON.stringify(o.all || null)})`);
+  o = AG.ownerOf('129.121.0.0/16', [{ ip: '129.121.74.149' }, { ip: '129.121.0.9' }, { ip: '129.121.52.181' }]);
+  const h = strip(AG.ownerHtml(o));
+  if (!(o.all && o.all.length === 2 && o.all[0].o.asn === '31898' && o.all[0].n === 2 && o.all[1].o.asn === '46606' && o.all[1].n === 1)) bad(`iki sağlayıcıdan IP: ikisi de IP sayısıyla listelenmeli (${JSON.stringify((o.all || []).map(x => [x.o.asn, x.n]))})`);
+  if (!(/AS31898/.test(h) && /AS46606/.test(h) && /2 IP/.test(h) && /1 IP/.test(h))) bad(`iki sağlayıcı çiziminde ikisi de adı ve IP sayısıyla görünmeli (${h.slice(0, 160)})`);
+  o = AG.ownerOf('129.121.0.0/16');
+  if (o.asn || o.mix !== 2 || !/en az 2 sağlayıcı/.test(strip(AG.ownerHtml(o)))) bad(`IP siz karışık aralık: "en az 2 sağlayıcı" (asn ${o.asn}, mix ${o.mix}, ${strip(AG.ownerHtml(o)).slice(0, 80)})`);
+  o = AG.ownerOf('198.18.0.0/16');
+  if (o.asn !== '64500' || o.mix) bad(`IP'siz, blokları tek sağlayıcıya ait aralık: sahip o (asn ${o.asn}, mix ${o.mix})`);
+  o = AG.ownerOf('129.121.0.0/24', [{ ip: '129.121.74.149' }]);
+  if (o.asn !== '46606') bad(`/24 kendi bloğunun sahibiyle (asn ${o.asn})`);
 }
 console.log((QUIET ? lines.filter(l => l.startsWith('  ✗')) : lines).join('\n'));
 console.log('\n' + (fails ? fails + ' kural ihlali' : 'Bütün kurallar geçti'));

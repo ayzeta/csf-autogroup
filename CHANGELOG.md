@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.16.62 — 2026-12-07
+
+- Owner of a range wider than /24 (announced range, /16, wide network) in
+  every list and in History: it comes from the IPs the row counted. When
+  they are from one provider only that provider is shown; when they are from
+  several, every provider is listed with its number of IPs. Without IPs, a
+  range whose known blocks belong to one provider shows it, otherwise "at
+  least N providers". The owner used to be the owner of the range's first
+  /24 block: a /16 whose ten offending IPs were all from one provider showed
+  another provider that announces a different part of the network. A range
+  whose first block was unknown showed no owner at all.
+- Rule count on the range card and in the level rows of the IP card is a
+  small table instead of one long sentence: what is counted, count /
+  threshold, separate sub-units / threshold, and what happens when the
+  threshold is reached; rows that reached it are bold. For a /16 the provider
+  the count is for is named.
+- Allow records read the same everywhere and are all listed: the ban window
+  named only the first of several allowed addresses inside a range, and the
+  range card printed the raw file path and internal list name.
+- After an update the list of failed logins is rebuilt at once when it is
+  still in the old format; the ban window's suggestion could stay empty for
+  up to two hours after updating to 1.16.61.
+- Range card heading says "at least N providers": the number only covers the
+  blocks whose owner is known.
+
 ## 1.16.61 — 2026-12-07
 
 - Review list: a "Violation under ban" row stays for the whole review period,

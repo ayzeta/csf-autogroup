@@ -307,9 +307,10 @@ else echo "DÜŞTÜ: otomatik ban tek işlevden — tur bölümünde bloğa doğ
 # yerde okunmaz; tek yollu lv_pnet / lv_net / lv_wnet cümleleri ve lvCnt yok)
 kd=$(grep -cE '^lv_pp\(\) \{' "$SHF"); ke=$(grep -cE '(^| )(b24_card|lv_card)( |\(\))' "$SHF"); kc=$(grep -cE '(^|[ ;{(])lv_pp (B24|N16|PFX|WID) ' "$SHF")
 ki=$(awk '/^do_inside\(\) \{/ { f = 1 } f && /lv_pp (B24|N16|PFX|WID) / { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$SHF")
-kp=$(grep -cE "t\('lv_c_(perm|temp|slow|all)'|: 'lv_c_(perm|temp|slow|all)'" "$J"); kl=$(grep -cE "perm: 'lv_c_perm', same: 'lv_c_temp', slow: 'lv_c_slow', all: 'lv_c_all'" "$J")
+# 1.16.62: sayım cümle değil tablo (lvPaths HTML döndürür; yol adları lvt_p_*). Eski cümle anahtarları (lv_c_perm / r1 / su_ …) hiç kalmaz
+kp=$(grep -cE "lv_c_(perm|temp|slow|all|r[123]|su_)" "$J"); kl=$(grep -cE "perm: 'lvt_p_perm', same: 'lvt_p_same', slow: 'lvt_p_slow', all: 'lvt_p_all'" "$J")
 ko=$(grep -cE "lvCnt\(|(^|[ ,{])lv_(pnet|net|wnet): '|lv_for_" "$J"); ku=$(grep -cE 'lvPaths\(' "$J")
-if [ "$kd" = 1 ] && [ "$ke" = 0 ] && [ "$kc" -ge 7 ] && [ "$ki" = 4 ] && [ "$kl" = 1 ] && [ "$kp" = 1 ] && [ "$ko" = 0 ] && [ "$ku" -ge 4 ]; then
+if [ "$kd" = 1 ] && [ "$ke" = 0 ] && [ "$kc" -ge 7 ] && [ "$ki" = 4 ] && [ "$kl" = 1 ] && [ "$kp" = 0 ] && [ "$ko" = 0 ] && [ "$ku" -ge 4 ]; then
     echo "GEÇTİ: kartın seviye satırı tek kaynak — motor lv_pp ($kc çağrı, $ki'ü aralık kartında), panel lvPaths ($ku kullanım)"
 else echo "DÜŞTÜ: kartın seviye satırı tek kaynak — lv_pp tanımı $kd (1), eski işlev $ke (0), çağrı $kc (≥7), aralık kartında $ki (4), yol sözü tablosu $kl (1) / okuma $kp (1), eski cümle $ko (0), lvPaths $ku (≥4)"
     F=$((F + 1)); fi

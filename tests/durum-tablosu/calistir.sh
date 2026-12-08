@@ -297,6 +297,11 @@ printf 'POP3D_LOG = "%s"\nIMAPD_LOG = "%s"\n' "$R/maillog" "$R/maillog" >> "$R/e
 printf '%s lin dovecot[1]: imap-login: Login aborted: Connection closed (auth failed, 1 attempts in 2 secs) (auth_failed): user=<info@site-a.example>, method=PLAIN, rip=198.51.100.77, lip=203.0.113.10, TLS, session=<a>\n' "$DTS" > "$R/maillog"
 rm -f "$R/var/lib/csf_autogroup/denemeler"; run --lookup 198.51.100.77 >/dev/null 2>&1
 mcheck "ihlal edilen servisler: dovecot denemesi Posta okuma olarak eklenir (gönderme + okuma)" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1,\"mread\":1}'"
+# eski biçimli önbellek (5. sütunsuz; güncellemeden kalan) taze olsa da eskimiş sayılır: yeniden kurulur, servisler gelir (1.16.62;
+# canlıda 1.16.61 kurulduktan sonra öneri 2 saate kadar boş kalıyordu)
+printf '198.51.100.77\t[{"s":"mail","u":"eski@site.example","n":1}]\tmail:eski@site.example (1)\t-\n' > "$R/var/lib/csf_autogroup/denemeler"
+run --lookup 198.51.100.77 >/dev/null 2>&1
+mcheck "denemeler önbelleği eski biçimdeyse (servis sütunu yok) taze olsa da yeniden kurulur" "run --lookup 198.51.100.77 --json 2>/dev/null | grep -q '\"att\":{\"smtp\":1,\"mread\":1}'"
 mkm mailacct 1; amail 151.80.7.1; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
 mcheck "blok banı maili: tekil satırında denenen posta hesapları" "mtext | grep -q '151.80.7.1 .*denenen posta hesapları: info@site-a.example (2 hatalı giriş)'"
 mcheck "blok banı maili: IP satırı panelle aynı sırada (servis · sebep · hesaplar; 1.15.85'e kadar servis adı yoktu)" "mtext | grep -q '151.80.7.1 .*  SSH · .*sshd.* · denenen posta hesapları' && mtext | grep -q '151.80.7.2 .*  SSH · .*sshd'"

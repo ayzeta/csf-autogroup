@@ -1136,6 +1136,33 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-lv-st.part { color: var(--ag-d-part-t); font-weight: 600; }
 .ag-lv-st.watch { color: var(--ag-text-2); font-weight: 600; }   /* izleniyor: durum değil ek bilgi, renksiz (görsel dil) */
 .ag-lv-x { margin-top: 2px; font-size: 12px; }
+/* kural sayımı tablosu (lvPaths; 1.16.62): satır = sayılan şey, sütunlar sayı / eşik, (üst seviyede) ayrı alt birim / eşik, eşik dolunca.
+   div ızgarası: seviye tablosunun hücresinde de aralık kartında da aynı; eşiği dolan satır kalın (renk yok: görsel dil) */
+.ag-lvt { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px 14px; margin-top: 6px; font-size: 12.5px; align-items: baseline; }
+.ag-lvt.su { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.ag-lvt-c { min-width: 0; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+.ag-lvt-c.h { color: var(--ag-text-2); font-size: 11px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; }
+.ag-lvt-c.on, .ag-lvt-hit { font-weight: 700; }
+.ag-lvt-l { margin: 2px 0 4px; font-size: 12.5px; }
+/* dar yerde (IP kartının seviye hücresi: .st; telefon) sütunlar sığmaz, sözcükler ortadan bölünüyordu (arayüz testi yakaladı): satır
+   iki sıra olur — sayılan şey, altında "Sayı / eşik 2 / 3 · Eşik dolunca kalıcı banlar"; sütun başlığı hücrenin önünde */
+.ag-lvt.st { display: block; }
+.ag-lvt.st .ag-lvt-c.h, .ag-lvt.st .ag-lvt-c:empty { display: none; }
+.ag-lvt.st .ag-lvt-c { display: inline; }
+.ag-lvt.st .ag-lvt-c.w { display: block; margin-top: 5px; font-weight: 600; }
+.ag-lvt.st .ag-lvt-c[data-l]::before { content: attr(data-l) ' '; color: var(--ag-text-2); font-weight: 400; }
+.ag-lvt.st .ag-lvt-c[data-l]:not(:last-child)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
+@media (max-width: 560px) {
+  .ag-lvt { display: block; }
+  .ag-lvt .ag-lvt-c.h, .ag-lvt .ag-lvt-c:empty { display: none; }
+  .ag-lvt .ag-lvt-c { display: inline; }
+  .ag-lvt .ag-lvt-c.w { display: block; margin-top: 5px; font-weight: 600; }
+  .ag-lvt .ag-lvt-c[data-l]::before { content: attr(data-l) ' '; color: var(--ag-text-2); font-weight: 400; }
+  .ag-lvt .ag-lvt-c[data-l]:not(:last-child)::after { content: ' · '; color: var(--ag-text-2); font-weight: 400; }
+}
+/* satırın IP'leri birden çok sağlayıcıdan: her sağlayıcı kendi satırında, IP sayısıyla (ownerHtml o.all) */
+.ag-own-l { display: block; }
+.ag-own-c { font-size: 12px; white-space: nowrap; }
 .ag-lv-act { margin-top: 6px; }
 /* dar kartta (telefon) seviye tablosu kartı taşırmasın: düğme yazısı alt satıra kırılır, aralık "/" sonrasında kırılabilir. Önce
    "Duyurulan aralığı banla (/17)" tek satır kalıyordu ve 390 px'te kart 61 px, 320 px'te 131 px yatay kayıyordu (ölçüldü) */

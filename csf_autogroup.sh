@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.61"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.62"   # sürüm — başlangıç log satırında görünür
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 [ -f "$SELF_DIR/config.env" ] && . "$SELF_DIR/config.env"
@@ -4802,7 +4802,9 @@ lv_pp() {
             *)   case "$L" in
                      PFX) n=${NP_N[$T$u]:-0}; b=${NP_SUB[$T$u]:-0}; pfx_hit "$u" "$P" && x=",\"hit\":1" ;;
                      N16) k="$T$ok"; [ -n "$ok" ] || { net_hit16 "$u" "$P"; k="$NH_K"; }
-                          n=0; b=0; [ -n "$k" ] && { n=${NO_N[$k]:-0}; b=${NO_U[$k]:-0}; net_hit_k "$k" "$P" && x=",\"hit\":1"; } ;;
+                          n=0; b=0; [ -n "$k" ] && { n=${NO_N[$k]:-0}; b=${NO_U[$k]:-0}; net_hit_k "$k" "$P" && x=",\"hit\":1"; }
+                          # ağda sayım sağlayıcı başına: hangi sağlayıcının sayıldığı (anahtar "A.B|ASN"; kart "bu sağlayıcıdan" diyordu, adını demiyordu)
+                          [ -n "$k" ] && [ "$n" -gt 0 ] && [[ "${k##*|}" =~ ^[0-9]+$ ]] && x+=",\"ow\":\"${k##*|}\"" ;;
                      WID) n=${NW_N[$T$u]:-0}; b=${NW_SUB[$T$u]:-0}; wid_hit "$u" "$P" && x=",\"hit\":1" ;;
                  esac
                  k="RULE_${L}_${P}_N"; t=${!k}; k="RULE_${L}_${P}_SUB"; su=${!k}
@@ -10000,7 +10002,10 @@ acct_all() {     # → ACCTM[IP] = JSON [{"s":servis,"u":hesap/hedef,"n":deneme(
     # tur 10 dakikadan eski önbelleği yeniden kurar; panel ve IP kartı (ACCT_RO=1) yalnız önbellek yoksa ya da 2 saatten eskiyse:
     # büyük günlükte kurmak saniyeler sürer, sayfa beklemesin
     age=$(( now - $(stat -c %Y "$ACCT_CACHE" 2>/dev/null || echo 0) ))
-    if ! [ -f "$ACCT_CACHE" ] || { [ "${ACCT_RO:-0}" != 1 ] && [ "$age" -gt 600 ]; } || [ "$age" -gt 7200 ]; then
+    # eski biçimli önbellek (5. sütun = denenen servisler yok; 1.16.61 öncesi) eskimiş sayılır: güncellemeden sonra panel 2 saate kadar
+    # servissiz satır okuyor, ban penceresinin önerisi boş kalıyordu (canlıda ölçüldü). Boş dosya biçimce geçerlidir
+    local fmt=1; [ -s "$ACCT_CACHE" ] && { LC_ALL=C awk -F'\t' 'NR == 1 { exit !(NF >= 5) }' "$ACCT_CACHE" || fmt=0; }
+    if ! [ -f "$ACCT_CACHE" ] || [ "$fmt" = 0 ] || { [ "${ACCT_RO:-0}" != 1 ] && [ "$age" -gt 600 ]; } || [ "$age" -gt 7200 ]; then
         if [ "${ACCT_RO:-0}" = 1 ]; then
             # panel ve IP kartı: kurulum arka planda (istek beklemez, zaman aşımına düşüp her yoklamada yeniden denemez); bu istek
             # var olanı okur, önbellek henüz yoksa denemeler bir sonraki yenilemede gelir

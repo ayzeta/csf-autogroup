@@ -2,7 +2,7 @@
 // Playwright ile başsız Chromium: sekmeler, genişlikler, IP kartları, menüler, Yoksay akışı. Her denetim bir satır.
 const { chromium } = require('playwright');
 const [URL, OUT = ''] = process.argv.slice(2);
-const KB = 'otomatik kalıcı ban için: kalıcı tekil 2/3 · otomatik geçici ban için: 3 gün içinde farklı IP 1/3';   // süre dur() ile (1.16.43; sayı ile birim bölünmez boşlukla)
+const KB = /Kalıcı tekil ban\s*2 \/ 3\s*kalıcı banlar[\s\S]*farklı IP\s*1 \/ 3\s*geçici banlar/;   // kural sayımı tablosu (1.16.62): sayılan · sayı / eşik · eşik dolunca
 let N = 0, F = 0;
 function check(name, ok, info) { N++; if (!ok) F++; console.log(`  ${ok ? '✓' : '✗'} ${name}${info ? ' → ' + info : ''}`); }
 async function ready(page) {
@@ -1410,7 +1410,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // aralık kartı bloğun kural sayımını IP kartının blok satırıyla aynı sözle yazar (aynı çizici, aynı liste)
     const rgCnt = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); return d ? d.innerText : ''; });
     check('aralık kartı: banlı olmayan birimin kural sayımı IP kartının o seviye satırıyla aynı sözle ("Kural sayımı")',
-      /Kural sayımı|KURAL SAYIMI/.test(rgCnt) && rgCnt.indexOf(KB) >= 0, rgCnt.slice(0, 400));
+      /Kural sayımı|KURAL SAYIMI/.test(rgCnt) && KB.test(rgCnt), rgCnt.slice(0, 400));
     // aralık kartında da IP kartıyla aynı Etkisini ölç bölümü (anahtar aralığın kendisi)
     check('aralık kartı: Etkisini ölç bölümü (anahtar net:aralık, IP kartıyla aynı bileşen)', !!(await page.$('.ag-drawer [data-impbox="net:198.51.100.0/24"] [data-act="asnimpact"]')));
     // 1.15.170 (kullanıcı: "fazladan bir adım"): kart açılınca kendiliğinden tek istek, düğme yok (önce "AbuseIPDB'de sor" düğmesiyle)
@@ -1491,9 +1491,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     // seviye satırının sayımı her seviyede aynı çiziciden (lvPaths): her etkin yol kendi sayısı / eşiğiyle, sonuca göre gruplu; sıfır
     // sayaç yazılmaz; üst seviyede alt birim yolun yanında. Önce üst seviyeler yalnız tek yolu yazıyordu
     check('IP kartı seviye satırı: blokta her etkin yol kendi sayımıyla, sonuca göre gruplu (sıfır sayaçlı yol yazılmaz)',
-      !!r24 && r24.x.indexOf(KB) >= 0 && !/aynı anda geçici 0/.test(r24.x), r24 && r24.x);
+      !!r24 && KB.test(r24.x) && !/Aynı anda geçici tekil ban/.test(r24.x), r24 && r24.x);
     check('IP kartı seviye satırı: ağda da aynı çizici — iki yol ayrı ayrı, alt birim sayısıyla (önce yalnız tek yol yazılıyordu)',
-      !!r16 && r16.x.indexOf('otomatik kalıcı ban için: kalıcı tekil 3/4 · bildirim için: tekil ban (türü fark etmeden) 3/5 · bu sağlayıcıdan, 2/2 ayrı alt birimde') >= 0 && (r16.x.match(/bu sağlayıcıdan/g) || []).length === 1, r16 && r16.x);
+      !!r16 && /Kalıcı tekil ban\s*3 \/ 4\s*2 \/ 2\s*kalıcı banlar/.test(r16.x) && /Tekil ban \(kalıcı ve geçici birlikte\)\s*3 \/ 5\s*2 \/ 2\s*bildirir/.test(r16.x) && (r16.x.match(/sağlayıcı başına/g) || []).length === 1, r16 && r16.x);
     // /16'dan geniş duyurulan aralık (/12) da banlanabilir: satırı ağın altında, kendi düğmesiyle (önce düğme yoktu; kullanıcı sordu)
     const rpw = kd && kd.rows.filter(r => r.l === 'Duyurulan aralık')[0];
     check('IP kartı: /16\'dan geniş duyurulan aralık satırında ban düğmesi (banpfx)', !!rpw && rpw.c && rpw.b === 'banpfx', JSON.stringify(rpw));
@@ -1891,7 +1891,15 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     document.dispatchEvent(new Event('visibilitychange'));
     await new Promise(r => setTimeout(r, 400));
     const w0 = !!document.querySelector('.ag-conn');
-    await new Promise(r => setTimeout(r, 3000));
+    // koşul beklemesi (1.16.62): yük altında durum isteği 3 sn'de başlamıyordu (n: 0) ve kural ara sıra düşüyordu. İstenen hata
+    // sayısı + bir istek görülene (ya da uyarı çıkana) kadar, en çok 25 sn; sonra uyarının çizilmesi için kısa pay
+    // n hâlâ 0 ise görünürlük olayı süren bir durum isteğini paylaşmıştır (önceki denetimin son isteği; panelin doğru davranışı) ve
+    // yeni istek açılmamıştır: o istek bitince olay yeniden gönderilir (ikinci koşuda 25 sn boyunca n: 0 kalmıştı)
+    for (let i = 0; i < 100 && n < fail + 1 && !(fail > 1 && n >= fail && document.querySelector('.ag-conn')); i++) {
+      await new Promise(r => setTimeout(r, 250));
+      if (n === 0 && i % 8 === 7) document.dispatchEvent(new Event('visibilitychange'));
+    }
+    await new Promise(r => setTimeout(r, 1200));
     const w1 = !!document.querySelector('.ag-conn'), k = n; Date.now = od; window.fetch = of; return { w0, w1, n: k };
   }, fail);
   const h1 = await agHata(1);
