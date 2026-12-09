@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.16.67 — 2026-12-09
+
+- An allow entry reads the same everywhere it is shown. The IP card, the
+  notification emails, Slack messages and the terminal lookup now use the
+  short form the range card and the ban windows already used: an allowed
+  service appears by its name ("the allowed service Google · common
+  (66.249.64.0/19)") and the include path is left out.
+- "To check" rows for an allowed or ignored address list what the address
+  tried in the logs (first three accounts, "and N more"), as the
+  notification email already did. Before, only the server's own address
+  had this line.
+- Dates in notification emails, Slack messages and terminal output follow
+  the panel's format for the selected language (English: "Oct 5, 14:20"),
+  with the year added for entries from another year.
+- The terminal lookup shortens the provider name the same way emails do.
+
 ## 1.16.66 — 2026-12-08
 
 - Rows that list what an address tried (IP tables in the panel, notification

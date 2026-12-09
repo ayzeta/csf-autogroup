@@ -465,5 +465,22 @@ else echo "DÜŞTÜ: aralık kartı IP tablosu kendi durum sözünü yazıyor (r
 # BAN PENCERESİ: her şey kipinde öneri çıkmasa da ihlal görülen servisler yazılır (1.16.64; canlıda 3 serviste ihlalli ağda pencere boştu)
 if grep -q "M.mode === 'all' && !h.length" "$J" && [ "$(grep -c "h_att_all: '" "$J")" = 2 ] && [ "$(grep -c "h_try_all: '" "$J")" = 2 ]; then echo "GEÇTİ: ban penceresi her şey kipinde ihlal bilgisini yazar"
 else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_all / h_try_all)"; F=$((F + 1)); fi
+# İZİN KAYDI METNİ TEK BİÇİM (1.16.67, tutarlılık tablosu aile İ): gösterilen her yerde okunur biçim — panelde wlShort, motorda wl_short
+# (Include yolu yok, izinli servis görünen adıyla). IP kartı (İzin listesi bölümü, blok "atlandı" satırı, sonuç cümlesi), bildirimler
+# (ihlal, atlandı, not, izinli geçer) ve düz metin sorgu ham kaydı basmaz
+wlb=$(grep -nE "addrHtml\(x, ip\)[^;]*\.join\('<br>'\)" "$J" | grep "wlKind(d.wl) === 'alw'" | cut -c1-140)
+wlb="$wlb$(grep -nE "num\(b\.ts\), sk\.wl|t\('v_wl_svc', wsv," "$J" | cut -c1-140)"
+wlm=$(grep -nE 'M_WL_B" "\$disp" "\$2" "\$WL_HIT"|M_WL_NOTE" "\$WL_HIT"|M_WLP" "\$wlp"|lk_row "\$M_L_WL" "\$wl"' "$E" | cut -c1-140)
+if [ -z "$wlb$wlm" ] && [ "$(grep -c '^wl_short() {' "$E")" = 1 ] && [ "$(grep -c 'wl_short "' "$E")" -ge 5 ] && grep -q "function wlShort(wl)" "$J" \
+    && [ "$(grep -c "M_WL_SVC=" "$E")" = 2 ]; then echo "GEÇTİ: izin kaydı metni tek biçim (wlShort / wl_short)"
+else echo "DÜŞTÜ: izin kaydı bir yerde ham basılıyor (wlShort / wl_short'tan geçmiyor)"; printf '%s\n' "$wlb" "$wlm" | grep .; F=$((F + 1)); fi
+# BİLDİRİM VE DÜZ METİN TARİHİ TEK İŞLEV (1.16.67, aile Z): gün + saat stamp_text'ten (panelin stamp biçimi, dile göre); elle date biçimi yok
+dtb=$(grep -nE "date [^|;]*'\+%d\.%m|'\+%Y-%m-%d %H:%M'" "$E" | grep -v '^[0-9]*:stamp_text\|^[0-9]*: *#' | cut -c1-140)
+if [ -z "$dtb" ] && [ "$(grep -c '^stamp_text() {' "$E")" = 1 ]; then echo "GEÇTİ: bildirim tarihi tek işlevden (stamp_text)"
+else echo "DÜŞTÜ: motor bir yerde tarihi elle biçimliyor (stamp_text dışında)"; printf '%s\n' "$dtb"; F=$((F + 1)); fi
+# İZİNLİ / YOKSAYILAN IP SATIRINDA DENENENLER (1.16.67, aile N): Kontrol edilecekler'in tek IP'lik her satırı günlükteki denemeleri yazar
+# (önce yalnız sunucu IP'si satırı; e-postada her türde vardı)
+if grep -q "var acS = !grp ? acctParts((S.accts || {})\[e.cidr\], x.why, AC_ROW)" "$J"; then echo "GEÇTİ: izinli IP satırı denenenleri yazar"
+else echo "DÜŞTÜ: Kontrol edilecekler'in izinli IP satırı denenenleri yalnız sunucu IP'sinde yazıyor"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

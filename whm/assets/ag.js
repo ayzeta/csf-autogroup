@@ -1383,7 +1383,9 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var wlT = e.wl ? wlShort(e.wl) + (e.wlc ? ' (' + e.wlc + ')' : '') : t('ab_src_none_s');
       var L = [bk === 's' ? addrHtml(t('ab_s_n', e.cidr), e.cidr)
         : '<span title="' + esc(e.wl || t('ab_src_none')) + '">' + addrHtml(t('ab_' + bk + (bk === 'y' && !e.wl ? '_n0' : '_n'), wlT), e.cidr) + '</span>'];   // kaynak yokken nerelere bakıldığı ipucunda
-      var acS = bk === 's' ? acctParts((S.accts || {})[e.cidr], x.why, AC_ROW).join(' · ') : '';   // sunucu IP'si: günlüklerde denenenler (IP kartının Denemeler'i)
+      // günlüklerde denenenler (IP kartının Denemeler'i): tek IP'lik her satırda — önce yalnız sunucu IP'si satırında; izinli / yoksayılan
+      // IP'nin denediği hesaplar e-postada vardı, panel satırında yoktu (1.16.67)
+      var acS = !grp ? acctParts((S.accts || {})[e.cidr], x.why, AC_ROW).join(' · ') : '';
       if (acS) L.push(esc(acS.charAt(0).toUpperCase() + acS.slice(1)));
       if (!grp && x.why) L.push(esc(t('ab_last', whyText(x.why), rel(x.t))));   // satırın İşaretlendi sütunu ilk kayıt, burada son kayıt ve zamanı
       var note = L.join('</div><div>');      // rvRow her satırı kendi div'inde gösterir
@@ -5711,7 +5713,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         }
       });
       // izin listesi yalnız izin kayıtları; lfd'nin yoksayma kaynakları (csf.ignore, csf.rignore, CC_IGNORE…) ayrı satırda (wlKind, aralık kartıyla aynı)
-      var wl = [d.wl && wlKind(d.wl) === 'alw' ? d.wl : ''].filter(Boolean).map(function (x) { return addrHtml(x, ip); }).join('<br>');
+      // kayıt okunur biçimde (wlShort: Include yolu yok, izinli servis görünen adıyla); önce ham metin, aralık kartı ve ban penceresi okunur biçimdi
+      var wl = [d.wl && wlKind(d.wl) === 'alw' ? d.wl : ''].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + addrHtml(wlShort(x), ip) + '</span>'; }).join('<br>');
       var wlIg = [d.wl && wlKind(d.wl) === 'ign' ? d.wl : '', d.rig ? 'csf.rignore: ' + d.rig : ''].filter(Boolean).map(function (x) { return addrHtml(x, ip); }).join('<br>');
       var rvI = (function () {                     // Kontrol edilecekler'deki kaydı (aralık kartıyla aynı bilgi)
           var row = null, hit = null;
@@ -5762,7 +5765,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           var sk = (S.review || []).filter(function (e) { return e.type === 'skip_wl' && e.cidr === p24c; })[0];
           if (b.o > 0) x.push(t('blk_old', num(b.o), num(b.pw || 90)));
           if (b.e != null && b.e < b.s) x.push(t('blk_closed', num(b.s - b.e), num(b.e), num(b.ts || 0)));   // turun sayımı: servisi zaten kapalı tekil eşiğe girmez
-          if (sk && b.s >= b.ts) x.push(t('blk_skip', num(b.s), num(b.ts), sk.wl + (sk.wlc ? ' (' + sk.wlc + ')' : '')));
+          if (sk && b.s >= b.ts) x.push(t('blk_skip', num(b.s), num(b.ts), wlShort(sk.wl) + (sk.wlc ?' (' + sk.wlc + ')' : '')));
           if (d.pend) {
             var pe = (OWNERS[p24c] || {}).ev;
             x.push(pe && pe.ips && pe.ips.length ? t('p_why', ipSummary(pe.ips, pe.total)) : d.pbl && d.pbl.length ? t('p_why_bl', ipSummary(d.pbl)) : t('p_why_none'));
@@ -6647,7 +6650,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var wsv = (/services\.allow \(([^)]+)\)/.exec(d.wl || '') || [])[1];
     // kaynak adı "ad: adres (yorum)" ayracından kesilir: ilk ":"de kesmek "csf.allow (tcp in d=1:65535)"i "csf.allow (tcp in d=1" yapıyordu
     // (1.15.149, canlıda 95.14.230.11)
-    var wsrc = wsv ? t('v_wl_svc', wsv, '').replace(/ \(\)$/, '') : String(d.wl || '').replace(/: .*$/, '').replace(/ → .*$/, '');
+    var wsrc = wsv ? t('v_wl_svc', svName(wsv), '').replace(/ \(\)$/, '') : String(d.wl || '').replace(/: .*$/, '').replace(/ → .*$/, '');
     // hüküm tek durum kaydından (motor obj_state; Etkisini ölç, aralık kartı, kaynak ayrıntısı aynı kayıt). Önce kart kendisi karar
     // veriyordu: kiralık listenin her şey kipini kısmi, süreli aralık banını kapsayan saymıyordu, Imunify kara listesini görmüyordu
     var st = d.st || { e: 'none', k: [] }, mk = stMain(st);

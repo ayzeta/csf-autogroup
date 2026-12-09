@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.66"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.67"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -782,7 +782,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
   M_AVIOL_SUBJ="%s izinli IP'den ihlal"; M_AVIOL_BODY="lfd'nin ban eşiğine ulaşan ama banlanmayan ya da banı işlemeyen IP'ler (izinli, yoksayılan ya da sunucunun kendi adresi); IP başına günde bir kez:"
-  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"
+  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"; M_WL_SVC="izinli servis %s (%s)"
   # günlüklerde denenenler (acct_text; panelde ac_*)
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
   M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"; M_ACCT_MORE="ve %s tane daha"
@@ -1134,7 +1134,7 @@ else
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
   M_AVIOL_SUBJ="%s violations from allowed IPs"; M_AVIOL_BODY="IPs that reached lfd's ban threshold but were not banned or whose ban does not work (allowed, ignored or the server's own address); once per IP per day:"
-  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"
+  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
   M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"; M_ACCT_MORE="and %s more"
   M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"
@@ -1900,9 +1900,9 @@ allow_viol_events() {
         kt="M_AVK_$kind"; local avh="-" avo="" avw acc
         ptr_lookup "$ip"; [ -n "$REPLY" ] && avh="${REPLY%.}"
         owner_lookup "$ip"; avo="$OWN_LONG"
-        svc_names "${CLSM[av$i]:-other}"; local avs="$src"; [ "$kind" = s ] && avs=""     # sunucu IP'sinde tür kaynağı zaten söylüyor (panelle aynı)
+        local avs="$src"; [ "$kind" = s ] && avs=""; [ -n "$avs" ] && { wl_short "$avs"; avs="$REPLY"; }; svc_names "${CLSM[av$i]:-other}"     # sunucu IP'sinde tür kaynağı zaten söylüyor (panelle aynı)
         avw="$REPLY · $(m "$M_AV_N" "${AA_N[i]}") · ${!kt}${avs:+ · $(m "$M_AV_SRC" "$avs")}"
-        [ -n "${AA_R[i]}" ] && avw+=" · $(m "$M_AV_LAST" "${AA_R[i]}" "$(date -d "@${AA_T[i]:-0}" '+%d.%m %H:%M' 2>/dev/null)")"
+        [ -n "${AA_R[i]}" ] && avw+=" · $(m "$M_AV_LAST" "${AA_R[i]}" "$(stamp_text "@${AA_T[i]:-0}"; printf '%s' "$REPLY")")"
         acct_text "$ip" "${AA_R[i]}" "$ACCT_ROW"; [ -n "$REPLY" ] && avw+=" · $REPLY"   # günlüklerde neyi denediği (posta, SSH, FTP, cPanel, web)
         avw=$(tr -s ' ' <<< "${avw//$'\t'/ }")      # tabloda alan ayıracı iki boşluk: alan içinde çift boşluk kalmasın
         AV_MAIL+=("   - $ip  $avh  ${avo:+[$avo]  }$avw")   # mail (IE_REVIEW) ve Slack (IC_REVIEW)
@@ -1996,8 +1996,8 @@ under_events() {
         jstr "$cds"
         ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=$cd" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J"
         log "$(m "$M_UNDER" "$desc" "$cnt")"
-        UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(date -d "@$t0" '+%d.%m %H:%M')" "$cnt")")
-        [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(date -d "@$crt" '+%d.%m %H:%M')" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
+        UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
+        [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
         [ "$cd" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$cd" "${cds//(other)/($M_CDN_OTHER)}")")
         UB_MAIL+=("${x%$NL}"); UB_N=$((UB_N + cnt))
         SD[$key]="$TODAY"; SI[$key]+="$nw"
@@ -3471,6 +3471,32 @@ wl_label() {     # İZİN_KAYDI_İNDİSİ → REPLY = "kaynak: kayıt (yorum)"; 
     REPLY=""; [ -n "$1" ] && [ "$1" -ge 0 ] 2>/dev/null || return 0
     REPLY="${WL_TXT[$1]}${WL_CM[$1]:+ (${WL_CM[$1]})}"
 }
+wl_short() {     # İZİN_KAYDI_METNİ → REPLY = okunur biçim; panelin wlShort işleviyle AYNI kural (bildirim ve düz metin sorgu bundan):
+    # Include yolu ("csf.allow → dosya") atılır, izinli servis kaydı görünen adıyla ("izinli servis Google · common (66.249.64.0/19)").
+    # Kayıttaki (olay, durum çıktısı) metin değişmez; yalnız gösterim. Birden çok kayıt " · " ile ayrılır
+    local s="$1" x pre rest out="" a b; local IFS=$' \t\n'
+    while [ -n "$s" ]; do
+        if [[ "$s" == *" · "* ]]; then x="${s%%" · "*}"; s="${s#*" · "}"; else x="$s"; s=""; fi
+        if [[ "$x" =~ services\.allow\ \(([^\)]+)\):\ ([0-9./]+) ]]; then
+            a="${BASH_REMATCH[1]}"; b="${BASH_REMATCH[2]}"; svc_label "$a"; x=$(m "$M_WL_SVC" "$REPLY" "$b")
+        elif [[ "$x" == *" → "* ]]; then
+            pre="${x%%" → "*}"; rest="${x#*" → "}"; x="$pre${rest#"${rest%%:*}"}"
+        fi
+        out+="${out:+ · }$x"
+    done
+    REPLY="$out"
+}
+stamp_text() {   # date -d ARGÜMANI [day] → gün ve saat, panelin stamp işleviyle aynı biçim: TR "05.10 14:20", EN "Oct 5, 14:20"; başka yıldan
+    # kayıtta yıl da. "day" verilirse yalnız gün. Bildirimlerde ve düz metin çıktıda tarih buradan (önce her yerde elle "%d.%m %H:%M")
+    local y f
+    y=$(date -d "$1" '+%Y' 2>/dev/null) || { REPLY=""; return 0; }
+    if [ "${MSG_LANG:-en}" = tr ]; then
+        f='%d.%m'; [ "$y" = "$(date '+%Y')" ] || f='%d.%m.%Y'; [ "${2:-}" = day ] || f+=' %H:%M'
+    else
+        f='%b %-d'; [ "$y" = "$(date '+%Y')" ] || f='%b %-d, %Y'; [ "${2:-}" = day ] || f+=', %H:%M'
+    fi
+    REPLY=$(LC_ALL=C date -d "$1" "+$f" 2>/dev/null)
+}
 self_overlap() { # LO HI → aralıkta sunucunun kendi IP'si var mı (SELF_HIT); "yine de banla" ile de geçilmez
     local i
     SELF_HIT=""
@@ -3559,7 +3585,7 @@ wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir k
     log "$(m "$M_WL_SKIP" "$1" "$WL_HIT")"
     cnt_add "WLSKIP_$3 $TODAY"
     local disp="$1"; [ -n "${6:-}" ] && { unit_word "$6"; disp="$1 ($REPLY)"; }
-    wl_skip_body+="$(m "$M_WL_B" "$disp" "$2" "$WL_HIT")$NL"
+    wl_short "$WL_HIT"; wl_skip_body+="$(m "$M_WL_B" "$disp" "$2" "$REPLY")$NL"
     owner_line "$4"; wl_skip_body+="$REPLY"
     ip_lines "$4" "$5" 0; wl_skip_body+="$REPLY"
     wl_skipped=$((wl_skipped + 1))
@@ -5394,7 +5420,7 @@ do_status() {
                 [ "$lx" = 0 ] && continue
             fi
             review+=("${line%\}},\"drop\":$(( t + REVIEW_DAYS * 86400 ))}")   # düşme tarihi (P15): satır zamanı + kontrol süresi
-            rtext+=("$(printf '%-18s %s · %s' "$c" "$ty" "$(date -d "@$t" '+%d.%m %H:%M')")")
+            rtext+=("$(printf '%-18s %s · %s' "$c" "$ty" "$(stamp_text "@$t"; printf '%s' "$REPLY")")")
             pa "rv_ev rtext"
         done < <(LC_ALL=C grep -E "\"type\":\"($EV_WARN_TYPES)\"" "$EVENTS_FILE" | tac)   # yalnız bu türler, önce süzülür sonra ters çevrilir
     fi
@@ -5462,7 +5488,7 @@ do_status() {
             fi
             day_epoch "$u"
             review+=("{\"t\":$REPLY,\"type\":\"$ty\",\"cidr\":\"$c\",\"day\":\"$u\",\"hist\":true${W16D[$c]:+,\"rep\":${W16D[$c]}}$hj,\"drop\":$(( REPLY + REVIEW_DAYS * 86400 ))}")
-            rtext+=("$(printf '%-18s %s · %s' "$c" "$ty" "$(date -d "$u" '+%d.%m')")")
+            rtext+=("$(printf '%-18s %s · %s' "$c" "$ty" "$(stamp_text "$u" day; printf '%s' "$REPLY")")")
         done < <(sort -k2,2r "$SAYAC_FILE")        # blok başına en yeni tarih
     fi
 
@@ -5886,7 +5912,7 @@ do_status() {
     [ "$limit" -gt 0 ] && p=$(( pc * 100 / limit )); [ "$tlimit" -gt 0 ] && tp=$(( tc * 100 / tlimit ))
     echo "$(m "$M_S_TITLE" "$VERSION")"
     if [ "$running" = true ]; then echo "  $M_S_LAST: $M_S_RUNNING"
-    elif [[ "$last" =~ \"t\":([0-9]+) ]]; then echo "  $M_S_LAST: $(date -d "@${BASH_REMATCH[1]}" '+%Y-%m-%d %H:%M')"
+    elif [[ "$last" =~ \"t\":([0-9]+) ]]; then stamp_text "@${BASH_REMATCH[1]}"; echo "  $M_S_LAST: $REPLY"
     else echo "  $M_S_LAST: $M_S_NEVER"; fi
     echo "  $M_S_USAGE: $M_S_PERM $pc/$limit (%$p) · $M_S_TEMP $tc/$tlimit (%$tp)"
     status_section() { local title="$1"; shift; echo; echo "$title (${#@})"; [ $# -eq 0 ] && echo "  $M_S_NONE"; for x in "$@"; do echo "  $x"; done; }
@@ -5899,7 +5925,7 @@ do_status() {
         [[ "$x" =~ \"t\":([0-9]+) ]] && t="${BASH_REMATCH[1]}"
         [[ "$x" =~ \"type\":\"([a-z0-9_]+)\" ]] && ty="${BASH_REMATCH[1]}"
         c=""; [[ "$x" =~ \"cidr\":\"([0-9./]+)\" ]] && c="${BASH_REMATCH[1]}"
-        printf '  %s  %-13s %s\n' "$(date -d "@$t" '+%d.%m %H:%M')" "$ty" "$c"
+        printf '  %s  %-13s %s\n' "$(stamp_text "@$t"; printf '%s' "$REPLY")" "$ty" "$c"
     done
     [ ${#recent[@]} -eq 0 ] && echo "  $M_S_NONE"
     return 0
@@ -6861,7 +6887,7 @@ do_lookup() {
     fi
     echo "$ip"
     lk_row "$M_L_HOST" "${host:--}$([ -n "$host" ] && { [ "$fwd" = true ] && echo " · $M_L_FWD" || echo " · $M_L_NOFWD"; })"
-    [ -n "$asn" ] && lk_row "$M_L_OWNER" "AS$asn ${asname:-?}"
+    [ -n "$asn" ] && { own_clean "AS$asn ${asname:-?}"; lk_row "$M_L_OWNER" "$REPLY"; }
     if abuse_pub "$ip" && abuse_check "$ip"; then abuse_text "$REPLY"; lk_row "AbuseIPDB" "$REPLY"; fi
     [ -n "$pfx" ] && lk_row "$M_L_PREFIX" "$pfx ($cc)"
     [ -n "$reg" ] && lk_row "$M_L_REG" "$reg · $alloc"
@@ -6886,7 +6912,7 @@ do_lookup() {
         esac
     done < <(printf '%s\n' "${covers[@]}" | grep . | sort -t'|' -k1,1n)
     [ -n "$temp" ]  && lk_row "$M_L_TEMP" "$temp"
-    [ -n "$wl" ]    && lk_row "$M_L_WL" "$wl"
+    [ -n "$wl" ]    && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
     [ -n "$rig" ]   && lk_row "$M_L_WL" "csf.rignore: $rig"
     [ -n "$pend" ]  && lk_row "$M_L_PENDING" "${ip%.*}.0/24 · $pend"
     local lkc lkd; while read -r lkc lkd; do [ -n "$lkc" ] && lk_row "$M_L_PENDING" "$lkc · $lkd"; done < <(watch_over "$ip")   # izlenen aralıklar (1.16.5)
@@ -10620,10 +10646,10 @@ digest_build() { # → DG_SUBJ, DG_BODY
     pc=$(deny_count)
     tb_load; tc=$TB_NL                 # turla ve panelle aynı ölçü (lfd'nin sınırı satır sayısıdır)
     DG_SUBJ=$(m "$M_DG_SUBJ" "$(hostname 2>/dev/null || echo "$HOSTNAME")")
-    DG_BODY="$(m "$M_DG_HEAD" "$(date -d "@$since" '+%d.%m')" "$(date -d "@$now" '+%d.%m')")$NL$NL"
+    DG_BODY="$(m "$M_DG_HEAD" "$(stamp_text "@$since" day; printf '%s' "$REPLY")" "$(stamp_text "@$now" day; printf '%s' "$REPLY")")$NL$NL"
     local DGH="" hr hi hlab hv hk hcls
     DG_HTML=""
-    DG_HSUB="$(hostname 2>/dev/null || echo "$HOSTNAME") · $(date -d "@$since" '+%d.%m') – $(date -d "@$now" '+%d.%m')"
+    DG_HSUB="$(hostname 2>/dev/null || echo "$HOSTNAME") · $(stamp_text "@$since" day; printf '%s' "$REPLY") – $(stamp_text "@$now" day; printf '%s' "$REPLY")"
     # yeni sürüm var mı (GitHub; en çok 30 sn, ulaşılamazsa satır eklenmez)
     local br rv to=""
     command -v timeout >/dev/null 2>&1 && to="timeout 30"
@@ -10704,7 +10730,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
             [[ "$st" =~ ^[0-9]+$ ]] && stot=$(( stot + st )); [[ "$se" =~ ^[0-9]+$ ]] && [ "$se" -gt "$slast" ] && slast=$se
         done < "$stf"
         lst_over "$stf" "$SVC_FAIL_DAYS"; svf="$LO_BAD"
-        svl=$(m "$M_H_SVC" "$stot" "$([ "$slast" -gt 0 ] && date -d "@$slast" '+%d.%m %H:%M' || echo '—')")
+        svl=$(m "$M_H_SVC" "$stot" "$([ "$slast" -gt 0 ] && { stamp_text "@$slast"; printf '%s' "$REPLY"; } || echo '—')")
     fi
     local cll=""
     if [ "$CLOUD_BAN" = 1 ] && [ -r "$CLOUD_DIR/status" ]; then
@@ -11431,7 +11457,7 @@ level_warn() {
     esac
     # otomatik ban seçiliydi ama konamadı (lv_unit → range_auto): neden bildirimde ve olayda ("nb" / "nbw"; panel aynı sözü yazar)
     [ "${LW_NOBAN:-}" = fail ] && b+="$M_NB_FAIL$NL"   # izinli adres / sunucunun kendi adresi 1.16.26'dan beri "Atlandı" kaydı (wl_skip)
-    WL_HIT=""; wl_overlap "$lo" "$hi" && b+="$(m "$M_WL_NOTE" "$WL_HIT")$NL"
+    WL_HIT=""; wl_overlap "$lo" "$hi" && { wl_short "$WL_HIT"; b+="$(m "$M_WL_NOTE" "$REPLY")$NL"; }
     if part_note "$lo" "$hi"; then local pnc="${REPLY%%|*}"; svc_names "${REPLY#*|}"; rule_text svc "$REPLY"; b+="$(m "$M_PART_NOTE" "$pnc" "$REPLY")$NL"; fi
     if [ "$L" = B24 ]; then owner_line "${ips# }"; b+="$REPLY"; ip_lines "$ips" mix 0; else ip_lines "$ips" mix 1; fi
     b+="$REPLY"
@@ -11541,7 +11567,7 @@ range_auto() {
     fi
     [ "$L" = B24 ] && TURN_B24[$pre]=1          # bu turda banlanan blok: üst seviyelerin sayımı tekillerini saymaz
     owner_line "${ips# }"; RA_BODY+="$REPLY"; owner_kv
-    [ -n "$wlp" ] && RA_BODY+="$(m "$M_WLP" "$wlp")$NL"
+    [ -n "$wlp" ] && { wl_short "$wlp"; RA_BODY+="$(m "$M_WLP" "$REPLY")$NL"; }
     ip_lines "$ips" mix 0; RA_BODY+="$REPLY"
     ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "path=\"${P,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${CNT_U[@]}"
     return 0

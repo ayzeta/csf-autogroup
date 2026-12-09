@@ -309,4 +309,21 @@ for c in "3|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), ve 34 tane daha · ssh: r
          "|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), d@x (2 hg), e@x (1 hg), ve 32 tane daha · ssh: root (2 hg) · hedef: s.example: /a (4 eng), /b (3 eng), /c (2 eng), /d (1 eng), /e (1 eng); ve 4 tane daha"; do
     N=$((N + 1)); OI="$IFS"; IFS=','; acct_text 1.1.1.1 "" "${c%%|*}"; IFS="$OI"
     if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ acct_text sınır «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ acct_text sınır «${c%%|*}» → «$REPLY»"; fi; done
+# wl_short (1.16.67): izin kaydının okunur biçimi, panelin wlShort işleviyle aynı kural (Include yolu yok, izinli servis görünen adıyla,
+# birden çok kayıt ayrı ayrı); bildirimler ve düz metin sorgu bundan. Çağıranın IFS'inden bağımsız
+for fn in wl_short stamp_text; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+M_WL_SVC="izinli servis %s (%s)"
+for c in "csf.allow → csf_autogroup.services.allow (google-common): 66.249.64.0/19|izinli servis Google · common (66.249.64.0/19)" \
+         "csf.allow → /etc/csf/cpanel.allow: 1.2.3.4 (ofis)|csf.allow: 1.2.3.4 (ofis)" \
+         "csf.allow: 1.2.3.4 (tcp in d=22)|csf.allow: 1.2.3.4 (tcp in d=22)" \
+         "csf.allow: 1.2.3.4 · csf.allow → csf_autogroup.services.allow (extra-odeme): 5.6.7.0/24|csf.allow: 1.2.3.4 · izinli servis Ödeme sağlayıcı (5.6.7.0/24)" \
+         "csf.ignore: 9.9.9.9|csf.ignore: 9.9.9.9"; do
+    N=$((N + 1)); OI="$IFS"; IFS=','; wl_short "${c%%|*}"; IFS="$OI"
+    if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ wl_short «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ wl_short «${c%%|*}» → «$REPLY» (beklenen «${c#*|}»)"; fi; done
+# stamp_text (1.16.67): bildirim ve düz metin çıktının gün + saati tek işlevden, panelin stamp biçimi (TR "05.10 14:20", EN "Oct 5, 14:20");
+# başka yıldan kayıtta yıl da; "day" ile yalnız gün. Önce altı yerde elle "%d.%m %H:%M" (EN e-postada da)
+YS=$(date '+%Y'); TS1=$(date -d "$YS-10-05 14:20" '+%s'); TS0=$(date -d "2020-10-05 14:20" '+%s')
+for c in "tr|@$TS1||05.10 14:20" "en|@$TS1||Oct 5, 14:20" "tr|@$TS0||05.10.2020 14:20" "en|@$TS0||Oct 5, 2020, 14:20" "tr|@$TS1|day|05.10" "en|@$TS1|day|Oct 5" "en|$YS-10-05|day|Oct 5"; do
+    N=$((N + 1)); w="${c##*|}"; r="${c%|*}"; d="${r##*|}"; r="${r%|*}"; MSG_LANG="${r%%|*}" stamp_text "${r#*|}" $d
+    if [ "$REPLY" = "$w" ]; then echo "  ✓ stamp_text ${c%|*} → $REPLY"; else F=$((F + 1)); echo "  ✗ stamp_text ${c%|*} → «$REPLY» (beklenen «$w»)"; fi; done
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]
