@@ -1472,11 +1472,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function rvKind(e) { return /^warn/.test(e.type) ? 'warn' : e.type === 'skip_wl' ? 'skip' : /^allow_/.test(e.type) ? 'aviol' : e.type === 'part_open' ? 'po' : e.type === 'under_ban' ? 'ub' : 'skip'; }
   function rvF() { return RV_F.indexOf(UI.rf) > 0 ? UI.rf : 'all'; }
   var RV_SORT = { rk: function (e) { return repOf(e) * 1e11 + (e.t || 0); }, t: function (e) { return e.t || 0; }, cidr: function (e) { return ipNum(e.cidr); },
-                  find: function (e) { return RV_F.indexOf(rvKind(e)); }, owner: function (e) { return ownKey(e.cidr); } };
+                  find: function (e) { return RV_F.indexOf(rvKind(e)); }, owner: function (e) { return ownKey(/\//.test(e.cidr) ? e.cidr : e.cidr + '/32', e.ips); } };
   function reviewList() {
     var f = rvF();
     return ltSort('rv', ltFind('rv', S.review.filter(function (e) { return f === 'all' || rvKind(e) === f; }), function (e) {
-      return ownHay(e.cidr) + ' ' + (e.owner || '') + ' ' + (e.ips || []).map(function (i) { return i.ip + ' ' + (i.owner || ''); }).join(' '); }), RV_SORT);
+      return ownHay(/\//.test(e.cidr) ? e.cidr : e.cidr + '/32', e.ips) + ' ' + (e.owner || '') + ' ' + (e.ips || []).map(function (i) { return i.ip + ' ' + (i.owner || ''); }).join(' '); }), RV_SORT);
   }
   function reviewCount() { return ltCount(reviewList().length, S.review.length); }
 
@@ -1505,16 +1505,22 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     return true;
   }
   // adresin, sahibin (AS, ad) ve ülkenin aranacak metni: Aktif aralık banları, İzlenenler aynı (ltSearch)
-  function ownHay(cidr) { var o = ownerOf(cidr); return cidr + ' ' + (o.label || '') + ' ' + (o.cc || ''); }
+  // ips: satırın sahip hücresine verilen IP'ler (hücreyle AYNI sahip aranır / sıralanır; 1.16.68: önce IP'siz soruluyordu — geniş aralıkta
+  // hücre çoğunluğu yazarken arama ve sıralama ilk bloğun sahibine bakıyordu)
+  function evIps(c) { var ev = (OWNERS[c] || {}).ev; return ev && ev.ips; }
+  function ownHay(cidr, ips) {
+    var o = ownerOf(cidr, ips), L = o.all ? o.all.map(function (x) { return x.o; }) : [o];
+    return cidr + ' ' + L.map(function (x) { return (x.label || '') + ' ' + (x.cc || ''); }).join(' ');
+  }
   function groupMatches(g) { return kindMatch(g, UI.gf); }
   var KIND_ORD = { manual: 1, partial: 1, promoted: 2, perm: 3, lfdnet: 3, temp: 4, ext: 5 };
   function ipNum(c) { var p = String(c).split('/')[0].split('.'); return ((+p[0] * 256 + +p[1]) * 256 + +p[2]) * 256 + +p[3]; }
   // Sahip sütununun sıralaması ekranda görünen kısa adla (ownerHtml'in yazdığı); önce "AS13335 …" etiketiyle AS numarasının metin sırasına
   // diziliyordu (1.16.61). Sahibi bilinmeyen sonda
-  function ownKey(c) { var o = ownerOf(c), n = o.name ? shortName(o.name) : ''; return n ? '0' + n.toLocaleLowerCase('tr') : '1'; }
-  var G_SORT = { cidr: function (g) { return ipNum(g.cidr); }, owner: function (g) { return ownKey(g.cidr); }, n: function (g) { return g.n || 0; },
+  function ownKey(c, ips) { var o = ownerOf(c, ips), n = o.name ? shortName(o.name) : ''; return n ? '0' + n.toLocaleLowerCase('tr') : '1'; }
+  var G_SORT = { cidr: function (g) { return ipNum(g.cidr); }, owner: function (g) { return ownKey(g.cidr, evIps(g.cidr)); }, n: function (g) { return g.n || 0; },
                  kind: function (g) { return KIND_ORD[g.kind] || 9; }, added: function (g) { return g.added || 0; } };
-  function groupSorted() { return ltSort('g', ltFind('g', S.groups.filter(groupMatches), function (g) { return ownHay(g.cidr); }), G_SORT); }
+  function groupSorted() { return ltSort('g', ltFind('g', S.groups.filter(groupMatches), function (g) { return ownHay(g.cidr, evIps(g.cidr)); }), G_SORT); }
   function groupRows() {
     var list = groupSorted();
     if (!list.length) return empty('inbox', S.groups.length ? t('no_match') : t('no_groups'));
@@ -2141,8 +2147,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function pOf(c) { return (S.pending || []).filter(function (o) { return pCidr(o) === c; })[0] || null; }
   var P_SORT = { left: function (p) { return p.days_left; }, since: function (p) { return p.since || 0; },
                  now: function (p) { var g = (itemState(pCidr(p)) || {}).g; return g ? (KIND_ORD[g.kind] || 9) : 10; },   // banlı önce, banlı olmayan sonda
-                 cidr: function (p) { return ipNum(pCidr(p).split('/')[0]); }, owner: function (p) { return ownKey(pCidr(p)); } };
-  function pendingSorted() { return ltSort('p', ltFind('p', S.pending, function (p) { return ownHay(pCidr(p)); }), P_SORT); }
+                 cidr: function (p) { return ipNum(pCidr(p).split('/')[0]); }, owner: function (p) { return ownKey(pCidr(p), evIps(pCidr(p))); } };
+  function pendingSorted() { return ltSort('p', ltFind('p', S.pending, function (p) { return ownHay(pCidr(p), evIps(pCidr(p))); }), P_SORT); }
   function pendingCount() { return ltCount(pendingSorted().length, S.pending.length); }
   function pendingRows() {
     var list = pendingSorted();
@@ -3191,7 +3197,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var md = '<div class="ag-chips">' + [['ports', 'pv_row_ports'], ['all', 'pv_row_all']].map(function (o) {
         return '<button type="button" class="ag-chip' + ((o[0] === 'all') === isAll ? ' on' : '') + '" data-act="asnmode" data-k="' + esc(a) + '" data-v="' + o[0] + '" title="' + esc(t(o[1] + '_h')) + '">' + esc(t(o[1])) + '</button>';
       }).join('') + '</div>';
-      return '<div class="ag-prow" id="ag-prow-' + esc(a) + '"><div class="ag-prow-nm">' + ownerHtml({ asn: a, cc: asnInfo(a).cc, name: names[a] || '', label: names[a] || '' }, undefined, false, true) + '</div>' +
+      return '<div class="ag-prow" id="ag-prow-' + esc(a) + '"><div class="ag-prow-nm">' + ownerHtml({ asn: a, cc: asnCc(a), name: names[a] || '', label: names[a] || '' }, undefined, false, true) + '</div>' +
         '<div class="ag-prow-st">' + st + '</div>' + md +
         detBtn(a) +
         '<button class="ag-iconbtn" data-act="asnrm" data-v="' + esc(a) + '" title="' + esc(t('pv_rm')) + '" aria-label="' + esc(t('pv_rm')) + '">' + IC.x + '</button>' +
@@ -3369,7 +3375,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var n = a.replace(/^AS/, ''), R = {}, V = {}, seen = {}, cnt = 0, G = {};
     evList().forEach(function (e) {
       (e.ips || []).forEach(function (i) {
-        if (String(i.asn || e.asn || '') !== n || seen[i.ip]) return;
+        // IP kendi sağlayıcısına sayılır: olaydaki kendi sahibi, yoksa bugünkü sahip haritası; olayın sahibi yalnız blokta (/24 ve dar)
+        // IP'nin de sahibidir — geniş aralık olayında o alan çoğunluk sağlayıcıdır, öteki sağlayıcıların IP'leri ona sayılmaz (1.16.68)
+        var ia = i.asn || ownerOf(i.ip + '/32').asn || (/\//.test(e.cidr || '') && bitsOf(e.cidr) < 24 ? '' : e.asn);
+        if (String(ia || '') !== n || seen[i.ip]) return;
         seen[i.ip] = 1; cnt++;
         var gk = e.type + ' ' + dayStr(e.t); if (!G[gk]) G[gk] = { t: e.t, type: e.type, n: 0 }; G[gk].n++;
         var w = whyText(i.why); if (w) R[w] = (R[w] || 0) + 1;
@@ -5810,13 +5819,14 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var ccC = (d.covers || []).filter(function (c) { return (c.kind === 'cc' || c.kind === 'ccport') && !/^AS/.test(c.what); })[0];
       if (ccC) lv.push([t('lv_cc'), ccTag(ccC.what), { s: t('lv_cc_s', ccC.kind === 'cc' ? ruleText('all') : ruleText('svc', portsName(ccC.tcp, ccC.udp))), k: ccC.kind === 'cc' ? 'perm' : 'part', x: [] }]);
       else if (d.cc) lv.push([t('lv_cc'), ccTag(d.cc), { s: t('lv_cc_none'), k: '', x: [] }]);   // sağlayıcı satırı gibi: ban yokken de seviye görünür
-      if (d.asn || (d.covers || []).some(function (c) { return /^AS/.test(c.what || ''); })) {
+      var po = ipOwner(ip, d);   // başlıkla aynı sağlayıcı (sorgu, yoksa sahip haritası)
+      if (po.asn || (d.covers || []).some(function (c) { return /^AS/.test(c.what || ''); })) {
         var aC = (d.covers || []).filter(function (c) { return (c.kind === 'asn' || c.kind === 'ccport') && /^AS/.test(c.what || ''); })[0];
         var ar = aC ? { s: t('lv_asn_s', aC.kind === 'asn' ? ruleText('all') : ruleText('svc', portsName(aC.tcp, aC.udp))), k: aC.kind === 'asn' ? 'perm' : 'part', x: [] } : { s: t('lv_asn_none'), k: '', x: [] };
         if (aC) ar.html = ccDiff(aC.what) + asnNoData(aC.what);
         // sağlayıcının eylemleri kartındakiyle aynı liste (asnItems): banlı değilse banla, banlıysa kural / port listesi / kaldır
-        if (d.asn && !d.self) ar.btn = asnItems(d.asn, d.asname).map(function (x) { return miBtn(x); }).join('');
-        lv.push([t('lv_asn'), d.asn ? ownerHtml({ asn: d.asn, name: d.asname || '', label: 'AS' + d.asn + ' ' + (d.asname || '') }) : esc(aC.what), ar]);   // ülke kendi satırında
+        if (po.asn && !d.self) ar.btn = asnItems(po.asn, po.name).map(function (x) { return miBtn(x); }).join('');
+        lv.push([t('lv_asn'), po.asn ? ownerHtml(noCc(po)) : esc(aC.what), ar]);   // ülke kendi satırında
       }
       // eklentinin olmayan port satırları adres + yön başına tek satır (lfd AUTHRELAY bir IP'yi her posta portuna ayrı satırla yazar;
       // önce her port ayrı satırdı, sebep ve tarih yoktu): servisler, satır yorumundan sebep ve tarih, ham satırlar birlikte
@@ -5873,7 +5883,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var sub = dr.querySelector('#ag-dr-sub');
       if (sub) sub.innerHTML = drSub('ip', ip, d);   // başlık tek kurucudan (aralık ve sağlayıcı kartıyla aynı)
       // bgp.he.net başlıktaki sağlayıcıya (sorgu ASN vermese de sahip haritasında varsa; önce yalnız sorgunun ASN'iyle)
-      var bga = ownerOf(ip + '/32').asn || d.asn;   // başlıkla aynı öncelik (drSub)
+      var bga = ipOwner(ip, d).asn;   // başlıkla aynı öncelik (ipOwner)
       if (bga) dr.querySelector('#ag-dr-bgp').innerHTML = '<a class="ag-btn ag-btn-sm" target="_blank" rel="noopener noreferrer" href="https://bgp.he.net/AS' + encodeURIComponent(bga) + '">' + IC.ext + t('l_bgp') + '</a>';
     }
   }
@@ -6460,13 +6470,19 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var top = f(S.asn_top), b = f(S.asn_banned), i = asnInfo(n, nm || top.name || b.name || '');
     return { name: i.name || '', cc: asnCc(n, top.cc) };
   }
+  // IP'NİN SAĞLAYICISI — TEK ÖNCELİK (1.16.68): kartın sorgusu (en taze: motor o an sordu), yoksa sahip haritası. Kart başlığı, Sağlayıcı
+  // satırı ve sağlayıcı eylemleri bunu okur; önce başlık haritaya, satır sorguya bakıyordu (harita eskiyken iki ayrı AS görünebiliyordu)
+  function ipOwner(ip, d) {
+    d = d || {};
+    if (d.asn) return { asn: d.asn, cc: d.cc, name: ownName(d.asname), label: 'AS' + d.asn + ' ' + (d.asname || '') };
+    return ownerOf(ip + '/32');
+  }
   function drSub(kind, c, d) {
     d = d || {};
     var k = '', o = {}, mix = [], h = '';
     if (kind === 'asn') { var ai = asnOf(c, d.nm); k = t('asc_kind'); o = { me: 1, cc: ai.cc, name: ai.name }; }
     else if (kind === 'ip') {
-      o = ownerOf(c + '/32');
-      if (!o.asn && d.asn) o = { asn: d.asn, cc: d.cc, name: ownName(d.asname), label: d.asname };
+      o = ipOwner(c, d);
       if (!o.asn && !o.none && d.cc) o = { cc: d.cc };   // sahibi bilinmiyor, ülkesi biliniyor
     } else {
       k = rgKind(c);

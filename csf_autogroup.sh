@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.67"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.68"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -734,6 +734,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAILQ_FAIL="E-posta gönderilemedi (%s); kuyruğa alındı, sonraki turlar 24 saate kadar yeniden dener"; M_MAILQ_SENT="Bekleyen e-posta gönderildi: %s"; M_MAILQ_DROP="E-posta 24 saattir gönderilemedi, bırakıldı: %s"
   M_24_DONE="Blok adımı bitti. %s yeni blok banı."
   M_OWNER="   Sahip: %s"
+  M_OWN_N="%s IP"
   M_WARN16="ŞÜPHELİ AĞ: %s.0.0/16 - %s - elle bakılmalı"
   M_WARN16_B="%s.0.0/16 -> %s"
   M_SKIP16="ATLANDI şüpheli %s: %s bugün zaten bildirildi"
@@ -1086,6 +1087,7 @@ else
   M_MAILQ_FAIL="Email could not be sent (%s); queued, the next runs retry for up to 24 hours"; M_MAILQ_SENT="Queued email sent: %s"; M_MAILQ_DROP="Email could not be sent for 24 hours, dropped: %s"
   M_24_DONE="Block pass done. %s new block ban(s)."
   M_OWNER="   Owner: %s"
+  M_OWN_N="%s IPs"
   M_WARN16="SUSPICIOUS NETWORK: %s.0.0/16 - %s - review manually"
   M_WARN16_B="%s.0.0/16 -> %s"
   M_SKIP16="SKIPPED suspicious %s: %s already reported today"
@@ -3091,6 +3093,39 @@ owner_line() {   # "IP IP ..." → REPLY = ilk IP'nin /24'ü için "   Sahibi: .
     owner_lookup "$first"; REPLY=""
     [ -n "$OWN_LONG" ] && REPLY="$(m "$M_OWNER" "$OWN_LONG")$NL"
 }
+owner_many() {   # "IP IP ..." → REPLY = sahip satırı; OWN_LONG / OWN_ASN / OWN_CC = en çok IP'si olan sağlayıcı (owner_kv için)
+    # /24'TEN GENİŞ ARALIĞIN SAHİBİ, panelin wideOwner kuralıyla AYNI (1.16.68): her IP kendi bloğunun sahibiyle sayılır; tek sağlayıcıysa
+    # o, birden çoksa hepsi IP sayısıyla (çoktan aza, eşitlikte küçük AS önce); ülke yalnız o sağlayıcının sayılan IP'leri tek ülkedeyse.
+    # Önce satır ve olayın owner / asn alanı aralıktaki İLK IP'nin bloğundan geliyordu (panel çoğunluğu yazıyordu). Sorgu yapmaz: sahip
+    # önbelleğinde olanlar sayılır (ip_lines ilk 40 IP'yi sorar; önce o çağrılır)
+    local IFS=$' \t\n' ip p a k best="" txt="" nk=0 nm
+    local -A N=() C=() P=()
+    for ip in $(printf '%s\n' $1 | grep -E "$IPV4_RE" | sort -Vu); do
+        p="${ip%.*}"; a="${OWN_A[$p]:-}"; [ -n "$a" ] || continue
+        if [ -z "${N[$a]+x}" ]; then N[$a]=0; C[$a]="${OWN_C[$p]:-}"; P[$a]="$p"; nk=$((nk + 1)); fi
+        N[$a]=$(( ${N[$a]} + 1 )); [ "${C[$a]}" = "${OWN_C[$p]:-}" ] || C[$a]=""
+    done
+    REPLY=""; OWN_LONG=""; OWN_SHORT=""; OWN_ASN=""; OWN_CC=""
+    [ "$nk" -gt 0 ] || return 0
+    for a in $(for k in "${!N[@]}"; do printf '%s %s\n' "${N[$k]}" "$k"; done | sort -k1,1nr -k2,2n | awk '{ print $2 }'); do
+        [ -n "$best" ] || best="$a"
+        [ "$nk" -gt 1 ] || break
+        own_clean "${OWN_L[${P[$a]}]}"; nm="$REPLY"
+        if [[ "$nm" =~ ^(.*),[[:space:]]*[A-Z]{2}$ ]]; then nm="${BASH_REMATCH[1]}"; fi
+        txt+="${txt:+ · }$nm ($(m "$M_OWN_N" "${N[$a]}"))"
+    done
+    own_clean "${OWN_L[${P[$best]}]}"; OWN_LONG="$REPLY"; OWN_ASN="$best"; OWN_CC="${C[$best]}"; OWN_SHORT="AS$best${OWN_CC:+ $OWN_CC}"
+    [ "$nk" -gt 1 ] || txt="$OWN_LONG"
+    REPLY="$(m "$M_OWNER" "$txt")$NL"
+}
+unit_lines() {   # CIDR "IP IP ..." KIND → REPLY = UL_OWN (sahip satırı) + UL_IPS (IP satırları); OWN_* (owner_kv), IPS_J, IPS_TOTAL kurulur
+    # BİRİMİN SAHİP + IP SATIRLARI TEK KURUCU: blokta (/24 ve dar) bloğun sahibi + sahipsiz IP satırları; geniş aralıkta IP satırları
+    # sahipleriyle + çoğunluk kuralı (owner_many). Otomatik ban, bildirim, atlandı ve lfd ağ banı bildirimi bunu çağırır
+    local b="${1#*/}"
+    if [[ "$b" =~ ^[0-9]+$ ]] && [ "$b" -lt 24 ]; then ip_lines "$2" "$3" 1; UL_IPS="$REPLY"; owner_many "$2"; UL_OWN="$REPLY"
+    else owner_line "$2"; UL_OWN="$REPLY"; ip_lines "$2" "$3" 0; UL_IPS="$REPLY"; fi
+    REPLY="$UL_OWN$UL_IPS"
+}
 
 # ── CSF whitelists ──────────────────────────────────────────────────────────
 # lfd'nin "banlama" dediği her şey + güvenlik duvarının izin verdiği her şey.
@@ -3586,10 +3621,9 @@ wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir k
     cnt_add "WLSKIP_$3 $TODAY"
     local disp="$1"; [ -n "${6:-}" ] && { unit_word "$6"; disp="$1 ($REPLY)"; }
     wl_short "$WL_HIT"; wl_skip_body+="$(m "$M_WL_B" "$disp" "$2" "$REPLY")$NL"
-    owner_line "$4"; wl_skip_body+="$REPLY"
-    ip_lines "$4" "$5" 0; wl_skip_body+="$REPLY"
+    unit_lines "$1" "$4" "$5"; wl_skip_body+="$REPLY"
     wl_skipped=$((wl_skipped + 1))
-    owner_kv; jstr "$WL_HIT"     # OWN_* yukarıdaki owner_line'dan (ip_lines sahip sorgusu yapmadı)
+    owner_kv; jstr "$WL_HIT"     # OWN_* yukarıdaki unit_lines'tan
     local lvkv=(); [ -n "${6:-}" ] && lvkv=("lv=\"${6,,}\"" "path=\"${7,,}\"")   # birim türü ve yol (1.16.26; eski kayıtta yok: panel genişlikten)
     ev skip_wl "$1" "n=$2" "wl=$REPLY" "kind=\"$5\"" "${OKV[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${lvkv[@]}"
 }
@@ -8017,10 +8051,13 @@ nb_events() {    # tur: her YENİ lfd ağ banı satırını Geçmiş'e bir kez y
         jstr "$w"; why="$REPLY"
         # bildirim satırı (deneme turu da gösterir; ilk tur duranlar için yazılmaz: yukarıda işaretlenip geçildi): birim, sahip, IP'ler
         NB_MAIL+="$(m "$M_LFDNB_L" "$c" "$w")$NL"; NB_N=$((NB_N + 1))
-        owner_line "${c%/*}"; NB_MAIL+="$REPLY"
-        owner_lookup "${c%/*}"; owner_kv
-        ip_lines "$ipl" mix 0
-        NB_MAIL+="$REPLY"
+        if [ "${c#*/}" -lt 24 ] 2>/dev/null && [ -n "${ipl// /}" ]; then unit_lines "$c" "$ipl" mix; NB_MAIL+="$REPLY"; owner_kv
+        else
+            owner_line "${c%/*}"; NB_MAIL+="$REPLY"
+            owner_lookup "${c%/*}"; owner_kv
+            ip_lines "$ipl" mix 0
+            NB_MAIL+="$REPLY"
+        fi
         if [ "$DRY" = 1 ]; then log "      [dry-run] lfd_netblock $c"; continue; fi
         ev lfd_netblock "$c" "why=$why" "${OKV[@]}" "n=${IPS_TOTAL:-0}" "ips=$IPS_J"
         printf '%s\n' "$c" >> "$NB_SEEN"
@@ -11459,8 +11496,7 @@ level_warn() {
     [ "${LW_NOBAN:-}" = fail ] && b+="$M_NB_FAIL$NL"   # izinli adres / sunucunun kendi adresi 1.16.26'dan beri "Atlandı" kaydı (wl_skip)
     WL_HIT=""; wl_overlap "$lo" "$hi" && { wl_short "$WL_HIT"; b+="$(m "$M_WL_NOTE" "$REPLY")$NL"; }
     if part_note "$lo" "$hi"; then local pnc="${REPLY%%|*}"; svc_names "${REPLY#*|}"; rule_text svc "$REPLY"; b+="$(m "$M_PART_NOTE" "$pnc" "$REPLY")$NL"; fi
-    if [ "$L" = B24 ]; then owner_line "${ips# }"; b+="$REPLY"; ip_lines "$ips" mix 0; else ip_lines "$ips" mix 1; fi
-    b+="$REPLY"
+    unit_lines "$c" "$ips" mix; b+="$REPLY"
     LW_BODY="$b"; cnt_add "$key $TODAY"
     jstr "$WL_HIT"
     [ "${pe:-0}" -gt 0 ] && ex+=("after=$pe")
@@ -11566,9 +11602,9 @@ range_auto() {
         RA_BODY="$(m "$M_RNG_TB" "$c" "$word" "$cnt" "$txt" "${!xk:-$WATCH_DAYS}")$NL"; RA_KIND=temp24; tkv+=("ttl=$secs")
     fi
     [ "$L" = B24 ] && TURN_B24[$pre]=1          # bu turda banlanan blok: üst seviyelerin sayımı tekillerini saymaz
-    owner_line "${ips# }"; RA_BODY+="$REPLY"; owner_kv
+    unit_lines "$c" "$ips" mix; RA_BODY+="$UL_OWN"; owner_kv
     [ -n "$wlp" ] && { wl_short "$wlp"; RA_BODY+="$(m "$M_WLP" "$REPLY")$NL"; }
-    ip_lines "$ips" mix 0; RA_BODY+="$REPLY"
+    RA_BODY+="$UL_IPS"
     ev "$RA_KIND" "$c" "n=$n" "lv=\"${L,,}\"" "path=\"${P,,}\"" "perm=$np" "temp=$nt" "subnets=$ns" "${tkv[@]}" "${OKV[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${CNT_U[@]}"
     return 0
 }

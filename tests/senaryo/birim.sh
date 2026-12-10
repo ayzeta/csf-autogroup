@@ -326,4 +326,22 @@ YS=$(date '+%Y'); TS1=$(date -d "$YS-10-05 14:20" '+%s'); TS0=$(date -d "2020-10
 for c in "tr|@$TS1||05.10 14:20" "en|@$TS1||Oct 5, 14:20" "tr|@$TS0||05.10.2020 14:20" "en|@$TS0||Oct 5, 2020, 14:20" "tr|@$TS1|day|05.10" "en|@$TS1|day|Oct 5" "en|$YS-10-05|day|Oct 5"; do
     N=$((N + 1)); w="${c##*|}"; r="${c%|*}"; d="${r##*|}"; r="${r%|*}"; MSG_LANG="${r%%|*}" stamp_text "${r#*|}" $d
     if [ "$REPLY" = "$w" ]; then echo "  ✓ stamp_text ${c%|*} → $REPLY"; else F=$((F + 1)); echo "  ✗ stamp_text ${c%|*} → «$REPLY» (beklenen «$w»)"; fi; done
+# owner_many (1.16.68): /24'ten geniş aralığın sahip satırı ve olayın owner / asn / cc alanı IP'lerin ÇOĞUNLUĞUNDAN (panelin wideOwner kuralı):
+# tek sağlayıcıysa o; birden çoksa hepsi IP sayısıyla, çoktan aza; ülke yalnız o sağlayıcının sayılan IP'leri tek ülkedeyse. Önce ilk IP'nin
+# bloğundan geliyordu. Çağıranın IFS'inden bağımsız; sahibi bilinmeyen IP sayılmaz
+for fn in owner_many own_clean name_short; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+eval "$(grep -m1 '^IPV4_RE=' "$REPO/csf_autogroup.sh")"; NL=$'\n'; M_OWNER="   Sahip: %s"; M_OWN_N="%s IP"
+declare -A OWN_A=() OWN_C=() OWN_L=()
+OWN_A[10.1.1]=64501; OWN_C[10.1.1]=US; OWN_L[10.1.1]="AS64501 BIR-AS - Bir Ltd, US"
+OWN_A[10.1.2]=64502; OWN_C[10.1.2]=BR; OWN_L[10.1.2]="AS64502 Iki A.S., BR"
+OWN_A[10.1.3]=64502; OWN_C[10.1.3]=IN; OWN_L[10.1.3]="AS64502 Iki A.S., BR"
+OWN_A[10.1.4]=64502; OWN_C[10.1.4]=BR; OWN_L[10.1.4]="AS64502 Iki A.S., BR"
+for c in "10.1.1.5 10.1.2.5 10.1.2.6 10.1.4.9|   Sahip: AS64502 Iki A.S. (3 IP) · AS64501 Bir Ltd (1 IP)|64502|BR" \
+         "10.1.1.5 10.1.2.5 10.1.3.6 10.1.4.9|   Sahip: AS64502 Iki A.S. (3 IP) · AS64501 Bir Ltd (1 IP)|64502|" \
+         "10.1.1.5 10.1.1.6 10.1.9.9|   Sahip: AS64501 Bir Ltd, US|64501|US" \
+         "10.1.1.5 10.1.2.5|   Sahip: AS64501 Bir Ltd (1 IP) · AS64502 Iki A.S. (1 IP)|64501|US" \
+         "10.1.9.9|||"; do
+    N=$((N + 1)); r="${c#*|}"; w="${r%%|*}"; r="${r#*|}"; OI="$IFS"; IFS=','; owner_many "${c%%|*}"; IFS="$OI"
+    if [ "${REPLY%$NL}" = "$w" ] && [ "$OWN_ASN|$OWN_CC" = "$r" ]; then echo "  ✓ owner_many «${c%%|*}» → ${w:-boş}"
+    else F=$((F + 1)); echo "  ✗ owner_many «${c%%|*}» → «${REPLY%$NL}» $OWN_ASN|$OWN_CC (beklenen «$w» $r)"; fi; done
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

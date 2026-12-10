@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.16.68 — 2026-12-10
+
+- The owner of a range wider than a /24 is the same everywhere. Notification
+  emails, Slack messages and the event record now take it from the addresses
+  that were counted, as the panel does: one provider when all of them belong
+  to it, otherwise every provider with its number of addresses, largest
+  first. Before, the first address decided. Each address line of such a
+  notification also carries its own provider.
+- Sorting and searching a list by owner use the owner the row shows. Before,
+  a wide range was sorted and searched by the owner of its first block.
+- The IP card names one provider: the title, the "Provider" row and the
+  provider actions read it from the same place (the card's own lookup, then
+  the owner map).
+- "Measure impact" history for a provider counts an address of a wide range
+  under that address's own provider.
+- The provider's country in the port-list rows follows the same rule as the
+  other provider rows (shown only when all its known blocks are in one
+  country).
+
 ## 1.16.67 — 2026-12-09
 
 - An allow entry reads the same everywhere it is shown. The IP card, the

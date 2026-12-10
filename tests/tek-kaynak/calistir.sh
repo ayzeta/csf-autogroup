@@ -482,5 +482,23 @@ else echo "DÜŞTÜ: motor bir yerde tarihi elle biçimliyor (stamp_text dışı
 # (önce yalnız sunucu IP'si satırı; e-postada her türde vardı)
 if grep -q "var acS = !grp ? acctParts((S.accts || {})\[e.cidr\], x.why, AC_ROW)" "$J"; then echo "GEÇTİ: izinli IP satırı denenenleri yazar"
 else echo "DÜŞTÜ: Kontrol edilecekler'in izinli IP satırı denenenleri yalnız sunucu IP'sinde yazıyor"; F=$((F + 1)); fi
+# SAHİP AİLESİ (1.16.68, aile S) — beş kural:
+# 1) motor: birimin sahip + IP satırları tek kurucudan (unit_lines); geniş aralıkta çoğunluk kuralı (owner_many = panelin wideOwner'ı).
+#    Önce satır ve olayın sahibi aralıktaki ilk IP'nin bloğundan geliyordu
+sb=$(grep -nE '^[^#]*owner_line "\$\{?(ips|4)' "$D/csf_autogroup.sh" | cut -c1-150)
+if [ -z "$sb" ] && [ "$(grep -c '^owner_many() \|^unit_lines() ' "$D/csf_autogroup.sh")" = 2 ] && [ "$(grep -c '^[^#]*unit_lines "\$' "$D/csf_autogroup.sh")" -ge 3 ]; then echo "GEÇTİ: birimin sahip satırı tek kurucudan (unit_lines)"
+else echo "DÜŞTÜ: bildirim birimin sahibini ilk IP'den alıyor (unit_lines yerine owner_line)"; [ -n "$sb" ] && printf '%s\n' "$sb"; F=$((F + 1)); fi
+# 2) panel: sıralama ve arama, hücrenin gösterdiği sahiple (ownKey / ownHay satırın IP'lerini alır; IP'siz çağrı yok)
+sb=$(grep -nE 'own(Key|Hay)\([^(),]*(\([^()]*\))?[^(),]*\)' "$J" | grep -v 'function own\|g\.ip + ./32\|g\.cidr + ./32' | cut -c1-170)
+if [ -z "$sb" ] && grep -q "function ownKey(c, ips)" "$J" && grep -q "function ownHay(cidr, ips)" "$J"; then echo "GEÇTİ: sahip sıralaması / araması hücrenin sahibiyle"
+else echo "DÜŞTÜ: sahip sıralaması / araması satırın IP'leri olmadan soruyor"; [ -n "$sb" ] && printf '%s\n' "$sb"; F=$((F + 1)); fi
+# 3) panel: sağlayıcı satırında ülke asnInfo'nun ilk bloğundan doğrudan yazılmaz (asnCc)
+sb=$(grep -nE 'cc: asnInfo\([^)]*\)\.cc' "$J" | cut -c1-150)
+if [ -z "$sb" ]; then echo "GEÇTİ: sağlayıcı satırının ülkesi asnCc'den"; else echo "DÜŞTÜ: sağlayıcı satırında ülke asnInfo'dan doğrudan"; printf '%s\n' "$sb"; F=$((F + 1)); fi
+# 4) panel: IP'nin sağlayıcısı tek öncelikten (ipOwner): kart başlığı, Sağlayıcı satırı, sağlayıcı eylemleri
+if [ "$(grep -c "function ipOwner(ip, d)" "$J")" = 1 ] && grep -q "o = ipOwner(c, d);" "$J" && grep -q "var po = ipOwner(ip, d);" "$J" && ! grep -q "asnItems(d\.asn" "$J"; then echo "GEÇTİ: IP kartında sağlayıcı tek öncelikten (ipOwner)"
+else echo "DÜŞTÜ: IP kartının başlığı ve Sağlayıcı satırı ayrı öncelikle"; F=$((F + 1)); fi
+# 5) panel: Etkisini ölç geçmişi geniş aralık olayının IP'sini olayın (çoğunluk) sağlayıcısına saymaz
+if grep -q "i.asn || e.asn || ''" "$J"; then echo "DÜŞTÜ: ölçüm geçmişi IP'yi olayın sağlayıcısına sayıyor"; F=$((F + 1)); else echo "GEÇTİ: ölçüm geçmişi IP'yi kendi sağlayıcısına sayar"; fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
