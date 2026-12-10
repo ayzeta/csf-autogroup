@@ -462,6 +462,16 @@ else echo "DÜŞTÜ: deneme kaydı satır sınırı motor ($ar_m) ve panelde ($a
 # ARALIK KARTININ IP TABLOSU durum adını ortak sözlükten alır (kalıcı banlı / geçici banlı; kendi "Kalıcı" sözü yok)
 if ! grep -q "rg_st_perm" "$J" && grep -q "statePill('perm', t('im_st_deny'), '', 'ag-pill-xs')" "$J"; then echo "GEÇTİ: aralık kartı IP tablosunun durum adı ortak sözden"
 else echo "DÜŞTÜ: aralık kartı IP tablosu kendi durum sözünü yazıyor (rg_st_perm)"; F=$((F + 1)); fi
+# ŞU ANKİ DURUM (1.16.73): (1) kalan süre tek saatle ve çizim anında (endLeft / leftNow; tarayıcının saatiyle ya da durum verisinin
+# alındığı andaki sayıyla yazılmaz); (2) aynı durumun tek sözü (kalıcı banlı / geçici banlı / banlı değil birer anahtar); (3) kaynak
+# ayrıntısında tek durum kaydı varken panelin kendi hesabı onun yerine geçmez
+if ! grep -qE "end - Date\.now|keyTok\([a-z]+, |dur\((g\.ttl|d\.tleft|[a-z]\.left \|\| 0|d\.alw\.left \|\| 0)\)" "$J" && grep -q "function endLeft(end)" "$J" && grep -q "function leftNow(sec, at)" "$J"; then
+    echo "GEÇTİ: kalan süre tek saatle, çizim anında hesaplanıyor"
+else echo "DÜŞTÜ: kalan süre tarayıcının saatiyle ya da anlık görüntüdeki sayıyla yazılıyor"; F=$((F + 1)); fi
+if ! grep -qE "[ ,](lv_temp|lv_perm|im_st_none|rg_st_none): '" "$J"; then echo "GEÇTİ: kalıcı banlı / geçici banlı / banlı değil birer sözlük anahtarı"
+else echo "DÜŞTÜ: aynı durumun ikinci sözlük anahtarı var (lv_temp, lv_perm, im_st_none, rg_st_none)"; F=$((F + 1)); fi
+if ! grep -q "stText(st) || (ctx.banned" "$J"; then echo "GEÇTİ: kaynak ayrıntısında durum kaydı varken panelin kendi hesabı kullanılmıyor"
+else echo "DÜŞTÜ: kaynak ayrıntısı durum kaydı boş dönünce kendi hesabına düşüyor (srcState)"; F=$((F + 1)); fi
 # BAN PENCERESİ: her şey kipinde öneri çıkmasa da ihlal görülen servisler yazılır (1.16.64; canlıda 3 serviste ihlalli ağda pencere boştu)
 if grep -q "M.mode === 'all' && !h.length" "$J" && [ "$(grep -c "h_att_all: '" "$J")" = 2 ] && [ "$(grep -c "h_try_all: '" "$J")" = 2 ]; then echo "GEÇTİ: ban penceresi her şey kipinde ihlal bilgisini yazar"
 else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_all / h_try_all)"; F=$((F + 1)); fi

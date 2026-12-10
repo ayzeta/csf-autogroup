@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.16.73 — 2026-12-10
+
+- Time left on a temporary ban or allow is counted against the server clock
+  at the moment the screen is drawn, everywhere. A list row used to show the
+  number from when the status was fetched while the "Now" chip beside it
+  counted live, and some cells used the browser's clock.
+- One wording per state: "banned permanently", "banned temporarily" and
+  "not banned" read the same in a table cell, on a card row and in the "Now"
+  chip (English had two word orders, Turkish two forms of "not banned").
+- Range card: an address closed by a narrower range ban inside the range
+  names that ban, as the IP card does.
+- Source details: the "Now" column follows the state record of the address
+  and no longer falls back to the panel's own guess when the record says
+  the address is not banned.
+
 ## 1.16.72 — 2026-12-10
 
 - Dates and times are written one way. A moment reads "05.12 14:20" (English
