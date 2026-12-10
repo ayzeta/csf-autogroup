@@ -531,5 +531,16 @@ else echo "DÜŞTÜ: açık servis sayımı tekrar banı 'tekrar banlanan' sayı
 sb=$(grep -n 'svcOfReason(' "$J" | grep -v 'svc || svcOfReason(\|function svcOfReason\|var s0 = svcOfReason(' | cut -c1-150)
 if [ -z "$sb" ] && grep -q "if (e.why && !noOwn) d.push(t('own_why'" "$J"; then echo "GEÇTİ: panel servisi motorun alanından alır; grup başlığı ilk olayın sebebini yazmaz"
 else echo "DÜŞTÜ: panel servisi yalnız sebep metninden sınıflıyor ya da grup başlığı ilk olayın sebebini yazıyor"; [ -n "$sb" ] && printf '%s\n' "$sb"; F=$((F + 1)); fi
+# ZAMANLAR (1.16.72, aile Z) — iki kural:
+# 1) panel: an = stamp / stampKey, gün = dayStr; görünen metinde elle kurulan tarih yok. Önce IP kartı susturma bitişini ham ISO, düşme
+#    gününü yılsız, Etkisini ölç saatlerini elle "gg.aa ss:dd" (İngilizce panelde de), ban geçmişini "5 Ara 14:20", ASN verisi süresini
+#    elle "N gün / days" yazıyordu; ban altında ihlalin başlangıcı panelde gün, e-postada gün + saatti
+zb=$(grep -nE "fmtD\(e\.drop|esc\(d\.ign\) \+|\(LANG === 'tr' \? ' gün' : ' days'\)|k\.slice\(6, 8\) \+ '\.' \+ k\.slice\(4, 6\) \+ ' '|rg_last_ban', dayStr|ub_n', ubCover\(u\), dayStr" "$J" | cut -c1-150)
+if [ -z "$zb" ] && grep -q 'function impTk(k) { return stampKey(k); }' "$J" && grep -q "function tm(x) { return x ? stamp(x) : t('bl_nod'); }" "$J" && grep -q 'esc(ignTxt(d.ign))' "$J"; then
+    echo "GEÇTİ: panelde an stamp / stampKey, gün dayStr (elle kurulan tarih yok)"
+else echo "DÜŞTÜ: panelde elle kurulan ya da ham tarih"; [ -n "$zb" ] && printf '%s\n' "$zb"; F=$((F + 1)); fi
+# 2) motor: düz metin sorgunun izleme ve susturma satırı günü stamp_text ile yazar (ham ISO değil)
+if [ "$(grep -c 'lk_day "\$\(pend\|lkd\|ign\)"' "$ME")" = 3 ] && ! grep -q 'lk_row "\$M_L_IGN" "\$ign"' "$ME"; then echo "GEÇTİ: düz metin sorguda izleme / susturma günü stamp_text ile"
+else echo "DÜŞTÜ: düz metin sorgu izleme / susturma gününü ham ISO yazıyor"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

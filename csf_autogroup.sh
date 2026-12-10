@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.71"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.72"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -6998,9 +6998,12 @@ do_lookup() {
     [ -n "$temp" ]  && lk_row "$M_L_TEMP" "$temp"
     [ -n "$wl" ]    && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
     [ -n "$rig" ]   && lk_row "$M_L_WL" "csf.rignore: $rig"
-    [ -n "$pend" ]  && lk_row "$M_L_PENDING" "${ip%.*}.0/24 · $pend"
-    local lkc lkd; while read -r lkc lkd; do [ -n "$lkc" ] && lk_row "$M_L_PENDING" "$lkc · $lkd"; done < <(watch_over "$ip")   # izlenen aralıklar (1.16.5)
-    [ -n "$ign" ]   && lk_row "$M_L_IGN" "$ign"
+    # izleme ve susturma satırının günü stamp_text ile (1.16.72, TUTARLILIK Z4: durum özeti ve bildirimler o biçimde, bu iki satır ham
+    # ISO yazıyordu). Sondaki YYYY-AA-GG çevrilir; "süresiz" gibi metin olduğu gibi kalır
+    lk_day() { if [[ "$1" =~ ^(.*[^0-9])?([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then local a="${BASH_REMATCH[1]}"; stamp_text "${BASH_REMATCH[2]}" day; REPLY="$a$REPLY"; else REPLY="$1"; fi; }
+    [ -n "$pend" ]  && { lk_day "$pend"; lk_row "$M_L_PENDING" "${ip%.*}.0/24 · $REPLY"; }
+    local lkc lkd; while read -r lkc lkd; do [ -n "$lkc" ] && { lk_day "$lkd"; lk_row "$M_L_PENDING" "$lkc · $REPLY"; }; done < <(watch_over "$ip")   # izlenen aralıklar (1.16.5)
+    [ -n "$ign" ]   && { lk_day "$ign"; lk_row "$M_L_IGN" "$REPLY"; }
     acct_text "$ip"; [ -n "$REPLY" ] && lk_row "$M_L_ACCT" "$REPLY"
     return 0
 }

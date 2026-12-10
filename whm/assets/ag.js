@@ -381,6 +381,16 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     if (LANG !== 'tr') return fmtDT(ts, oy ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false } : { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
     return p(d.d) + '.' + p(d.mo) + (oy ? '.' + d.y : '') + ' ' + p(d.h) + ':' + p(d.mi);
   }
+  // Sunucu saatiyle yazılmış anahtar ("YYYYAAGGSSDD…", motorun günlük zamanı) → stamp ile aynı biçim (1.16.72, TUTARLILIK Z2: Etkisini ölç
+  // saatleri elle "gg.aa ss:dd" kuruluyordu, İngilizce panelde de)
+  function stampKey(k) {
+    k = String(k || ''); if (k.length < 12) return '';
+    var y = +k.slice(0, 4), mo = +k.slice(4, 6), d = +k.slice(6, 8), h = +k.slice(8, 10), mi = +k.slice(10, 12), oy = y !== tparts(nowSec()).y;
+    if (LANG !== 'tr') { var o = { timeZone: 'UTC', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }; if (oy) o.year = 'numeric'; return new Date(Date.UTC(y, mo - 1, d, h, mi)).toLocaleString(loc(), o); }
+    return k.slice(6, 8) + '.' + k.slice(4, 6) + (oy ? '.' + y : '') + ' ' + k.slice(8, 10) + ':' + k.slice(10, 12);
+  }
+  // Susturma kaydı "hedef → 2026-12-17" (motorun sorgu alanı; süresizde "→ süresiz"): gün panelin biçimiyle (Z1)
+  function ignTxt(s) { var m = /^(.* → )(\d{4}-\d{2}-\d{2})$/.exec(String(s || '')); return m ? m[1] + dayStr(m[2]) : String(s || ''); }
   function dayStr(ymd) {          // "2026-10-05" (ya da epoch saniye) → "5 Eki 2026" (motorun gün biçimi panelin diliyle)
     if (typeof ymd === 'number' && ymd > 0) return fmtD(ymd, { day: 'numeric', month: 'short', year: 'numeric' });
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));   // takvim günü: saat diliminden bağımsız
@@ -857,7 +867,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // kayıt + kontrol süresi)
   function rvDrop(e) {
     var k = /^allow_(ban|grp)$/.test(e.type) ? 'rv_drop_try' : e.type === 'part_open' ? 'rv_drop_viol' : e.type === 'under_ban' ? 'rv_drop_ub' : 'rv_drop_warn';
-    return e.drop ? t(k, fmtD(e.drop, { day: 'numeric', month: 'short' })) : '';
+    return e.drop ? t(k, dayStr(+e.drop)) : '';      // gün her yerde dayStr (Z2; önce yılsız "17 Ara")
   }
   // Kontrol edilecekler satırı: satırın zamanı ilk kayıttır (izinli IP günlerdir kayıt alıyor olabilir); son ziyaretten beri
   // o IP'ye / aralığa yeni kayıt geldiyse de "yeni" — son ziyaret çubuğunun saydığı ve "Göster"in götürdüğü satır bu
@@ -1310,7 +1320,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function ubAdd(e) { return e && e.type !== 'under_ban' && e.ub ? e.ub : null; }
   function ubNote(e, noHead) {   // not satırları; ek kayıtta başında adı ve IP sayısı (noHead: rozet zaten yanında)
     var u = ubOf(e); if (!u) return [];
-    var a = ubAdd(e), L = [(a ? (noHead ? '' : t('ev_under_ban') + ': ') + t('n_ip', num(u.n || 0)) + ' · ' : '') + t('ub_n', ubCover(u), dayStr(+u.since || 0))];
+    var a = ubAdd(e), L = [(a ? (noHead ? '' : t('ev_under_ban') + ': ') + t('n_ip', num(u.n || 0)) + ' · ' : '') + t('ub_n', ubCover(u), stamp(+u.since || 0))];
     return L.concat(ubCause(u));
   }
   // ban altında ihlalin ölçülen sebepleri (motor: csfr_hit, cdn_hit; mail M_UNDER_CSFR / M_UNDER_CDN aynı alanlardan): banın lfd sayım
@@ -3190,7 +3200,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // ASN verisi her turda denetlenir: ayardaki süre dolunca sonraki turda yenilenir
     function geoDue(gt) {
       var n = (CFG && +CFG.values.GEO_REFRESH_DAYS) || 25, due = gt + n * 86400;
-      return due > nowSec() ? t('pv_geo_due', num(n), due - nowSec() >= 86400 ? Math.floor((due - nowSec()) / 86400) + (LANG === 'tr' ? ' gün' : ' days') : dur(due - nowSec()), stamp(due)) : t('pv_geo_over', num(n));
+      return due > nowSec() ? t('pv_geo_due', num(n), dur(due - nowSec() >= 86400 ? Math.floor((due - nowSec()) / 86400) * 86400 : due - nowSec()), stamp(due)) : t('pv_geo_over', num(n));
     }
     function toLists() { return '<button type="button" class="ag-link" data-act="tab" data-tab="settings" data-s="src">' + esc(t('pv_to_lists')) + '</button>'; }
     // ── sağlayıcı banı ──
@@ -3419,7 +3429,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function blHist(L, cov) {      // cov: IP şu an bir aralık banının içinde (listeden kalkan kalıcı tekil blok banına katılmış)
     if (!L || !L.length) return '';
     var now = nowSec(), early = 0;
-    function tm(x) { return x ? fmtDT(x, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : t('bl_nod'); }
+    function tm(x) { return x ? stamp(x) : t('bl_nod'); }      // an her yerde stamp (Z3; önce "5 Ara 14:20", Geçmiş "05.12 14:20")
     return '<table class="ag-im-t ag-bl-t"><thead><tr><th>' + esc(t('bl_c1')) + '</th><th>' + esc(t('bl_c2')) + '</th><th>' + esc(t('bl_c3')) + '</th></tr></thead><tbody>' +
       L.map(function (x) {
         var k = x[0], s0 = +x[1] || 0, e = +x[2] || 0, ne = +x[4] || e, st;
@@ -3446,7 +3456,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     return L.length ? '<div class="ag-im-hist ag-im-crawl"><h4 title="' + esc(t('cr_h')) + '">' + esc(t('cr_t')) + '</h4>' + L.map(function (x) { return '<p>' + x + '</p>'; }).join('') + '</div>' : '';
   }
   function impWait(a) { UI.impact[a] = 'wait'; render(); }
-  function impTk(k) { k = String(k || ''); return k.length >= 12 ? k.slice(6, 8) + '.' + k.slice(4, 6) + ' ' + k.slice(8, 10) + ':' + k.slice(10, 12) : ''; }
+  function impTk(k) { return stampKey(k); }
   // Tek durum kaydı (motor obj_state: {e, k:[kapatanlar], al, w, ig}) → rozet sözcükleri. Panel durumu HESAPLAMAZ: sözcükler kaydın
   // alanlarının adıdır (Etkisini ölç tablosu bütün satırlarda ortak olanı sözcük üstünden bir kez yazar). Eski biçim (virgüllü metin)
   // de okunur: eylemden sonra gelen ara cevaplar için
@@ -5876,7 +5886,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         nowC: nowChip(ip, itemState(ip), d.st),
         now: '<div class="ag-fact ag-fact-top">' + verdict(d, mb) + (own.length ? '<div class="ag-dr-sub">' + esc(t('l_own')) + '</div>' + own.join('<div style="height:8px"></div>') : '') + ipActs + '</div>',
         find: fact(t('s_review'), rvI.h) +
-          fact(t('l_ign'), d.ign ? esc(d.ign) + (d.ign_by ? '<span class="ag-muted" title="' + esc(d.ign_t ? fmtDT(d.ign_t) : '') + '"> · ' + esc(d.ign_t ? t('ign_who', d.ign_by, rel(d.ign_t)) : d.ign_by) + '</span>' : '') + (function () { var ig = (S.ignored || []).filter(function (o) { return o.cidr === String(d.ign).split(' → ')[0]; })[0];   // öğenin susturma eylemleri (actsIgn)
+          fact(t('l_ign'), d.ign ? esc(ignTxt(d.ign)) +(d.ign_by ? '<span class="ag-muted" title="' + esc(d.ign_t ? fmtDT(d.ign_t) : '') + '"> · ' + esc(d.ign_t ? t('ign_who', d.ign_by, rel(d.ign_t)) : d.ign_by) + '</span>' : '') + (function () { var ig = (S.ignored || []).filter(function (o) { return o.cidr === String(d.ign).split(' → ')[0]; })[0];   // öğenin susturma eylemleri (actsIgn)
             return (ig ? actsIgn(ig) : [MI.unignore(String(d.ign).split(' → ')[0])]).map(function (x) { return ' ' + miBtn(x, 'ag-btn-ghost'); }).join(''); })() : ''),
         rules: fact(t('l_wl'), (wl || '<span class="ag-muted">' + t('l_none') + '</span>') + (d.alw && d.alw.k === 'temp' ? ' <span class="ag-muted">· ' + esc(t('left_short', dur(d.alw.left || 0))) + '</span>' : '') + alwBtn(d)) +
           (wlIg ? fact(t('l_lfdign'), wlIg + '<div class="ag-muted">' + esc(t('l_lfdign_h')) + '</div>') : '') +
@@ -6282,7 +6292,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           : r.st === 'rec' ? statePill('perm', r.rt, '', 'ag-pill-xs')
           : '<span class="' + (r.st === 'none' ? 'ag-rg-open' : 'ag-muted') + '">' + esc(r.st === 'cover' && coverL && coverL !== cidr ? t('rg_st_cover2', coverL) : t('rg_st_' + r.st)) + '</span>';
         return '<tr' + (i >= MAXR ? ' class="ag-rg-more" hidden' : '') + '><td>' + cidrLink(ip) + '</td>' + (oneSt ? '' : '<td class="ag-im-st">' + st + '</td>') +
-          '<td>' + ipWhyCell(r.ip ? r : Object.assign({ ip: ip }, r), d.accts && d.accts[ip], [r.t && r.st !== 'temp' && r.st !== 'perm' ? esc(t('rg_last_ban', dayStr(r.t))) : '']) + '</td></tr>';
+          '<td>' + ipWhyCell(r.ip ? r : Object.assign({ ip: ip }, r), d.accts && d.accts[ip], [r.t && r.st !== 'temp' && r.st !== 'perm' ? esc(t('rg_last_ban', stamp(+r.t))) : '']) + '</td></tr>';
       }).join('');
       var lost = gev && gev.total > (gev.ips || []).length ? gev.total - gev.ips.length : 0;   // olayda listelenmeyen IP'ler
       var sumL = [t('n_ip', num(order.length + lost))].concat(['none', 'part', 'rpart', 'alw', 'temp', 'perm', 'rec', 'blk', 'cover'].filter(function (k) { return cnt[k]; }).map(function (k) {

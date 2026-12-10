@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.16.72 — 2026-12-10
+
+- Dates and times are written one way. A moment reads "05.12 14:20" (English
+  "Dec 5, 14:20") and a day "Dec 5, 2026" on every screen: the end of a mute
+  on the IP card (was a raw 2026-12-17), the day a line drops off "To
+  review" (had no year), the times in "Measure impact" (were day.month in
+  English too), the ban history of an IP and "last ban" on a range card.
+- "In force since" of a violation under a ban shows day and time in the panel
+  as it does in the notification.
+- The plain-text lookup writes the watch and mute days in the same format as
+  the status summary.
+
 ## 1.16.71 — 2026-12-10
 
 - A repeat ban (PERMBLOCK) reason recorded by an older version ("in the last

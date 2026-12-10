@@ -5,7 +5,7 @@
 const fs = require('fs');
 let src = fs.readFileSync(process.argv[2], 'utf8');
 const tail = src.lastIndexOf('})();');
-src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || \'tr\'; }, portGroups: portGroups, portGroupLine: portGroupLine, portCovGroups: portCovGroups, whyText: whyText, portWhy: portWhy, verdict: verdict, selNorm: selNorm };\n' + src.slice(tail);
+src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || \'tr\'; }, portGroups: portGroups, portGroupLine: portGroupLine, portCovGroups: portCovGroups, whyText: whyText, portWhy: portWhy, stampKey: stampKey, ignTxt: ignTxt, dayStr: dayStr, verdict: verdict, selNorm: selNorm };\n' + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -66,6 +66,14 @@ if (a2 !== '151.80.7.44 · Posta gönderme (SMTP), port 26 · AUTHRELAY limit ex
   'Tekrar ban (PERMBLOCK): son 1 sa 30 dk içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi'],
  ['Repeat ban (PERMBLOCK): in the last 72 hour(s), at least 4 temp bans, made permanent', 'Repeat ban (PERMBLOCK): in the last 3 gün, at least 4 temp bans, made permanent']
 ].forEach(function (x) { const w = AG.whyText(x[0]); if (w !== x[1]) bad.push('whyText «' + x[0] + '» → «' + w + '» (beklenen «' + x[1] + '»)'); });
+// ZAMAN BİÇİMİ (1.16.72, aile Z): sunucu saatli anahtar stamp biçiminde (başka yılda yıl da), susturma bitişi dayStr ile, süresiz aynen
+(function () {
+  const y = new Date().getFullYear(), k = String(y) + '1205142000', ko = String(y - 2) + '1205142000';
+  [[AG.stampKey(k), '05.12 14:20'], [AG.stampKey(ko), '05.12.' + (y - 2) + ' 14:20'], [AG.stampKey('2026'), ''],
+   [AG.ignTxt('198.51.100.0/24 → 2026-12-17'), '198.51.100.0/24 → ' + AG.dayStr('2026-12-17')], [AG.ignTxt('198.51.100.7 → süresiz'), '198.51.100.7 → süresiz']
+  ].forEach(function (x) { if (x[0] !== x[1]) bad.push('zaman biçimi «' + x[0] + '» (beklenen «' + x[1] + '»)'); });
+  if (/^\d{4}-/.test(AG.dayStr('2026-12-17'))) bad.push('dayStr ham ISO döndürdü');
+})();
 // eski kayıtlı seçim (min 25 + sync 465/587/IMAP/POP; 1.15.70 öncesi) yeni çiplere aynı portlarla: 26'lı sunucuda SMTP tam değil
 // (eski ban 26'yı kapatmıyordu) → portlar "Başka portlar"da; varsayılan sunucuda iki servis. Eski anahtar yoksa dokunulmaz.
 const js = o => JSON.stringify([Object.keys(o.sel).sort(), o.extra]);

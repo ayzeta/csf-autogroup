@@ -2269,7 +2269,8 @@ rp ulk; echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet; run --lookup 
 run --inside 151.80.0.0/16 --json > "$W/out/ulk.in" 2>/dev/null
 mcheck "birim türü: IP kartı — IP'yi içine alan izlenen aralık (pendr) ve aralık satırının yolu / sonucu (otomatik geçici ban)" \
     "grep -q '\"pendr\":\\[{\"cidr\":\"151.80.0.0/20\",\"since\":\"$TD\"}\\]' '$W/out/ulk.lk' && grep -o '\"pnet\":{[^]]*' '$W/out/ulk.lk' | grep -q '{\"p\":\"all\",\"n\":[0-9]*,\"t\":4,\"r\":2,'"
-mcheck "birim türü: düz metin sorgu izlenen aralığı da yazar" "grep -q 'İzleniyor.*151.80.0.0/20 · $TD' '$W/out/ulk.txt'"
+# günü stamp_text ile (1.16.72, aile Z: önce ham ISO; durum özetiyle aynı biçim "gg.aa")
+mcheck "birim türü: düz metin sorgu izlenen aralığı da yazar (gün durum özetinin biçiminde)" "grep -q 'İzleniyor.*151.80.0.0/20 · $(date -d "$TD" +%d.%m)\$' '$W/out/ulk.txt'"
 mcheck "birim türü: geniş aralığın içeriğinde izlenen aralık da listelenir (watched; kendi adresiyle)" "grep -o '\"watched\":\\[[^]]*' '$W/out/ulk.in' | grep -q '\"151.80.0.0/20\"'"
 rp ulkoff; printf '%s\n' RULE_PFX_ALL_ON=0 >> "$R/app/config.env"; run --lookup 151.80.7.1 --json > "$W/out/ulkoff.lk" 2>/dev/null
 mcheck "birim türü: seviyede etkin yol yoksa kart satırı bunu taşır (on false; sayım gösterilmez)" "grep -q '\"pnet\":{\"p\":\"151.80.0.0/20\",\"pp\":\[\]}' '$W/out/ulkoff.lk'"
