@@ -500,5 +500,9 @@ if [ "$(grep -c "function ipOwner(ip, d)" "$J")" = 1 ] && grep -q "o = ipOwner(c
 else echo "DÜŞTÜ: IP kartının başlığı ve Sağlayıcı satırı ayrı öncelikle"; F=$((F + 1)); fi
 # 5) panel: Etkisini ölç geçmişi geniş aralık olayının IP'sini olayın (çoğunluk) sağlayıcısına saymaz
 if grep -q "i.asn || e.asn || ''" "$J"; then echo "DÜŞTÜ: ölçüm geçmişi IP'yi olayın sağlayıcısına sayıyor"; F=$((F + 1)); else echo "GEÇTİ: ölçüm geçmişi IP'yi kendi sağlayıcısına sayar"; fi
+# (1.16.69) açık servis bildirimi geniş aralıkta sahibi ilk bloktan almaz (owner_rng); Kontrol satırı olayın sahip metnini düz yazmaz;
+# Geçmiş'in grup başlığı ilk olayın sahibini yazmaz
+if grep -q 'owner_rng "\$c"; \[ -n "\$REPLY" \] && PO_MAIL' "$D/csf_autogroup.sh" && grep -q "var otx = ownOfText(e.owner || '')" "$J" && grep -q "(owner && !noOwn ?" "$J"; then echo "GEÇTİ: açık servis bildirimi, Kontrol satırı ve grup başlığı sahibi tek kuraldan"
+else echo "DÜŞTÜ: açık servis bildirimi / Kontrol satırı / grup başlığı sahibi eski yoldan"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

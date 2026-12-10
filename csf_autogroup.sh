@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.68"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.69"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -735,6 +735,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_24_DONE="Blok adımı bitti. %s yeni blok banı."
   M_OWNER="   Sahip: %s"
   M_OWN_N="%s IP"
+  M_OWN_MIX="en az %s sağlayıcı (%s)"
   M_WARN16="ŞÜPHELİ AĞ: %s.0.0/16 - %s - elle bakılmalı"
   M_WARN16_B="%s.0.0/16 -> %s"
   M_SKIP16="ATLANDI şüpheli %s: %s bugün zaten bildirildi"
@@ -1088,6 +1089,7 @@ else
   M_24_DONE="Block pass done. %s new block ban(s)."
   M_OWNER="   Owner: %s"
   M_OWN_N="%s IPs"
+  M_OWN_MIX="at least %s providers (%s)"
   M_WARN16="SUSPICIOUS NETWORK: %s.0.0/16 - %s - review manually"
   M_WARN16_B="%s.0.0/16 -> %s"
   M_SKIP16="SKIPPED suspicious %s: %s already reported today"
@@ -1954,7 +1956,8 @@ part_open_events() {
         while IFS=: read -r pk pn; do [ -n "$pk" ] || continue; svc_names "$pk"; pos+="${pos:+, }$REPLY $pn"; done < <(grep -oE '"[a-z0-9_]+":[0-9]+' <<< "$ps" | tr -d '"')
         svc_names "${PB_S[$c]}"; rule_text svc "$REPLY${PB_X[$c]:+, port ${PB_X[$c]}}"; pcl="$REPLY"
         PO_MAIL+=("$c -> $(m "$M_POPEN_L" "$pcl" "$aan")${pos:+ ($pos)}")
-        owner_lookup "${c%/*}"; [ -n "$OWN_LONG" ] && PO_MAIL+=("$(m "$M_OWNER" "$OWN_LONG")")
+        if [ "${c##*/}" -lt 24 ] 2>/dev/null && [[ "$c" == */* ]]; then owner_rng "$c"; [ -n "$REPLY" ] && PO_MAIL+=("${REPLY%$NL}")
+        else owner_lookup "${c%/*}"; [ -n "$OWN_LONG" ] && PO_MAIL+=("$(m "$M_OWNER" "$OWN_LONG")"); fi
     done
     [ "$DRY" = 1 ] || { for c in "${!SEEN[@]}"; do printf '%s %s\n' "$c" "$TODAY"; done; for c in "${new[@]}"; do printf '%s %s\n' "$c" "$TODAY"; done; } > "$seenf" 2>/dev/null
 }
@@ -3117,6 +3120,26 @@ owner_many() {   # "IP IP ..." → REPLY = sahip satırı; OWN_LONG / OWN_ASN / 
     own_clean "${OWN_L[${P[$best]}]}"; OWN_LONG="$REPLY"; OWN_ASN="$best"; OWN_CC="${C[$best]}"; OWN_SHORT="AS$best${OWN_CC:+ $OWN_CC}"
     [ "$nk" -gt 1 ] || txt="$OWN_LONG"
     REPLY="$(m "$M_OWNER" "$txt")$NL"
+}
+owner_rng() {    # CIDR → REPLY = sahip satırı; IP listesi OLMAYAN geniş aralık için (açık servis bildirimi). Panelin aynı durumdaki kuralı
+    # (wideOwner, IP'siz): sahip önbelleğinde aralığın içindeki blokların sağlayıcıları — tekse o, birden çoksa "en az N sağlayıcı (adlar)".
+    # Önce aralığın ilk bloğunun sahibi yazılıyordu. Sorgu yapmaz. Aralık başına günde bir bildirimde çağrılır (öğe döngüsünde değil)
+    local IFS=$' \t\n' p a v n=0 txt="" nm one=""
+    local -A S=()
+    REPLY=""; cidr_range "$1" || return 0
+    for p in "${!OWN_A[@]}"; do
+        a="${OWN_A[$p]}"; [[ "$a" =~ ^[0-9]+$ ]] && [[ "$p" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || continue
+        v=$(( (BASH_REMATCH[1] << 24) + (BASH_REMATCH[2] << 16) + (BASH_REMATCH[3] << 8) ))
+        [ "$v" -ge "$R_LO" ] && [ "$v" -le "$R_HI" ] || continue
+        [ -n "${S[$a]+x}" ] || { S[$a]="$p"; n=$((n + 1)); }
+    done
+    [ "$n" -gt 0 ] || { REPLY=""; return 0; }
+    for a in $(printf '%s\n' "${!S[@]}" | sort -n); do
+        own_clean "${OWN_L[${S[$a]}]}"; nm="$REPLY"; one="$nm"
+        if [[ "$nm" =~ ^(.*),[[:space:]]*[A-Z]{2}$ ]]; then nm="${BASH_REMATCH[1]}"; fi
+        txt+="${txt:+, }$nm"
+    done
+    if [ "$n" = 1 ]; then REPLY="$(m "$M_OWNER" "$one")$NL"; else REPLY="$(m "$M_OWNER" "$(m "$M_OWN_MIX" "$n" "$txt")")$NL"; fi
 }
 unit_lines() {   # CIDR "IP IP ..." KIND → REPLY = UL_OWN (sahip satırı) + UL_IPS (IP satırları); OWN_* (owner_kv), IPS_J, IPS_TOTAL kurulur
     # BİRİMİN SAHİP + IP SATIRLARI TEK KURUCU: blokta (/24 ve dar) bloğun sahibi + sahipsiz IP satırları; geniş aralıkta IP satırları

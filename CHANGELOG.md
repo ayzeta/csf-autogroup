@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.16.69 — 2026-12-10
+
+- The "open service" notification for a range wider than a /24 names its
+  owner the way the panel does: the provider when every known block in the
+  range belongs to one, otherwise "at least N providers" with their names.
+  Before, the first block decided.
+- A "To check" row whose owner is known only from the event shows it with
+  the same badge and short name as every other owner cell.
+- A grouped History row no longer shows the owner of its first event as if
+  it were the owner of the whole group.
+
 ## 1.16.68 — 2026-12-10
 
 - The owner of a range wider than a /24 is the same everywhere. Notification

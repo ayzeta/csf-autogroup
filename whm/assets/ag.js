@@ -1427,6 +1427,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // sahip: olaydaki IP'lerden ya da sahip önbelleğinden; bayrak + AS + ad (Aktif blok banları ile aynı)
       var o = ownerOf(e.cidr, e.ips), i0 = hasIps ? e.ips[0] : null;
       if (!o.asn && i0 && i0.asn) o = { asn: i0.asn, cc: i0.cc, name: ownName(i0.owner), label: i0.owner };
+      // olayın sahip metni de aynı bileşenle (rozet + ad); önce düz yazı basılıyordu (1.16.69)
+      if (!o.asn && !o.mix) { var otx = ownOfText(e.owner || ''); if (otx.asn) o = otx; }
       var ownH = o.asn || o.mix ? ownerHtml(o) : owner ? '<span class="ag-org">' + esc(owner) + '</span>' : '';   // sahip yoksa boş
       return '<div class="ag-item" data-row="' + esc(e.cidr) + '"><div class="ag-tr ag-tr-r">' +
         '<div class="ag-td ag-td-main">' + rvDot(e, e.hist) + cidrLink(e.cidr) + '</div>' +
@@ -1733,7 +1735,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // kalıcı / geçici dağılımı yalnız iki türü birlikte sayan yolda (ALL) ya da yolu kayıtlı olmayan eski kayıtta: öteki yolların adı türü
   // zaten söylüyor (önce her yolda "0 kalıcı · 5 geçici" yazılıyordu; mail / Slack yalnız ALL'da yazar — motor cnt_text M_CNT_ALL)
   function mixTxt(e) { return e.perm != null && (!e.path || e.path === 'all') ? t('r_mix', num(e.perm), num(e.temp || 0)) : ''; }
-  function evDetail(e, noteHtml, tmHtml) {
+  function evDetail(e, noteHtml, tmHtml, noOwn) {   // noOwn: grup başlığı (ilk olayın sahibi grubun sahibi sanılmasın)
     var d = [];
     if (e.type === 'add24' || e.type === 'promote' || e.type === 'temp24' || e.type === 'lfd_netblock') {
       if (+e.n > 0) d.push(t('n_ip', num(e.n)));
@@ -1800,7 +1802,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     // önünde metin olmayan saat ayırıcısız (nosep); CSS ":first-child" metin düğümünü saymıyor, metnin ardındaki saati de ayırıcısız bırakıyordu
     var dt = addrHtml(d.filter(Boolean).join(' · '), e.cidr), tmA = dt ? (tmHtml || '') : '', tmZ = dt ? '' : String(tmHtml || '').replace('class="ag-ev-tm2"', 'class="ag-ev-tm2 nosep"');   // metin yoksa saat eskisi gibi sonda
     return dt + tmA + (noteHtml || '') + (fromLog ? ' ' + statePill('n', t('from_log'), t('from_log_h'), 'ag-pill-xs') : '') + (e.dnd && (e.type === 'add24' || e.type === 'promote' || e.type === 'temp24') ? ' ' + statePill('n', t('dnd_s'), t('dnd_h'), 'ag-pill-xs') : '') +
-      (owner ? '<div class="ag-ev-o">' + addrHtml(owner) + '</div>' : '') + tmZ;
+      (owner && !noOwn ? '<div class="ag-ev-o">' + addrHtml(owner) + '</div>' : '') + tmZ;
   }
   var EV_ICON = {
     add24: 'ban', lfd_netblock: 'ban', manual_ban: 'ban', manual_change: 'sliders', promote: 'lock', temp24: 'clock', warnpfx: 'alert', warn16: 'alert', warn16t: 'alert',
@@ -1908,7 +1910,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         evPill(e) +
         '<span class="ag-ev-time" title="' + esc(fmtDT(e.t)) + '">' + stamp(e.t) + '<span class="ag-chev">' + (open ? '▾' : '▸') + '</span></span></div>' +
         '<div class="ag-ev-d"><span class="ag-mono">' + esc(cs.slice(0, 3).join(', ')) + '</span>' + (cs.length > 3 ? ' +' + num(cs.length - 3) : '') + ' · ' + evDetail(e, '',
-        '<span class="ag-ev-tm2" title="' + esc(fmtDT(e.t)) + '">' + stamp(e.t) + '<span class="ag-chev">' + (open ? '▾' : '▸') + '</span></span>') + '</div></div>' +
+        '<span class="ag-ev-tm2" title="' + esc(fmtDT(e.t)) + '">' + stamp(e.t) + '<span class="ag-chev">' + (open ? '▾' : '▸') + '</span></span>', true) + '</div></div>' +
         '<div class="ag-ev-m"><span class="ag-ev-m0"></span></div></div>' +
         (open ? '<div class="ag-grp-l">' + g.map(function (x) {
           if (!x.cidr) return '';

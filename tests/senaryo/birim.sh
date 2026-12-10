@@ -344,4 +344,11 @@ for c in "10.1.1.5 10.1.2.5 10.1.2.6 10.1.4.9|   Sahip: AS64502 Iki A.S. (3 IP) 
     N=$((N + 1)); r="${c#*|}"; w="${r%%|*}"; r="${r#*|}"; OI="$IFS"; IFS=','; owner_many "${c%%|*}"; IFS="$OI"
     if [ "${REPLY%$NL}" = "$w" ] && [ "$OWN_ASN|$OWN_CC" = "$r" ]; then echo "  ✓ owner_many «${c%%|*}» → ${w:-boş}"
     else F=$((F + 1)); echo "  ✗ owner_many «${c%%|*}» → «${REPLY%$NL}» $OWN_ASN|$OWN_CC (beklenen «$w» $r)"; fi; done
+# owner_rng (1.16.69): IP listesi olmayan geniş aralığın (açık servis bildirimi) sahip satırı sahip önbelleğindeki bloklardan; tekse o,
+# birden çoksa "en az N sağlayıcı (adlar)" — panelin IP'siz wideOwner kuralı. Önce aralığın ilk bloğunun sahibiydi
+for fn in owner_rng cidr_range ip2int; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+M_OWN_MIX="en az %s sağlayıcı (%s)"
+for c in "10.1.0.0/16|   Sahip: en az 2 sağlayıcı (AS64501 Bir Ltd, AS64502 Iki A.S.)" "10.1.1.0/25|   Sahip: AS64501 Bir Ltd, US" "10.1.2.0/23|   Sahip: AS64502 Iki A.S., BR" "10.9.0.0/16|"; do
+    N=$((N + 1)); OI="$IFS"; IFS=','; owner_rng "${c%%|*}"; IFS="$OI"
+    if [ "${REPLY%$NL}" = "${c#*|}" ]; then echo "  ✓ owner_rng ${c%%|*} → ${REPLY%$NL}"; else F=$((F + 1)); echo "  ✗ owner_rng ${c%%|*} → «${REPLY%$NL}» (beklenen «${c#*|}»)"; fi; done
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]
