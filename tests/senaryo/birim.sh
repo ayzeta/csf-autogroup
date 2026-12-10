@@ -236,7 +236,7 @@ eval "$(grep -E '^RE_(DATE|DCUT)=' "$REPO/csf_autogroup.sh")"   # csf.deny tarih
 m() { local f="$1"; shift; printf "$f" "$@"; }; modsec_msg() { REPLY=""; }
 sr() { N=$((N + 1)); short_reason "$1" "${3:-}"; if [ "$REPLY" = "$2" ]; then echo "  ✓ short_reason → $REPLY"; else F=$((F + 1)); echo "  ✗ short_reason → «$REPLY» (beklenen «$2»)"; fi; }
 sr "# lfd: Tekrar ban (PERMBLOCK): son 72 saat içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi - Thu Nov 27 10:00:00 2026" \
-   "Tekrar ban (PERMBLOCK): son 72 saat içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi"
+   "Tekrar ban (PERMBLOCK): son 3 gün içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi"
 sr "# lfd: (sshd) Failed SSH login from 1.2.3.4 (CN/China/-): 5 in the last 3600 secs - restored when 1.2.3.0/24 was removed - Thu Nov 27 10:00:00 2026" \
    "(sshd) Failed SSH login - restored when 1.2.3.0/24 was removed" "1.2.3.4"
 sr "# lfd: (sshd) Failed SSH login from 1.2.3.4 (CN/China/-): 5 in the last 3600 secs - Thu Nov 27 10:00:00 2026" "(sshd) Failed SSH login" "1.2.3.4"

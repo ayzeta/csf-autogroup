@@ -1159,6 +1159,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     // (PERMBLOCK)", olay kaydından gelen aynı ban ise tam cümleydi)
     var pbm = /^\s*\(PERMBLOCK\).*?more than (\d+) temp blocks in the last (\d+) secs(.*)$/.exec(w);
     if (pbm) return t('why_pb_n', dur(+pbm[2]).replace(/\u00a0/g, ' '), String(+pbm[1] + 1)) + pbm[3];
+    // kayda eski sürümün cümlesiyle geçmiş tekrar ban ("son 72 saat içinde", "in the last 72 hour(s)"): süre bugünkü biçimde
+    // (1.16.71; motorun short_reason işlevi aynısını yapar)
+    var pbo = /^(.*\(PERMBLOCK\):[^0-9]*)(\d+) (saat|dakika|saniye|hour\(s\)|minute\(s\)|second\(s\))(.*)$/.exec(w);
+    if (pbo) return pbo[1] + dur(+pbo[2] * (/^(saat|hour)/.test(pbo[3]) ? 3600 : /^(dakika|minute)/.test(pbo[3]) ? 60 : 1)).replace(/ /g, ' ') + pbo[4];
     if (/^\s*\(PERMBLOCK\)\s*$/.test(w)) return t('why_pb');   // eski kayıtlar: motor nedeni kesiyordu (1.15.5 öncesi)
     if (/^\s*\(PERMBLOCK\)\s+\d/.test(w)) return t('why_pb_s');   // lfd'nin ham satırı (IP, ülke, sayı); ayrıntı Terimler'de
     var m = w.match(/mod_security \(id:(\d+)\)/);

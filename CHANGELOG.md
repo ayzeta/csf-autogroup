@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.16.71 — 2026-12-10
+
+- A repeat ban (PERMBLOCK) reason recorded by an older version ("in the last
+  72 hour(s)") is shown with today's duration format ("in the last 3 d"), in
+  the panel and in notifications. The same sentence no longer reads two ways
+  on one screen.
+
 ## 1.16.70 — 2026-12-10
 
 - A ban reason reads the same wherever it is shown. The provider's ban list

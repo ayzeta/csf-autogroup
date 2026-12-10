@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.70"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.71"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -3020,6 +3020,14 @@ short_reason() { # "# lfd: (sshd) Failed SSH login from IP (CC/..): 5 in ... - S
         local pn=$(( BASH_REMATCH[1] + 1 )) ps="${BASH_REMATCH[2]}"
         w=$(dur_text "$ps")     # süre her yerde tek biçimde (1.16.43; önce yalnız burada "24 saat / 5 dakika")
         REPLY=$(m "$M_PERMB" "$w" "$pn")${rn:+ - $rn}; return 0
+    fi
+    # kayda eski sürümün cümlesiyle geçmiş tekrar ban ("son 72 saat içinde", "in the last 72 hour(s)"; 1.16.43 öncesi): süre bugünkü
+    # biçime çevrilir (1.16.71; aynı cümle bir satırda "3 gün", ötekinde "72 saat" yazıyordu). Panelin whyText işlevi aynısını yapar
+    if [[ "$r" =~ ^(.*\(PERMBLOCK\):[^0-9]*)([0-9]+)\ (saat|dakika|saniye|hour\(s\)|minute\(s\)|second\(s\))(.*)$ ]]; then
+        local o1="${BASH_REMATCH[1]}" o2="${BASH_REMATCH[2]}" o3="${BASH_REMATCH[3]}" o4="${BASH_REMATCH[4]}" om=1
+        case "$o3" in saat|hour*) om=3600 ;; dakika|minute*) om=60 ;; esac
+        w=$(dur_text $(( 10#$o2 * om )))
+        REPLY="$o1$w$o4${rn:+ - $rn}"; return 0
     fi
     [[ "$r" == *"$2"* ]] && [ -n "${r%%"$2"*}" ] && r="${r%%"$2"*}"
     r="${r%"${r##*[![:space:]]}"}"

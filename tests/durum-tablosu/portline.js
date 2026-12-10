@@ -59,7 +59,12 @@ if (a2 !== '151.80.7.44 · Posta gönderme (SMTP), port 26 · AUTHRELAY limit ex
  ['lfd: 151.80.7.44 (TR/Turkey/-) AUTHRELAY limit exceeded - Fri Jun 26 13:32:31 2026', 'AUTHRELAY limit exceeded'],
  ['lfd - (sshd) Failed SSH login', '(sshd) Failed SSH login'],
  ['csf_autogroup: elle tekil ban (root) - do not delete', 'elle tekil ban (root)'],
- ['Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı', 'Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı']
+ ['Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı', 'Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı'],
+ // 1.16.71: kayda eski sürümün süre biçimiyle geçmiş cümle (1.16.43 öncesi "72 saat", "90 dakika", "72 hour(s)") bugünkü biçimde
+ ['Tekrar ban (PERMBLOCK): son 72 saat içinde en az 4 geçici ban aldı, kalıcıya alındı', 'Tekrar ban (PERMBLOCK): son 3 gün içinde en az 4 geçici ban aldı, kalıcıya alındı'],
+ ['Tekrar ban (PERMBLOCK): son 90 dakika içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi',
+  'Tekrar ban (PERMBLOCK): son 1 sa 30 dk içinde en az 4 geçici ban aldı, kalıcıya alındı - 172.94.9.0/24 kaldırılınca geri yüklendi'],
+ ['Repeat ban (PERMBLOCK): in the last 72 hour(s), at least 4 temp bans, made permanent', 'Repeat ban (PERMBLOCK): in the last 3 gün, at least 4 temp bans, made permanent']
 ].forEach(function (x) { const w = AG.whyText(x[0]); if (w !== x[1]) bad.push('whyText «' + x[0] + '» → «' + w + '» (beklenen «' + x[1] + '»)'); });
 // eski kayıtlı seçim (min 25 + sync 465/587/IMAP/POP; 1.15.70 öncesi) yeni çiplere aynı portlarla: 26'lı sunucuda SMTP tam değil
 // (eski ban 26'yı kapatmıyordu) → portlar "Başka portlar"da; varsayılan sunucuda iki servis. Eski anahtar yoksa dokunulmaz.

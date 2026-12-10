@@ -1201,7 +1201,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.click('[data-act="numstep"][data-k="RULE_B24_PERM_N"][data-d="1"]'); await page.waitForTimeout(300);
       const kyav = async route => { const pd = route.request().postData() || '';
         if (/^a=config_set(&|$)/.test(pd)) { await new Promise(r => setTimeout(r, 1500)); return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"message":""}' }); }
-        if (/^a=status(&|$)/.test(pd)) await new Promise(r => setTimeout(r, 8000));
+        // ayarların yeniden okunması (cfgReload) da geciktirilir: kayıt taklit olduğu için dosya değişmez, gerçek okuma ESKİ değeri getirir.
+        // Okuma WSL'de 1,21–1,35 sn ölçüldü (2026-12-10), denetim alanı kayıt cevabından 1,2 sn sonra okuyor → tam sınırda yarışıyordu
+        // ("v":"3","v0":3 ile ara sıra düşen kural buydu)
+        if (/^a=(status|config_get)(&|$)/.test(pd)) await new Promise(r => setTimeout(r, 8000));
         return route.fallback(); };
       await page.route('**/api.php', kyav);
       await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal [data-m="ok"]', { timeout: 5000 }).catch(() => {});
@@ -1875,7 +1878,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   const cift = await page.evaluate(async () => {
     const od = Date.now; Date.now = () => od() + 120000;
     let n = 0; const of = window.fetch;
-    window.fetch = (u, o) => { if (o && /^a=status(&|$)/.test(String(o.body || ''))) { n++; return new Promise(r => setTimeout(() => r(of(u, o)), 1500)); } return of(u, o); };
+    window.fetch = (u, o) => { if (o && /^a=status(&|$)/.test(String(o.body || ''))) { n++; return new Promise(r => setTimeout(() => r(of(u, o)), 1500)).then(r => { Date.now = od; return r; }); } return of(u, o); };   // saat cevap anında geri: aşağıdaki agHata notu (cevap 1,5 + 1,26 sn, pay 2,58 sn: sınırdaydı; kayan saat farkı sonraki kuralı n: 0 ile düşürüyordu)
     document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 40));
     document.dispatchEvent(new Event('visibilitychange')); await new Promise(r => setTimeout(r, 40));
     const k = n; await new Promise(r => setTimeout(r, 2500)); Date.now = od; window.fetch = of; return k;
@@ -1887,7 +1890,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   const agHata = async (fail) => page.evaluate(async (fail) => {
     const od = Date.now; Date.now = () => od() + 120000;
     let n = 0; const of = window.fetch;
-    window.fetch = (u, o) => { if (o && /^a=status(&|$)/.test(String(o.body || ''))) { n++; if (n <= fail) return Promise.reject(new TypeError('Failed to fetch')); } return of(u, o); };
+    window.fetch = (u, o) => { if (o && /^a=status(&|$)/.test(String(o.body || ''))) { n++; if (n <= fail) return Promise.reject(new TypeError('Failed to fetch'));
+      // geçen durum isteğinin cevabı kaydırılmış saatle işlenmesin: panel sunucu saati farkını (CLOCK) cevap anındaki Date.now'dan
+      // hesaplar; cevap kaydırma sürerken gelirse fark 120 sn kayar, sonraki "sekmeye dönüş" veriyi taze sanıp istek açmaz. Durum
+      // 1,26 sn, aşağıdaki pay 1,2 sn ölçüldü (2026-12-10; tanı: uyarıdan sonra 30 sn hiç durum isteği yok) — ara sıra düşen üç
+      // kuralın (n: 0, uyarı çıkmadı, uyarı kalkmadı) sebebi buydu. Saat cevap geldiği anda, panelin işleyicisinden önce geri alınır
+      return of(u, o).then(r => { Date.now = od; return r; }); } return of(u, o); };
     document.dispatchEvent(new Event('visibilitychange'));
     await new Promise(r => setTimeout(r, 400));
     const w0 = !!document.querySelector('.ag-conn');
@@ -1908,9 +1916,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   const h2 = await agHata(2);
   check('art arda iki ağ hatası: "Sunucuya ulaşılamıyor" uyarısı çıkar', !h2.w0 && h2.w1 && h2.n >= 2, JSON.stringify(h2));
   // uyarıyı kaldır: yeni durum gelsin
+  const ahT0 = Date.now();
   await page.evaluate(() => { const od = Date.now; Date.now = () => od() + 120000; document.dispatchEvent(new Event('visibilitychange')); setTimeout(() => { Date.now = od; }, 200); });
   await page.waitForFunction(() => !document.querySelector('.ag-conn'), null, { timeout: 30000 }).catch(() => {});
-  check('ağ hatası sonrası ilk başarılı durumda uyarı kalkar', !(await page.$('.ag-conn')));
+  const ahOk = !(await page.$('.ag-conn'));
+  check('ağ hatası sonrası ilk başarılı durumda uyarı kalkar', ahOk, ahOk ? '' : await taniDurum(page, ahT0));
   await sakin(page);
   // Sağlayıcılar: kiralık liste ve izinli servis kutuları tek tip — hazır gelenler de kendi eklenenler de aynı kutu, ekle / sil,
   // kutuya kaynak (taslakta; sonunda vazgeçilir, kaydedilmez)
@@ -1995,6 +2005,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       return x ? Array.from(x.querySelectorAll('.ag-tile-subs .ag-chip')).map(c => c.firstChild.textContent.trim()) : null; }, nm);
     // yeni kutu: başlık + kaynak satırları; kutunun içinden: kaynak başlığı + adres
     const addForm = async (n, u, rows) => { await page.waitForSelector('.ag-modal [data-row]', { timeout: 10000 });
+      // pencere açıldıktan 40 ms sonra ilk alanına odaklanır (setTimeout). Yük altında o zamanlayıcı doldurma sürerken çalışınca adres,
+      // odağın taşındığı başlık alanına yazılıyordu (düşen koşunun kaydı: satır "ek203.0.113.10|||" — iki değer tek alanda). Odak
+      // pencereye yerleşene kadar beklenir
+      await page.waitForFunction(() => { const a = document.activeElement; return !!(a && a.matches && a.matches('.ag-modal #ag-an, .ag-modal [data-f="t"], .ag-modal [data-ri]')); }, null, { timeout: 5000 }).catch(() => {});
       if (await page.$('.ag-modal #ag-an')) await page.fill('#ag-an', n); else await page.fill('.ag-modal [data-row="0"] [data-f="t"]', n);
       if (rows) for (let i = 0; i < rows.length; i++) { if (i) await page.click('#ag-addrow'); await page.fill(`.ag-modal [data-row="${i}"] [data-f="t"]`, rows[i][0]); await page.fill(`.ag-modal [data-row="${i}"] [data-f="u"]`, rows[i][1]);
         if (rows[i][2]) await page.fill(`.ag-modal [data-row="${i}"] [data-f="f"]`, rows[i][2]); }
