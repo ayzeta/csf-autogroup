@@ -351,4 +351,18 @@ M_OWN_MIX="en az %s sağlayıcı (%s)"
 for c in "10.1.0.0/16|   Sahip: en az 2 sağlayıcı (AS64501 Bir Ltd, AS64502 Iki A.S.)" "10.1.1.0/25|   Sahip: AS64501 Bir Ltd, US" "10.1.2.0/23|   Sahip: AS64502 Iki A.S., BR" "10.9.0.0/16|"; do
     N=$((N + 1)); OI="$IFS"; IFS=','; owner_rng "${c%%|*}"; IFS="$OI"
     if [ "${REPLY%$NL}" = "${c#*|}" ]; then echo "  ✓ owner_rng ${c%%|*} → ${REPLY%$NL}"; else F=$((F + 1)); echo "  ✗ owner_rng ${c%%|*} → «${REPLY%$NL}» (beklenen «${c#*|}»)"; fi; done
+# why_cut (1.16.70, aile B): awk yollarının ban sebebi kesicisi bash short_reason ile aynı metni verir (sağlayıcı banları, kaynak ayrıntısı
+# ve "en sık sebep" önce üç ayrı kesiciydi: biri adresten sonrasını bırakıyor, biri 100 / 120 / 140 karakterde kesiyordu). PERMBLOCK ve
+# ModSecurity çevirisi panelin whyText'inde olduğu için o iki satırda ham kalır (ayrı beklenti)
+eval "$(awk '/^AWK_DEP=/{f=1} f{print} f && /^.$/ && !/^AWK/{exit}' "$REPO/csf_autogroup.sh")"
+wc() { LC_ALL=C awk -v x="$1" -v ip="$2" "$AWK_DEP"'BEGIN { print why_cut(x, ip) }'; }
+while IFS='|' read -r wl wi; do
+    [ -n "$wl" ] || continue
+    N=$((N + 1)); short_reason "$wl" "$wi"; a="$REPLY"; b=$(wc "$wl" "$wi")
+    if [ "$a" = "$b" ]; then echo "  ✓ why_cut = short_reason → $b"; else F=$((F + 1)); echo "  ✗ why_cut «$b» ≠ short_reason «$a» ($wl)"; fi
+done < "$H/ornek/sebep-ornek.txt"
+N=$((N + 1)); b=$(wc "# lfd: (PERMBLOCK) 198.51.100.7 (US/United States/-) has had more than 3 temp blocks in the last 86400 secs - Sat Sep 26 12:00:00 2026" 198.51.100.7)
+if [ "$b" = "(PERMBLOCK) 198.51.100.7 (US/United States/-) has had more than 3 temp blocks in the last 86400 secs" ]; then echo "  ✓ why_cut PERMBLOCK satırını kesmez (sayılar panele gider)"; else F=$((F + 1)); echo "  ✗ why_cut PERMBLOCK → «$b»"; fi
+N=$((N + 1)); b=$(wc "lfd - (mod_security) mod_security (id:2008) triggered by 198.51.100.7 (SG/Singapore/-): 10 in the last 3600 secs" 198.51.100.7)
+if [ "$b" = "(mod_security) mod_security (id:2008) triggered" ]; then echo "  ✓ why_cut ModSecurity satırı (numara panelde mesaja çevrilir)"; else F=$((F + 1)); echo "  ✗ why_cut ModSecurity → «$b»"; fi
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

@@ -504,5 +504,32 @@ if grep -q "i.asn || e.asn || ''" "$J"; then echo "DÜŞTÜ: ölçüm geçmişi 
 # Geçmiş'in grup başlığı ilk olayın sahibini yazmaz
 if grep -q 'owner_rng "\$c"; \[ -n "\$REPLY" \] && PO_MAIL' "$D/csf_autogroup.sh" && grep -q "var otx = ownOfText(e.owner || '')" "$J" && grep -q "(owner && !noOwn ?" "$J"; then echo "GEÇTİ: açık servis bildirimi, Kontrol satırı ve grup başlığı sahibi tek kuraldan"
 else echo "DÜŞTÜ: açık servis bildirimi / Kontrol satırı / grup başlığı sahibi eski yoldan"; F=$((F + 1)); fi
+# BAN SEBEBİ + İHLAL EDİLEN SERVİSLER (1.16.70, aile B + V) — altı kural:
+# 1) motor: awk yollarında sebep tek kesiciden (why_cut = short_reason kuralı; birim testi ikisini karşılaştırır). Önce sağlayıcı banları,
+#    kaynak ayrıntısı ve "en sık sebep" üç ayrı kesiciydi (100 / 140 / 120 karakter, biri adresten sonrasını bırakıyordu)
+ME="$D/csf_autogroup.sh"
+sb=$(grep -nE 'lfd\(:\| -\)|substr\(r, 1, 100\)|substr\(W\[a\], 1, 120\)|substr\(x, 1, 140\)' "$ME" | cut -c1-150)
+if [ -z "$sb" ] && [ "$(grep -c 'why_cut(' "$ME")" -ge 4 ]; then echo "GEÇTİ: awk yollarında ban sebebi tek kesiciden (why_cut)"
+else echo "DÜŞTÜ: awk yolunda ban sebebini elle kesen kopya"; [ -n "$sb" ] && printf '%s\n' "$sb"; F=$((F + 1)); fi
+# 2) panel: sebep metni her yerde whyText'ten (sağlayıcı banları dökümü, eklenti dışı satır notu, port satırı); üçüncü ayrıştırıcı yok
+if grep -q "esc(whyText(x\[5\]))" "$J" && [ "$(grep -c 'whyText(g\.note)' "$J")" = 2 ] && grep -q "return { why: whyText(why), dt: dt };" "$J" && ! grep -q "esc(x\[5\] || '')" "$J"; then echo "GEÇTİ: panelde sebep metni whyText'ten"
+else echo "DÜŞTÜ: panelde ham sebep / not basan yer ya da ayrı port satırı ayrıştırıcısı"; F=$((F + 1)); fi
+# 3) tekrar ban cümlesi motorda (M_PERMB) ve panelde (why_pb_n) aynı söz, iki dilde
+pe=$(grep -o 'M_PERMB="[^"]*"' "$ME" | sed -e 's/^M_PERMB="//' -e 's/"$//' | sort)
+pj=$(grep -o "why_pb_n: '[^']*'" "$J" | sed -e "s/^why_pb_n: '//" -e "s/'\$//" -e 's/{0}/%s/' -e 's/{1}/%s/' | sort)
+if [ -n "$pe" ] && [ "$pe" = "$pj" ]; then echo "GEÇTİ: tekrar ban cümlesi motorda ve panelde aynı"
+else echo "DÜŞTÜ: tekrar ban cümlesi motorda ve panelde farklı"; printf '%s\n--\n%s\n' "$pe" "$pj"; F=$((F + 1)); fi
+# 4) motor: bildirim satırının servisi panelin ipWhyCell kuralıyla (sebepsiz → sebebi kayıtlı değil, elle ban → elle ban); adlar aynı
+me=$(grep -o 'M_SVCN_manual="[^"]*"' "$ME" | sed -e 's/^M_SVCN_manual="//' -e 's/"$//' | sort)
+mj=$(grep -o "svc_manual: '[^']*'" "$J" | sed -e "s/^svc_manual: '//" -e "s/'\$//" | sort)
+if grep -q '\[ -n "\$why" \] || sv=norec' "$ME" && grep -q 'sv=manual' "$ME" && [ -n "$me" ] && [ "$me" = "$mj" ]; then echo "GEÇTİ: bildirim satırında sebepsiz ban ve elle ban panelin adıyla"
+else echo "DÜŞTÜ: bildirim satırı sebepsiz banı / elle banı 'diğer' yazıyor ya da adı panelinkinden farklı"; F=$((F + 1)); fi
+# 5) motor: açık servis sayımı (attack_json) tekrar banı önceki banının servisine sayar (aralık kartıyla aynı); tek eşleme dosyası (perm_svm)
+if grep -q 'if (k == "repeat" && (\$1 in PC)) k = PC\[\$1\]; if (index(skip' "$ME" && grep -q '^perm_svm() ' "$ME"; then echo "GEÇTİ: açık servis sayımı tekrar banı önceki servisine sayar"
+else echo "DÜŞTÜ: açık servis sayımı tekrar banı 'tekrar banlanan' sayıyor"; F=$((F + 1)); fi
+# 6) panel: IP'nin servisi motorun yazdığı alandan önce (x.svc), sınıflandırıcı yalnız yedek (tek istisna ipWhyCell'in s0'ı: tekrar ban sözü)
+sb=$(grep -n 'svcOfReason(' "$J" | grep -v 'svc || svcOfReason(\|function svcOfReason\|var s0 = svcOfReason(' | cut -c1-150)
+if [ -z "$sb" ] && grep -q "if (e.why && !noOwn) d.push(t('own_why'" "$J"; then echo "GEÇTİ: panel servisi motorun alanından alır; grup başlığı ilk olayın sebebini yazmaz"
+else echo "DÜŞTÜ: panel servisi yalnız sebep metninden sınıflıyor ya da grup başlığı ilk olayın sebebini yazıyor"; [ -n "$sb" ] && printf '%s\n' "$sb"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

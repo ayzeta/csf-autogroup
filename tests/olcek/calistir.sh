@@ -86,10 +86,13 @@ kos() {      # KÖK → stdout "toplam_ms" ve her adım "ETİKET<TAB>ms" (durum 
     grep '^PROF ' "$B/prof" | grep ' ms ' | sed -E 's/^PROF +([0-9]+) ms +(.*)$/\2\t\1/; s/ \([0-9]+ kez\)//' | awk -F'\t' '{ a[$1] += $2 } END { for (k in a) print k "\t" a[k] }'
 }
 kur "$B/k1" 1; kur "$B/k$KAT" "$KAT"
-# her ölçek iki kez koşulur, adım başına en küçük süre alınır (ölçüm gürültüsü)
-for r in 1 2; do kos "$B/k1" > "$B/a$r" || exit 1; kos "$B/k$KAT" > "$B/b$r" || exit 1; done
+# Her ölçek en az iki kez koşulur, adım başına en küçük süre alınır (ölçüm gürültüsü). Sınır aşılırsa iki tur daha (en çok TUR=4): makine
+# başka işle yüklüyken tek adım 6–8 kat ölçülüyordu (2026-12-10: yük ortalaması 3–4,5 / 4 çekirdek; üç koşuda her seferinde BAŞKA adımlar
+# düştü, 6 katlık veride ise en yüksek oran 7,3 — yani doğrusal; iç içe tarama 6 katta ~36 kat verir). Gerçek iç içe tarama her turda
+# sınırı aşar; gürültü en küçük süre alındıkça söner
+degerle() {
 awk -F'\t' -v kat="$KAT" -v st="$SINIR_TOP" -v sa="$SINIR_ADIM" '
-    FILENAME ~ /\/a[12]$/ { if (!($1 in A) || $2 < A[$1]) A[$1] = $2; next }
+    FILENAME ~ /\/a[0-9]$/ { if (!($1 in A) || $2 < A[$1]) A[$1] = $2; next }
     { if (!($1 in B) || $2 < B[$1]) B[$1] = $2 }
     END { bad = 0
         printf "Ölçek: 1 kat %d ms, %d kat %d ms (%.1f kat; sınır %d)\n", A["TOPLAM"], kat, B["TOPLAM"], B["TOPLAM"] / A["TOPLAM"], st
@@ -98,8 +101,17 @@ awk -F'\t' -v kat="$KAT" -v st="$SINIR_TOP" -v sa="$SINIR_ADIM" '
             r = (A[k] > 20 ? B[k] / A[k] : B[k] / 20)
             if (r > sa) { printf "  ✗ %-48s %5d ms → %5d ms (%.1f kat; sınır %d)\n", k, A[k], B[k], r, sa; bad = 1 }
             else printf "    %-48s %5d ms → %5d ms (%.1f kat)\n", k, A[k], B[k], r }
-        exit bad }' "$B/a1" "$B/a2" "$B/b1" "$B/b2"
-rc=$?
+        exit bad }' "$B"/a[0-9] "$B"/b[0-9]
+}
+TUR=${TUR:-4}; rc=1
+for r in $(seq 1 "$TUR"); do
+    kos "$B/k1" > "$B/a$r" || exit 1; kos "$B/k$KAT" > "$B/b$r" || exit 1
+    [ "$r" -ge 2 ] || continue
+    degerle > "$B/sonuc"; rc=$?
+    [ "$rc" = 0 ] && break
+    [ "$r" -lt "$TUR" ] && echo "  ($r. turda sınır aşıldı, yük ortalaması $(cut -d' ' -f1 /proc/loadavg 2>/dev/null): bir tur daha ölçülüyor)"
+done
+cat "$B/sonuc"
 [ "$rc" = 0 ] && echo "Ölçek: geçti" || echo "Ölçek: BAŞARISIZ (iç içe tarama: büyük listeyi her öğe için yeniden dolaşan döngü)"
 
 # ── KARAR TURDA (1.16.55): karar turda hesaplanır, durum isteği dosyadan okur. Bekçiler (büyük kökte):

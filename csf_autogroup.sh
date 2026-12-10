@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.69"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.70"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -788,7 +788,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   # günlüklerde denenenler (acct_text; panelde ac_*)
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
   M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"; M_ACCT_MORE="ve %s tane daha"
-  M_PERMB="Tekrar ban (PERMBLOCK): son %s içinde en az %s geçici ban aldı, kalıcıya alındı"; M_PB_SVC="önceki ban: %s"
+  M_PERMB="Tekrar ban (PERMBLOCK): son %s içinde en az %s geçici ban aldı, kalıcıya alındı"; M_PB_SVC="önceki ban: %s"; M_SVCN_manual="elle ban"
   # servis adları panelle aynı (ag.js svc_*)
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Gelen posta"; M_SVCN_mout="Giden posta"; M_SVCN_wout="Giden web"
   M_SVCN_smtp="Posta gönderme (SMTP)"; M_SVCN_mread="Posta okuma (IMAP/POP)"; M_SVCN_sync="E-posta istemcisi"; M_SVCN_dns="DNS"; M_SVCN_scan="port taraması"; M_SVCN_repeat="tekrar banlanan"; M_SVCN_other="diğer"; M_SVCN_norec="sebebi kayıtlı değil"
@@ -1141,7 +1141,7 @@ else
   M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
   M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"; M_ACCT_MORE="and %s more"
-  M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"
+  M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"; M_SVCN_manual="manual ban"
   M_SVCN_web="Web"; M_SVCN_ssh="SSH"; M_SVCN_ftp="FTP"; M_SVCN_cp="cPanel · WHM · Webmail"; M_SVCN_min="Incoming mail"; M_SVCN_mout="Outgoing mail"; M_SVCN_wout="Outgoing web"
   M_SVCN_smtp="Mail sending (SMTP)"; M_SVCN_mread="Mail reading (IMAP/POP)"; M_SVCN_sync="Mail client"; M_SVCN_dns="DNS"; M_SVCN_scan="port scan"; M_SVCN_repeat="banned repeatedly"; M_SVCN_other="other"; M_SVCN_norec="reason not recorded"
   M_AVK_b="ban not working"; M_AVK_i="ignored by lfd"; M_AVK_y="ignored"; M_AVK_s="server IP"
@@ -3058,7 +3058,12 @@ ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN 
     # Satır panelin IP tablosuyla aynı sırada (ipWhyCell): servis · sebep · denenen hesaplar. Servis motorun tek sınıflandırıcısından
     # (AWK_CLS; panelin svcOfReason'ı ile aynı kurallar, tests/senaryo/siniflama.sh). Önce mailde servis adı yoktu.
     local sv svt
-    sv=$(LC_ALL=C awk -v r="$why" "$AWK_CLS"' BEGIN { print cls(r) }'); svc_names "${sv:-other}"; svt="$REPLY"
+    sv=$(LC_ALL=C awk -v r="$why" "$AWK_CLS"' BEGIN { print cls(r) }')
+    # panelin ipWhyCell kurali (1.16.70): sebebi olmayan satir "diger" degil "sebebi kayitli degil"; eklentinin elle tekil bani
+    # ("csf_autogroup: elle …") "diger" degil "elle ban". Once bildirimde ikisi de "diger" yaziyordu
+    [ -n "$why" ] || sv=norec
+    [[ "$why" == csf_autogroup:* ]] && [ "${sv:-other}" = other ] && sv=manual
+    svc_names "${sv:-other}"; svt="$REPLY"
     # PERMBLOCK: önceki geçici banın servisi (lfd günlüğünden, biliniyorsa) servisin yanında (panel: "tekrar banlanan · önceki ban: SSH")
     if [[ "$why" == *PERMBLOCK* ]] && [ -n "${PERM_CLS[$1]+x}" ] && [ -n "${PERM_CLS[$1]}" ]; then
         svc_names "${PERM_CLS[$1]}"; svt+=" · $(m "$M_PB_SVC" "$REPLY")"
@@ -3067,6 +3072,8 @@ ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN 
     # tekrar banda sebep "Tekrar ban (PERMBLOCK): …" diye başlar, servis adı zaten "tekrar banlanan": yalnız devamı yazılır (panelin
     # ipWhyCell'i ile aynı; olay kaydındaki metin değişmez — panel tekrar banı o sözcükle tanır)
     local wd="$why"; [ "$sv" = repeat ] && [[ "$wd" =~ ^(Tekrar\ ban|Repeat\ ban)\ \(PERMBLOCK\)[[:space:]]*[:–-]?[[:space:]]*(.*)$ ]] && wd="${BASH_REMATCH[2]}"
+    # eklentinin kendi yorumu panelin whyText'i gibi gosterilir: "csf_autogroup: " on eki ve " - do not delete" eki yazilmaz
+    if [[ "$wd" == csf_autogroup:* ]]; then wd="${wd#csf_autogroup:}"; wd="${wd#"${wd%%[![:space:]]*}"}"; wd="${wd% - do not delete}"; wd="${wd% - DO NOT DELETE}"; fi
     [ -n "$wd" ] && why="$svt · $wd" || why="$svt"
     acct_text "$1" "$why" "$ACCT_ROW"; [ -n "$REPLY" ] && why+="${why:+ · }$REPLY"
     [ -n "${ACCTM[$1]}" ] && IPJ+=",\"acct\":${ACCTM[$1]}"
@@ -4015,8 +4022,16 @@ bl_svc_map() {   # DOSYA → "IP servis": her IP'nin ban geçmişindeki son geç
     # ile aynı kural), geçmişte olmayanlar için eski önbellek (perm_cls)
     bl_load
     { printf '%s\n' "$BLV" | awk -F'|' "$AWK_CLS"'$2 == "t" { c = cls($5); if (c != "repeat" && c != "other" && c != "scan" && $3 + 0 >= T[$1] + 0) { T[$1] = $3; L[$1] = c } }
-          END { for (i in L) print i, L[i] }'
+          $2 == "p" && index($5, "PERMBLOCK") { t = $5; g = ""; while (match(t, /\[LF_[A-Z_]+\]/)) { g = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) }
+              if (g != "") { c = cls(g); if (c != "repeat" && c != "other") G[$1] = c } }
+          END { for (i in L) print i, L[i]; for (i in G) if (!(i in L)) print i, G[i] }'
       [ -r "$PERM_CACHE" ] && sed 's/^/O /' "$PERM_CACHE"; } | awk '$1 == "O" { if (!($2 in S)) print $2, $3; next } { S[$1] = 1; print }' > "$1"
+}
+PSVM_F=""
+perm_svm() {     # → REPLY = "IP servis" dosyasi (bl_svc_map), surec basina bir kez kurulur; kurulamazsa bos
+    if [ -n "$PSVM_F" ] && [ -r "$PSVM_F" ]; then REPLY="$PSVM_F"; return 0; fi
+    local d; d=$(tmp_dir) || { REPLY=""; return 1; }
+    tmp_reg "$d"; PSVM_F="$d/svm"; bl_svc_map "$PSVM_F"; REPLY="$PSVM_F"
 }
 bl_tlines() {    # [SINCE] → stdout "ip|sebep|e:başlangıç": ban geçmişindeki geçici banlar (bitişi SINCE'ten sonra olanlar); csf.tempban'ın
     # "ip|not|e:zaman" biçimi (attack_json, allow_atk_load aynı ayrıştırıcıyı kullanır)
@@ -5251,7 +5266,7 @@ do_status() {
             *Auto-grouped*|*csf_autogroup:*|*"lfd: (NETBLOCK)"*)
                 kind=perm; [[ "$line" == *"from temp"* ]] && kind=promoted; [[ "$line" == *csf_autogroup:* ]] && kind=manual
                 [[ "$line" == *"lfd: (NETBLOCK)"* ]] && kind=lfdnet ;;
-            *)  kind=ext; [[ "$line" == *"#"* ]] && { gnote="${line#*#}"; gnote="${gnote#"${gnote%%[![:space:]]*}"}"; gnote="${gnote:0:160}"; } ;;
+            *)  kind=ext; [[ "$line" == *"#"* ]] && { gnote="${line#*#}"; gnote="${gnote#"${gnote%%[![:space:]]*}"}"; [[ "$gnote" =~ $RE_DCUT ]] && gnote="${BASH_REMATCH[1]}"; gnote="${gnote:0:160}"; } ;;
         esac
         g_note+=("$gnote")
         dnd=false; is_dnd "$line" && dnd=true
@@ -6168,12 +6183,16 @@ attack_json() {  # LO HI [SONRA_EPOCH ATLANACAK_SERVİSLER] < "ip|sebep[|e:epoch
     # her IP bir kez; SONRA verilirse yalnız o zamandan sonra konan banlar (tekilde nottaki tarih, geçicide epoch).
     # ATK_LAST = sayılan banların en yenisinin zamanı (epoch; bilinmiyorsa 0) — Kontrol edilecekler'in düşme tarihi için
     # ATK_FIRST = sayılan banların en eskisinin zamanı (0: hiçbirinin zamanı bilinmiyor) — açık servis satırının İşaretlendi zamanı
-    REPLY=$(awk -F'|' -v lo="$1" -v hi="$2" -v se="${3:-0}" -v skip=",${4}," -v ex="$INEFF_S" "$AWK_DEP$AWK_CLS"'
+    # tekrar banin (PERMBLOCK) servisi onceki gecici banindan: aralik karti (inside_attacks) boyle sayiyordu, burasi "tekrar banlanan"
+    # diye sayiyordu → acik servis satiri ile kart ayni araligin servislerini farkli yaziyordu (1.16.70)
+    local pcf; perm_svm; pcf="$REPLY"
+    REPLY=$(awk -F'|' -v lo="$1" -v hi="$2" -v se="${3:-0}" -v skip=",${4}," -v ex="$INEFF_S" -v pc="${pcf:-/dev/null}" "$AWK_DEP$AWK_CLS"'
         function ipn(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
+        BEGIN { while ((getline l < pc) > 0) { split(l, x, " "); PC[x[1]] = x[2] } }
         $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !($1 in S) && !index(ex, " " $1 " ") {
             v = ipn($1); if (v < lo || v > hi) next
             if (se > 0) { if ($3 ~ /^e:/) { if (substr($3, 3) + 0 <= se + 0) next } else { d = deny_t($2); if (d <= 0 || d <= se + 0) next } }
-            S[$1] = 1; k = cls($2); if (index(skip, "," k ",")) next; C[k]++
+            S[$1] = 1; k = cls($2); if (k == "repeat" && ($1 in PC)) k = PC[$1]; if (index(skip, "," k ",")) next; C[k]++
             if ($3 ~ /^e:/) t = substr($3, 3) + 0
             else { t = deny_t($2); if (t < 0) t = 0 }
             if (t > L) L = t
@@ -7074,6 +7093,20 @@ function deny_t(x,  a, h, i) {
     i = index("JanFebMarAprMayJunJulAugSepOctNovDec", a[2]); if (!i || (i - 1) % 3) return 0
     return mktime(a[5] " " ((i + 2) / 3) " " a[3] " " h[1] " " h[2] " " h[3]) }
 function deny_cut(x) { sub(/[[:space:]]*- [A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9][0-9]? [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [0-9][0-9][0-9][0-9][[:space:]]*$/, "", x); return x }
+# BAN SEBEBI tek kesici (1.16.70): bash short_reason ile ayni kural, awk yollari icin (saglayici banlari, kaynak ayrintisi, en sik sebep).
+# Once uc yol uc ayri kesiciydi (biri tarihi, biri adresten sonrasini birakiyor, biri 100 / 120 / 140 karakterde kesiyordu).
+# PERMBLOCK satiri kesilmez (sayilari kalir) ve ModSecurity numarasi cevrilmez: ikisini panelin whyText islevi cumleye cevirir.
+# Bekci tests/senaryo/birim.sh (short_reason ile ayni cikti) ve tests/tek-kaynak
+function why_cut(x, ip,  i, w, n, q, rn) {
+    sub(/^[[:space:]]*#?[[:space:]]*/, "", x); sub(/^lfd: /, "", x); sub(/^lfd - /, "", x); x = deny_cut(x); rn = ""
+    if (match(x, / - ([0-9.]+\/[0-9]+ kaldırılınca geri yüklendi|restored when [0-9.]+\/[0-9]+ was removed)$/)) { rn = substr(x, RSTART); x = substr(x, 1, RSTART - 1) }
+    if (index(x, "(PERMBLOCK)")) return x rn
+    if (ip != "") { i = index(x, ip); if (i > 1) x = substr(x, 1, i - 1) }
+    sub(/[[:space:]]+$/, "", x)
+    n = split(" from| by| for|:| -", q, "|")
+    for (i = 1; i <= n; i++) { w = q[i]; if (length(x) >= length(w) && substr(x, length(x) - length(w) + 1) == w) x = substr(x, 1, length(x) - length(w)) }
+    sub(/[[:space:]]+$/, "", x)
+    return x rn }
 '
 # OLAY KAYDINDAKİ IP NESNESİ tek okuyucu (P2 M-C, 1.16.44): ev_obj() EVR'deki sıradaki {"ip":…} nesnesini EVO'ya, adresini EVIP'e alır
 # (sebep metnindeki } ve \" nesneyi kesmez); ev_why(o) sebebi kaçışı çözülmüş düz metin olarak verir (\" → ", \\ → \, \n \t \r → boşluk).
@@ -8739,7 +8772,7 @@ asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aral�
                   if (nq !~ /[a-z]/) sv = "norec" } }
           cv = "open"; j = an ? bs(AL, AH, an, lo) : 0; if (j && AH[j] >= hi) cv = "allow:" AN[j]
           else if (cn && k == "s") { j = bs(CL, CH, cn, lo); if (j && CH[j] >= hi && index(cok, "," CN[j] ":" sv ",")) cv = "cloud:" CN[j] }
-          t = deny_t(cm); r = deny_cut(cm); sub(/^lfd: */, "", r); r = substr(r, 1, 100)
+          t = deny_t(cm); r = why_cut(cm, (k == "b") ? "" : t0)
           N++; K[k]++; if (t > LAST) LAST = t; SV[sv]++
           split(cv, w, ":"); CV[w[1]]++; if (w[2] != "") CS[w[1], w[2]]++
           I[N] = "[" js(t0) "," t "," js(k) "," js(cv) "," js(sv) "," js(r) "]"; IT[N] = t }
@@ -8806,14 +8839,14 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
       tb_lines | awk -F'|' '{ k = ($1 ~ /\//) ? "R" : "T"; print k "\t" $1 "\t" $2 "\t" $3 "\t" $6 }'   # dosyadaki satır = ban duruyor
     } | awk -F'\t' -v rf="$rng" -v pc="$svm" "$AWK_DEP$AWK_CLS"'
         function v4(x,  p) { split(x, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
-        function js(x) { gsub(/\\./, "", x); gsub(/"/, "", x); gsub(/[[:cntrl:]]/, " ", x); return "\"" substr(x, 1, 140) "\"" }
+        function js(x) { gsub(/\\./, "", x); gsub(/"/, "", x); gsub(/[[:cntrl:]]/, " ", x); return "\"" x "\"" }
         function inr(v,  a, z, c, j) { a = 1; z = rn; j = 0; while (a <= z) { c = int((a + z) / 2); if (L[c] <= v) { j = c; a = c + 1 } else z = c - 1 }; return j && PM[j] >= v }
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); rn++; L[rn] = x[1] + 0; h = x[2] + 0; PM[rn] = (rn == 1 || h > PM[rn - 1]) ? h : PM[rn - 1] }
                 while ((getline l < pc) > 0) { split(l, x, " "); PC[x[1]] = x[2] } }
         $1 == "C" || $1 == "R" { next }
         { ip = $2; if (!(ip in IN)) IN[ip] = inr(v4(ip)); if (!IN[ip]) next
           t = $3 + 0; if ($1 == "D") { t = deny_t($5); D[ip] = 1 } else if ($1 == "T") TT[ip] = 1
-          if (!(ip in BT) || t > BT[ip]) { BT[ip] = t; BW[ip] = ($1 == "E" ? $5 : $5); BF[ip] = ($1 == "E" ? $4 : $1 == "D" ? "deny" : "temp") } }
+          if (!(ip in BT) || t > BT[ip]) { BT[ip] = t; BW[ip] = ($1 == "E" ? $5 : why_cut($5, ip)); BF[ip] = ($1 == "E" ? $4 : $1 == "D" ? "deny" : "temp") } }
         END { n = 0
             for (ip in BT) { n++
                 sv = cls(BW[ip]); if (sv == "repeat" && (ip in PC)) sv = PC[ip]
@@ -10498,12 +10531,12 @@ asn_top() {      # [N] [evidence|blocks] → ASN_TOP satırları: "ASN|KURUM|CC|
     pa "asn sayım döngüleri"
     # en sık ban sebebi: lfd notunun "(sshd) Failed SSH login" / "(mod_security) … (id:2008) triggered" kısmı (panel ModSecurity mesajını ekler)
     AWHY=()
-    while IFS='|' read -r a k; do AWHY[$a]="$k"; done < <(for c in "${!ASG[@]}"; do p="${c%.*}"; [ -n "${OWN_A[$p]}" ] && printf '%s|%s\n' "${OWN_A[$p]}" "${ASG[$c]}"; done |
+    while IFS='|' read -r a k; do AWHY[$a]="$k"; done < <(for c in "${!ASG[@]}"; do p="${c%.*}"; [ -n "${OWN_A[$p]}" ] && printf '%s|%s|%s\n' "${OWN_A[$p]}" "$c" "${ASG[$c]}"; done |
         # lfd ön eki yalnız başta ("lfd: " ya da geçici listedeki "lfd - "): önce [^:]*lfd[^:]*: "lfd - (mod_security) … (id:1206)"
         # satırını "(id:"e kadar siliyordu, panelde "en sık: 1206) triggered" kalıyordu. Sondaki CSF tarihi atılır (1.16.60: ban geçmişinden
         # gelen geçici kaydın notuna son ihlal zamanı için eklenen tarih "en sık" sebebinde görünüyordu; IP'siz csf.deny yorumunda da)
-        awk -F'|' "$AWK_DEP"'{ r = deny_cut($2); sub(/^[# \t]*lfd(:| -) */, "", r); sub(/ (from|by) [0-9].*$/, "", r); gsub(/[|"\\]/, " ", r); if (r == "") next
-                     C[$1, r]++; if (C[$1, r] > B[$1]) { B[$1] = C[$1, r]; W[$1] = r } } END { for (a in W) print a "|" substr(W[a], 1, 120) }')
+        awk -F'|' "$AWK_DEP"'{ r = why_cut($3, $2); gsub(/["\\]/, " ", r); if (r == "") next
+                     C[$1, r]++; if (C[$1, r] > B[$1]) { B[$1] = C[$1, r]; W[$1] = r } } END { for (a in W) print a "|" W[a] }')
     pa "asn en sık sebep"
     # bütün banları bulut listesinde kalan sağlayıcı sıralamaya girmez, "banlı" satırında listeyle görünür
     CLB_A=(); CLB_S=()

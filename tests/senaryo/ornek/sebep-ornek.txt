@@ -1,0 +1,10 @@
+# lfd: (sshd) Failed SSH login from 198.51.100.7 (US/United States/-): 5 in the last 3600 secs - Sat Sep 26 12:00:00 2026|198.51.100.7
+lfd - (smtpauth) Failed SMTP AUTH login from 198.51.100.8 (TR/Turkey/host.example): 10 in the last 3600 secs|198.51.100.8
+# lfd: (imapd) Failed IMAP login from 198.51.100.9 (DE/Germany/-): 10 in the last 3600 secs - 198.51.100.0/24 kaldırılınca geri yüklendi - Mon Dec  7 12:00:26 2026|198.51.100.9
+# lfd: (pop3d) Failed POP3 login from 198.51.100.9 (DE/Germany/-): 10 in the last 3600 secs - restored when 198.51.100.0/24 was removed - Mon Dec  7 12:00:26 2026|198.51.100.9
+# lfd: 198.51.100.10 (TR/Turkey/-) AUTHRELAY limit exceeded - Fri Jun 26 13:32:31 2026|198.51.100.10
+# csf_autogroup: elle tekil ban (root) - do not delete - Sat Sep 26 12:00:00 2026|198.51.100.11
+# SPAM REQUEST|198.51.100.12
+# lfd: *Port Scan* detected from 198.51.100.13 (CN/China/-). 11 hits in the last 280 seconds - Sat Sep 26 12:00:00 2026|198.51.100.13
+|198.51.100.14
+# Auto-grouped /24: 5 tekil ban - do not delete - Sat Sep 26 12:00:00 2026|

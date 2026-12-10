@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.16.70 — 2026-12-10
+
+- A ban reason reads the same wherever it is shown. The provider's ban list
+  and the source detail in "Measure impact", the "most frequent reason" of a
+  provider, the note of a ban line the plugin did not write and the CSF port
+  line all go through one rule: no leftover address, country, counter, CSF
+  date or "lfd:" prefix, and no cut-off text.
+- A repeat ban (PERMBLOCK) read straight from csf.deny shows the same
+  sentence as the one recorded in History ("in the last …, at least N temp
+  bans, made permanent") instead of only "Repeat ban (PERMBLOCK)".
+- Notifications name the service of a ban like the panel: a ban without a
+  recorded reason is "reason not recorded" and a manual single ban is
+  "manual ban"; both were "other".
+- The "open service" count attributes a repeat ban to the service of the
+  earlier temp ban, as the range card does. Before, the same range could show
+  "repeat offender" in one place and the service in the other.
+- The ban history in "Measure impact" counts a repeat ban under its known
+  service.
+- A grouped History row no longer shows the reason of its first event as if
+  it applied to the whole group.
+
 ## 1.16.69 — 2026-12-10
 
 - The "open service" notification for a range wider than a /24 names its

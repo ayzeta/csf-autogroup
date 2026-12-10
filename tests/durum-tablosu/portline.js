@@ -5,7 +5,7 @@
 const fs = require('fs');
 let src = fs.readFileSync(process.argv[2], 'utf8');
 const tail = src.lastIndexOf('})();');
-src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || \'tr\'; }, portGroups: portGroups, portGroupLine: portGroupLine, portCovGroups: portCovGroups, portWhy: portWhy, verdict: verdict, selNorm: selNorm };\n' + src.slice(tail);
+src = src.slice(0, tail) + 'globalThis.__AG = { set: function (s, l) { S = s; LANG = l || \'tr\'; }, portGroups: portGroups, portGroupLine: portGroupLine, portCovGroups: portCovGroups, whyText: whyText, portWhy: portWhy, verdict: verdict, selNorm: selNorm };\n' + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -34,7 +34,7 @@ if (process.argv[3] === 'ip') {   // IP kartı (--lookup): port satırları adre
     AG.set(SRVDEF, 'tr'); const g2 = AG.portCovGroups(d.covers); AG.set(SRV26, 'tr');
     if (g2[0].name !== 'Posta gönderme (SMTP), port 26') bad.push('grup adı (varsayılan portlu sunucu): ' + g2[0].name);
     if (G[0].lines.length !== pc.length) bad.push('ham satır sayısı ' + G[0].lines.length + ' / ' + pc.length);
-    const w = AG.portWhy(G[0].cm); if (w.why !== 'lfd: AUTHRELAY limit exceeded' || w.dt !== '26 Haz 2026') bad.push('sebep/tarih: ' + JSON.stringify(w));
+    const w = AG.portWhy(G[0].cm); if (w.why !== 'AUTHRELAY limit exceeded' || w.dt !== '26 Haz 2026') bad.push('sebep/tarih: ' + JSON.stringify(w));
   }
   const n = (v.match(/151\.80\.7\.44/g) || []).length;
   if (n !== 1) bad.push('sonuç kutusunda adres ' + n + ' kez: ' + v);
@@ -45,12 +45,22 @@ const txt = AG.portGroups(d).map(g => AG.portGroupLine(g).replace(/<[^>]+>/g, ''
 const bad = [];
 const a = txt.find(s => s.startsWith('151.80.7.44 ')), b = txt.find(s => s.startsWith('151.80.7.45 '));
 // sunucudaki AUTHRELAY biçimi (her SMTP portu ayrı satır): hepsi Exim'in portu → servis adı + ham liste parantezde
-if (!a || a !== '151.80.7.44 · Posta gönderme (SMTP) (25, 26, 465, 587) · lfd: AUTHRELAY limit exceeded · 26 Haz 2026') bad.push('AUTHRELAY satırı: ' + a);
+if (!a || a !== '151.80.7.44 · Posta gönderme (SMTP) (25, 26, 465, 587) · AUTHRELAY limit exceeded · 26 Haz 2026') bad.push('AUTHRELAY satırı: ' + a);
 // varsayılan portlu sunucuda 26 servise girmez: "port 26" bir kez, ham liste yinelenmez
 AG.set(SRVDEF, 'tr');
 const a2 = AG.portGroups(d).map(g => AG.portGroupLine(g).replace(/<[^>]+>/g, '')).find(s => s.startsWith('151.80.7.44 '));
 AG.set(SRV26, 'tr');
-if (a2 !== '151.80.7.44 · Posta gönderme (SMTP), port 26 · lfd: AUTHRELAY limit exceeded · 26 Haz 2026') bad.push('AUTHRELAY satırı (varsayılan portlar): ' + a2);
+if (a2 !== '151.80.7.44 · Posta gönderme (SMTP), port 26 · AUTHRELAY limit exceeded · 26 Haz 2026') bad.push('AUTHRELAY satırı (varsayılan portlar): ' + a2);
+// SEBEP METNİ tek işlev (1.16.70, aile B): ham csf.deny yorumu ile motorun kısa sebebi aynı yazıya çıkar. Tekrar banın ham satırı motorun
+// cümlesiyle (M_PERMB) aynı; önce yalnız "Tekrar ban (PERMBLOCK)" yazıyordu
+[['lfd: (PERMBLOCK) 198.51.100.7 (US/United States/-) has had more than 3 temp blocks in the last 86400 secs - Sat Sep 26 12:00:00 2026',
+  'Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı'],
+ ['(PERMBLOCK) 198.51.100.7 (US/United States/-) has had more than 3 temp blocks in the last 5400 secs', 'Tekrar ban (PERMBLOCK): son 1 sa 30 dk içinde en az 4 geçici ban aldı, kalıcıya alındı'],
+ ['lfd: 151.80.7.44 (TR/Turkey/-) AUTHRELAY limit exceeded - Fri Jun 26 13:32:31 2026', 'AUTHRELAY limit exceeded'],
+ ['lfd - (sshd) Failed SSH login', '(sshd) Failed SSH login'],
+ ['csf_autogroup: elle tekil ban (root) - do not delete', 'elle tekil ban (root)'],
+ ['Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı', 'Tekrar ban (PERMBLOCK): son 1 gün içinde en az 4 geçici ban aldı, kalıcıya alındı']
+].forEach(function (x) { const w = AG.whyText(x[0]); if (w !== x[1]) bad.push('whyText «' + x[0] + '» → «' + w + '» (beklenen «' + x[1] + '»)'); });
 // eski kayıtlı seçim (min 25 + sync 465/587/IMAP/POP; 1.15.70 öncesi) yeni çiplere aynı portlarla: 26'lı sunucuda SMTP tam değil
 // (eski ban 26'yı kapatmıyordu) → portlar "Başka portlar"da; varsayılan sunucuda iki servis. Eski anahtar yoksa dokunulmaz.
 const js = o => JSON.stringify([Object.keys(o.sel).sort(), o.extra]);
