@@ -472,6 +472,25 @@ if ! grep -qE "[ ,](lv_temp|lv_perm|im_st_none|rg_st_none): '" "$J"; then echo "
 else echo "DÜŞTÜ: aynı durumun ikinci sözlük anahtarı var (lv_temp, lv_perm, im_st_none, rg_st_none)"; F=$((F + 1)); fi
 if ! grep -q "stText(st) || (ctx.banned" "$J"; then echo "GEÇTİ: kaynak ayrıntısında durum kaydı varken panelin kendi hesabı kullanılmıyor"
 else echo "DÜŞTÜ: kaynak ayrıntısı durum kaydı boş dönünce kendi hesabına düşüyor (srcState)"; F=$((F + 1)); fi
+# DENEMELER (1.16.74, aile N): (1) tek IP'nin ban penceresindeki deneme servisleri aralık penceresinin kuralıyla (izinli IP sayılmaz);
+# (2) kaynak ayrıntısı kendi IP'lerinin denemelerini cevabında taşır, panel önce onu okur (durum haritası yalnız ana listelerin IP'leri)
+if grep -qE 'trw=\$\(printf .* \| wl_ff_ips\)' "$E" && grep -qE 'if \[ -z "\$trw" \] && \[ -z "\$\{INEFF\[\$ip\]\+x\}" \]; then for trk in' "$E"; then
+    echo "GEÇTİ: tek IP'nin deneme servisleri izinli IP'de sayılmıyor (aralık penceresiyle aynı kural)"
+else echo "DÜŞTÜ: tek IP'nin deneme servisleri izin denetimsiz (aralık penceresi izinliyi hariç tutuyor)"; F=$((F + 1)); fi
+if grep -q "printf '%s,\"accts\":{%s}}" "$E" && grep -q "(D.accts || {})\[r\[0\]\] || (S.accts || {})\[r\[0\]\]" "$J"; then
+    echo "GEÇTİ: kaynak ayrıntısı denemeleri kendi cevabından okuyor"
+else echo "DÜŞTÜ: kaynak ayrıntısı denemeleri yalnız durum haritasından okuyor (ayrıntıdaki IP başka listede değilse görünmez)"; F=$((F + 1)); fi
+# KURAL VE PORT SÖZÜ (1.16.74, aile K): (1) Kontrol satırının kalıcı / geçici dağılımı Geçmiş'in kuralından (mixTxt + pathTxt);
+# (2) kendi kısmi banının ek portları tek okuyucudan (partX: kart satırı ve sonuç cümlesi); (3) bildirimde ek port panelin sözüyle
+# (xports_names: "UDP 443", ham "port 443/udp" değil); (4) Etkisini ölç port dökümü "port N" (öteki yerlerin sözü)
+if grep -q "\[mixTxt(e), pathTxt(e)\]" "$J" && ! grep -q "t('r_perm'" "$J"; then echo "GEÇTİ: Kontrol satırının dağılımı Geçmiş'in kuralıyla (mixTxt + pathTxt)"
+else echo "DÜŞTÜ: Kontrol satırı kalıcı / geçici dağılımını kendi kuralıyla yazıyor"; F=$((F + 1)); fi
+if ! grep -q "svcNames(c.svc, '')" "$J" && [ "$(grep -c ';ports=(\[0-9a-z' "$J")" = 1 ]; then echo "GEÇTİ: kısmi banın ek portları tek okuyucudan (partX)"
+else echo "DÜŞTÜ: kısmi banın ek portları bir yerde düşüyor ya da ikinci kez ayrıştırılıyor"; F=$((F + 1)); fi
+if ! grep -q 'port \${PB_X' "$E" && grep -q '^xports_names() {' "$E"; then echo "GEÇTİ: bildirimde ek port panelin sözüyle (xports_names)"
+else echo "DÜŞTÜ: bildirim ek portu ham yazıyor (port 443/udp)"; F=$((F + 1)); fi
+if ! grep -q "im_pt: 'TCP" "$J"; then echo "GEÇTİ: Etkisini ölç port dökümü öteki yerlerin sözüyle"
+else echo "DÜŞTÜ: Etkisini ölç port dökümü 'TCP N' diyor (öteki yerler 'port N')"; F=$((F + 1)); fi
 # BAN PENCERESİ: her şey kipinde öneri çıkmasa da ihlal görülen servisler yazılır (1.16.64; canlıda 3 serviste ihlalli ağda pencere boştu)
 if grep -q "M.mode === 'all' && !h.length" "$J" && [ "$(grep -c "h_att_all: '" "$J")" = 2 ] && [ "$(grep -c "h_try_all: '" "$J")" = 2 ]; then echo "GEÇTİ: ban penceresi her şey kipinde ihlal bilgisini yazar"
 else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_all / h_try_all)"; F=$((F + 1)); fi

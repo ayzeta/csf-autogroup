@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.73"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.74"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -1954,7 +1954,7 @@ part_open_events() {
         # panelin satırıyla aynı: aralık, kapalı servisler, açık servislere ihlal (servis başına), sahibi
         local pos="" pk pn pcl
         while IFS=: read -r pk pn; do [ -n "$pk" ] || continue; svc_names "$pk"; pos+="${pos:+, }$REPLY $pn"; done < <(grep -oE '"[a-z0-9_]+":[0-9]+' <<< "$ps" | tr -d '"')
-        svc_names "${PB_S[$c]}"; rule_text svc "$REPLY${PB_X[$c]:+, port ${PB_X[$c]}}"; pcl="$REPLY"
+        svc_names "${PB_S[$c]}"; pcl="$REPLY"; xports_names "${PB_X[$c]}"; rule_text svc "$pcl${REPLY:+${pcl:+, }$REPLY}"; pcl="$REPLY"
         PO_MAIL+=("$c -> $(m "$M_POPEN_L" "$pcl" "$aan")${pos:+ ($pos)}")
         if [ "${c##*/}" -lt 24 ] 2>/dev/null && [[ "$c" == */* ]]; then owner_rng "$c"; [ -n "$REPLY" ] && PO_MAIL+=("${REPLY%$NL}")
         else owner_lookup "${c%/*}"; [ -n "$OWN_LONG" ] && PO_MAIL+=("$(m "$M_OWNER" "$OWN_LONG")"); fi
@@ -3842,6 +3842,15 @@ svc_names() {    # "web,ssh" → REPLY = "Web, SSH" (panelin servis adlarıyla; 
     local k v out=""
     for k in ${1//,/ }; do v="M_SVCN_$k"; out+="${out:+, }${!v:-$k}"; done
     REPLY="$out"
+}
+xports_names() { # "8080,443/udp,5000_5010" → REPLY = "port 8080, 5000–5010, UDP 443" (kısmi banın ek portları; panelin svcNames kuralı).
+    # Önce açık servis bildirimi ek portu ham yazıyordu ("port 443/udp"); panel "UDP 443" diyordu
+    local IFS=$' \t\n' x tp="" up=""
+    for x in ${1//,/ }; do
+        if [[ "$x" == */udp ]]; then x="${x%/udp}"; up+="${up:+, }${x//_/–}"; else x="${x%/tcp}"; tp+="${tp:+, }${x//_/–}"; fi
+    done
+    REPLY="${tp:+port $tp}"; [ -n "$up" ] && REPLY+="${REPLY:+, }UDP $up"
+    return 0
 }
 IGN_LD=""        # yoksayma dosyası bellekte: süreç başına bir kez okunur, Yoksay / Yoksaymayı kaldır yazınca sıfırlanır
 ign_load() {     # → IGN_C / IGN_U / IGN_B / IGN_S (satırlar sırayla), IGN_OK[hedef] = süresi dolmamış ilk satırın indisi
@@ -6930,7 +6939,9 @@ do_lookup() {
             [[ "$atk" =~ ^[a-z]+$ ]] && [[ "$atS" != *" $atk "* ]] || continue; atS+="$atk "; atj+="${atj:+,}\"$atk\":1"
         done
         # günlükteki denemelerin servisleri AYRI alanda (1.16.63): ihlal değil; ban penceresi ayrı satırda söyler
-        local trk trj=""; for trk in ${ACCTS[$ip]//,/ }; do [[ "$trk" =~ ^[a-z]+$ ]] && trj+="${trj:+,}\"$trk\":1"; done
+        # izinli IP'nin denemeleri sayılmaz (1.16.74): aralık penceresinin IN_TRY kuralı (bütün portlara izinli ya da banı işlemeyen)
+        local trk trj="" trw=""; trw=$(printf '%s\n' "$ip" | wl_ff_ips)
+        if [ -z "$trw" ] && [ -z "${INEFF[$ip]+x}" ]; then for trk in ${ACCTS[$ip]//,/ }; do [[ "$trk" =~ ^[a-z]+$ ]] && trj+="${trj:+,}\"$trk\":1"; done; fi
         IFS="$atI"; o+=",\"att\":{$atj},\"try\":{$trj}"
         # izlenen blok: olay kaydı başlamadan izlemeye alınmışsa sebebi ban geçmişinden (izleme gününe kadar o blokta geçici banlananlar)
         if [ -n "$pend" ]; then
@@ -8837,8 +8848,8 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
     svm=$(mktemp) && bl_svc_map "$svm"
     # şu anki durum tek durum kaydıdır (obj_state; IP kartı, Etkisini ölç, aralık kartı aynı): satır yer tutucu yazar, sonda st_fill
     # doldurur. Önce burada ayrı bir hesap vardı (tekil / geçici / aralık / blok listesi / tam izin), kiralık listeyi ve Imunify'ı bilmiyordu
-    local now; printf -v now '%(%s)T' -1
-    { [ -r "$EVENTS_FILE" ] && grep -F '"ips":[{' "$EVENTS_FILE" 2>/dev/null | awk "$AWK_EVO"'
+    local now sj aip aj=""; local -a sal=(); printf -v now '%(%s)T' -1
+    sj=$({ [ -r "$EVENTS_FILE" ] && grep -F '"ips":[{' "$EVENTS_FILE" 2>/dev/null | awk "$AWK_EVO"'
         { t = 0; ty = ""; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0
           if (match($0, /"type":"[a-z_0-9]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)
           EVR = $0; while (ev_obj()) { w = ev_why(EVO); gsub(/\t/, " ", w)
@@ -8864,8 +8875,13 @@ do_src_ips() {   # ANAHTAR (ASnnn | cl:ad) → JSON: o sağlayıcıya / kiralık
                 K[n] = BT[ip]; R[n] = "[" js(ip) "," js(sv) "," js(BW[ip]) "," BT[ip] "," js(BF[ip]) ",\"\001" ip "\"]" }
             o = ""; m = 0
             for (j = 1; j <= n && m < 500; j++) { b = 0; bt = -1; for (i in K) if (K[i] > bt) { bt = K[i]; b = i }; if (!b) break; o = o (m++ ? "," : "") R[b]; delete K[b] }
-            printf "{\"ok\":true,\"n\":%d,\"ips\":[%s]}\n", n, o }' | st_fill
+            printf "{\"ok\":true,\"n\":%d,\"ips\":[%s]}\n", n, o }' | st_fill)
     rm -f "$rng" "$svm"
+    # tablodaki IP'lerin denemeleri cevabın kendisinde (1.16.74; aralık kartının "accts" alanı gibi). Önce panel durum çıktısının
+    # haritasını okuyordu: o yalnız ana listelerdeki IP'leri taşır, ayrıntıdaki IP başka listede değilse denemesi görünmüyordu
+    while IFS= read -r aip; do [ -n "$aip" ] && sal+=("$aip"); done < <(grep -oE '\["[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+",' <<< "$sj" | cut -d'"' -f2)
+    if [ "${#sal[@]}" -gt 0 ]; then ACCT_RO=1; acct_need "${sal[@]}"; for aip in "${sal[@]}"; do [ -n "${ACCTM[$aip]}" ] && aj+="${aj:+,}\"$aip\":${ACCTM[$aip]}"; done; fi
+    if [[ "$sj" == *'}' ]]; then printf '%s,"accts":{%s}}\n' "${sj%\}}" "$aj"; else printf '%s\n' "$sj"; fi
 }
 # ── Site günlüğü arşivi (Etkisini ölç, 1.15.137) ───────────────────────────────────────────────────────────────────────────────
 # cPanel'in istatistik işlemi (cpanel.config cycle_hours, varsayılan 24 saat; saati sunucuya ve yüke göre kayar) site günlüğünü
@@ -10286,6 +10302,16 @@ acct_text() {    # IP [SEBEP] → REPLY = "denenen posta hesapları: a (2) · de
     # web hedefinde site her yolda yinelenmez ("site /a (3), site /b (2)" → "site: /a (3), /b (2)"; panelin acctParts'ıyla aynı)
     local -A WH=() WC=(); local -a WO=(); local x h r wl=5 wtot=0
     [ "$max" -gt 0 ] && [ "$max" -lt 5 ] && wl=$max
+    # sıra panelin acctParts sırası (1.16.74): bütün kurallar arasında çoktan aza, eşitlikte önbellek sırası. Önce önbellek sırasıyla
+    # (kural numarası, sonra sayı) alınıyordu: sebepte kural numarası yokken bildirimdeki ilk hedefler panelin satırındakilerden farklıydı
+    local -a PS=(); local pn qn j
+    for p in "${PA[@]}"; do
+        [ -n "$p" ] || continue; pn=0; [[ "$p" =~ \(([0-9]+)\)$ ]] && pn="${BASH_REMATCH[1]}"
+        for (( j = ${#PS[@]}; j > 0; j-- )); do
+            qn=0; [[ "${PS[j-1]}" =~ \(([0-9]+)\)$ ]] && qn="${BASH_REMATCH[1]}"
+            [ "$qn" -ge "$pn" ] && break; PS[j]="${PS[j-1]}"
+        done; PS[j]="$p"
+    done; PA=("${PS[@]}")
     for p in "${PA[@]}"; do
         [ -n "$p" ] || continue; [ -n "$rid" ] && [ "${p%%:*}" != "$rid" ] && continue
         r="${p%%:*}"; WC[$r]=$(( ${WC[$r]:-0} + 1 ))

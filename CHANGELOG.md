@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.74
+
+- Attempted accounts and web targets: notifications now pick the web targets the way the panel does (most requests first across
+  all ModSecurity rules); before, with no rule number in the ban reason, the email could list different targets than the panel row.
+- The source detail (provider, rented-server list, allowed service, country) shows the attempts of every address in its table;
+  before, an address that was on no other list showed none.
+- The ban window of a single IP no longer counts the logged attempts of an allowed address (same rule as the range ban window).
+- Things to check: the permanent / temporary split of a suspicious unit follows the History row (only where both kinds are counted
+  together) and names the counting path.
+- IP card: the result sentence includes the extra ports of the address's own partial ban.
+- Open-service notification: extra ports are written as in the panel ("UDP 443", not "port 443/udp"); the request breakdown in
+  Measure impact says "port 443" like everywhere else.
+
 ## 1.16.73 — 2026-12-10
 
 - Time left on a temporary ban or allow is counted against the server clock

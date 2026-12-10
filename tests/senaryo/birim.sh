@@ -309,6 +309,19 @@ for c in "3|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), ve 34 tane daha · ssh: r
          "|hesap: a@x (5 hg), b@x (4 hg), c@x (3 hg), d@x (2 hg), e@x (1 hg), ve 32 tane daha · ssh: root (2 hg) · hedef: s.example: /a (4 eng), /b (3 eng), /c (2 eng), /d (1 eng), /e (1 eng); ve 4 tane daha"; do
     N=$((N + 1)); OI="$IFS"; IFS=','; acct_text 1.1.1.1 "" "${c%%|*}"; IFS="$OI"
     if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ acct_text sınır «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ acct_text sınır «${c%%|*}» → «$REPLY»"; fi; done
+# web hedefi sırası (1.16.74): sebepte kural numarası yokken bütün kurallar arasında çoktan aza (panelin acctParts sırası); önbellek
+# sırası kural numarasına göre olduğu için eski kod küçük numaralı kuralın hedeflerini öne alıyordu. Eşitlikte önbellek sırası
+ACCTT=([1.1.1.1]=""); ACCTN=([1.1.1.1]="")
+ACCTW=([1.1.1.1]="1302:s.example /a (2)"$'\036'"1302:s.example /b (1)"$'\036'"2008:t.example /z (9)"$'\036'"2008:s.example /y (2)")
+N=$((N + 1)); acct_text 1.1.1.1 "" 3; W="hedef: t.example: /z (9 eng); s.example: /a (2 eng), /y (2 eng); ve 1 tane daha"
+if [ "$REPLY" = "$W" ]; then echo "  ✓ acct_text web hedefi çoktan aza"; else F=$((F + 1)); echo "  ✗ acct_text web hedefi sırası → «$REPLY»"; fi
+N=$((N + 1)); acct_text 1.1.1.1 "ModSecurity 1302" 3; W="hedef: s.example: /a (2 eng), /b (1 eng)"
+if [ "$REPLY" = "$W" ]; then echo "  ✓ acct_text web hedefi kural süzgeciyle"; else F=$((F + 1)); echo "  ✗ acct_text kural süzgeci → «$REPLY»"; fi
+# xports_names (1.16.74): kısmi banın ek portları panelin svcNames sözüyle (TCP "port …", UDP "UDP …", aralık tire); çağıranın IFS'inden bağımsız
+eval "$(awk '/^xports_names\(\) *\{/ { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"
+for c in "8080,443/udp|port 8080, UDP 443" "443/udp|UDP 443" "8080,5000_5010|port 8080, 5000–5010" "|"; do
+    N=$((N + 1)); OI="$IFS"; IFS=','; xports_names "${c%%|*}"; IFS="$OI"
+    if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ xports_names «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ xports_names «${c%%|*}» → «$REPLY»"; fi; done
 # wl_short (1.16.67): izin kaydının okunur biçimi, panelin wlShort işleviyle aynı kural (Include yolu yok, izinli servis görünen adıyla,
 # birden çok kayıt ayrı ayrı); bildirimler ve düz metin sorgu bundan. Çağıranın IFS'inden bağımsız
 for fn in wl_short stamp_text; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
