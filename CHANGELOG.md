@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.16.75
+
+- IP card: an address that lfd ignores through CC_IGNORE or the relay host list now says so (the "ignored by lfd" row, the result
+  sentence and the plain-text lookup); before, only csf.ignore, GLOBAL_IGNORE and csf.rignore were shown there while the Things to
+  check row already named all of them.
+- The note of an allow given from the panel is kept on every kind of csf.allow line; before, it was dropped on lines the fast
+  reader does not handle (several addresses on one line).
+- "Now" chips in the lists (Watched, Things to check, History, Active bans): a block covered by a provider ban, a country ban or
+  a rented-server list now says so; before, with more than one code in the list, the page lists showed "not banned" while the
+  card of the same block showed "partly banned".
+- IP card, block row: when a block has both a partial ban and a full ban, the row names the full ban and adds the partial one as
+  a note; before it showed only the partial ban while the result sentence said "fully banned".
+- Ban rules table: on medium widths (for example a ~1100 px window with the WHM menu open) the controls of the four columns
+  overlapped; the table now switches to the stacked layout below 1000 px.
+- Range card: the provider line of the addresses shows the country with its name, like the card header.
+- Command line: an option that belongs to another command (`--states`, `--ttl`, `--mode` …) given on its own no longer starts a
+  normal run; it prints the option and the usage list (exit 2).
+
 ## 1.16.74
 
 - Attempted accounts and web targets: notifications now pick the web targets the way the panel does (most requests first across

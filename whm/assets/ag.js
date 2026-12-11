@@ -1161,6 +1161,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // (mesaj cPanel'in ModSecurity eşleşme kaydından, durum çıktısındaki "modsec" alanında; eski kayıtlar da düzelir)
   // izin kaynağının türü: lfd'nin yoksayma listeleri (banlamayı durdurur, güvenlik duvarında izin değil) ↔ izin listesi (CSF banın önünde)
   function wlKind(s) { return /^(csf\.ignore|csf\.rignore|GLOBAL_IGNORE|CC_IGNORE|RELAYHOSTS|DYNDNS_IGNORE|GLOBAL_DYNDNS_IGNORE)\b/.test(String(s || '')) ? 'ign' : 'alw'; }
+  // Bir IP sorgusunun lfd yoksayma kaynakları — TEK OKUYUCU (1.16.75): izin kaydı yoksayma türündeyse o, ters DNS eşleşmesi (rig),
+  // lfd'nin listeleri (lig: CC_IGNORE, relay). Kart satırı, sonuç cümlesi ve ban penceresi aynı listeden; önce ikisi yalnız
+  // csf.ignore / GLOBAL_IGNORE'a bakıyordu.
+  function lfdIgn(d) { return [d.wl && wlKind(d.wl) === 'ign' ? d.wl : '', d.rig ? 'csf.rignore: ' + d.rig : '', d.lig || ''].filter(Boolean); }
+  function wlAlw(d) { return d.wl && wlKind(d.wl) === 'alw' ? d.wl : ''; }
   function whyText(w) {
     w = String(w || '').replace(/^lfd\s*[-:]\s*/, '');   // lfd günlüğü "lfd - …", csf.deny yorumu "lfd: …" (kaynak ayrıntısında ham satır görünüyordu)
     // eklentinin kendi csf.deny yorumu: "csf_autogroup: elle tekil ban (root) - do not delete" → "elle tekil ban (root)" (1.15.149; IP kartının
@@ -4288,7 +4293,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       if (xp) xp.parentNode.classList.toggle('bad', xv === null);
       var ok = W.querySelector('[data-m="ok"]'); if (ok) ok.disabled = !K.modeOk(xv) || (cur && same());
     }
-    var wl = d.wl && !/^(csf\.ignore|GLOBAL_IGNORE)/.test(d.wl) ? d.wl : '';
+    var wl = wlAlw(d);
     return modal({ icon: cur ? 'sliders' : 'ban', tone: 'bad', title: cur ? t('m_chg_t', '<span class="ag-mono">' + esc(ip) + '</span>') : o.promote ? t('m_promote_t', '<span class="ag-mono">' + esc(ip) + '</span>') : t('ip_ban_t', ip),
       okText: t(cur ? 'chg_btn' : o.promote ? 'promote' : 'ban_btn'), okClass: 'ag-btn-danger-solid',
       html: (wl ? '<div class="ag-warnbox">' + esc(t('in_wl')) + ' <b>' + esc(wlShort(wl)) + '</b></div>' : '') +
@@ -5759,8 +5764,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       });
       // izin listesi yalnız izin kayıtları; lfd'nin yoksayma kaynakları (csf.ignore, csf.rignore, CC_IGNORE…) ayrı satırda (wlKind, aralık kartıyla aynı)
       // kayıt okunur biçimde (wlShort: Include yolu yok, izinli servis görünen adıyla); önce ham metin, aralık kartı ve ban penceresi okunur biçimdi
-      var wl = [d.wl && wlKind(d.wl) === 'alw' ? d.wl : ''].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + addrHtml(wlShort(x), ip) + '</span>'; }).join('<br>');
-      var wlIg = [d.wl && wlKind(d.wl) === 'ign' ? d.wl : '', d.rig ? 'csf.rignore: ' + d.rig : ''].filter(Boolean).map(function (x) { return addrHtml(x, ip); }).join('<br>');
+      var wl = [wlAlw(d)].filter(Boolean).map(function (x) { return '<span title="' + esc(x) + '">' + addrHtml(wlShort(x), ip) + '</span>'; }).join('<br>');
+      var wlIg = lfdIgn(d).map(function (x) { return addrHtml(x, ip); }).join('<br>');
       var rvI = (function () {                     // Kontrol edilecekler'deki kaydı (aralık kartıyla aynı bilgi)
           var row = null, hit = null;
           (S.review || []).forEach(function (e) {
@@ -6318,7 +6323,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // aralığın sahiplerini yazar (129.121.0.0/16: "en az 2 sağlayıcı"), tablodaki 9 IP'nin hepsi tek sağlayıcıdandı (1.16.63)
       var ipo = bitsOf(cidr) < 24 && order.length ? wideOwner(cidr, order) : null;
       var ipH = (order.length ? '<div>' + esc(sumL.join(' · ')) + '</div>' : '') +
-        (ipo && ipo.asn ? '<div class="ag-rg-ipo"><span class="ag-muted">' + esc(t('rg_ip_own')) + '</span> ' + ownerHtml(ipo, false) + '</div>' : '') +
+        (ipo && ipo.asn ? '<div class="ag-rg-ipo"><span class="ag-muted">' + esc(t('rg_ip_own')) + '</span> ' + ownerHtml(ipo, false, false, false, true) + '</div>' : '') +
         askL.map(function (x) { return '<div class="ag-muted" style="margin-top:3px">' + esc(x) + '</div>'; }).join('') +
         (order.length ? '<div class="ag-tscroll"><table class="ag-im-t ag-rg-ipt"><thead><tr><th>' + esc(t('col_ip')) + '</th>' + (oneSt ? '' : '<th>' + esc(t('col_now')) + '</th>') + '<th>' + esc(t('rg_c_svcwhy')) + '</th></tr></thead><tbody>' + ipRows + '</tbody></table></div>' +
           (order.length > MAXR ? '<button type="button" class="ag-link" data-dr="ipall">' + esc(t('show_all', num(order.length))) + '</button>' : '') +
@@ -6696,7 +6701,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var cv0 = d.covers || [], full = '', part = [];
     if (d.self) return '<div class="ag-verdict ok">' + esc(t('v_self')) + '</div>';   // kendi adresi: izin değil, banlanamaz
     // csf.ignore / GLOBAL_IGNORE yalnız lfd'nin banlamasını engeller; tek port açan allow satırı yalnız o portu açar
-    var wlLfd = d.wl && /^(csf\.ignore|GLOBAL_IGNORE)/.test(d.wl), wlPort = d.wl && /\((tcp|udp) (in|out) /.test(d.wl);
+    var wlLfd = lfdIgn(d)[0] || '', wlPort = d.wl && /\((tcp|udp) (in|out) /.test(d.wl);
     // sonuçta yalnız kaynağın adı (csf.allow, csf.ignore, izinli servisin adı); kaydın kendisi (IP, yorum) Beyaz liste bölümünde, bir kez
     var wsv = (/services\.allow \(([^)]+)\)/.exec(d.wl || '') || [])[1];
     // kaynak adı "ad: adres (yorum)" ayracından kesilir: ilk ":"de kesmek "csf.allow (tcp in d=1:65535)"i "csf.allow (tcp in d=1" yapıyordu
@@ -6715,7 +6720,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       // yalnız gelen yönde izin (wfin) "bütün banların önüne geçer" demez: alttaki not iki yönlü banı aşmadığını söylüyordu (çelişki)
       return '<div class="ag-verdict ok">' + esc(t(d.wfin ? 'v_allow_i' : 'v_allow', wsrc)) + (banned ? ' ' + esc(t('v_allow_ban')) : '') + '</div>' + (d.wfin ? '<div class="ag-muted">' + esc(t('v_allow_in')) + '</div>' : '') + how;
     }
-    var wn = wlLfd ? '<div class="ag-muted">' + esc(t('v_wl_lfd', wsrc)) + '</div>' : wlPort ? '<div class="ag-muted">' + esc(t({ in_x: 'v_wl_port_in', out: 'v_wl_port_out' }[d.wle] || 'v_wl_port', wlShort(d.wl))) + '</div>' : '';
+    var wn = (wlLfd ? '<div class="ag-muted">' + esc(t('v_wl_lfd', wlLfd.replace(/: .*$/, '').replace(/ → .*$/, ''))) + '</div>' : '') + (!wlPort ? '' : '<div class="ag-muted">' + esc(t({ in_x: 'v_wl_port_in', out: 'v_wl_port_out' }[d.wle] || 'v_wl_port', wlShort(d.wl))) + '</div>');
     if (st.e === 'ban') {
       // en geniş tam kapatan: aralık banı (süreli dahil) en geniş olanı; yoksa sırayla (stMain)
       var wide = (st.k || []).filter(function (k) { return k.m === 'all' && /\//.test(k.a) && (k.t === 'cidr' || k.t === 'temp'); }).sort(function (a, b) { return bitsOf(a.a) - bitsOf(b.a); })[0];
@@ -6867,7 +6872,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       }).join('') + '</div>';
   }
   function lvBanOf(d, ip, cidr, bits) {
-    var g = (S.groups || []).filter(function (o) { return o.cidr === cidr; })[0];
+    // aynı aralıkta iki ban (kısmi + tam; 1.16.75): satır tam banı söyler, kısmi ek not. Önce listedeki ilk kayıt alınıyordu: kısmi ban
+    // + otomatik geçici blok banında satır "kısmi banlı", aynı kartın sonucu "tamamen banlı" diyordu (denetim buldu)
+    var gs = (S.groups || []).filter(function (o) { return o.cidr === cidr; });
+    var g = gs.filter(function (o) { return o.kind !== 'partial'; })[0] || gs[0], gp = gs.filter(function (o) { return o.kind === 'partial'; })[0];
     var c = (d.covers || []).filter(function (o) { return o.kind === 'cidr' && o.cidr === cidr; })[0];
     var p = (d.covers || []).filter(function (o) { return o.kind === 'port' && o.own && o.cidr === cidr; })[0];
     var rec = (d.lvs || {})[cidr], x = [];
@@ -6893,6 +6901,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       }
       if (c && !g && denyNote(c.line)) x.push(denyNote(c.line));
       if (c && (c.open || c.open_extra)) x.push(ruleText('exc', svcNames(c.open, c.open_extra)));
+      if (p || gp) x.push(t('lv_part', ruleText('svc', svcNames(p ? p.svc : gp.svc, p ? partX(p) : gp.extra) || (p ? p.ports : gp.ports))));
       return { s: gTemp(g) ? t('im_st_temp', dur(leftNow(g.ttl, S && S.now))) : c && !g ? t('lv_perm_x') : t('im_st_deny'), k: g ? grpSt(g) : 'perm', x: x, line: c ? c.line : '' };
     }
     if (p || (g && g.kind === 'partial')) {

@@ -1595,8 +1595,10 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-ld-bs { display: none; }   /* yolun özet cümlesi: yalnız dar kapta (masaüstünde aynı cümleler tablonun üstünde, ag-ld-sum) */
 .ag-ld-bs b { font-weight: 600; color: var(--ag-text); } .ag-ld-bs b.ag-chg { color: var(--ag-accent); }
 /* dar kap (1.15.187): yol başına blok — başlık, özet cümlesi, yalnız o yolun ayarları (satır adı hücrenin üstünde); hücreler CSS order ile dizilir.
-   Ortak özet, satır başlıkları, boş (—) hücreler ve "Sonuç" satırı gizli (sonuç bloğun özet cümlesinde) */
-@container agwrap (max-width: 700px) {
+   Ortak özet, satır başlıkları, boş (—) hücreler ve "Sonuç" satırı gizli (sonuç bloğun özet cümlesinde).
+   Eşik 1000 px (1.16.75; önce 700): dört yol sütunu + bölüm menüsü 700–1000 px kapta sütun başına ~100 px bırakıyordu, 128 px'lik seçim
+   kutuları ve Etkin / Devre dışı çipleri yandaki sütunun üstüne biniyordu (WHM menüsü açıkken ~1120 px pencere; denetim ölçtü) */
+@container agwrap (max-width: 1000px) {
   .ag-ladder { grid-template-columns: minmax(0, 1fr); border-top: 0; }
   .ag-ladder > div { order: var(--o, 0); }
   .ag-ld-sum, .ag-ld-r, .ag-ld-h0, .ag-ld-c.na, .ag-ld-c.off { display: none; }   /* .off: şu anki seçimle kullanılmayan alan (devre dışı yol,

@@ -378,4 +378,16 @@ N=$((N + 1)); b=$(wc "# lfd: (PERMBLOCK) 198.51.100.7 (US/United States/-) has h
 if [ "$b" = "(PERMBLOCK) 198.51.100.7 (US/United States/-) has had more than 3 temp blocks in the last 86400 secs" ]; then echo "  ✓ why_cut PERMBLOCK satırını kesmez (sayılar panele gider)"; else F=$((F + 1)); echo "  ✗ why_cut PERMBLOCK → «$b»"; fi
 N=$((N + 1)); b=$(wc "lfd - (mod_security) mod_security (id:2008) triggered by 198.51.100.7 (SG/Singapore/-): 10 in the last 3600 secs" 198.51.100.7)
 if [ "$b" = "(mod_security) mod_security (id:2008) triggered" ]; then echo "  ✓ why_cut ModSecurity satırı (numara panelde mesaja çevrilir)"; else F=$((F + 1)); echo "  ✗ why_cut ModSecurity → «$b»"; fi
+# izin satırının yorumu (1.16.75): wl_load'ın çözdüğü yorum wl_line yoluna da aynen gider. Önce wl_line yorumu ikinci kez çözüyor,
+# panelden verilen iznin ("csf_autogroup: elle izin (kim) - not") notunu siliyordu; düz satırda (awk yolu) not korunuyordu
+eval "$(awk '/^AWK_SCM=/{f=1} f{print} f && /\}.$/{exit}' "$REPO/csf_autogroup.sh")"
+for fn in wl_add wl_line wl_load; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+pa() { :; }; pc() { :; }
+WLF=$(mktemp); WL_LO=(); WL_HI=(); WL_TXT=(); WL_CM=()
+printf '%s\n' '192.0.2.1 # csf_autogroup: elle izin (root) - ofis - Sat Nov  1 12:00:00 2026' \
+              '192.0.2.2,192.0.2.3 # csf_autogroup: elle izin (root) - iki ofis - Sat Nov  1 12:00:00 2026' \
+              '192.0.2.4,192.0.2.5 # depo' '192.0.2.6,192.0.2.7 # csf_autogroup: service x' > "$WLF"
+wl_load "$WLF" "csf.allow"; rm -f "$WLF"
+N=$((N + 1)); b=$(IFS='|'; echo "${WL_CM[*]}")
+if [ "$b" = "ofis|iki ofis|iki ofis|depo|depo||" ]; then echo "  ✓ izin satırı yorumu iki okuma yolunda aynı (elle izin notu korunur)"; else F=$((F + 1)); echo "  ✗ izin satırı yorumu → «$b»"; fi
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

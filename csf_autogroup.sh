@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.74"   # sürüm — başlangıç log satırında görünür
+VERSION="1.16.75"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -620,7 +620,9 @@ usage_list() {
 }
 # ── Command line ────────────────────────────────────────────────────────────
 MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""; RF_FORCE=""
+_mo=""   # başka bir kipin yardımcı seçeneği (tek başına verilirse tur çalışmaz; aşağıda)
 while [ $# -gt 0 ]; do
+    case "$1" in --states|--mode|--svc|--ports|--replace|--layer|--ttl|--note|--set|--send|--restore|--singles) _mo="${_mo:-$1}" ;; esac
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
         --refresh) RF_FORCE="${2:-}"; shift   # panelin "Şimdi yenile"si: normal tur, bu kaynağın yenileme zamanı gelmiş sayılır
@@ -673,6 +675,13 @@ if [ "$MODE" = run ] && [ "${#ARGS[@]}" -gt 0 ]; then
         dry-run|status|lookup|events|inside|config|digest|version|help|action) _dm="--${ARGS[*]}"; txf "doğru yazım: %s %s\n" "did you mean: %s %s\n" "$0" "$_dm" >&2 ;;
         run) txf "normal tur argüman almaz: %s\n" "a normal run takes no argument: %s\n" "$0" >&2 ;;
     esac
+    usage_list >&2; exit 2
+fi
+# Aynı sınıf (1.16.75): başka bir kipin yardımcı seçeneği kipi olmadan verilince ("--states 1.2.3.0/24", "--ttl 3600") kip tur kalıyor,
+# GERÇEK TUR çalışıyordu (sınama kökünde ölçüldü). Kipsiz yardımcı seçenekte tur çalışmaz. Deneme turu (--dry-run) hariç: panelin
+# "Kaydetmeden önce dene"si --dry-run --set K=V ile gelir ve hiçbir şeyi değiştirmez
+if [ "$MODE" = run ] && [ "$DRY" != 1 ] && [ -n "$_mo" ]; then
+    txf "%s tek başına kullanılmaz (bir komutun seçeneğidir)\n" "%s cannot be used on its own (it is an option of another command)\n" "$_mo" >&2
     usage_list >&2; exit 2
 fi
 # Root denetimi (1.16.39): root olmayan kullanıcıda ilk hata dosya izni olarak ortalarda çıkıyor, araçların iptables / ipset hataları
@@ -3316,12 +3325,12 @@ wl_load() {      # FILE LABEL [DEPTH] — IP, CIDR, gelişmiş satır (tcp|in|d=
               v = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + o[4]; size = 2 ^ (32 - bits); lo = v - v % size
               printf "WL_LO+=(%.0f);WL_HI+=(%.0f);WL_TXT+=(%s);WL_CM+=(%s)\n", lo, lo + size - 1, q(lab " (" pr " " dr " " pt "=" ports "): " cid), q(cm)
               next }
-          printf "wl_line %s %d %s\n", q(lab), dep, q($0) }' "$file")"
+          printf "wl_line %s %d %s %s\n", q(lab), dep, q($0), q(cm) }' "$file")"
     pa "wl_awk ${file##*/}"; [ -n "${AG_PROF:-}" ] && pc "wl_satır ${file##*/}" "$(wc -l < "$file")"
     eval "$wls"
     pa "wl_eval ${file##*/}"
 }
-wl_line() {      # ETİKET DERİNLİK SATIR → wl_load'ın awk'ta doğrudan çözmediği satır: Include, gelişmiş satır, hostname, çok IP
+wl_line() {      # ETİKET DERİNLİK SATIR YORUM →wl_load'ın awk'ta doğrudan çözmediği satır: Include, gelişmiş satır, hostname, çok IP
     local label="$1" depth="$2" line="$3" tok rest mt ip
     pc "wl_line (karmaşık satır)"; pa "wl_line · öncesi (eval)"
     line="${line%$'\r'}"
@@ -3330,13 +3339,10 @@ wl_line() {      # ETİKET DERİNLİK SATIR → wl_load'ın awk'ta doğrudan ç�
     # izindir — önce "csf_autogroup" geçen her satır atlanıyor, Googlebot vb. beyaz liste sayılmıyordu.
     [[ "$line" == *"csf_autogroup: exception"* ]] && return
     local svn=""; [[ "$line" =~ csf_autogroup:\ service\ ([A-Za-z0-9_-]+) ]] && svn=" (${BASH_REMATCH[1]})"
-    # satır yorumu (kullanıcının "# ofis" gibi notu) kaynağın yanında gösterilir; eklentinin ve CSF'in kendi işaretleri değil
-    local cm=""
-    if [[ "$line" == *"#"* ]]; then
-        cm="${line#*#}"; cm="${cm#"${cm%%[![:space:]]*}"}"; cm="${cm%"${cm##*[![:space:]]}"}"
-        case "$cm" in *csf_autogroup:*|"do not delete"*|"") cm="" ;; esac
-        [ -n "$cm" ] && cm=$(printf '%s\n' "$cm" | awk "$AWK_SCM"' { print scm($0) }')   # awk yoluyla aynı kısaltma
-    fi
+    # satır yorumu (kullanıcının "# ofis" gibi notu) kaynağın yanında gösterilir; eklentinin ve CSF'in kendi işaretleri değil.
+    # Yorumu wl_load çözer ve 4. parametreyle verir (tek kural: elle izin notu korunur, tarih eki atılır, 80 karakter) — önce
+    # burada ikinci kez çözülüyordu ve elle izin notunu siliyordu (1.16.75)
+    local cm="${4:-}"
     line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"
     [ -z "$line" ] && return
     if [[ "$line" =~ ^Include[[:space:]]+([^[:space:]]+) ]]; then
@@ -6525,7 +6531,10 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
     ST_D=$(tmp_dir) || return 1
     tmp_reg "$ST_D"
-    local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i
+    # kod listeleri (CC_DENY, CLOUD_ACTIVE) kelimelere bölünür: çağıranın IFS inden bağımsız. Durum çıktısı IFS=, ile çağırıyordu:
+    # liste tek sözcük kalıyor, sayfanın "Şu an" kayıtlarına ülke / sağlayıcı / kiralık liste kapsaması hiç girmiyordu (kart ise
+    # aynı adrese "kısmi banlı" diyordu; 1.16.75, çapraz bekçi buldu)
+    local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i IFS=$' \t\n'
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
@@ -6885,6 +6894,7 @@ do_lookup() {
     if [ -n "$host" ] && [ "${#RIGNORE[@]}" -gt 0 ]; then
         rig_match "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" "$ip" && rig="$REPLY"   # motorun beyaz liste kuralıyla aynı
     fi
+    local lig=""; lfd_ign_list "$ip" && lig="$REPLY"
     local p24="${ip%.*}"
     line=$(grep -m1 -E "^${p24//./\\.} [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$SAYAC_FILE" 2>/dev/null)
     [ -n "$line" ] && [[ ! "${line#* }" < "$(watch_cut "${line%% *}")" ]] && pend="${line#* }"   # turun ölçütü: süresi içinde
@@ -6976,6 +6986,7 @@ do_lookup() {
         while read -r prc prd; do [ -n "$prc" ] && prj+="${prj:+,}{\"cidr\":\"$prc\",\"since\":\"$prd\"}"; done < <(watch_over "$ip")
         [ -n "$prj" ] && o+=",\"pendr\":[$prj]"; pa "lk · üst seviyeler"
         [ -n "${ACCTM[$ip]}" ] && o+=",\"acct_t\":${ACCT_T:-0}"
+        [ -n "$lig" ] && { jstr "$lig"; o+=",\"lig\":$REPLY"; }   # lfd'nin yoksayma listesi (CC_IGNORE, relay): Kontrol satırının kaynağıyla aynı işlev
         abuse_pub "$ip" && abuse_check "$ip" && o+=",\"abuse\":$REPLY"; pa "lk · AbuseIPDB"     # AbuseIPDB (anahtar tanımlıysa; özel adres sorulmaz)
         o+=",\"covers\":[$cvj],\"asn\":\"$asn\",\"fwd\":$fwd,\"lookup\":$([ "$LOOK_INIT" = 1 ] && echo true || echo false)}"
         echo "$o"; return 0
@@ -7009,6 +7020,7 @@ do_lookup() {
     [ -n "$temp" ]  && lk_row "$M_L_TEMP" "$temp"
     [ -n "$wl" ]    && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
     [ -n "$rig" ]   && lk_row "$M_L_WL" "csf.rignore: $rig"
+    [ -n "$lig" ]   && lk_row "$M_L_WL" "$lig"
     # izleme ve susturma satırının günü stamp_text ile (1.16.72, TUTARLILIK Z4: durum özeti ve bildirimler o biçimde, bu iki satır ham
     # ISO yazıyordu). Sondaki YYYY-AA-GG çevrilir; "süresiz" gibi metin olduğu gibi kalır
     lk_day() { if [[ "$1" =~ ^(.*[^0-9])?([0-9]{4}-[0-9]{2}-[0-9]{2})$ ]]; then local a="${BASH_REMATCH[1]}"; stamp_text "${BASH_REMATCH[2]}" day; REPLY="$a$REPLY"; else REPLY="$1"; fi; }
@@ -10066,16 +10078,24 @@ aa_ineff_rows() {  # SINCE_EPOCH → stdout "Z|ip|zaman|sebep": CSF'te banı ola
     done
 }
 AA_SRC_Q=0
-aa_src_resolve() {  # IP → REPLY = lfd'nin yoksayma kaynağı: lfd.pl ignoreip'in sırasıyla (kendi IP'leri ve csf.ignore /
-    # GLOBAL_IGNORE beyaz listeden gelir) CC_IGNORE (ülke / ASN), relay listeleri (RELAYHOSTS, DYNDNS_IGNORE ile dyndns),
-    # csf.rignore (ters DNS: önce lfd'nin kendi önbelleği csf.dnscache, yoksa sorgu). Bulunamazsa boş. En çok 10 DNS sorgusu/tur.
-    local ip="$1" q="${1%.*}" v vals host fwd line
+# lfd'nin DNS istemeyen yoksayma listeleri — TEK KAYNAK (1.16.75): CC_IGNORE (ülke / ASN; lfd'nin kendi kararı csf_cc_ignore) ve
+# relay listesi. Kontrol edilecekler satırı (aa_src_resolve) ve IP kartı (sorgunun "lig" alanı) aynı işlevden; önce kart yalnız
+# csf.ignore / GLOBAL_IGNORE / csf.rignore kaynağını biliyordu, satır yedisini.
+lfd_ign_list() {    # IP → 0: REPLY = "CC_IGNORE: XX" ya da "RELAYHOSTS: /etc/relayhosts"; 1: yok (REPLY boş)
+    local ip="$1"
     REPLY=""
     if grep -q '^CC_IGNORE=' <<< "$CC_LIST"; then
         csf_cc_ignore "$ip"     # lfd'nin kendi kararı (wl_check ile aynı işlev; önce Team Cymru sahip önbelleğine bakıyordu)
         [ -n "${CCI_HIT[$ip]:-}" ] && { REPLY="CC_IGNORE: ${CCI_HIT[$ip]}"; return 0; }
     fi
     [ "$(conf_val RELAYHOSTS)" = 1 ] && grep -qxF "$ip" /etc/relayhosts 2>/dev/null && { REPLY="RELAYHOSTS: /etc/relayhosts"; return 0; }
+    REPLY=""; return 1
+}
+aa_src_resolve() {  # IP → REPLY = lfd'nin yoksayma kaynağı: lfd.pl ignoreip'in sırasıyla (kendi IP'leri ve csf.ignore /
+    # GLOBAL_IGNORE beyaz listeden gelir) CC_IGNORE (ülke / ASN), relay listeleri (RELAYHOSTS, DYNDNS_IGNORE ile dyndns),
+    # csf.rignore (ters DNS: önce lfd'nin kendi önbelleği csf.dnscache, yoksa sorgu). Bulunamazsa boş. En çok 10 DNS sorgusu/tur.
+    local ip="$1" q="${1%.*}" v vals host fwd line
+    lfd_ign_list "$ip" && return 0
     if [ "${#RIGNORE[@]}" -gt 0 ]; then
         line=$(LC_ALL=C grep -m1 "^${ip//./\\.}|" "$CSF_VAR/csf.dnscache" 2>/dev/null)
         if [ -n "$line" ]; then                   # ip|ileri çözümlenen ip|ad — lfd ileri doğrulamayı kendi yapmış

@@ -834,6 +834,12 @@ IN1=$(run --inside 151.80.10.0/24 --states 151.80.10.5 --json 2>/dev/null)
 mcheck "tek durum: aralık kartı (--inside) süreli aralık banını görür (kartın hükmü engelli) ve IP satırının kaydı tek durum kaydıyla aynı" "printf '%s' '$IN1' | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"151.80.10.0/24\"' && printf '%s' '$IN1' | grep -qF \"\\\"151.80.10.5\\\":\$(sto 151.80.10.5 | cut -f2)\" && run --inside 151.80.10.0/24 --states 'x;y' --json 2>/dev/null | grep -q bad_states"
 mk st2; printf 'CC_DENY = "AS16276"\nCC_DENY_PORTS = "FR"\nCC_DENY_PORTS_TCP = "22"\n' >> "$R/etc/csf/csf.conf"
 mcheck "tek durum: sağlayıcı banı (CC_DENY) → engelli; ülke port listesi (CC_DENY_PORTS) kısmi kapatan olarak aynı kayıtta" "run --obj-state 151.80.7.9 2>/dev/null | grep -qE '	ban	.*\"t\":\"asn\",\"a\":\"AS16276\",\"m\":\"all\".*\"t\":\"cc\",\"a\":\"FR\",\"m\":\"ports\",\"tcp\":\"22\"'"
+# 1.16.75: sayfanın "Şu an" kayıtları (durum çıktısının sts alanı) aynı kaydı taşır. Durum çıktısı IFS=, ile çalışırken st_prep kod
+# listesini (CC_DENY …) sözcüklere bölemiyordu: sts'e ülke / sağlayıcı / kiralık liste kapsaması hiç girmiyor, liste "banlı değil",
+# aynı adresin kartı "kısmi banlı" diyordu (çapraz bekçi buldu)
+single 151.80.7.9 sshd
+kok_on && sed -i 's/^CC_DENY_PORTS = "FR"/CC_DENY_PORTS = "FR,ZZ"/' "$R/etc/csf/csf.conf"     # liste en az iki öğeli: tek öğe bölünmeden de okunuyordu
+mcheck "tek durum: durum çıktısının sts kaydı sağlayıcı / ülke kapsamasını taşır (kartla aynı kayıt)" "run --status --json 2>/dev/null | grep -o '\"sts\":{.*' | grep -qE '\"151\\.80\\.7\\.9\":\\{\"e\":\"ban\",\"k\":\\[[^]]*\"t\":\"asn\",\"a\":\"AS16276\",\"m\":\"all\"[^]]*\"t\":\"cc\",\"a\":\"FR\"'"
 # Etkisini ölç arşivi (1.15.137): cPanel site günlüğünü her istatistik çalışmasında boşaltıp kullanıcının aylık arşivine yeni gzip parçası
 # olarak ekler (sunucuda ölçüldü). Günlük pencerenin başından sonra başlıyorsa eksik kısım arşivden; başlık imzası ilk parçadan, sahte
 # başlıklar (sıkıştırılmış verideki rastgele 1f 8b 08) elenir; bozuk arşiv kullanılmaz ve kapsam kısa bildirilir (sessiz bozulma yok)
@@ -1954,11 +1960,14 @@ mcheck "üst seviye aynı anda yolu tepe sayımı: ağda (/16) üç geçici band
 # 1.16.13: tanınmayan argümanda tur ÇALIŞMAZ, desteklenen argümanların listesi basılır (önce "lookup 1.2.3.4" ya da "dry-run" gibi
 # seçeneksiz bir sözcük yok sayılıp gerçek tur çalışıyordu)
 mk argbad; for x in 1 2 3; do single 151.80.7.$x sshd; done
-kok_on && { run lookup 151.80.7.1 > "$W/out/argbad.o" 2> "$W/out/argbad.e"; echo $? > "$W/out/argbad.rc"; run --olmayan > /dev/null 2> "$W/out/argbad.e2"; echo $? > "$W/out/argbad.rc2"; }
+kok_on && { run lookup 151.80.7.1 > "$W/out/argbad.o" 2> "$W/out/argbad.e"; echo $? > "$W/out/argbad.rc"; run --olmayan > /dev/null 2> "$W/out/argbad.e2"; echo $? > "$W/out/argbad.rc2"
+    run --states 151.80.7.0/24 > /dev/null 2> "$W/out/argbad.e3"; echo $? > "$W/out/argbad.rc3"; }
 mcheck "tanınmayan argüman: tur çalışmaz (çıkış 2, ban yok, tur olayı yok)" "[ \"\$(cat '$W/out/argbad.rc')\" = 2 ] && ! grep -q '^151.80.7.0/24 ' '$D' && ! grep -q '\"type\":\"run\"' \"\$(EVF)\" 2>/dev/null"
 mcheck "tanınmayan argüman: hangi argüman olduğu ve desteklenen argümanların listesi basılır (Usage, --lookup, --dry-run)" \
     "grep -q 'unknown argument: lookup' '$W/out/argbad.e' && grep -q '^Usage:' '$W/out/argbad.e' && grep -q -- '--lookup IP' '$W/out/argbad.e' && grep -q -- '--dry-run' '$W/out/argbad.e'"
 mcheck "tanınmayan seçenek: aynı liste (çıkış 2)" "[ \"\$(cat '$W/out/argbad.rc2')\" = 2 ] && grep -q 'unknown option: --olmayan' '$W/out/argbad.e2' && grep -q '^Usage:' '$W/out/argbad.e2'"
+# 1.16.75: başka kipin yardımcı seçeneği kipi olmadan ("--states …") da tur çalıştırmaz
+mcheck "kipsiz yardımcı seçenek (--states): tur çalışmaz (çıkış 2, tur olayı yok, hangi seçenek olduğu yazılır)" "[ \"\$(cat '$W/out/argbad.rc3')\" = 2 ] && grep -q -- '--states cannot be used on its own' '$W/out/argbad.e3' && grep -q '^Usage:' '$W/out/argbad.e3' && ! grep -q '\"type\":\"run\"' \"\$(EVF)\" 2>/dev/null"
 # 1.16.14: YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (kullanıcı: "ASN verisini ne sıklıkta güncelleyeceğini ayarlıyoruz ama
 # güncellenemeyince uyaramıyor muyuz, ya da sahip bilgisi"). Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu, sahip bilgisi hiç
 gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' 'CC_DENY_PORTS_TCP = "80,443"' >> "$R/etc/csf/csf.conf"

@@ -491,6 +491,16 @@ if ! grep -q 'port \${PB_X' "$E" && grep -q '^xports_names() {' "$E"; then echo 
 else echo "DÜŞTÜ: bildirim ek portu ham yazıyor (port 443/udp)"; F=$((F + 1)); fi
 if ! grep -q "im_pt: 'TCP" "$J"; then echo "GEÇTİ: Etkisini ölç port dökümü öteki yerlerin sözüyle"
 else echo "DÜŞTÜ: Etkisini ölç port dökümü 'TCP N' diyor (öteki yerler 'port N')"; F=$((F + 1)); fi
+# İZİN KAYITLARI (1.16.75, aile İ kalanı): (1) IP sorgusunun lfd yoksayma kaynakları tek okuyucudan (lfdIgn: izin kaydı + ters DNS
+# + lfd listeleri); kart satırı, sonuç cümlesi ve ban penceresi aynı liste — önce ikisi yalnız csf.ignore / GLOBAL_IGNORE desenine
+# bakıyordu; (2) motorda CC_IGNORE / relay kaynağı tek işlev (lfd_ign_list: Kontrol satırı ve sorgu); (3) izin satırının yorumu yalnız
+# wl_load'da çözülür (wl_line ikinci kez çözüp elle izin notunu siliyordu)
+if ! grep -q '(csf\\\.ignore|GLOBAL_IGNORE)' "$J" && [ "$(grep -c 'd\.rig[^a-z]' "$J")" = 1 ] && grep -q '^  function lfdIgn(d)' "$J" && grep -q "wlLfd = lfdIgn(d)" "$J"; then echo "GEÇTİ: lfd yoksayma kaynakları tek okuyucudan (lfdIgn)"
+else echo "DÜŞTÜ: lfd yoksayma kaynağı bir yerde kendi deseniyle aranıyor (lfdIgn değil)"; F=$((F + 1)); fi
+if [ "$(grep -c 'REPLY="RELAYHOSTS: ' "$E")" = 1 ] && [ "$(grep -c 'REPLY="CC_IGNORE: ' "$E")" = 1 ] && grep -q 'lfd_ign_list "\$ip" && lig=' "$E"; then echo "GEÇTİ: lfd yoksayma listeleri motorda tek işlev (lfd_ign_list; sorgu da verir)"
+else echo "DÜŞTÜ: CC_IGNORE / relay kaynağı tek işlevde değil ya da sorgu vermiyor (lig)"; F=$((F + 1)); fi
+if ! grep -q 'cm="\${line#\*#}"' "$E" && grep -q 'printf "wl_line %s %d %s %s\\n"' "$E"; then echo "GEÇTİ: izin satırının yorumu tek yerde çözülür (wl_load → wl_line)"
+else echo "DÜŞTÜ: wl_line yorumu ikinci kez çözüyor (elle izin notu silinir)"; F=$((F + 1)); fi
 # BAN PENCERESİ: her şey kipinde öneri çıkmasa da ihlal görülen servisler yazılır (1.16.64; canlıda 3 serviste ihlalli ağda pencere boştu)
 if grep -q "M.mode === 'all' && !h.length" "$J" && [ "$(grep -c "h_att_all: '" "$J")" = 2 ] && [ "$(grep -c "h_try_all: '" "$J")" = 2 ]; then echo "GEÇTİ: ban penceresi her şey kipinde ihlal bilgisini yazar"
 else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_all / h_try_all)"; F=$((F + 1)); fi

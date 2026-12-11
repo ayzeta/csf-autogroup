@@ -1064,7 +1064,17 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const selKesik = () => page.evaluate(() => Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c select')).filter(e => getComputedStyle(e.closest('.ag-ld-c')).display !== 'none').map(e => {
         const w0 = e.offsetWidth; e.style.maxWidth = 'none'; const w1 = e.offsetWidth; e.style.maxWidth = ''; return w1 > w0 + 1 ? e.getAttribute('data-cfg') + ' ' + w0 + '<' + w1 : ''; }).filter(Boolean));
       for (const lv of ['PFX', 'WID']) { await tik(page, LVB(lv)); await page.waitForTimeout(350);
-        for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari-' + lv, w); await shot('ban-kurallari-' + lv + '-' + w);
+        for (const w of [1280, 960, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300);
+          // 1.16.75: ara genişlikte (WHM menüsü açıkken ~1120 px pencere) dört sütunun denetimleri yandaki sütunun üstüne biniyordu.
+          // 960 px ölçülerek seçildi: Ayarlar'ın yan menüsü yanda kalır, tablo ~600 px'e iner (900'de menü üste çıkar, tablo yine geniş)
+          const bin = await page.evaluate(() => { const E = Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c select, .ag-ladder .ag-ld-c .ag-chips, .ag-ladder .ag-ld-c .ag-numwrap')).filter(e => e.offsetWidth > 0);
+            const R = E.map(e => e.getBoundingClientRect()), o = [];
+            for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const a = R[i], b = R[j];
+              if (E[i].closest('.ag-ld-c') !== E[j].closest('.ag-ld-c') && a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) o.push((E[i].closest('.ag-ld-c').getAttribute('data-k') || '?') + '↔' + (E[j].closest('.ag-ld-c').getAttribute('data-k') || '?')); }
+            return o; });
+          check('ban kuralları ' + lv + ' ' + w + ' px: sütunların denetimleri üst üste binmez', !bin.length, JSON.stringify(bin.slice(0, 4)));
+          if (w === 960) continue;
+          await layoutChecks(page, 'ban-kurallari-' + lv, w); await shot('ban-kurallari-' + lv + '-' + w);
           const sk = await selKesik(); check('ban kuralları ' + lv + ' ' + w + ' px: seçim kutusu en geniş seçeneğini sığdırır (ad kesilmez)', !sk.length, JSON.stringify(sk.slice(0, 6))); } }
       // dar kap: şu anki seçimle kullanılmayan alan (devre dışı yol, "Bildir" seçiliyken ban türü / süresi) gizli — blok kısa kalır
       const gz = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-ladder .ag-ld-c.off')).filter(c => getComputedStyle(c).display !== 'none').length);
