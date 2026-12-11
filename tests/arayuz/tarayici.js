@@ -850,6 +850,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       r.dup.forEach(function (x) { dup.push(s + ': ' + x); }); if (r.sw.length > 1) stb.push(s + ': kutu genişlikleri ' + r.sw.join('/')); r.kt.forEach(function (x) { stb.push(s + ': "' + x + '" sütununda karışık giriş türü'); }); if ((s === 'src' || s === 'server') && !r.nstb) stb.push(s + ': tablo yok'); r.how.forEach(function (x) { stb.push(s + ': "' + x + '" satırı işleyişini söylemiyor'); });
       if (!r.lead) bad.push(s + ': açıklama yok'); else tops.push(r.top);   // ilk kartın üst kenarı bölümden bölüme aynı olmalı
       r.E.forEach(function (x) { edge.push(s + ': ' + x); }); r.P.forEach(function (x) { pw.push(s + ': ' + x); });
+      // 1.16.76: ara genişlikte (960 px: yan menü yanda, içerik ~600 px) ayar tablosunun hiçbir hücresi şerit kadar daralmaz (ilk sütun
+      // bir harf genişliğine sıkışıp ad harf harf alt alta yazıyordu; denetimin görüntüsünde bulundu)
+      if (r.nstb) { await page.setViewportSize({ width: 960, height: 900 }); await page.waitForTimeout(300);
+        const dar = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-setmain .ag-stb > div')).filter(function (c) { const w = c.getBoundingClientRect().width; return w > 0 && w < 80 && c.textContent.trim().length > 3; }).map(function (c) { return c.textContent.trim().slice(0, 18) + ' ' + Math.round(c.getBoundingClientRect().width) + 'px'; }).slice(0, 4));
+        dar.forEach(function (x) { stb.push(s + ' 960: şerit hücre ' + x); });
+        await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(300); }
       if (s === 'server') { await shot('ayar-sunucu-1280'); await page.setViewportSize({ width: 390, height: 900 }); await page.waitForTimeout(400); await shot('ayar-sunucu-390');
         const r2 = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-setmain .ag-card')).filter(function (c) { return c.scrollWidth > c.clientWidth + 1; }).map(function (c) { return ((c.querySelector('h2') || {}).textContent || '?').trim().slice(0, 30); }));
         r2.forEach(function (x) { edge.push('server 390: taşan kart ' + x); });

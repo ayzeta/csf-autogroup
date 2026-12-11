@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.76
+
+- Settings: the tables under Sources and refresh (owner lookup, refresh) and Server (record keeping) switch to the stacked layout
+  below 1000 px of panel width, like the ban rules table; in between (a window of about 1120 px with the WHM menu open) the first
+  column was squeezed to one letter per line.
+
 ## 1.16.75
 
 - IP card: an address that lfd ignores through CC_IGNORE or the relay host list now says so (the "ignored by lfd" row, the result

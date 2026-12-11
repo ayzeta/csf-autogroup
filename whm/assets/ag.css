@@ -1638,7 +1638,9 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-stb-lead { margin-top: 12px; }
 .ag-hd { display: inline; } .ag-hd > summary { display: inline; cursor: pointer; color: var(--ag-accent); text-decoration: underline; list-style: none; } .ag-hd > summary::-webkit-details-marker { display: none; }
 .ag-hd[open] { display: block; margin-top: 4px; } .ag-hd[open] > summary { display: block; margin-bottom: 2px; }
-@container agwrap (max-width: 700px) {
+/* 1.16.76: eşik 700 → 1000 px (Ban kuralları tablosuyla aynı sebep): yan menü yanda kalırken tablo ~600 px'e iniyor, sabit genişlikli
+   ayar sütunları ilk sütunu bir harf genişliğine sıkıştırıyordu (WHM menüsü açıkken ~1120 px pencere) */
+@container agwrap (max-width: 1000px) {
   .ag-stb { grid-template-columns: minmax(0, 1fr); border-top: 0; }
   .ag-stb > .ag-stb-h, .ag-stb > .ag-stb-c.na { display: none; }
   .ag-stb > .ag-stb-r { margin-top: 12px; padding: 9px 12px; background: var(--ag-zebra); border: 1px solid var(--ag-line-soft); border-bottom: 0; border-radius: var(--ag-radius-sm) var(--ag-radius-sm) 0 0; }
