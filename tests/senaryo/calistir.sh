@@ -429,7 +429,7 @@ if [ "${GERCEK:-0}" = 1 ] && command -v ip >/dev/null 2>&1 && command -v python3
     sed -i "/s=$NC # müşteri/d" "$A"; csf -r >/dev/null 2>&1; run >/dev/null 2>&1; imu
     csf -ta $NC 3600 test >/dev/null 2>&1; run >/dev/null 2>&1; imu
     check "kiralık liste · CSF'in geçici izni (csf -ta) olan istemci geçer" G "$(web)"
-    csf -tar $NC >/dev/null 2>&1
+    csf -tra $NC >/dev/null 2>&1     # -tra: geçici izni kaldırır (önce "-tar" yazıyordu; CSF 16.33'te izin kalıyordu, ölçüldü 2026-12-12)
     # istemci 80'de dinler (TCP_OUT 80'e izin verir; cevabın kaynak portu da 80, kural yalnız hedef porta bakmalı)
     c=$(ip netns exec agcli bash -c "cd /tmp && (nohup python3 -m http.server --bind 0.0.0.0 80 >/dev/null 2>&1 &) ; sleep 1"; curl -s --noproxy '*' -m 4 -o /dev/null -w '%{http_code}' http://$NC/ 2>/dev/null)
     ip netns exec agcli pkill -f 'http.server --bind 0.0.0.0 80$' 2>/dev/null   # yalnız istemcininki (pid alanı ortak; sunucunun 80'i kalır)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.16.77
+
+- Rented-server lists: the rule is back sooner after CSF reloads its firewall (`csf -r`). The sets are now built in one pass and
+  loaded with a single ipset call; before, every set read, sorted and loaded its lists on its own, which took several seconds when
+  the lists had different rules. The sets and rules are the same as before.
+- New tools, not used by the plugin yet (groundwork for applying provider bans with the plugin's own rule): `tools/asn-data.sh`
+  downloads the ASN table (the file CSF uses) into the plugin's directory and keeps the previous copy when a download is
+  incomplete, in another format or much smaller; `tools/asn-cidr.pl` turns it into a provider's IPv4 and IPv6 range lists.
+  `tools/cloud-ban.sh` accepts a provider as a list source (`name|asn:NUMBER`).
+
 ## 1.16.76
 
 - Settings: the tables under Sources and refresh (owner lookup, refresh) and Server (record keeping) switch to the stacked layout

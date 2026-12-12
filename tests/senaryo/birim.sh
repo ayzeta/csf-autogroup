@@ -390,4 +390,43 @@ printf '%s\n' '192.0.2.1 # csf_autogroup: elle izin (root) - ofis - Sat Nov  1 1
 wl_load "$WLF" "csf.allow"; rm -f "$WLF"
 N=$((N + 1)); b=$(IFS='|'; echo "${WL_CM[*]}")
 if [ "$b" = "ofis|iki ofis|iki ofis|depo|depo||" ]; then echo "  ✓ izin satırı yorumu iki okuma yolunda aynı (elle izin notu korunur)"; else F=$((F + 1)); echo "  ✗ izin satırı yorumu → «$b»"; fi
+# ASN verisinden sağlayıcı listesi (tools/asn-cidr.pl): örnek GERÇEK ip2asn-combined.tsv'den kesildi (2026-12-12; AS24940, AS209854 ve
+# istenmeyen AS13335'in altı satırı), beklenen listeler bağımsız bir üretimle (python ipaddress) çıkarıldı. Tam dosyada 16 sağlayıcının
+# IPv4 ve IPv6 listeleri aynı çıktı (Amazon 6013 / 1660 aralık), 1,7 sn.
+AC="$REPO/tools/asn-cidr.pl"; AD=$(mktemp -d)
+ao=$(perl "$AC" "$O/ip2asn-ornek.tsv" "$AD" 24940 209854 64500 2>&1); arc=$?
+N=$((N + 1)); if [ "$arc" = 0 ] && [ "$(printf '%s\n' "$ao" | cut -f1-3 | paste -sd' ' -)" = "24940	110	4 209854	70	21 64500	0	0" ] && printf '%s\n' "$ao" | grep -q "^24940	.*	HETZNER-AS"; then echo "  ✓ asn-cidr: sayılar ve sağlayıcı adı (24940 110 / 4, 209854 70 / 21, verisi olmayan 0 / 0)"; else F=$((F + 1)); echo "  ✗ asn-cidr çıktısı (rc $arc) → «$ao»"; fi
+for a in 24940 209854; do for x in txt txt6; do
+    N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$AD/as$a.$x") <(LC_ALL=C sort "$O/ip2asn-as$a.$x"); then echo "  ✓ asn-cidr: AS$a .$x bağımsız üretimle aynı ($(grep -c . "$AD/as$a.$x") aralık)"; else F=$((F + 1)); echo "  ✗ asn-cidr: AS$a .$x farklı"; fi
+done; done
+N=$((N + 1)); if [ -e "$AD/as64500.txt" ] && [ ! -s "$AD/as64500.txt" ] && [ ! -e "$AD/as13335.txt" ] && ! ls "$AD" | grep -q tmp; then echo "  ✓ asn-cidr: verisi olmayan sağlayıcı boş dosya, istenmeyen sağlayıcı yazılmaz, geçici dosya kalmaz"; else F=$((F + 1)); echo "  ✗ asn-cidr dosyaları → $(ls "$AD" | paste -sd' ' -)"; fi
+N=$((N + 1)); perl "$AC" >/dev/null 2>&1; r1=$?; perl "$AC" /yok/dosya "$AD" 1 >/dev/null 2>&1; r2=$?; perl "$AC" "$O/ip2asn-ornek.tsv" "$AD" AS1 >/dev/null 2>&1; r3=$?
+if [ "$r1 $r2 $r3" = "2 3 2" ]; then echo "  ✓ asn-cidr: kullanım hatası 2, okunamayan veri 3"; else F=$((F + 1)); echo "  ✗ asn-cidr çıkış kodları → $r1 $r2 $r3 (beklenen 2 3 2)"; fi
+rm -rf "$AD"
+# ASN verisini indirme (tools/asn-data.sh): tam indirme kabul; yarım sıkıştırılmış dosya, başka biçimde dosya ve yarıdan küçük dosya
+# kabul edilmez, önceki veri yerinde kalır, sebep durum dosyasında; --lists veriden listeleri üretir. Gerçek kaynakta (iptoasn.com,
+# 2026-12-12) 4 sn'de 719.149 satır indi ve CSF'in indirdiği dosyayla aynıydı.
+AT="$REPO/tools/asn-data.sh"; AD=$(mktemp -d); AS=$(mktemp -d)
+ad() { DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr ASN_MIN_LINES=50 SIM_ROOT=1 ASN_URL="file://$1" bash "$AT" --fetch >/dev/null 2>&1; echo $?; }
+adst() { cut -d'|' -f2,4 "$AD/status" 2>/dev/null; }
+gzip -c "$O/ip2asn-ornek.tsv" > "$AS/tam.gz"; head -c 600 "$AS/tam.gz" > "$AS/yarim.gz"; printf '<html>503</html>\n' > "$AS/html"; head -n 60 "$O/ip2asn-ornek.tsv" > "$AS/kucuk.tsv"
+N=$((N + 1)); r=$(ad "$AS/tam.gz"); if [ "$r" = 0 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|" ]; then echo "  ✓ asn-data: sıkıştırılmış tam dosya indi, açıldı, durum 159 satır"; else F=$((F + 1)); echo "  ✗ asn-data tam indirme → rc $r durum «$(adst)»"; fi
+for c in "yarim.gz|badgz|yarım sıkıştırılmış dosya" "html|badfmt|ASN tablosu olmayan dosya" "kucuk.tsv|shrink:60:159|yarıdan küçük dosya" "yok|curl:37|olmayan kaynak"; do
+    IFS='|' read -r cf ck cl <<< "$c"
+    N=$((N + 1)); r=$(ad "$AS/$cf"); if [ "$r" = 1 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|$ck" ] && [ -s "$AD/ip2asn.fail" ]; then echo "  ✓ asn-data: $cl kabul edilmez ($ck), önceki veri yerinde"; else F=$((F + 1)); echo "  ✗ asn-data $cl → rc $r durum «$(adst)»"; fi
+done
+N=$((N + 1)); r=$(ad "$O/ip2asn-ornek.tsv"); if [ "$r" = 0 ] && [ ! -e "$AD/ip2asn.fail" ] && ! ls "$AD" | grep -qE 'dl\.|new\.|tmp'; then echo "  ✓ asn-data: düz dosya da kabul; başarıda ilk hata anı silinir, geçici dosya kalmaz"; else F=$((F + 1)); echo "  ✗ asn-data düz dosya → rc $r, $(ls "$AD" | paste -sd' ' -)"; fi
+N=$((N + 1)); r=$(DIR="$AD" SIM_ROOT=1 bash "$AT" --lists 24940 209854 2>&1 | cut -f1-3 | paste -sd' ' -)
+if [ "$r" = "24940	110	4 209854	70	21" ] && cmp -s <(LC_ALL=C sort "$AD/lists/as24940.txt") <(LC_ALL=C sort "$O/ip2asn-as24940.txt"); then echo "  ✓ asn-data --lists: listeler veriden üretilir"; else F=$((F + 1)); echo "  ✗ asn-data --lists → «$r»"; fi
+N=$((N + 1)); DIR="$AS/bos" SIM_ROOT=1 bash "$AT" --lists 1 >/dev/null 2>&1; r1=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" --lists AS1 >/dev/null 2>&1; r2=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" >/dev/null 2>&1; r3=$?
+if [ "$r1 $r2 $r3" = "3 2 2" ]; then echo "  ✓ asn-data: veri yokken 3, geçersiz ASN 2, argümansız 2"; else F=$((F + 1)); echo "  ✗ asn-data çıkış kodları → $r1 $r2 $r3 (beklenen 3 2 2)"; fi
+# kiralık liste aracında sağlayıcı kaynağı ("ad|asn:NNN"): liste indirilmez, ASN verisinden üretilmiş dosyadan alınır; verisi olmayan
+# sağlayıcıda "nodata" ve önceki liste korunur (NOAPPLY=1: yalnız liste adımı, güvenlik duvarına dokunulmaz)
+CB="$REPO/tools/cloud-ban.sh"; CC=$(mktemp -d)
+cb() { SRC="$1" NOAPPLY=1 CACHE="$CC" ASN_DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr SIM_ROOT=1 bash "$CB" >/dev/null 2>&1; }
+cb "as24940|asn:24940"$'\n'"as209854|asn:209854"
+N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$CC/as24940.txt") <(LC_ALL=C sort -u "$O/ip2asn-as24940.txt") && [ "$(cut -d'|' -f1,2,4 "$CC/status" | paste -sd' ' -)" = "as24940|110| as209854|70|" ]; then echo "  ✓ cloud-ban: sağlayıcı kaynağı (asn:NNN) listeyi ASN verisinden alır (110 ve 70 aralık)"; else F=$((F + 1)); echo "  ✗ cloud-ban asn kaynağı → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
+cb "as24940|asn:24940"$'\n'"as64500|asn:64500"; rm -f "$AD/lists/as24940.txt"; cb "as24940|asn:24940"
+N=$((N + 1)); if [ "$(grep -c . "$CC/as24940.txt")" = 110 ] && [ "$(cut -d'|' -f1,2,4 "$CC/status")" = "as24940|110|nodata" ] && [ ! -s "$CC/as64500.txt" ]; then echo "  ✓ cloud-ban: verisi olmayan sağlayıcı nodata, önceki liste korunur"; else F=$((F + 1)); echo "  ✗ cloud-ban asn nodata → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
+rm -rf "$AD" "$AS" "$CC"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

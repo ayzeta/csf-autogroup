@@ -163,33 +163,41 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     local ents allow alr=""; ents=$(ag_allow_entries); allow=$(printf '%s\n' "$ents" | awk '$1 == "F" { print $2 }')
     # izinli aralıklar başlangıca göre sıralı ve birleşik; her liste aralığı için ikili arama
     [ -n "$allow" ] && alr=$(printf '%s\n' "$allow" | awk -F'[./]' '{ b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' | sort -n -k1,1)
-    al_cut() {   # stdin liste aralıkları → izinli bir aralığın tamamen içinde kalanlar atılmış
+    al_cut() {   # stdin "… ARALIK" satırları (aralık son alanda) → izinli bir aralığın tamamen içinde kalanlar atılmış
         [ -n "$alr" ] || { cat; return; }
         awk -v al="$alr" '
             BEGIN { k = split(al, A, "\n"); n = 0
                     for (i = 1; i <= k; i++) { split(A[i], x, " "); lo = x[1] + 0; hi = x[2] + 0
                         if (n && lo <= H[n] + 1) { if (hi > H[n]) H[n] = hi } else { n++; L[n] = lo; H[n] = hi } } }
-            { split($1, s, "/"); split(s[1], p, "."); b = (s[2] == "" ? 32 : s[2] + 0)
+            { split($NF, s, "/"); split(s[1], p, "."); b = (s[2] == "" ? 32 : s[2] + 0)
               lo = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]; hi = lo + 2 ^ (32 - b) - 1
               a = 1; z = n; j = 0; while (a <= z) { c = int((a + z) / 2); if (L[c] <= lo) { j = c; a = c + 1 } else z = c - 1 }
               if (j && H[j] >= hi) next; print }'
     }
-    fill_set() { # KÜME LİSTE_ADLARI → küme bu listelerin aralıklarıyla (izinliler ve sunucunun kendi IP'leri nomatch), boşluksuz (swap)
-        local S="$1" x
-        ipset create "$S" hash:net family inet hashsize 4096 maxelem 262144 -exist || return 1
-        ipset create "${S}_t" hash:net family inet hashsize 4096 maxelem 262144 -exist || return 1
-        ipset flush "${S}_t"
-        { for x in $2; do cat "$CACHE/$x.txt" 2>/dev/null; done | grep -E '^[0-9.]+(/[0-9]+)?$' | sort -u | al_cut | awk -v s="${S}_t" 'NF { print "add " s " " $1 " -exist" }'
-          for x in $(cat "$CACHE/self" 2>/dev/null); do [[ "$x" =~ ^[0-9.]+$ ]] && echo "add ${S}_t $x/32 nomatch -exist"; done
-          for x in $allow; do [[ "$x" == */* ]] || x="$x/32"; echo "add ${S}_t $x nomatch -exist"; done
-        } | ipset restore -exist || { log "$(txf "ipset doldurulamadı (%s)" "could not fill the ipset (%s)" "$S")"; return 1; }
-        ipset swap "${S}_t" "$S" && ipset destroy "${S}_t"
-    }
-    local all_l=""; for g in "${!GK[@]}"; do all_l+="${all_l:+ }${GL[g]}"; done
-    fill_set "$SET" "$all_l" || return 1                    # birleşim (sayım, IP sorgusu); politika tekse kural da bunu kullanır
+    # Kümeler TEK geçişte ve TEK ipset çağrısıyla kurulur: her liste bir kez okunur, izinli aralıklar bir kez ayıklanır, bütün kümelerin
+    # komutları (oluştur, doldur, yer değiştir, geçiciyi sil) tek "ipset restore" akışında gider. Önce her küme için ayrı ayrı liste okuma,
+    # sıralama, izin döngüsü ve dört ipset çağrısı vardı: 16 ayrı kurallı 16 listede uygulama 4–5 sn sürüyordu (ölçüldü), bu süre CSF her
+    # yeniden yüklendiğinde kuralın geri gelmesini geciktiriyordu. Sıra: önce kuralların baktığı grup kümeleri, sonda birleşim (ag_cloud:
+    # sayım ve IP sorgusu). Politika tekse tek küme ag_cloud'dur, kural da ona bakar. İzinliler ve sunucunun kendi IP'leri her kümede
+    # nomatch; dolan küme boşluksuz devreye girer (swap).
+    local all_l="" gmap="" x; for g in "${!GK[@]}"; do all_l+="${all_l:+ }${GL[g]}"; for x in ${GL[g]}; do gmap+="$x=$((g + 1)) "; done; done
     local -a GS=()
-    if [ ${#GK[@]} -eq 1 ]; then GS=("$SET")
-    else for g in "${!GK[@]}"; do GS+=("ag_cl$((g + 1))"); fill_set "ag_cl$((g + 1))" "${GL[g]}" || return 1; done; fi
+    if [ ${#GK[@]} -eq 1 ]; then GS=("$SET"); else for g in "${!GK[@]}"; do GS+=("ag_cl$((g + 1))"); done; fi
+    local nom; nom=$( { for x in $(cat "$CACHE/self" 2>/dev/null); do [[ "$x" =~ ^[0-9.]+$ ]] && echo "$x/32"; done
+                        for x in $allow; do [[ "$x" == */* ]] || x="$x/32"; echo "$x"; done; } | sort -u)
+    for x in $all_l; do awk -v n="$x" '/^[0-9.]+(\/[0-9]+)?$/ { print n, $0 }' "$CACHE/$x.txt" 2>/dev/null; done | al_cut |
+        awk -v gmap="$gmap" -v ng="${#GK[@]}" -v un="$SET" -v nom="$nom" '
+            function head(s) { print "create " s " hash:net family inet hashsize 4096 maxelem 262144 -exist"
+                               print "create " s "_t hash:net family inet hashsize 4096 maxelem 262144 -exist"; print "flush " s "_t" }
+            function tail(s,   i) { for (i = 1; i <= nn; i++) print "add " s "_t " NM[i] " nomatch -exist"; print "swap " s "_t " s; print "destroy " s "_t" }
+            BEGIN { k = split(gmap, a, " "); for (i = 1; i <= k; i++) { split(a[i], b, "="); G[b[1]] = b[2] }
+                    nn = split(nom, NM, "\n"); if (nn == 1 && NM[1] == "") nn = 0 }
+            { g = G[$1]; if (g == "") next
+              if (!((g, $2) in SG)) { SG[g, $2] = 1; C[g]++; E[g, C[g]] = $2 }
+              if (!($2 in SU)) { SU[$2] = 1; U[++cu] = $2 } }
+            END { if (ng > 1) for (g = 1; g <= ng; g++) { s = "ag_cl" g; head(s); for (i = 1; i <= C[g]; i++) print "add " s "_t " E[g, i] " -exist"; tail(s) }
+                  head(un); for (i = 1; i <= cu; i++) print "add " un "_t " U[i] " -exist"; tail(un) }' |
+        ipset restore -exist || { log "$(tx "ipset doldurulamadı" "could not fill the ipset")"; return 1; }
     M -N "$CHAIN" 2>/dev/null; M -F "$CHAIN" || return 1
     xchains_del
     # tek portluk izinler: kapatılan portlarla kesişenler (bir "her şey" ya da "hariç" kipi varsa hepsi: kapalı port kümesi geniş)
@@ -240,7 +248,8 @@ case "${1:-}" in
     --remove) rules_del; hook_del; rm -f "$CACHE/status" "$CACHE/active"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
 esac
 
-# indir: her etkin kaynak "ad|adres[|süzgeç]" (SRC, satır satır); indirilemezse ya da yarıdan çok küçülürse önceki liste korunur
+# indir: her etkin kaynak "ad|adres[|süzgeç]" (SRC, satır satır); indirilemezse ya da yarıdan çok küçülürse önceki liste korunur.
+# Adres "asn:NNN" ise kaynak bir sağlayıcıdır: liste eklentinin ASN verisinden gelir (ASN_DIR, varsayılan CACHE'in yanındaki asn/)
 mkdir -p "$CACHE" 2>/dev/null
 st=""
 while IFS= read -r s; do
@@ -251,7 +260,12 @@ while IFS= read -r s; do
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old")
     raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"
-    if fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); else new=""; fi
+    if [[ "$src" =~ ^asn:([0-9]{1,10})$ ]]; then
+        # sağlayıcı (ASN): aralıklar indirilmez, eklentinin ASN verisinden üretilmiş listeden alınır (tools/asn-data.sh --lists; motor bu
+        # araçtan önce çalıştırır). Liste yoksa / boşsa "nodata": önceki liste korunur (kabul kuralı aşağıda, öteki kaynaklarla aynı)
+        af="${ASN_DIR:-$(dirname "$CACHE")/asn}/lists/as${BASH_REMATCH[1]}.txt"
+        if [ -s "$af" ]; then new=$(pick "" < "$af"); else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ASN verisinde bu sağlayıcının aralığı yok" "the ASN data has no ranges for this provider")"; fi
+    elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); else new=""; fi
     rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
