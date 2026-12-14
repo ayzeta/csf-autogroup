@@ -22,7 +22,9 @@ const K = [
   { t: 'ip', a: '198.51.100.7', m: 'all' }, { t: 'cidr', a: '198.51.100.0/24', m: 'all' },
   { t: 'temp', a: '198.51.100.7', m: 'all', end }, { t: 'temp', a: '198.51.100.0/24', m: 'all', end },
   { t: 'temp', a: '198.51.100.7', m: 'ports', tcp: '22', end }, { t: 'port', a: '198.51.100.7', m: 'ports', tcp: '80,443', udp: '443', own: 1 },
-  { t: 'port', a: '198.51.0.0/16', m: 'ports', tcp: '22' }, { t: 'asn', a: 'AS64500', m: 'all' }, { t: 'asn', a: 'AS64500', m: 'ports' },
+  { t: 'port', a: '198.51.0.0/16', m: 'ports', tcp: '22' }, { t: 'asn', a: 'AS64500', m: 'all' }, { t: 'asn', a: 'AS64500', m: 'ports', tcp: '80,443', udp: '443', want: /Web/ },
+  // hariç kuralı: motor port listesini "exc:" önekiyle verir (açık kalanlar) — sağlayıcıda ve kiralık listede aynı söz
+  { t: 'asn', a: 'AS64501', m: 'ports', tcp: 'exc:22', udp: 'exc:', want: /SSH/, not: /exc/ }, { t: 'cl', a: 'oracle', m: 'ports', tcp: 'exc:22', udp: 'exc:', want: /SSH/, not: /exc/ },
   { t: 'cc', a: 'FR', m: 'ports' }, { t: 'cl', a: 'aws', m: 'ports', tcp: '443', udp: '443' }, { t: 'bk', a: 'SPAMDROP', m: 'all' },
   { t: 'imu', a: '198.51.100.7', m: 'all' },
 ];
@@ -33,7 +35,8 @@ for (const k of K) {
   const v = { e: k.m === 'all' && k.t !== 'port' ? 'ban' : 'part', k: [k] };
   const a = plain(AG.stText(v)), b = plain(AG.impState(v));
   const eski = ESKI.find(r => r.test(a) || r.test(b));
-  if (a !== b || !a || eski) { F++; console.log(`  ✗ ${k.t}${k.m ? ' ' + k.m : ''}: hücre "${a}" · rozet "${b}"${eski ? ' · eski kalıp ' + eski : ''}`); }
+  const wn = (k.want && !k.want.test(a)) || (k.not && k.not.test(a));     // kuralın sözü: beklenen ad geçmeli, ham önek geçmemeli
+  if (a !== b || !a || eski || wn) { F++; console.log(`  ✗ ${k.t}${k.m ? ' ' + k.m : ''}: hücre "${a}" · rozet "${b}"${eski ? ' · eski kalıp ' + eski : ''}${wn ? ' · kural sözü beklenen değil' : ''}`); }
   else console.log(`  ✓ ${k.t}${k.m ? ' ' + k.m : ''}: "${a}"`);
 }
 console.log(F ? `DÜŞTÜ: durum adı ${F} kayıtta hücre ile rozet farklı` : `GEÇTİ: durum adı ${K.length} kapatan türünde hücre = rozet`);

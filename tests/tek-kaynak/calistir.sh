@@ -196,9 +196,9 @@ k3=$(grep -c "if (watchHeld(k)) return \[MI.forget(k)\];" "$J")   # k = izleme a
 k4=$(grep -c "t('ab_rep'\|t('ab_rep_w'" "$J"); k4b=$(grep -c "abRep(a)" "$J")
 k5=$(grep -c "label: tempAt(cid) ? t('promote') : t('ban24_perm')" "$J")   # 1.16.23: her genişlikte (cid = blokta a.b.c.0/24, ötekilerde CIDR)
 k6=$(grep -c "Object.keys(A).filter(function (k) { return !manualOnly(k); })" "$J"); grep -q "return /^csf_autogroup:/.test(x.why || ''); }));" "$J" || k6=x
-# (7) sağlayıcı kartı: başlık öteki kartlar gibi (ülke adıyla), servis dağılımı bir kez, port listesi uyarısı yalnız banlıyken
+# (7) sağlayıcı kartı: başlık öteki kartlar gibi (ülke adıyla), servis dağılımı bir kez, kuralın kesmediği servis notu yalnız ihlal varken ya da banlıyken
 k7=$(grep -c "k = t('asc_kind'); o = { me: 1, cc: ai.cc, name: ai.name }" "$J"); k7b=$(grep -c "(top.svc ? '<div>' + esc(t('p_svc'" "$J")
-k7c=$(grep -c "known.length && !ctx.bk && (ctx.banned || !ctx.card)" "$J")
+k7c=$(grep -c "known.length && (open2.length || ctx.banned)" "$J")
 # (8) geçici banın kalan süresi "Kendi banı" satırında (yalnız açılır CSF satırının içindeydi)
 [ "$(grep -c "statePill('temp', t('l_temp')) + (d.tleft > 0 ?" "$J")" = 1 ] || k7c=x
 # 1.15.152: blokları birden çok sağlayıcıya ait aralıkta başlık tek sağlayıcı yazmaz (oa yok), Sahip satırı sağlayıcıları sayar

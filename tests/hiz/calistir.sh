@@ -30,7 +30,7 @@ printf '127.0.0.1\n' > "$R/etc/csf/csf.allow"; : > "$R/etc/csf/csf.ignore"; : > 
 printf '%s\n' 'DENY_IP_LIMIT = "5000"' 'DENY_TEMP_IP_LIMIT = "1000"' 'CC_DENY = ""' 'CC_DENY_PORTS = "AS1000,AS1001,AS1002,AS1003,AS1004"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' 'LF_IPSET = "1"' > "$R/etc/csf/csf.conf"
 printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "LOOKUP=0" "DENY_FILE=$D" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$B/bin/csf" "CSF_VAR=$R/var/lib/csf" \
   "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "LFD_LOG=$R/var/log/lfd.log" "IMUNIFY_BIN=$B/bin/imunify360-agent" \
-  "ASN_BAN=1" "ASN_LIST=AS1000,AS1001,AS1002,AS1003,AS1004" "ASN_ALL=" "ASN_MODE=web" "ASN_TCP=80,443" "ASN_UDP=443" \
+  "ASN_BAN=1" "ASN_LIST=AS1000,AS1001,AS1002,AS1003,AS1004" \
   "SVC_ALLOW=0" "CLOUD_BAN=1" "CLOUD_SOURCES=gcp,aws,azure,digitalocean" "CLOUD_TCP=80,443" "CLOUD_UDP=443" "ENABLED=1" > "$R/app/config.env"
 
 # ── veri ──

@@ -59,8 +59,8 @@ a banned `/24`, can lock people out.
   country / provider lists). This is CSF's behaviour, whoever runs the reload
   (CSF's own UI, a cPanel update, a script). The plugin avoids it where it can:
   the daily update of the allowed services is applied to CSF's allow set
-  directly, without a reload. Partial bans, removing a permanent ban and saving
-  the provider ban still need `csf -r`; their windows say so.
+  directly, without a reload. Partial bans and removing a permanent ban
+  still need `csf -r`; their windows say so.
 
 ## Install
 
@@ -145,7 +145,7 @@ settings, with no prompts. `config.env` is left untouched.
   bans, suspicious networks and allow list skips, for the chosen period. Hover a day
   for its breakdown; click a total to open History filtered to that kind and period.
 - **Provider card** — every AS badge opens it, with the same sections as
-  the IP and range cards: **Now** (CSF provider ban state), **History**
+  the IP and range cards: **Now** (provider ban state and its rule), **History**
   (violations, offending IPs) and **Measure impact**.
 - **Colors** — colour is used for two things only, the same everywhere (badges,
   icons, chart, emails). The *state* of an address: red filled = blocked
@@ -219,7 +219,7 @@ settings, with no prompts. `config.env` is left untouched.
   plugin did not add (by hand or by another tool) show as *external*
   with their line note, are counted under *Do not delete* when the
   line says so, and can be removed from **⋯**; the plugin does not change
-  them otherwise. When a rented-server list or a port-list provider ban
+  them otherwise. When a rented-server list or a provider ban
   covers the whole range but closes only some ports (for example only Web),
   the row says so: removing the ban would open the other ports.
   Watched blocks that reached the temp threshold again are tagged *made
@@ -269,9 +269,9 @@ settings, with no prompts. `config.env` is left untouched.
   History menus, **Measure impact** and the rented-list / provider details all read the
   same state record, computed in one place in the engine from everything that
   can block or allow an address: `csf.deny` (single IPs, ranges, port lines),
-  `csf.tempban` (a line with ports is a partial ban), country and provider bans
-  (`CC_DENY` blocks everything, `CC_DENY_PORTS` only its ports), rented-server
-  lists with their rule, CSF blocklists, the allow lists (an allow comes before
+  `csf.tempban` (a line with ports is a partial ban), country bans
+  (`CC_DENY` blocks everything, `CC_DENY_PORTS` only its ports), provider bans
+  and rented-server lists with their rule, CSF blocklists, the allow lists (an allow comes before
   any ban, so an allowed and banned address is *allowed* and the ban is shown as
   not working), watched blocks and muting. Imunify360 is read from the rules it
   has actually installed, not from its settings, so every way of running it
@@ -291,8 +291,8 @@ settings, with no prompts. `config.env` is left untouched.
 - **Look up an IP** — hostname (forward-confirmed), owner, announced prefix,
   registry, and **every** level at which CSF blocks it: the single ban, the
   covering `/24`, `/16` or other range (with its state, date and main ban
-  reason), port-limited `csf.deny` rules for that address, and `CC_DENY` /
-  `CC_DENY_PORTS` when its country or ASN is listed there. Also which list
+  reason), port-limited `csf.deny` rules for that address, the country ban (`CC_DENY` /
+  `CC_DENY_PORTS`) when its country is listed there and the provider ban with its rule. Also which list
   allow lists it (port-only `csf.allow` rules are shown with their ports), with
   links to bgp.he.net and AbuseIPDB, and buttons to ban its `/24` or `/16`.
   Recently viewed IPs stay one click away. A range (`1.2.3.0/24`) opens the
@@ -321,8 +321,8 @@ settings, with no prompts. `config.env` is left untouched.
 - **Banned providers** — its own card below: providers closed by a provider
   ban or fully covered by a rented-server list, with how they are closed and
   whether CSF has loaded their ranges; they are left out of the rankings above
-  (and the weekly summary's). A provider banned with the port list only comes
-  back to *Violations* while violations continue on services that list leaves open.
+  (and the weekly summary's). A provider whose rule does not close everything comes
+  back to *Violations* while violations continue on services the rule leaves open.
 
   Each list shows 5 per page by default with the total in its header; on the
   Providers tab the ranking is 10 per page and, when longer than a page,
@@ -527,7 +527,7 @@ its own:
   days); the hour the lists are refreshed (default 04:00, server time: the
   first run after it downloads them, so that run takes longer); how often the
   rented-server and allowed-service lists are downloaded again and after how
-  many failed days it is reported; how old CSF's ASN data
+  many failed days it is reported; how old the ASN data
   may get; how often Imunify360's lists (block list and whitelist) are read
   (default 60 minutes); how often the sites behind a CDN are checked; how many
   blocks have their owner asked per run (`BACKFILL_MAX`, default 50, and
@@ -627,10 +627,10 @@ The plain-text part looks like this:
    - 185.220.101.47   tor-exit-47.artikel10.org  (smtpauth) Failed SMTP AUTH login
 ```
 
-- **Owner** — ASN and organisation from CSF's own ASN data (`ip2asn`, the data
-  `CC_DENY` uses for `ASnnnn`), country from CSF's own IP location data (what
+- **Owner** — ASN and organisation from the ASN data (`ip2asn`, the data the
+  provider ban builds its address lists from), country from CSF's own IP location data (what
   `CC_DENY` and `CC_IGNORE` use), so the provider and country you see are the ones
-  CSF acts on. The announced range (BGP prefix) comes from the **owner
+  the bans act on. The announced range (BGP prefix) comes from the **owner
   sources**, asked in the order set in Settings → Sources and refresh → Owner
   lookups: [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) (DNS) and
   [RIPEstat](https://stat.ripe.net/docs/data-api/) (HTTPS), both free and without
@@ -740,8 +740,8 @@ Sources and refresh → Refresh says so.
 
 ### Country bans
 
-Countries in CSF's `CC_DENY` (everything) and `CC_DENY_PORTS` (the shared port
-list, the same one the provider ban uses) appear on the *Providers* tab as a
+Countries in CSF's `CC_DENY` (everything) and `CC_DENY_PORTS` (CSF's port
+list) appear on the *Providers* tab as a
 read-only layer: a summary tile and a card with one row per country, its rule,
 and how many ranges CSF has loaded. The plugin does not add or remove countries;
 that stays in CSF's own settings. "Details" opens the same window as for
@@ -821,8 +821,9 @@ to its WebShield ports in the `nat` table, where it is accepted before CSF's
 rules. cPanel's plain ports 2082 and 2083 are redirected for every address;
 web and the other cPanel ports (80, 443, 2086–2096) only for addresses on its
 grey, splash-screen or captcha lists. Bans that look at the port then no longer
-match, because the connection now goes to a WebShield port. These are the partial bans (web only), provider and country bans
-with the port list (`CC_DENY_PORTS`), and the rented-server lists. A banned
+match, because the connection now goes to a WebShield port. These are the partial bans (web only) and country bans
+with the port list (`CC_DENY_PORTS`); the provider and rented-server rules sit
+in `mangle` already, for the same reason. A banned
 address that passes the WebShield check (a real browser does) could still open
 the sites. Full bans (single IPs, blocks, "everything") are not affected: CSF
 applies them in both directions and Imunify360 only accepts a connection's
@@ -883,7 +884,7 @@ table.
 | `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
-| Rented-server list, allowed-service list, CSF's ASN data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
+| Rented-server list, allowed-service list, ASN data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
 
 ## Without cPanel
@@ -1005,12 +1006,12 @@ Cannot be rebuilt (back these up):
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
 | `restore/` | the single bans a manual range ban removed, offered back when that ban is removed |
-| `provider`, `bkl.mine`, `netblock.off` | what the plugin itself changed in CSF (provider ban lines, block lists it turned on, `LF_NETBLOCK` it turned off): turning a feature off undoes only these |
+| `provider`, `bkl.mine`, `netblock.off` | what the plugin itself applied or changed in CSF (the provider rules in force, block lists it turned on, `LF_NETBLOCK` it turned off): turning a feature off undoes only these |
 | `health`, `slack_state`, `*.seen` | problems already reported, so they are not reported again |
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/`, `services/`, `bkl/`, `cdn_sites`,
+`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
 `temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `karar.json`
@@ -1070,25 +1071,41 @@ Existing `/24` bans stay in `csf.deny` until you remove them (`csf -dr <cidr>`).
 
 ## Provider ban (experimental)
 
-The **Providers** tab bans a whole provider by its AS number with CSF —
+The **Providers** tab bans a whole provider by its AS number —
 useful when violations come from one cloud spread over hundreds of networks, too
-many to ban one by one. Everything is managed from the panel; the wanted state
-is kept in `config.env`, and every run makes CSF match it. After a server move,
-restoring `config.env` brings the provider bans back (see
-[Files and backup](#files-and-backup) for the rest).
+many to ban one by one. Since 1.17 the ban is the plugin's own rule, the same
+mechanism as the rented-server lists (an address set and a rule in the `mangle`
+table, described further down); CSF's `CC_DENY` /
+`CC_DENY_PORTS` are no longer used for providers. Everything is managed from
+the panel; the wanted state is kept in `config.env`, and every run makes the
+rule match it. After a server move, restoring `config.env` brings the provider
+bans back (see [Files and backup](#files-and-backup) for the rest).
 
-- **What to block, per provider (up to 50):** *Port list* (`CC_DENY_PORTS`) or
-  *Everything* (`CC_DENY` — this also breaks this server's connections to that
-  provider, because CSF applies it before replies). CSF has a single port list
-  for `CC_DENY_PORTS`, so it is shared. You pick it as services (Web — TCP 80,
-  443 and UDP 443 for HTTP/3 —, SSH, FTP, cPanel, mail, DNS) plus other ports,
-  each with a badge for how many IPs from the port-list providers hit it; the
-  screen also shows the exact value written to CSF. If those providers hit a
-  service the list does not block, the card offers to add it. There is no
-  "everything except" choice here: CSF blocks these ports without looking at
-  the connection state, so blocking the complement would also drop the replies
-  to this server's own connections. If another country or provider there uses
-  different ports, the list isn't changed and the screen says why.
+- **What to block, per provider (up to 50):** every provider has a rule of its
+  own, changed from its row with the same window the rented-server lists use:
+  *Selected services* (Web — TCP 80, 443 and UDP 443 for HTTP/3 —, SSH, FTP,
+  cPanel, mail, DNS, plus other ports), *Everything*, or *Everything except* the
+  selected services. A provider added without choosing gets Web. Each service
+  carries a badge for how many IPs of that provider hit it; when the provider
+  hits a service its rule leaves open, its row says so. The rule cuts only new
+  connections coming from the provider: connections this server opens to the
+  provider (backups, APIs, outgoing mail) keep working with every rule.
+- **Where the addresses come from:** the ASN table of iptoasn.com
+  (`ip2asn-combined`, the file CSF uses too). The plugin downloads it itself
+  into its state directory and builds each provider's address list from it; the
+  screen shows how many ranges are loaded.
+- **Needs `ipset`:** the rule works with an address set. On a server without
+  `ipset` the provider ban is not applied and the tab says so.
+- **Moving from CSF's own provider ban:** provider codes (`ASnnn`) found in
+  `CC_DENY` or `CC_DENY_PORTS` — written by an earlier version of the plugin or
+  by hand — are taken over with the same rule (`CC_DENY` → everything,
+  `CC_DENY_PORTS` → its port list). A code is removed from the CSF settings only
+  after the plugin's rule for that provider is in place and its address set is
+  filled, with one `csf -r`; country codes and the rest of the CSF settings are
+  not touched, and a port list an earlier version had written is put back to
+  what it was. While the provider ban is turned off in the plugin, or on a
+  server without `ipset`, codes in the CSF settings are left alone: CSF keeps
+  applying them and the panel shows them as banned.
 - **Most blocked providers** sits next to it: **Ban…** on a row adds the
   provider to the list and measures its impact (nothing is applied until you
   save).
@@ -1168,15 +1185,14 @@ restoring `config.env` brings the provider bans back (see
     targeted than banning the whole provider.
   - Every listed IP shows what covers it right now, the same as its IP card:
     single, temp and range bans, a watched block, a provider or country ban
-    (with *port list only* or *everything*), an active rented-server list and
+    (with its rule), an active rented-server list and
     port lines in `csf.deny`.
   - Once the provider is banned, requests from open addresses after the ban are
     counted; the first 2 minutes after saving (while CSF and lfd reload) are not
     counted as "the ban did not stop them", and the latest requests are listed
     with time, IP, site and code.
-- After saving, the setting is written to CSF right away and lfd is restarted
-  (lfd fills the address sets); the screen shows how many ranges are loaded.
-  Turning it off removes only what the plugin added.
+- After saving, the rule is applied right away (CSF is not reloaded); the
+  screen shows how many ranges are loaded. Turning it off removes the rule.
 - A single ban is judged on its own against every ban that already covers
   its address (a range ban, a partial ban, a banned provider, a country ban in
   CSF or an active rented-server list). The plugin keeps a ledger of when it
@@ -1188,17 +1204,15 @@ restoring `config.env` brings the provider bans back (see
   covers web violations, not SSH ones); one banned later for a service it
   closes does not count and is recorded as a *Violation under a ban*.
 - Block bans already inside a banned provider stay in `csf.deny`; they are
-  marked *inside a provider ban* (checked against the ranges CSF loaded) and
+  marked *inside a provider ban* (checked against the provider's address list) and
   the Providers tab lists them under *Bans no longer needed* and can remove them.
 - The weekly summary lists the banned providers, what is blocked and how many
-  ranges CSF loaded.
-- **CSF's ASN data:** lfd downloads `/var/lib/csf/Geo/ip2asn-combined.tsv` only
-  when it is missing, so the addresses go stale; the plugin has lfd download it
-  again when it is older than the period set in the card (default 25 days),
-  checked on every run while CSF has a provider ban, so it is refreshed on the first
-  run after the period is up (lfd is restarted for it; if lfd has not downloaded it
-  within 12 hours, the old file is put back and it is tried again 12 hours later).
-- A provider ban set up by hand in CSF is adopted the first time.
+  ranges are loaded.
+- **ASN data:** downloaded again when it is older than the period set in the
+  card (default 25 days), checked on every run while a provider is banned. A
+  download is accepted only when it is complete, has the table's format and has
+  not shrunk to less than half; otherwise the previous data stays and it is
+  tried again 12 hours later. lfd is not restarted for it.
 - This server's own provider is never banned.
 
 **Allowed services.** Banning a provider also cuts the legitimate services
@@ -1269,7 +1283,7 @@ incoming connections are dropped in every mode, so connections this server
 opens to those addresses (backups, APIs, outgoing mail) keep working; that is
 why the picker has no outgoing services here. Lists with the same rule share
 one ipset; each list's rule is stored in `CLOUD_MODES`, and a list without one
-keeps the former shared `CLOUD_TCP` / `CLOUD_UDP` ports (web by default). Unlike a provider ban, the providers' own services stay reachable — the
+keeps the former shared `CLOUD_TCP` / `CLOUD_UDP` ports (web by default). Unlike a provider ban, which covers every address a provider announces, the providers' own services stay reachable — the
 Google Cloud list has no Googlebot or Gmail. The lists go into an ipset with
 one rule in the `mangle` table's `PREROUTING`, ahead of CSF and of
 Imunify360: Imunify360 redirects greylisted addresses to its own WebShield
@@ -1408,7 +1422,7 @@ addresses) and checks that both the panel's save check (`whm/api.php`) and the
 engine's `--config set` accept it. Needs bash and php.
 
 `bash tests/senaryo/calistir.sh` runs the engine's decisions against a scenario
-matrix: each protection layer (provider ban with a port list or everything,
+matrix: each protection layer (provider ban with selected services or everything,
 rented-server list, partial `/16` ban before or after the violations, allowed
 services) × each violation type (web, mail, SSH, mixed, LFD PERMBLOCK) × timing,
 and checks whether a suspicious network is hidden or shown, which services stay

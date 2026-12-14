@@ -15,6 +15,7 @@
 # (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
 export AG_KARAR=0
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
+export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi (tools/asn-data.sh): testte internetten indirilmez; indiren kök kendi yerel kaynağını verir
 W="$(mktemp -d)"; trap '[ -n "${AG_KEEP:-}" ] && echo "kökler duruyor: $W" || rm -rf "$W"' EXIT   # AG_KEEP=1: inceleme için kökler silinmez
 mkdir -p "$W/out" "$W/bin"; cp "$H"/bin/* "$W/bin/"; chmod +x "$W"/bin/*
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
@@ -111,25 +112,59 @@ mcheck "kısmi bandan sonraki yeni saldırılar aynı gün de bildirilir" "grep 
 mk legacy;     printf '%s\n' "tcp|in|d=80,443|s=151.80.0.0/16 # csf_autogroup: elle /16 kısmi ban (root) [svc=web] - do not delete - $DT" >> "$D"; quiet; quiet
 mcheck "eski kısmi web banına UDP 443 bir kez eklenir" "[ \$(grep -c '^udp|in|d=443|s=151.80.0.0/16 ' '$D') = 1 ]"
 
-# sağlayıcı banı: elle kurulmuş olan devralınır (CSF'e dokunulmaz), kapatınca yalnız eklentinin eklediği kalkar,
-# CC_DENY_PORTS'ta farklı portlu başka kayıt varsa hiçbir şey değişmez
-mk prov;       printf '%s\n' 'CC_DENY = "VN"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
-before=$(grep '^CC_DENY' "$R/etc/csf/csf.conf"); quiet
-mcheck "elle kurulmuş sağlayıcı banı devralınır, CSF ayarı değişmez" "[ \"\$(grep '^CC_DENY' '$R/etc/csf/csf.conf')\" = \"\$before\" ]"
+# sağlayıcı banı (1.17): eklentinin KENDİ kuralıyla (kiralık liste aracı), sağlayıcı başına kural. CSF'in ayarına yazılmış sağlayıcı kodu
+# (eski sürümün yazdığı ya da elle yazılmış) devralınır; kural kurulu ölçülünce kod CSF'in ayarından silinir — ülke kodu ve kullanıcının
+# port listesi kalır. ipset yoksa devralma yapılmaz: kod CSF'te kalır, okuyucular onu banlı gösterir. Sağlayıcı banı kapalıyken elle
+# yazılmış koda dokunulmaz.
+provkur() {  # ad → kök + araçlar + taklit ipset (her komutu kabul eder) + eklentinin ASN verisi
+    mk "$1"; kok_on || return 0
+    mkdir -p "$R/app/tools" "$R/bin" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
+    printf '#!/bin/bash\ncase "$1" in restore) cat > /dev/null ;; esac\nexit 0\n' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
+    # taklit iptables (yalnız bu kökler): her komut başarılı, silme (-D) "kural yok" der (araçların "sil, kalmayana kadar" döngüleri biter),
+    # mangle PREROUTING'te kiralık liste atlaması başta görünür (aracın sıra denetimi)
+    printf '%s\n' '#!/bin/bash' 'case " $* " in *" -D "*) exit 1 ;; esac' \
+        'case "$*" in *"-S PREROUTING"*) printf -- "-P PREROUTING ACCEPT\n-A PREROUTING ! -i lo -j AG_CLOUD\n" ;; *"-S LOCALINPUT"*) echo "-N LOCALINPUT" ;; esac' 'exit 0' > "$R/bin/iptables"; chmod +x "$R/bin/iptables"
+    printf '34.64.0.0\t34.64.255.255\t396982\tUS\tGOOGLE-CLOUD\n45.55.0.0\t45.55.255.255\t14061\tUS\tDIGITALOCEAN\n' > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+}
+provkur prov;  printf '%s\n' 'CC_DENY = "VN,AS14061"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
+quiet
+mcheck "sağlayıcı banı: CSF'in ayarındaki kodlar devralınır, kural kurulunca oradan silinir; ülke kodu kalır" \
+    "grep -q '^CC_DENY = \"VN\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf' && grep -q '^ASN_BAN=1' '$R/app/config.env' && grep -qE '^ASN_LIST=AS(14061,AS396982|396982,AS14061)' '$R/app/config.env'"
+mcheck "sağlayıcı banı: devralınan kural CSF'tekiyle aynı (CC_DENY → her şey, CC_DENY_PORTS 80,443 + 443 → web)" \
+    "grep -q 'as14061=all::' '$R/app/config.env' && grep -q '^p as14061 all - -' '$R/var/lib/csf_autogroup/cloud/ports' && grep -qE '^p as396982 svc 80,443 443' '$R/var/lib/csf_autogroup/cloud/ports'"
+mcheck "sağlayıcı banı: uygulanan durum kaydı yeni biçimde, olaylar devralma + taşıma + uygulanan liste" \
+    "grep -q '^v=2' '$R/var/lib/csf_autogroup/provider' && grep -q '\"type\":\"provider\".*\"op\":\"take\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\".*\"op\":\"migrate\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\",\"asn\":\"AS396982\",\"all\":\"AS14061\",\"mode\":\"own\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+mcheck "sağlayıcı banı: durum çıktısında banlı sağlayıcı kendi kuralıyla (how, aralık sayısı, portlar sonda)" \
+    "run --status --json 2>/dev/null > '$W/out/prov.st.json'; grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"80,443\",\"udp\":\"443\"}' '$W/out/prov.st.json' && grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\",\"n\":1,\"tcp\":\"\",\"udp\":\"\"}' '$W/out/prov.st.json'"
+e0=$(kok_on && grep -c '"type":"provider"' "$R/var/lib/csf_autogroup/events.jsonl"); c0=$(kok_on && cksum < "$R/etc/csf/csf.conf"); quiet
+mcheck "sağlayıcı banı: ikinci turda değişiklik yok (olay yok, csf.conf aynı)" "[ \"\$(grep -c '\"type\":\"provider\"' '$R/var/lib/csf_autogroup/events.jsonl')\" = '$e0' ] && [ \"\$(cksum < '$R/etc/csf/csf.conf')\" = '$c0' ]"
 quiet --config set ASN_BAN=0; quiet --prov-apply
-mcheck "sağlayıcı banı kapatılınca yalnız eklentinin eklediği kalkar" "grep -q '^CC_DENY = \"VN\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf'"
-sed -i 's/^CC_DENY_PORTS = .*/CC_DENY_PORTS = "CN"/; s/^CC_DENY_PORTS_TCP = .*/CC_DENY_PORTS_TCP = "22,25"/' "$R/etc/csf/csf.conf"
-quiet --config set ASN_BAN=1 ASN_LIST=AS396982 ASN_MODE=web; quiet --prov-apply
-mk prov2;      printf '%s\n' 'CC_DENY = "VN"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
-quiet --config set ASN_ALL=AS14061; quiet --prov-apply
-mcheck "tek sağlayıcı ayarı kaydedilince diğerleri yerinde kalır (port listeli ASN kalkmaz)" "grep -q '^CC_DENY_PORTS = \"AS396982\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY = \"VN,AS14061\"' '$R/etc/csf/csf.conf'"
-sed -i 's/^CC_DENY_PORTS_TCP = .*/CC_DENY_PORTS_TCP = "22,25"/' "$R/etc/csf/csf.conf"; quiet --prov-apply
-mcheck "CSF'te elle değiştirilen port listesi istek sanılmaz (kaydedilmiş liste geri yazılır)" "grep -q '^CC_DENY_PORTS_TCP = \"80,443\"' '$R/etc/csf/csf.conf'"
-mk prov3;      printf '%s\n' 'CC_DENY = "VN"' 'CC_DENY_PORTS = ""' 'CC_DENY_PORTS_TCP = "22"' 'CC_DENY_PORTS_UDP = ""' >> "$R/etc/csf/csf.conf"
-quiet --config set ASN_BAN=1 ASN_ALL=AS2; quiet --prov-apply; quiet --prov-apply
-mcheck "yalnız 'her şey' sağlayıcısı varken kullanıcının port listesine dokunulmaz" "grep -q '^CC_DENY_PORTS_TCP = \"22\"' '$R/etc/csf/csf.conf'"
-R="$W/roots/prov"
-mcheck "ortak port listesi çakışmasında CSF ayarı değişmez" "grep -q '^CC_DENY_PORTS = \"CN\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY_PORTS_TCP = \"22,25\"' '$R/etc/csf/csf.conf'"
+mcheck "sağlayıcı banı kapatılınca kural kalkar, CSF'in ayarına geri yazılmaz" \
+    "! [ -s '$R/var/lib/csf_autogroup/cloud/active' ] && ! [ -e '$R/var/lib/csf_autogroup/provider' ] && grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY = \"VN\"' '$R/etc/csf/csf.conf'"
+# eski sürüm ortak port listesini kendisi yazdıysa (ports=1) ve CC_DENY_PORTS boşaldıysa kullanıcının önceki değeri geri gelir
+provkur prov2; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
+kok_on && { printf 'asn=AS396982\nports=1\nprev_tcp=22\nprev_udp=\nself=\n' > "$R/var/lib/csf_autogroup/provider"; printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"; }
+quiet
+mcheck "sağlayıcı banı: eski sürümün yazdığı ortak port listesi, kod silinince kullanıcının önceki değerine döner" \
+    "grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY_PORTS_TCP = \"22\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY_PORTS_UDP = \"\"' '$R/etc/csf/csf.conf'"
+# ipset yok (düz kök): kural kurulamaz → devralma yok, CSF'in ayarı ve config.env değişmez; okuyucular CSF'te duran kodu banlı gösterir
+mk prov3;      printf '%s\n' 'CC_DENY = "AS14061"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
+before=$(kok_on && grep '^CC_DENY' "$R/etc/csf/csf.conf"); quiet
+mcheck "sağlayıcı banı: ipset yoksa devralma yapılmaz (CSF'in ayarı ve config.env aynı)" "[ \"\$(grep '^CC_DENY' '$R/etc/csf/csf.conf')\" = \"\$before\" ] && ! grep -q '^ASN_LIST=' '$R/app/config.env'"
+mcheck "sağlayıcı banı: CSF'in ayarında duran kod banlı görünür (CSF'in kuralıyla: her şey / port listesi)" \
+    "run --status --json 2>/dev/null > '$W/out/prov3.st.json'; grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\"' '$W/out/prov3.st.json' && grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":[-0-9]*,\"tcp\":\"80,443\",\"udp\":\"443\"}' '$W/out/prov3.st.json'"
+# sağlayıcı banı kapalıyken (kaydedilmiş 0) elle yazılmış koda dokunulmaz
+provkur prov4; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
+kok_on && printf '%s\n' ASN_BAN=0 >> "$R/app/config.env"
+before=$(kok_on && grep '^CC_DENY' "$R/etc/csf/csf.conf"); quiet
+# kayıtlı kuralı web olmayan sağlayıcı: durum çıktısı (IFS=, altında çağırır) kuralı varsayılan web diye yazıyordu — cl_pol CLOUD_MODES'u
+# çağıranın IFS'iyle bölüyordu (gerçek CSF denemesi buldu, 2026-12-14); IP sorgusu aynı kuralı doğru veriyordu
+provkur prov5; kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 'CLOUD_MODES="aws=svc:web: as396982=svc::2222"' >> "$R/app/config.env"
+quiet
+mcheck "sağlayıcı banı: durum çıktısı ve IP sorgusu sağlayıcının kayıtlı kuralını aynı söyler (port 2222; varsayılan web değil)" \
+    "run --status --json 2>/dev/null | grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"2222\",\"udp\":\"\"}' && run --lookup 34.64.1.1 --json 2>/dev/null | grep -q '\"kind\":\"ccport\",\"what\":\"AS396982\",\"tcp\":\"2222\",\"udp\":\"\"}'"
+R="$W/roots/prov4"
+mcheck "sağlayıcı banı kapalıyken CSF'e elle yazılmış koda dokunulmaz" "[ \"\$(grep '^CC_DENY' '$R/etc/csf/csf.conf')\" = \"\$before\" ] && ! [ -s '$R/var/lib/csf_autogroup/cloud/active' ]"
 
 # Kontrol edilecekler eskiyen kaydı bugünkü veriyle yeniden sınar: olay kaydından önceki (yalnız sayaçta tarihli) şüpheli ağ
 # uyarısı, ölçütü bugün tutmuyorsa ya da saldırılan servisi başka bir katman kapatıyorsa listede kalmaz
@@ -1089,28 +1124,30 @@ mcheck "Geçmiş araması: aralık içindeki tekil olayı, AS numarası ve sahip
 mcheck "Geçmiş araması: sayfa (n=1 → more, before ile önceki eşleşme); tırnaklı girdi reddedilir" "evq latest 0 1 151.80.7.0/24 | grep -q '\"more\":true.*manual_unban' && evq before $(( NOW - 101 )) 1 151.80.7.0/24 | grep -q add24 && evq latest 0 300 'a\"b' | grep -q bad_input"
 mk daily; printf '%s\n' "CLOUD_BAN=1" "CLOUD_SOURCES=aws" >> "$R/app/config.env"; quiet
 mcheck "yenileme: kiralık sunucu yenilemesi çalışamazsa .refreshed yazılmaz (sonraki tur yeniden dener)" "[ ! -e '$R/var/lib/csf_autogroup/cloud/.refreshed' ]"
-# CSF'in ASN verisi ayardaki gün kadar eskiyse yenilenir (önce find -mtime +25 kullanılıyordu: 25 gün ayarında 26. günde);
-# lfd yeniden başlatması taklit systemctl ile (makinenin gerçek lfd'si değil)
-geo() {   # ad yaş-dakika
-    mk "$1"; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' 'CC_DENY_PORTS_TCP = "80,443"' >> "$R/etc/csf/csf.conf"
-    mkdir -p "$R/var/lib/csf/Geo" "$R/bin"; G="$R/var/lib/csf/Geo/ip2asn-combined.tsv"; printf '1.0.0.0\t1.0.0.255\t64500\tUS\tX\n' > "$G"
-    touch -d "-$2 min" "$G"; printf '%s\n' '#!/bin/bash' "echo \"\$@\" >> '$R/systemctl.log'" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
-    env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+# ASN verisi (1.17: eklentinin kendi kopyası, tools/asn-data.sh indirir; lfd yeniden başlatılmaz): ayardaki gün kadar eskiyse yenilenir
+# (önce find -mtime +25 kullanılıyordu: 25 gün ayarında 26. günde). Kaynak adresi testte yerel dosya (ASN_URL); sağlayıcı banı açık ve
+# listede sağlayıcı varken. Tur kaydının işi ölçülen sonuçtan: indirildi "geo", indirilemedi "geo:0/1" (12 saat yeniden denenmez)
+geo() {   # ad yaş-dakika [kaynak: var | yok]
+    mk "$1"; kok_on || return 0
+    mkdir -p "$R/app/tools" "$R/bin" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
+    printf '%s\n' ASN_BAN=1 ASN_LIST=AS64500 >> "$R/app/config.env"
+    G="$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; printf '1.0.0.0\t1.0.0.255\t64500\tUS\tESKI\n' > "$G"; touch -d "-$2 min" "$G"
+    printf '1.0.0.0\t1.0.1.255\t64500\tUS\tYENI\n' > "$R/yeni.tsv"
+    printf '%s\n' '#!/bin/bash' "echo \"\$@\" >> '$R/systemctl.log'" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
+    GU="file://$R/yeni.tsv"; [ "${3:-var}" = yok ] && GU="file://$R/yok.tsv"
+    ASN_URL="$GU" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
 }
 geo geo25 $((25 * 1440 + 30))
-mcheck "ASN verisi: ayar 25 gün, veri 25 günlük → yenilenir (lfd yeniden başlatılır)" "[ ! -e '$G' ] && [ -e '$G.old' ] && grep -q 'restart lfd' '$R/systemctl.log'"
-# 1.16.39: lfd yeniden başlatıldığı tur "yenilendi" demez (veri henüz inmedi); iş, lfd yeni dosyayı indirdikten sonraki turda ("geo")
-# ya da 12 saatte inmeyince ("geo:0/1") yazılır
-mcheck "tur kaydı: ASN verisi için lfd yeniden başlatılan turda lfd yeniden başlatması var, 'yenilendi' işi yok" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"imu\".*\"lfdr\":1'"
-mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"imu\",[0-9]+,[0-9]+,1,0,\"[a-z0-9,:]*\"\]\]'"
-printf '1.0.0.0\t1.0.0.255\t64500\tUS\tX\n' > "$G"   # lfd yeni veriyi indirdi
-env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
-mcheck "tur kaydı: lfd ASN verisini indirdikten sonraki turda 'geo' işi (ölçülen sonuç)" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"geo[,\"]'"
-geo geonodl $((25 * 1440 + 30)); rm -f "$G"; echo $(( $(date +%s) - 43300 )) > "$G.moved"   # kenara alınalı 12 saati geçti, lfd indirmedi
-env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
-mcheck "tur kaydı: lfd ASN verisini 12 saatte indirmeyince 'geo:0/1' (alınamadı), eski veri geri kondu" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"geo:0/1' && [ -e '$G' ]"
+mcheck "ASN verisi: ayar 25 gün, veri 25 günlük → eklenti indirir (yeni veri yerinde), lfd yeniden başlatılmaz" "grep -q YENI '$G' && [ ! -e '$R/systemctl.log' ]"
+mcheck "tur kaydı: ASN verisi indirilen turda 'geo' işi (ölçülen sonuç), lfd yeniden başlatması yok" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -qE '\"jobs\":\"[a-z0-9,:/]*geo[,\"].*\"lfdr\":0'"
+mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"([a-z0-9:/]+,)*geo(,[a-z0-9:/]+)*\",[0-9]+,[0-9]+,0,0,\"[a-z0-9,:]*\"\]\]'"
+geo geonodl $((25 * 1440 + 30)) yok
+mcheck "tur kaydı: ASN verisi indirilemeyince 'geo:0/1' (alınamadı), önceki veri yerinde, ilk başarısız denemenin anı yazılı" \
+    "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*geo:0/1' && grep -q ESKI '$G' && [ -s '$R/var/lib/csf_autogroup/asn/ip2asn.fail' ]"
+kok_on && ASN_URL="file://$R/yeni.tsv" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+mcheck "ASN verisi: indirilemeyen veri 12 saat yeniden denenmez (kaynak düzelse de hemen sonraki turda iş yok)" "grep -q ESKI '$G' && ! tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"[a-z,:0-9/]*geo'"
 geo geo24 $((24 * 1440))
-mcheck "ASN verisi: ayar 25 gün, veri 24 günlük → yenilenmez" "[ -e '$G' ] && [ ! -e '$R/systemctl.log' ]"
+mcheck "ASN verisi: ayar 25 gün, veri 24 günlük → yenilenmez" "grep -q ESKI '$G' && ! tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"[a-z,:0-9/]*geo'"
 # Imunify360 listesi IMUNIFY_REFRESH_MIN (60) dakikada bir: liste turun birkaç saniye içinde alınır, karşılaştırmada pay olmazsa
 # 60 dk sonraki tur birkaç saniye eksik kalıp yenileme bir tur kayıyordu (sunucuda 15 dk'lık turlarla 75 dk'da bir). Alındığı tur
 # run olayına "imu" işini yazar (Tur süresi ipucu uzun turun sebebini söyler)
@@ -1130,11 +1167,8 @@ mcheck "Imunify listesi: ayar 60 dk, önbellek 59 dk 10 sn → bu turda yenileni
 imu imu50 3000
 mcheck "Imunify listesi: önbellek 50 dk → alınmaz, tur kaydında iş yok" "[ ! -e '$R/imu.log' ] && tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"\"'"
 # ASN verisi her turda denetlenir: eski sürümün gün anahtarı dursa da süre dolunca bu turda yenilenir
-mk geodd; printf 'DAILY_TASKS %s\n' "$(date +%F)" >> "$C"; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' >> "$R/etc/csf/csf.conf"
-mkdir -p "$R/var/lib/csf/Geo" "$R/bin"; G="$R/var/lib/csf/Geo/ip2asn-combined.tsv"; printf '1.0.0.0\t1.0.0.255\t64500\tUS\tX\n' > "$G"; touch -d "-$((25 * 1440 + 60)) min" "$G"
-printf '%s\n' '#!/bin/bash' "echo \"\$@\" >> '$R/systemctl.log'" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
-env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
-mcheck "ASN verisi: günün işleri yapılmışken de süre dolunca bu turda yenilenir" "[ ! -e '$G' ] && grep -q 'restart lfd' '$R/systemctl.log'"
+geo geodd0 0; kok_on && { printf 'DAILY_TASKS %s\n' "$(date +%F)" >> "$C"; touch -d "-$((25 * 1440 + 60)) min" "$G"; ASN_URL="file://$R/yeni.tsv" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1; }
+mcheck "ASN verisi: günün işleri yapılmışken de süre dolunca bu turda yenilenir" "grep -q YENI '$G'"
 
 # geçici eşik: son turdan bu yana AYNI ANDA geçici banlı tekiller (lfd günlüğündeki "for N secs" + geçici liste); tur aralığından
 # bağımsız. tw AD [since-saniye-önce|-] "ip:başlangıç-saniye-önce:süre" … (lfd satırları; since yoksa ilk tur)
@@ -1970,9 +2004,10 @@ mcheck "tanınmayan seçenek: aynı liste (çıkış 2)" "[ \"\$(cat '$W/out/arg
 mcheck "kipsiz yardımcı seçenek (--states): tur çalışmaz (çıkış 2, tur olayı yok, hangi seçenek olduğu yazılır)" "[ \"\$(cat '$W/out/argbad.rc3')\" = 2 ] && grep -q -- '--states cannot be used on its own' '$W/out/argbad.e3' && grep -q '^Usage:' '$W/out/argbad.e3' && ! grep -q '\"type\":\"run\"' \"\$(EVF)\" 2>/dev/null"
 # 1.16.14: YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (kullanıcı: "ASN verisini ne sıklıkta güncelleyeceğini ayarlıyoruz ama
 # güncellenemeyince uyaramıyor muyuz, ya da sahip bilgisi"). Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu, sahip bilgisi hiç
-gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' 'CC_DENY_PORTS = "AS64500"' 'CC_DENY_PORTS_TCP = "80,443"' >> "$R/etc/csf/csf.conf"
-    mkdir -p "$R/var/lib/csf/Geo"; echo x > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"; touch -d "-$2 days" "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
-    [ -n "${3:-}" ] && echo $(( NOW - $3 * 86400 )) > "$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0"; return 0; }   # 3: ilk deneme kaç gün önce
+gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' ASN_BAN=1 ASN_LIST=AS64500 >> "$R/app/config.env"       # kaynak adresi yok (dosya başındaki ASN_URL): indirilemez
+    mkdir -p "$R/app/tools" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
+    echo x > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; touch -d "-$2 days" "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+    [ -n "${3:-}" ] && echo $(( NOW - $3 * 86400 )) > "$R/var/lib/csf_autogroup/asn/ip2asn.fail"; return 0; }   # 3: ilk başarısız deneme kaç gün önce
 gkur geof 40 4; quiet; kok_on && run --config get --json > "$W/out/geof.cfg" 2>/dev/null
 mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ve 4 gündür deneniyor (uyarı süresi 3) → Geçmiş olayı ve bildirim (kaç günlük olduğuyla)" \
     "grep -q '\"type\":\"geo_fail\",\"days\":40' \"\$(EVF)\" && mtext | grep -q 'ASN verisi (ip2asn) 40 günlük'"
@@ -1981,7 +2016,7 @@ quiet
 mcheck "yenilenemeyen kaynak: ASN verisi — aynı gün ikinci turda yinelenmez" "[ \$(grep -c '\"type\":\"geo_fail\"' \"\$(EVF)\") = 1 ]"
 gkur geook 40; quiet; kok_on && run --config get --json > "$W/out/geook.cfg" 2>/dev/null
 mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ama İLK KEZ deneniyor → bildirim yok, tabloda uyarı yok (süre ilk denemeden sayılır; ilk deneme anı yazılır)" \
-    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf/Geo/ip2asn-combined.tsv.fail0' ]"
+    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf_autogroup/asn/ip2asn.fail' ]"
 # sahip bilgisi: DNS aracı cevap vermiyor (taklit dig / host hata döner); listede duran bloğun kaydı 40 günlük (süre 30 + uyarı 3)
 okur() { mkm "$1" 1; kok_on || return 0; single 151.80.7.1 sshd; printf '151.80.7|16276|FR|OVH|%s|151.80.0.0/20\n' "$(( NOW - $2 * 86400 ))" >> "$R/var/lib/csf_autogroup/owners"
     mkdir -p "$R/bin"; for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done

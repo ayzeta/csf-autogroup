@@ -21,6 +21,12 @@ USAGE="$(tx "Kullanım: bash install.sh [-y|--yes]   (argümansız: soruları so
 case "${1:-}" in -y|--yes) AUTO=1;; "") ;;
     *) ag_args "$USAGE" '' "$@" ;; esac
 
+# 1.17 one-time conversion: the provider ban moved to the plugin's own rule, one rule per provider. The old shared settings in config.env
+# (ASN_ALL, ASN_MODE, ASN_TCP, ASN_UDP) become ASN_LIST plus a rule per provider in CLOUD_MODES; the engine no longer reads the old
+# names. Runs right after the code is updated (the old update.sh runs this install.sh), before anything else; touches nothing when
+# there is nothing to convert. Remove this step and tools/migrate-1.17.sh once installed servers have been converted.
+[ -f "$SRC/tools/migrate-1.17.sh" ] && [ -f "$SRC/config.env" ] && MSG_LANG="$MSG_LANG" bash "$SRC/tools/migrate-1.17.sh" "$SRC/config.env"
+
 [ "$(id -u)" -eq 0 ] || { tx "HATA: root olarak çalıştırın (cron ve CSF gerekir)." "ERROR: run as root (needs cron + CSF)."; echo; exit 1; }
 [ -f "$SCRIPT" ] || { tx "HATA: install.sh'ın yanında csf_autogroup.sh yok." "ERROR: csf_autogroup.sh not found next to install.sh."; echo; exit 1; }
 command -v csf >/dev/null 2>&1 || [ -x /sbin/csf ] || { tx "UYARI: csf bulunamadı — bu araç ConfigServer Security & Firewall gerektirir." "WARNING: csf not found — this tool requires ConfigServer Security & Firewall."; echo; }

@@ -250,11 +250,17 @@ esac
 
 # indir: her etkin kaynak "ad|adres[|süzgeç]" (SRC, satır satır); indirilemezse ya da yarıdan çok küçülürse önceki liste korunur.
 # Adres "asn:NNN" ise kaynak bir sağlayıcıdır: liste eklentinin ASN verisinden gelir (ASN_DIR, varsayılan CACHE'in yanındaki asn/)
+# ONLY="ad ad" verilirse yalnız o kaynaklar işlenir; ötekilerin durum satırı ve listesi olduğu gibi kalır (motor: yalnız bir sağlayıcının
+# listesi yenilenecekken bütün kiralık listeler yeniden indirilmesin)
 mkdir -p "$CACHE" 2>/dev/null
 st=""
+if [ -n "${ONLY:-}" ] && [ -r "$CACHE/status" ]; then
+    while IFS= read -r s; do [ -n "$s" ] || continue; [[ " $ONLY " == *" ${s%%|*} "* ]] || st+="$s"$'\n'; done < "$CACHE/status"
+fi
 while IFS= read -r s; do
     [ -n "$s" ] || continue
     name="${s%%|*}"; src="${s#*|}"; flt=""; lnk=""
+    [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $name "* ]] || continue
     [[ "$src" == *"|"* ]] && { flt="${src#*|}"; src="${src%%|*}"; }
     [[ "$flt" == *"|"* ]] && { lnk="${flt#*|}"; flt="${flt%%|*}"; }; [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || continue

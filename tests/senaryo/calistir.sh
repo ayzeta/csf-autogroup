@@ -9,6 +9,7 @@
 # KARAR DOSYASI (1.16.55): bu takım durum dosyalarını motorun dışından yazıp durum ister — karar dosyası okunmaz, her istek hesaplar
 # (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
 export AG_KARAR=0
+export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi testte internetten indirilmez (tools/asn-data.sh)
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"; BIN="$REPO/tests/durum-tablosu/bin"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"; cp "$BIN"/* "$W/bin/"; chmod +x "$W"/bin/*
@@ -589,17 +590,22 @@ fi
 
 # ── 4) Sunucunun kendi sağlayıcısı (taklit: 203.0.113.10 → AS64500) hiçbir durumda banlanmaz ──
 if [ "${GERCEK:-0}" != 1 ]; then     # taklit DNS gerekir (gerçek modda sunucu IP'si özel adres, Cymru cevap vermez)
+# Sağlayıcı banı eklentinin kendi kuralıyla uygulanır (1.17): kuralı uygulanacak sağlayıcılar araca verilen etkin listede ("as<N>",
+# $CLOUD_DIR/active) görünür. Taklit kökte araçlar ve her komutu kabul eden bir ipset bulunur (kural kurulmaz, etkin liste yazılır).
 prov() { run --config set "$@" >/dev/null 2>&1; run --prov-apply >/dev/null 2>&1; }
-inconf() { grep -q "^CC_DENY = \".*$1" "$CF" && echo G || echo -; }
-mk; prov ASN_BAN=1 ASN_ALL=AS64500,AS14061
-check "kendi sağlayıcısı listeye eklense de CSF'e yazılmaz" - "$(inconf AS64500)"
-check "öteki sağlayıcı yazılır" G "$(inconf AS14061)"
-mk; export NO_DNS=1; prov ASN_BAN=1 ASN_ALL=AS14061; unset NO_DNS
-check "DNS sessiz, önceki bilgi yok: yeni sağlayıcı eklenmez (kendi sağlayıcısı bilinmiyor)" - "$(inconf AS14061)"
-mk; mkdir -p "$R/var/lib/csf/Geo"; printf '203.0.113.0\t203.0.113.255\t64500\tUS\tEXAMPLE-HOSTING\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
-export NO_DNS=1; prov ASN_BAN=1 ASN_ALL=AS64500,AS14061; unset NO_DNS
-check "DNS sessiz ama CSF'in ASN verisi var: kendi sağlayıcısı oradan tanınır" - "$(inconf AS64500)"
-check "DNS sessiz ama CSF'in ASN verisi var: öteki sağlayıcı yazılır" G "$(inconf AS14061)"
+pkur() { mk; mkdir -p "$R/app/tools" "$R/xb" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
+    printf '#!/bin/bash\ncase "$1" in restore) cat > /dev/null ;; esac\nexit 0\n' > "$R/xb/ipset"; chmod +x "$R/xb/ipset"; XB="$R/xb"
+    printf '203.0.113.0\t203.0.113.255\t64500\tUS\tEXAMPLE-HOSTING\n45.55.0.0\t45.55.255.255\t14061\tUS\tDIGITALOCEAN\n' > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; }
+inact() { grep -qw "as${1#AS}" "$R/var/lib/csf_autogroup/cloud/active" 2>/dev/null && echo G || echo -; }
+pkur; prov ASN_BAN=1 ASN_LIST=AS64500,AS14061
+check "kendi sağlayıcısı listeye eklense de kuralı uygulanmaz" - "$(inact AS64500)"
+check "öteki sağlayıcının kuralı uygulanır" G "$(inact AS14061)"
+pkur; rm -f "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; export NO_DNS=1; prov ASN_BAN=1 ASN_LIST=AS14061; unset NO_DNS
+check "DNS sessiz, önceki bilgi ve ASN verisi yok: yeni sağlayıcı eklenmez (kendi sağlayıcısı bilinmiyor)" - "$(inact AS14061)"
+pkur; export NO_DNS=1; prov ASN_BAN=1 ASN_LIST=AS64500,AS14061; unset NO_DNS
+check "DNS sessiz ama ASN verisi var: kendi sağlayıcısı oradan tanınır" - "$(inact AS64500)"
+check "DNS sessiz ama ASN verisi var: öteki sağlayıcının kuralı uygulanır" G "$(inact AS14061)"
+XB=""
 fi
 
 printf 'Senaryolar\n%s' "$OUT"

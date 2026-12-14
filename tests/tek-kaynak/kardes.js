@@ -250,20 +250,20 @@ for (const lang of ['tr', 'en']) {
   const elle = raw.split('\n').filter(l => /data-act=\\?"(asnop|asnhint)\\?"/.test(l) && !/asn_hint_h/.test(l));
   chk('panel: sağlayıcı eylem düğmesi elle yazılmaz (yalnız MI / asnItems; sıralamadaki öneri bağlantısı hariç)', !elle.length, elle.map(l => l.trim().slice(0, 100)).join(' | '));
   for (const lang of ['tr', 'en']) {
-    const ev = (t, asn, all, mode) => ({ type: 'provider', t, asn, all, mode: mode || 'web', by: 'root' });
+    const ev = (t, asn, all, mode) => ({ type: 'provider', t, asn, all, mode: mode || 'own', by: 'root' });
     const S = { config: {}, review: [], pending: [], usage: {}, owners: {}, groups: [], ignored: [], dports: ['80,443', '443'],
-      asn_banned: [{ asn: '64510', name: 'ALL-NET - All Net, DE', how: 'all', n: 4 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', how: 'ports', n: 2 },
+      asn_banned: [{ asn: '64510', name: 'ALL-NET - All Net, DE', how: 'all', n: 4 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', how: 'ports', n: 2, tcp: '80,443', udp: '443' },
         { asn: '64512', name: 'CL-NET - Cloud Net, US', how: 'cloud', src: 'aws', n: -1 }],
       asn_top: [{ asn: '64513', name: 'TOP-NET - Top Net, FR', cc: 'FR', singles: 3, groups: 1, last: 1, w: 7 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', singles: 2, groups: 0, last: 1, w: 2 }],
       blocks_top: [{ asn: '64514', name: 'BLK-NET - Blk Net, GB', blocks: 2 }], imunify: { present: 1, total: 5, known: 5, top: [{ asn: '64515', name: 'IM-NET - Im Net, SE', count: 5, reasons: [] }] },
-      events: [ev(10, 'AS64511', ''), ev(20, 'AS64511', 'AS64510', 'ports'), ev(30, 'AS64511,AS64516', 'AS64510', 'ports'), ev(40, 'AS64511', 'AS64510', 'ports')],
-      prov: { asn: { on: 1, list: 'AS64511', all: 'AS64510', mode: 'web', sets: [{ n: 4 }, { n: 2 }] } }, hrec: [{ k: 'GeoFail', a: 1, t0: 1, m: '' }] };
+      events: [ev(10, 'AS64511', ''), { type: 'provider', t: 15, asn: 'AS64511', op: 'take', by: 'root' }, ev(20, 'AS64511', 'AS64510'), ev(30, 'AS64511,AS64516', 'AS64510'), ev(40, 'AS64511', 'AS64510')],
+      prov: { asn: { on: 1, list: 'AS64511,AS64510', sets: [{ n: 4 }, { n: 2 }] } }, hrec: [{ k: 'GeoFail', a: 1, t0: 1, m: '' }] };
     AG.set(S, lang); const T = AG.t;
     if (!AG.asnItems || !AG.asnEvs) { chk(`${lang}: asnItems / asnEvs tanımlı`, false, ''); continue; }
     const ia = a => AG.asnItems(a).map(x => x.act + (/data-op="(\w+)"/.exec(x.attrs || '') || [, ''])[1]).join(',');
     chk(`${lang}: banlı değil → Sağlayıcıyı banla`, ia('64513') === 'asnhint', ia('64513'));
-    chk(`${lang}: her şey kapalı → port listesine çevir, kaldır`, ia('64510') === 'asnopports,asnoprm', ia('64510'));
-    chk(`${lang}: port listesi → her şeyi kapat, ortak port listesi, kaldır`, ia('64511') === 'asnopall,asnoppl,asnoprm', ia('64511'));
+    chk(`${lang}: her şey kapalı → kuralı değiştir, kaldır`, ia('64510') === 'asnoprule,asnoprm', ia('64510'));
+    chk(`${lang}: seçilen servisler → kuralı değiştir, kaldır (aynı iki eylem: her sağlayıcının kuralı kendi penceresinden)`, ia('64511') === 'asnoprule,asnoprm', ia('64511'));
     chk(`${lang}: kiralık listede → banla, listenin kuralı`, ia('64512') === 'asnhint,asnopcl' && /data-src="aws"/.test(AG.asnItems('64512')[1].attrs), ia('64512'));
     const want = a => AG.asnItems(a).map(x => x.act + '|' + x.attrs).sort().join('\n');
     // kartın düğmeleri = asnItems
@@ -284,9 +284,10 @@ for (const lang of ['tr', 'en']) {
       chk(`${lang}: sıralama (${tab}) her satırda Şu an çipi`, (h.match(/ag-now-l/g) || []).length === list.length, h.slice(0, 160));
     }
     globalThis.__MENU = null;
-    // kartın kendi sağlayıcı banı kayıtları: eklendiği (10), kuralı değiştiği (20) — 30 ve 40 başka sağlayıcının değişikliği
+    // kartın kendi sağlayıcı banı kayıtları: eklendiği (10), CSF'in ayarından devralındığı (15: op kaydı, durum dizisine girmez) — 20, 30 ve 40
+    // başka sağlayıcının değişikliği
     const e10 = AG.asnEvs('AS64511').map(e => e.t).join(','), e16 = AG.asnEvs('64516').map(e => e.t).join(',');
-    chk(`${lang}: AS64511 kaydı eklendi + kip (10, 20)`, e10 === '20,10', e10);
+    chk(`${lang}: AS64511 kaydı eklendi + devralındı (10, 15)`, e10 === '15,10', e10);
     chk(`${lang}: AS64516 kaydı eklendi + çıkarıldı (30, 40)`, e16 === '40,30', e16);
     // katman kutusu: ASN verisi yenilenemiyorsa sağlayıcı banı kutusu uyarı
     let hl = ''; try { hl = AG.provLayers(); } catch (e) { hl = 'HATA ' + e.message; }

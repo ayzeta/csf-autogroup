@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.16.77"   # sürüm — başlangıç log satırında görünür
+VERSION="1.17.0"   # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -422,11 +422,7 @@ CFG_SCHEMA=(
     'SVC_SKIP|f||p'                                                                        # seçili kaynakların alınmayan alt listeleri (virgüllü): ör. "openai-user,openai-gptbot"
     'SVC_EXCEPT|f||p'                                                                      # izinli servis listelerinde olsa da izinli sayılmayan adresler (boşlukla; IP ya da CIDR)
     'ASN_BAN|o:0,1|auto|pn'                                                                # 1 = ASN_LIST'teki sağlayıcılar banlanır
-    'ASN_LIST|f||p'                                                                        # ortak port listesiyle banlananlar, virgüllü: AS396982,AS14061
-    'ASN_ALL|f||p'                                                                         # her şeyi kapatılanlar (CC_DENY), virgüllü
-    'ASN_MODE|o:web,ports,all|web|p'                                                       # web (TCP 80,443 + UDP 443) | ports (ASN_TCP / ASN_UDP) | all (bütün portlar)
-    'ASN_TCP|f|80,443|pk'                                                                  # boş kaydedilirse boş kalır (varsayılana dönmez)
-    'ASN_UDP|f|443|pk'
+    'ASN_LIST|f||p'                                                                        # banlanan sağlayıcılar, virgüllü: AS396982,AS14061. Her birinin kuralı CLOUD_MODES'ta "as<N>=…" (kaydı yoksa web)
     # Bulut listeleriyle ban: bulut firmalarının kiraladığı sunucuların yayımlanmış adresleri, yalnız seçilen portlar (tools/cloud-ban.sh)
     'CLOUD_BAN|o:0,1|0|p'                                                                  # 1 = açık
     'CLOUD_SOURCES|f|gcp|pk'                                                               # virgüllü: gcp aws azure oracle digitalocean linode vultr
@@ -944,22 +940,24 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_SVCX_OK="Birleşik servis dosyası yeniden sorunsuz yazılıyor"
   M_CFG_ASN="AS ile başlayan numaralar, virgülle (en çok 50)"
   M_CFG_PORTS="virgüllü portlar ya da aralıklar (30000:35000), en çok 50"
-  M_CFG_CLM="ad=kip:servisler:portlar (kip svc, all ya da exc; svc'de servis ya da port; portlar virgüllü, aralık tireyle: 8080,30000-35000,443/udp, en çok 15), en çok 100 liste"
-  M_ASN_APPLIED="Sağlayıcı banı CSF'e uygulandı: %s"
-  M_ASN_REMOVED="Sağlayıcı banı CSF'ten kaldırıldı: %s"
-  M_ASN_CONFLICT="Sağlayıcı banının port listesi kısmı uygulanmadı: CC_DENY_PORTS'taki %s aynı port listesini kullanıyor (TCP %s, UDP %s); değiştirmek onları da etkilerdi. Eklentinin önceden yazdıkları kalır, 'Her şey' seçili sağlayıcılar yine uygulanır"
+  M_CFG_CLM="ad=kip:servisler:portlar (kip svc, all ya da exc; svc'de servis ya da port; portlar virgüllü, aralık tireyle: 8080,30000-35000,443/udp, en çok 50), en çok 100 liste"
+  M_ASN_APPLIED="Sağlayıcı banı uygulandı (eklentinin kuralı): %s"
+  M_ASN_REMOVED="Sağlayıcı banı kaldırıldı: %s"
+  M_ASN_NOIPSET="Sağlayıcı banı uygulanamıyor: sunucuda ipset yok (eklentinin kuralı adres kümesiyle çalışır). CSF'in ayarında duran sağlayıcı kodlarına dokunulmadı"
+  M_ASN_TAKEN="CSF'in ayarındaki sağlayıcı kodları eklentinin listesine alındı: %s"
+  M_ASN_MOVED="Sağlayıcı banı eklentinin kuralına taşındı; kodlar CSF'in ayarından (CC_DENY / CC_DENY_PORTS) silindi: %s"
   M_ASN_SELF="Sağlayıcı banı uygulanmadı: %s bu sunucunun kendi sağlayıcısı"
   M_C24_CLOSED="%s.0/24 banlanmadı: %s tekil banın yalnız %s tanesi açık bir servise; ötekilerin servisi zaten kapalı (sağlayıcı banı, kiralık liste, ülke ya da kısmi ban)"
-  M_ASN_NOSELF="Sağlayıcı banı uygulanmadı: %s — sunucunun kendi sağlayıcısı öğrenilemedi (DNS ve CSF'in ASN verisi yok); kendi sağlayıcısını banlamamak için yeni sağlayıcı eklenmiyor"
+  M_ASN_NOSELF="Sağlayıcı banı uygulanmadı: %s — sunucunun kendi sağlayıcısı öğrenilemedi (DNS ve ASN verisi yok); kendi sağlayıcısını banlamamak için yeni sağlayıcı eklenmiyor"
   M_SVC_REMOVED="İzinli servisler devre dışı bırakıldı; csf.allow'daki Include satırı ve liste kaldırıldı"
   M_PAUSED="CSF Auto-Group duraklatıldı: yeni ban ve bildirim yok; sağlayıcı banı, kiralık listeler, blok sayacı ve ban koruması kaldırıldı (Ayarlar → Genel'den açılır)"
-  M_CLOUD_REMOVED="Kiralık listeler devre dışı bırakıldı; kural, adres kümesi ve csfpost.sh satırı kaldırıldı"
+  M_CLOUD_REMOVED="Kiralık liste ve sağlayıcı kuralı kalmadı; kural, adres kümesi ve csfpost.sh satırı kaldırıldı"
   M_CLOUD_FAIL_SUBJ="kiralık liste indirilemiyor (%s)"
   M_CLOUD_FAIL_BODY="Şu kiralık listeler bildirim süresinden uzun süredir indirilemiyor: %s. Eski listeler kullanılıyor; adres Sağlayıcılar → Kiralık listeler'de listenin kutusundan düzeltilebilir."
   M_CLOUD_FAIL_OK="Kiralık listeler yeniden indirilebiliyor"
-  M_GEO_FAIL_SUBJ="CSF'in ASN verisi yenilenemiyor (%s günlük)"
-  M_GEO_FAIL_BODY="CSF'in ASN verisi (ip2asn) %s günlük; yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor. Sağlayıcı banı eski adreslerle çalışıyor. lfd veriyi kendisi indirir: lfd'nin çalıştığı ve sunucunun iptoasn.com'a erişebildiği denetlenmeli (lfd.log)."
-  M_GEO_FAIL_OK="CSF'in ASN verisi yenilendi"
+  M_GEO_FAIL_SUBJ="ASN verisi yenilenemiyor (%s günlük)"
+  M_GEO_FAIL_BODY="ASN verisi (ip2asn) %s günlük; yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor. Sağlayıcı banı eski adreslerle çalışıyor. Veriyi eklenti indirir (tools/asn-data.sh): sunucunun iptoasn.com'a erişebildiği denetlenmeli; sebep günlükteki asn-data satırlarında."
+  M_GEO_FAIL_OK="ASN verisi yenilendi"
   M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
   M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sahip kaynaklarının durumu: %s (Ayarlar → Kaynaklar ve yenileme → Sahip sorgusu). Örnek bloklar: %s"
   M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
@@ -975,9 +973,6 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
-      M_ASN_REFRESH="CSF'in ASN verisi %s günlüktü; yenilensin diye lfd yeniden başlatıldı (sağlayıcı banı: %s)"
-  M_ASN_REFRESH_FAIL="CSF'in ASN verisi eski (%s gün) ama lfd yeniden başlatılamadı; sağlayıcı banı eski adreslerle çalışıyor"
-  M_ASN_REFRESH_NODL="lfd CSF'in ASN verisini 12 saatte indirmedi; eski veri geri kondu, 12 saat sonra yeniden denenecek"
   M_ORPHANS="Banı CSF ekranından kaldırılmış %s eski kayıt temizlendi (kurtarma kopyası / izin satırı)"
   M_LIM_GONE="Otomatik ban eklenti dışında kaldırıldı (CSF liste sınırı ya da elle), izlemeye alındı: %s"
   M_LIM_SUBJ="%s otomatik ban eklenti dışında kalktı"
@@ -1294,22 +1289,24 @@ else
   M_SVCX_OK="The combined services file is written without problems again"
   M_CFG_ASN="numbers starting with AS, comma separated (at most 50)"
   M_CFG_PORTS="comma separated ports or ranges (30000:35000), at most 50"
-  M_CFG_CLM="name=mode:services:ports (mode svc, all or exc; svc needs a service or a port; ports comma separated, ranges with a dash: 8080,30000-35000,443/udp, at most 15), at most 100 lists"
-  M_ASN_APPLIED="Provider ban applied to CSF: %s"
-  M_ASN_REMOVED="Provider ban removed from CSF: %s"
-  M_ASN_CONFLICT="Provider ban port-list part not applied: %s in CC_DENY_PORTS share the port list (TCP %s, UDP %s); changing it would affect them too. What the plugin wrote earlier stays, and providers set to 'Everything' are still applied"
+  M_CFG_CLM="name=mode:services:ports (mode svc, all or exc; svc needs a service or a port; ports comma separated, ranges with a dash: 8080,30000-35000,443/udp, at most 50), at most 100 lists"
+  M_ASN_APPLIED="Provider ban applied (the plugin's own rule): %s"
+  M_ASN_REMOVED="Provider ban removed: %s"
+  M_ASN_NOIPSET="The provider ban cannot be applied: ipset is not installed on this server (the plugin's rule works with an address set). Provider codes in the CSF settings were left untouched"
+  M_ASN_TAKEN="Provider codes in the CSF settings were taken into the plugin's list: %s"
+  M_ASN_MOVED="Provider ban moved to the plugin's own rule; the codes were removed from the CSF settings (CC_DENY / CC_DENY_PORTS): %s"
   M_ASN_SELF="Provider ban not applied: %s is this server's own provider"
   M_C24_CLOSED="%s.0/24 not banned: of %s single bans only %s hit an open service; the others' service is already closed (provider ban, rented-server list, country or partial ban)"
-  M_ASN_NOSELF="Provider ban not applied: %s — this server's own provider is unknown (no DNS answer, no CSF ASN data); no new provider is added so the server's own isn't banned"
+  M_ASN_NOSELF="Provider ban not applied: %s — this server's own provider is unknown (no DNS answer, no ASN data); no new provider is added so the server's own isn't banned"
   M_SVC_REMOVED="Allowed services turned off; the Include line in csf.allow and the list were removed"
   M_PAUSED="CSF Auto-Group is paused: no new bans or notifications; the provider ban, the rented-server ban, the block counter and the ban guard are removed (turn it back on in Settings → General)"
-  M_CLOUD_REMOVED="Rented-server ban turned off; the rule, the address set and the csfpost.sh line were removed"
+  M_CLOUD_REMOVED="No rented-server list or provider rule is left; the rule, the address set and the csfpost.sh line were removed"
   M_CLOUD_FAIL_SUBJ="rented-server list can't be downloaded (%s)"
   M_CLOUD_FAIL_BODY="These rented-server lists haven't downloaded for longer than the notification period: %s. The old lists are still used; fix the address in the list's box under Providers → Rented-server lists."
   M_CLOUD_FAIL_OK="Rented-server lists download again"
-  M_GEO_FAIL_SUBJ="CSF's ASN data can't be refreshed (%s days old)"
-  M_GEO_FAIL_BODY="CSF's ASN data (ip2asn) is %s days old; its refresh time (%s days) has passed and it has not refreshed for longer than the notification period. The provider ban works with old addresses. lfd downloads the data itself: check that lfd is running and that the server can reach iptoasn.com (lfd.log)."
-  M_GEO_FAIL_OK="CSF's ASN data has been refreshed"
+  M_GEO_FAIL_SUBJ="The ASN data can't be refreshed (%s days old)"
+  M_GEO_FAIL_BODY="The ASN data (ip2asn) is %s days old; its refresh time (%s days) has passed and it has not refreshed for longer than the notification period. The provider ban works with old addresses. The plugin downloads the data itself (tools/asn-data.sh): check that the server can reach iptoasn.com; the reason is in the asn-data lines of the log."
+  M_GEO_FAIL_OK="The ASN data has been refreshed"
   M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
   M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the notification period; the old data is used. Owner sources: %s (Settings → Sources and refresh → Owner lookups). Example blocks: %s"
   M_OWN_FAIL_OK="Owner data refreshes again"
@@ -1325,9 +1322,6 @@ else
   M_CDN_FAIL_OK="Sites behind a CDN are scanned again"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
-      M_ASN_REFRESH="CSF's ASN data was %s days old; lfd restarted to refresh it (provider ban: %s)"
-  M_ASN_REFRESH_FAIL="CSF's ASN data is old (%s days) but lfd couldn't be restarted; the provider ban uses old addresses"
-  M_ASN_REFRESH_NODL="lfd did not download CSF's ASN data within 12 hours; the old data is back in place and it is tried again in 12 hours"
   M_ORPHANS="Cleaned up %s leftover entries of bans removed outside the plugin (restore copies / allow lines)"
   M_LIM_GONE="Automatic ban removed outside the plugin (CSF list limit or by hand), now watched: %s"
   M_LIM_SUBJ="%s automatic ban(s) removed outside the plugin"
@@ -1578,7 +1572,7 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
             return 0 ;;
         CLOUD_MODES)              # "ad=svc|all|exc:servisler:portlar"; svc kipinde servis ya da port gerekir
             local x n=0 sv='(web|ssh|ftp|cp|smtp|mread|min|sync|dns)' re pp; CFG_VAL=""
-            re="^[a-z0-9-]{1,66}=(svc|all|exc):($sv(,$sv){0,8})?:([0-9]{1,5}(-[0-9]{1,5})?(/(tcp|udp))?(,[0-9]{1,5}(-[0-9]{1,5})?(/(tcp|udp))?){0,14})?\$"
+            re="^[a-z0-9-]{1,66}=(svc|all|exc):($sv(,$sv){0,8})?:([0-9]{1,5}(-[0-9]{1,5})?(/(tcp|udp))?(,[0-9]{1,5}(-[0-9]{1,5})?(/(tcp|udp))?){0,49})?\$"   # 50 giriş: araç port başına bir kural kurar (multiport yok), eski sağlayıcı port listesinin sınırı da 50 idi
             for x in $v; do
                 n=$((n + 1)); pp="${x##*:}"
                 if [ "$n" -gt 100 ] || ! [[ "$x" =~ $re ]] || [[ "$x" =~ =svc::$ ]] || ! split_ports "$pp"; then
@@ -1605,11 +1599,11 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
                 CFG_VAL+="${CFG_VAL:+ }$x"
             done
             return 0 ;;
-        ASN_LIST|ASN_ALL)
+        ASN_LIST)
             v=$(printf '%s' "$v" | tr '[:lower:]' '[:upper:]' | tr -d ' ')
             [[ "$v" =~ ^(AS[0-9]{1,10}(,AS[0-9]{1,10}){0,49})?$ ]] && { CFG_VAL="$v"; return 0; }
             CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_ASN"); return 1 ;;
-        ASN_TCP|ASN_UDP|CLOUD_TCP|CLOUD_UDP)
+        CLOUD_TCP|CLOUD_UDP)
             [[ "$v" =~ ^([0-9]{1,5}(:[0-9]{1,5})?(,[0-9]{1,5}(:[0-9]{1,5})?){0,49})?$ ]] && return 0
             CFG_ERR=$(m "$M_CFG_BAD" "$k" "$v" "$M_CFG_PORTS"); return 1 ;;
         *) CFG_ERR=$(m "$M_CFG_UNKNOWN" "$k"); return 1 ;;     # şemada f ama burada dalı yok
@@ -2770,7 +2764,7 @@ CSO_PERL='$| = 1; my ($g, $lk) = @ARGV; my $F; my $sz = 0; if (open($F, "<", $g)
 csf_own_q() {    # IP → CSO_A (ASN), CSO_C (ülke), CSO_N (ad); bilinmeyen alan boş
     CSO_A=""; CSO_C=""; CSO_N=""
     if [ -z "$CSO_ST" ]; then
-        CSO_ST=0; local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" p lk
+        CSO_ST=0; local geo="$GEO_FILE" p lk
         lk=$(conf_val CC_LOOKUPS | tr -d ' '); [ "$lk" = 0 ] && lk=""
         { [ -r "$geo" ] || [ -n "$lk" ]; } || return 0
         p=$(sed -n '1s/^#![[:space:]]*\([^[:space:]]*\).*/\1/p' "$CSF_BIN" 2>/dev/null); [[ "$p" == *perl* ]] || p=perl
@@ -4238,16 +4232,32 @@ cov_conf() {     # → COV_PAY sayım payı, COV_CCD / COV_CCP CSF'te banlı kod
     # ölçüldü, CSF 16.33). Kapsama başladıktan sonra bu pencere içinde gelen ban, kapsamadan önceki denemelere de dayanır: "önce".
     [ -n "$COV_PAY" ] && return 0
     COV_PAY=$(conf_val LF_INTERVAL); [[ "$COV_PAY" =~ ^[0-9]+$ ]] || COV_PAY=3600; [ "$COV_PAY" -lt 60 ] && COV_PAY=300
-    COV_CCD=",$(conf_val CC_DENY | tr -d ' ' | LC_ALL=C tr '[:lower:]' '[:upper:]'),"
-    COV_CCP=",$(conf_val CC_DENY_PORTS | tr -d ' ' | LC_ALL=C tr '[:lower:]' '[:upper:]'),"
+    geo_codes; COV_CCD=",${GC_D// /,},"; COV_CCP=",${GC_P// /,},"     # ülke kodları CSF'in ayarından, sağlayıcılar eklentinin kuralından
     COV_TCP=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; COV_UDP=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"
     return 0
 }
-cov_gkey() {     # KOD (FR | AS123) → 0: CSF'te banlı; REPLY = defter anahtarı, CG_ALL = 1 her şey (CC_DENY) | 0 port listesi (CC_DENY_PORTS)
-    local t=cc a b; [[ "$1" == AS[0-9]* ]] && t=asn
+cov_gkey() {     # KOD (FR | AS123) → 0: banlı; REPLY = defter anahtarı, CG_ALL = 1 her şey | 0 yalnız bazı portlar, CG_AS = sağlayıcının
+    # liste adı ("as123"; ülkede boş). Ülkenin port listesi CSF'in ortak listesi (COV_TCP / COV_UDP); sağlayıcının kendi kuralı (cl_pol):
+    # asn:AS1|all|| · asn:AS1|ports|kapanan tcp|udp · asn:AS1|exc|açık kalan tcp|udp. Servis sorusu: cov_gsvc
+    local t=cc a b; CG_AS=""
+    if [[ "$1" =~ ^AS([0-9]+)$ ]]; then
+        [[ "$COV_CCD$COV_CCP" == *",$1,"* ]] || return 1
+        CG_AS="as${BASH_REMATCH[1]}"; cl_pol "$CG_AS"
+        case "$CP_K" in
+            all) CG_ALL=1; REPLY="asn:$1|all||" ;;
+            exc) CG_ALL=0; REPLY="asn:$1|exc|$CP_T|$CP_U" ;;
+            svc) CG_ALL=0; REPLY="asn:$1|ports|$CP_T|$CP_U" ;;
+            *) return 1 ;;
+        esac
+        return 0
+    fi
     if [[ "$COV_CCD" == *",$1,"* ]]; then CG_ALL=1; REPLY="$t:$1|all||"; return 0; fi
     [[ "$COV_CCP" == *",$1,"* ]] || return 1
     CG_ALL=0; a="${COV_TCP#,}"; b="${COV_UDP#,}"; REPLY="$t:$1|ports|${a%,}|${b%,}"
+}
+cov_gsvc() {     # SERVİS → 0: son cov_gkey'in kapsaması o servisi kapatıyor
+    [ "$CG_ALL" = 1 ] && return 0
+    if [ -n "$CG_AS" ]; then cl_svc_closed "$CG_AS" "$1"; else pc_ports "$1" "$COV_TCP" "$COV_UDP"; fi
 }
 cov_keys() {     # → stdout: şu an yürürlükteki kapsamaların defter anahtarları (satır başına bir). Ülke / sağlayıcı kodu yalnız CSF'te
     # verisi varsa (bölge dosyası / ASN verisi; verisi olmayan kodun kümesi boştur, kapatmaz), kiralık liste dosyası varsa.
@@ -4373,7 +4383,7 @@ cov_decide() {
     if [ -n "$k" ]; then
         for w in ${COV_G[$ip]}; do
             cov_gkey "$w" || continue; key="$REPLY"
-            [ "$CG_ALL" = 1 ] || pc_ports "$k" "$COV_TCP" "$COV_UDP" || continue
+            cov_gsvc "$k" || continue
             st="${COV_T[$key]:-$now}"
             if [ "$t" -le $(( st + COV_PAY )) ]; then COV_KEY="$key"; COV_T0=$st; REPLY=once; return 0; fi
             [ -n "$und" ] || { und="$key"; ut=$st; }
@@ -5900,7 +5910,7 @@ do_status() {
             # sıralamalardan çıkarılan, CSF'te banlı sağlayıcılar (panel listenin altında gösterir)
             local bj="" ba bn
             asn_banned
-            for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$REPLY}"; done
+            for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bnn="$REPLY"; cl_pol "as$ba"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$bnn,\"tcp\":\"$CP_T\",\"udp\":\"$CP_U\"}"; done
             for ba in "${CLB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$REPLY,\"how\":\"cloud\",\"src\":\"${CLB_S[$ba]}\",\"n\":-1}"; done
             prof "asn_banned_json (banlı sağlayıcılar)"
             local prj; prov_json; prj="$REPLY"
@@ -6318,8 +6328,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
     # ülke/ASN banı (CC_DENY) aralığı zaten tamamen kapatıyorsa yeni banın etkisi olmaz. Blok kesin tek önekte
     # (duyurulan önekler /24'ten küçük olmaz); ağ (/16) ise yalnız duyurulan önek bütün ağı içeriyorsa kapalı sayılır.
     # LOOKUP kapalıysa sorulmaz, bilinmez.
-    local ccd ccpd IN_CCP=""; ccd=" $(conf_val CC_DENY | LC_ALL=C tr '[:lower:],' '[:upper:] ') "
-    ccpd=" $(conf_val CC_DENY_PORTS | LC_ALL=C tr '[:lower:],' '[:upper:] ') "
+    local ccd ccpd IN_CCP=""; geo_codes; ccd=" $GC_D "; ccpd=" $GC_P "       # ülke: CSF'in ayarı · sağlayıcı: eklentinin uygulanmış kuralı
     # blok penceresinin sahibi önbellekte yoksa tek çözücüden (önce yalnız CC_DENY doluyken soruluyordu: sahip satırı ülke banı
     # ayarına bağlıydı). Ağ (/16) için Team Cymru'nun en geniş öneki de soruluyordu, hiçbir yerde kullanılmıyordu (1.15.135'te silindi)
     [ -n "$pfx24" ] && [ -z "$OWN_LONG" ] && owner_lookup "$pfx24.1"
@@ -6366,7 +6375,10 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         while IFS= read -r aip; do [ -n "$aip" ] && al+=("$aip"); done < <({ printf '%s\n' "${IN_SGL[@]}" "${IN_SGLD[@]}"; grep -oE '"ip":"[0-9.]+"' <<< "$IN_ATKIPS" | cut -d'"' -f4; } | awk 'NF && !S[$0]++' | head -n 256)
         if [ "${#al[@]}" -gt 0 ]; then ACCT_RO=1; acct_need "${al[@]}"; for aip in "${al[@]}"; do [ -n "${ACCTM[$aip]}" ] && aj+="${aj:+,}\"$aip\":${ACCTM[$aip]}"; done; fi
         o+=",\"accts\":{$aj},\"accts_t\":${ACCT_T:-0}"
-        o+=",\"ccport\":\"$IN_CCP\",\"ccp_tcp\":\"$(conf_val CC_DENY_PORTS_TCP | tr -d ' ')\",\"ccp_udp\":\"$(conf_val CC_DENY_PORTS_UDP | tr -d ' ')\""
+        # kısmi kapatan kod ve port listesi: ülkede CSF'in ortak listesi, sağlayıcıda kendi kuralı ("exc:" önekli = açık kalan portlar)
+        local cpt2 cpu2; cpt2=$(conf_val CC_DENY_PORTS_TCP | tr -d ' '); cpu2=$(conf_val CC_DENY_PORTS_UDP | tr -d ' ')
+        if [[ "$IN_CCP" =~ ^AS([0-9]+)$ ]]; then cl_pol "as${BASH_REMATCH[1]}"; cpt2="$CP_T"; cpu2="$CP_U"; [ "$CP_K" = exc ] && { cpt2="exc:$cpt2"; cpu2="exc:$cpu2"; }; fi
+        o+=",\"ccport\":\"$IN_CCP\",\"ccp_tcp\":\"$cpt2\",\"ccp_udp\":\"$cpu2\""
         # aralık kartı: tekiller (ip, sebep, servis), en çok 40; PERMBLOCK'un servisi lfd günlüğünden
         local sj="" sx sn=0 sv sk; local -a spb=()
         for sx in "${IN_SGL[@]}" "${IN_SGLD[@]}"; do [[ "${SINGLE_NOTE[$sx]}" == *PERMBLOCK* ]] && spb+=("$sx"); done
@@ -6468,12 +6480,12 @@ csf_cc_ignore() {
     { printf '%s\n' "$CCI_SIG"; for ip in "${!CCI_SEEN[@]}"; do printf '%s|%s\n' "$ip" "${CCI_HIT[$ip]:-}"; done; } > "$f.tmp.$$" 2>/dev/null && mv -f "$f.tmp.$$" "$f" || rm -f "$f.tmp.$$"
 }
 csf_geo_cover() {   # ALT ÜST KOD… → REPLY = aralığı kapsayan kodlar (boşlukla; verisi olmayan kodlar yok). GEO_ANY=1: aralığa değen kodlar
-    local lo="$1" hi="$2" c z an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv"; local -a fz=(); shift 2
-    for c in "$@"; do z="$CSF_VAR/zone/${c,,}.zone"
+    local lo="$1" hi="$2" c z an="" geo="$GEO_FILE"; local -a fz=(); shift 2
+    for c in "$@"; do geo_zone "$c"; z="$REPLY"
         if [ -r "$z" ]; then fz+=("$z"); elif [[ "$c" =~ ^AS([0-9]+)$ ]]; then an+=" ${BASH_REMATCH[1]}"; fi
     done
     REPLY=$( { [ ${#fz[@]} -gt 0 ] && awk -F'[./]' -v L="$lo" -v H="$hi" 'NF >= 4 && $1 ~ /^[0-9]+$/ { b = (NF == 5 ? $5 : 32); a = (($1 * 256 + $2) * 256 + $3) * 256 + $4
-                    e = a + 2 ^ (32 - b) - 1; if (e >= L && a <= H) { f = FILENAME; sub(/.*\//, "", f); sub(/[.]zone$/, "", f); printf "%s %.0f %.0f\n", toupper(f), a, e } }' "${fz[@]}"
+                    e = a + 2 ^ (32 - b) - 1; if (e >= L && a <= H) { f = FILENAME; sub(/.*\//, "", f); sub(/[.](zone|txt)$/, "", f); printf "%s %.0f %.0f\n", toupper(f), a, e } }' "${fz[@]}"
                [ -n "$an" ] && [ -r "$geo" ] && awk -F'\t' -v L="$lo" -v H="$hi" -v A="$an " 'index(A, " " $3 " ") && $1 ~ /^[0-9.]+$/ { split($1, p, "."); split($2, q, ".")
                     a = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]; e = ((q[1] * 256 + q[2]) * 256 + q[3]) * 256 + q[4]; if (e >= L && a <= H) printf "AS%s %.0f %.0f\n", $3, a, e }' "$geo"
              } 2>/dev/null | sort -k1,1 -k2,2n | awk -v L="$lo" -v H="$hi" -v any="${GEO_ANY:-0}" '{ if ($1 != k) { k = $1; r[k] = L - 1 } if ($2 <= r[k] + 1 && $3 > r[k]) r[k] = $3 }
@@ -6483,9 +6495,9 @@ csf_geo_cover() {   # ALT ÜST KOD… → REPLY = aralığı kapsayan kodlar (bo
 # kodlardan CSF verisinde IP'yi kapsayanlar), GEO_HAS = " verisi olan kodlar " (verisi olmayan kodda Cymru'ya bakılır)
 geo_ips_load() {
     declare -gA GEOI=(); GEO_HAS=" "
-    local c z an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" ip codes; local -a fz=()
-    codes=$(printf '%s %s' "$(conf_val CC_DENY)" "$(conf_val CC_DENY_PORTS)" | LC_ALL=C tr '[:lower:],' '[:upper:] ')
-    for c in $codes; do z="$CSF_VAR/zone/${c,,}.zone"
+    local c z an="" geo="$GEO_FILE" ip codes; local -a fz=()
+    local IFS=$' \t\n'; geo_codes; codes="$GC_D $GC_P"
+    for c in $codes; do geo_zone "$c"; z="$REPLY"
         if [ -r "$z" ]; then fz+=("$z"); GEO_HAS+="$c "
         elif [[ "$c" =~ ^AS([0-9]+)$ ]] && [ -r "$geo" ]; then an+=" ${BASH_REMATCH[1]}"; GEO_HAS+="$c "; fi
     done
@@ -6496,7 +6508,7 @@ geo_ips_load() {
     # bütün bölge dosyalarını ve ip2asn'ı yeniden okuyordu (canlıda dağınık yol iki seviyede açıkken iki kez, ~0,9 sn)
     if [ "${GEO_RK:-}" != "$codes|${fz[*]}|$an" ]; then
         GEO_RK="$codes|${fz[*]}|$an"
-        GEO_RL=$( { [ ${#fz[@]} -gt 0 ] && awk -F'[./]' 'NF >= 4 && $1 ~ /^[0-9]+$/ { f = FILENAME; sub(/.*\//, "", f); sub(/[.]zone$/, "", f)
+        GEO_RL=$( { [ ${#fz[@]} -gt 0 ] && awk -F'[./]' 'NF >= 4 && $1 ~ /^[0-9]+$/ { f = FILENAME; sub(/.*\//, "", f); sub(/[.](zone|txt)$/, "", f)
                 b = (NF == 5 ? $5 : 32); a = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "R %s %.0f %.0f\n", toupper(f), a, a + 2 ^ (32 - b) - 1 }' "${fz[@]}"
           [ -n "$an" ] && awk -F'\t' -v A="$an " 'index(A, " " $3 " ") && $1 ~ /^[0-9.]+$/ { split($1, p, "."); split($2, q, ".")
                 printf "R AS%s %.0f %.0f\n", $3, ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4], ((q[1] * 256 + q[2]) * 256 + q[3]) * 256 + q[4] }' "$geo"
@@ -6534,15 +6546,16 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     # kod listeleri (CC_DENY, CLOUD_ACTIVE) kelimelere bölünür: çağıranın IFS inden bağımsız. Durum çıktısı IFS=, ile çağırıyordu:
     # liste tek sözcük kalıyor, sayfanın "Şu an" kayıtlarına ülke / sağlayıcı / kiralık liste kapsaması hiç girmiyordu (kart ise
     # aynı adrese "kısmi banlı" diyordu; 1.16.75, çapraz bekçi buldu)
-    local k c z x an="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" i IFS=$' \t\n'
+    local k c z x an="" geo="$GEO_FILE" i IFS=$' \t\n'
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
     wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
     # ülke / sağlayıcı (CSF verisi: bölge dosyası, sağlayıcı için ip2asn): "lo hi tür:KOD:all|ports"
-    { for k in CC_DENY CC_DENY_PORTS; do
-          for c in $(conf_val "$k" | LC_ALL=C tr '[:lower:],' '[:upper:] '); do
-              z="$CSF_VAR/zone/${c,,}.zone"; x=$([ "$k" = CC_DENY ] && echo all || echo ports)
+    geo_codes
+    { for k in all ports; do
+          for c in $([ "$k" = all ] && echo "$GC_D" || echo "$GC_P"); do
+              geo_zone "$c"; z="$REPLY"; x="$k"
               if [ -r "$z" ]; then
                   awk -F'[./]' -v s="$([[ "$c" == AS* ]] && echo asn || echo cc):$c:$x" 'NF >= 4 && $1 ~ /^[0-9]+$/ { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f %s\n", lo, lo + 2 ^ (32 - b) - 1, s }' "$z"
               elif [[ "$c" =~ ^AS([0-9]+)$ ]]; then an+=" ${BASH_REMATCH[1]}:$x"; fi
@@ -6564,7 +6577,9 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
              END { if (t != "") printf "%.0f %.0f %s %s\n", l, h, t, q }' | LC_ALL=C sort -n -k1,1 > "$ST_D/geo"; pa "st · ülke / sağlayıcı / kiralık / blok listesi"
     # kiralık listelerin kuralı: "ad kip tcp udp" (cl_pol: all | svc kapatılan portlar | exc açık kalan portlar)
     : > "$ST_D/clp"
-    if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do cl_pol "$x"; printf '%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; fi; pa "st · kiralık liste kuralları"
+    if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do cl_pol "$x"; printf '%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; fi
+    # sağlayıcıların kuralı aynı dosyada, anahtar "AS<N>" (ülkenin port listesi CSF'in ortak listesi: ccpt / ccpu)
+    for x in "${ASB_A[@]}"; do cl_pol "as$x"; printf 'AS%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; pa "st · kiralık liste kuralları"
     # Imunify: filtre tablosunun kuralları (yalnız imunify zincirleri) ve kurallarda geçen kümelerin üyeleri
     : > "$ST_D/imr"; : > "$ST_D/ims"
     if [ -z "${ST_IPT+x}" ]; then ST_IPT=$(iptables -S 2>/dev/null | grep -E '^-A (INPUT_imunify360|imunify360)'); fi
@@ -6662,7 +6677,8 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
   nm = 0; for (j = kx; j >= 1 && GX[j] >= hi; j--) if (GH[j] >= hi) { nm++; MQ[nm] = GQ[j]; MI2[nm] = j }
   for (j = 2; j <= nm; j++) { q0 = MQ[j]; i0 = MI2[j]; z = j - 1; while (z >= 1 && MQ[z] > q0) { MQ[z + 1] = MQ[z]; MI2[z + 1] = MI2[z]; z-- } MQ[z + 1] = q0; MI2[z + 1] = i0 }
   for (z = 1; z <= nm; z++) { i = MI2[z]; split(GS[i], g, ":"); kk = GS[i]; if (kk in GSEEN) continue; GSEEN[kk] = 1
-      if (g[1] == "cc" || g[1] == "asn") addk(g[1], g[2], g[3] == "all" ? "all" : "ports", g[3] == "all" ? "" : ccpt, g[3] == "all" ? "" : ccpu, 0, 0)
+      if (g[1] == "asn" && (g[2] in CK)) addk("asn", g[2], CK[g[2]] == "all" ? "all" : "ports", CK[g[2]] == "exc" ? "exc:" CT[g[2]] : CT[g[2]], CK[g[2]] == "exc" ? "exc:" CU[g[2]] : CU[g[2]], 0, 0)
+       else if (g[1] == "cc" || g[1] == "asn") addk(g[1], g[2], g[3] == "all" ? "all" : "ports", g[3] == "all" ? "" : ccpt, g[3] == "all" ? "" : ccpu, 0, 0)
       else if (g[1] == "cl") addk("cl", g[2], CK[g[2]] == "all" ? "all" : "ports", CK[g[2]] == "exc" ? "exc:" CT[g[2]] : CT[g[2]], CK[g[2]] == "exc" ? "exc:" CU[g[2]] : CU[g[2]], 0, 0)
       else if (g[1] == "bk") addk("bk", g[2], "all", "", "", 0, 0) }
   delete GSEEN
@@ -6757,7 +6773,8 @@ do_ip_info() {
                 if [ "$ow" = 1 ]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
                 elif [[ "$cm" == "lfd - "* ]]; then src=lfd; auto=true; fi ;;
             cc)  [ "$m" = all ] && kind=cc || kind=cc_ports ;;
-            asn) [ "$m" = all ] && kind=asn || kind=asn_ports ;;
+            asn) [ "$m" = all ] && kind=asn || kind=asn_ports
+                 [ -z "${ASBC[${a#AS}]:-}" ] && src=plugin ;;      # eklentinin kuralı (kod CSF'in ayarında duruyorsa CSF uyguluyor: other)
             cl)  kind=cloud_list; src=plugin; auto=true; cloud_label "$a"; jstr "$REPLY"; lst="[$REPLY]" ;;
             bk)  kind=blocklist ;;
             imu) [ "$ws" = 1 ] && kind=i360_gray || kind=i360_black ;;
@@ -6852,9 +6869,8 @@ do_lookup() {
         jstr "$ln"
         covers+=("$(( R_HI - R_LO ))|{\"kind\":\"port\",\"cidr\":\"$ADV_CIDR\",\"proto\":\"$ADV_PROTO\",\"dir\":\"$ADV_DIR\",\"ports\":\"$pps\",\"own\":$own,\"svc\":\"$psv\",\"line\":$REPLY}")
     done < <(grep -F '|' "$DENY_FILE" 2>/dev/null | grep -v '^[[:space:]]*#')
-    ccd=" $(conf_val CC_DENY | LC_ALL=C tr '[:lower:],' '[:upper:] ') "
-    ccp=" $(conf_val CC_DENY_PORTS | LC_ALL=C tr '[:lower:],' '[:upper:] ') "
-    # ülke / ASN banı: yalnız CSF'in kendi verisi (bölge dosyası, ip2asn). Verisi olmayan kod kapatmaz (csf.pl kümeyi bölge dosyasından
+    geo_codes; ccd=" $GC_D "; ccp=" $GC_P "
+    # ülke banı: yalnız CSF'in kendi verisi; sağlayıcı banı: eklentinin uygulanmış listesi (geo_zone). Eski not — ülke / ASN banı: CSF verisi (bölge dosyası, ip2asn). Verisi olmayan kod kapatmaz (csf.pl kümeyi bölge dosyasından
     # doldurur; ölçüldü 2026-11-10) — önce o durumda Team Cymru'nun ülke / ASN'i kullanılıyordu
     local cpt cpu w gc
     csf_geo_cover "$n" "$n" $ccd $ccp; gc=" $REPLY "
@@ -6864,7 +6880,12 @@ do_lookup() {
         if [[ "$ccd" == *" $w "* ]]; then
             if [[ "$w" == AS* ]]; then covers+=("4294967297|{\"kind\":\"asn\",\"what\":\"$w\"}"); else covers+=("4294967296|{\"kind\":\"cc\",\"what\":\"$w\"}"); fi
         fi
-        [[ "$ccp" == *" $w "* ]] && covers+=("4294967298|{\"kind\":\"ccport\",\"what\":\"$w\",\"tcp\":\"$cpt\",\"udp\":\"$cpu\"}")
+        if [[ "$ccp" == *" $w "* ]]; then
+            if [[ "$w" =~ ^AS([0-9]+)$ ]]; then       # sağlayıcının kendi kuralı; "exc":1 ise tcp / udp AÇIK kalan portlar (alan sonda)
+                cl_pol "as${BASH_REMATCH[1]}"
+                covers+=("4294967298|{\"kind\":\"ccport\",\"what\":\"$w\",\"tcp\":\"$CP_T\",\"udp\":\"$CP_U\"$([ "$CP_K" = exc ] && echo ',"exc":1')}")
+            else covers+=("4294967298|{\"kind\":\"ccport\",\"what\":\"$w\",\"tcp\":\"$cpt\",\"udp\":\"$cpu\"}"); fi
+        fi
     done
     if cloud_has "$ip"; then local cwn="$REPLY"; cl_desc "$cwn"; covers+=("4294967299|{\"kind\":\"cloud\",\"what\":\"$cwn\",$REPLY}"); fi
     bkl_has "$ip" && covers+=("4294967300|{\"kind\":\"bkl\",\"what\":\"$REPLY\"}")    # CSF blok listesi (her port, gelen)
@@ -7013,7 +7034,8 @@ do_lookup() {
             *)  local cw ct cu ck cl2; cw=$(printf '%s' "$cv" | sed -n 's/.*"what":"\([^"]*\)".*/\1/p')
                 ct=$(printf '%s' "$cv" | sed -n 's/.*"tcp":"\([^"]*\)".*/\1/p'); cu=$(printf '%s' "$cv" | sed -n 's/.*"udp":"\([^"]*\)".*/\1/p')
                 if [[ "$cw" == AS* ]]; then ck="$M_UK_asn"; cl2="$M_L_ASN"; else ck="$M_UK_cc"; cl2="$M_L_CC"; fi
-                case "$cv" in *'"kind":"ccport"'*) ports_names "$ct" "$cu"; rule_text svc "$REPLY" ;; *) rule_text all ;; esac
+                case "$cv" in *'"kind":"ccport"'*'"exc":1'*) ports_names "$ct" "$cu"; rule_text exc "$REPLY" ;;
+                              *'"kind":"ccport"'*) ports_names "$ct" "$cu"; rule_text svc "$REPLY" ;; *) rule_text all ;; esac
                 lk_row "$cl2" "$(m "$ck" "$cw") · $REPLY" ;;
         esac
     done < <(printf '%s\n' "${covers[@]}" | grep . | sort -t'|' -k1,1n)
@@ -7599,6 +7621,8 @@ state_prune() {  # tur sonunda: süresi dolmuş susturmalar, AbuseIPDB önbelle�
     # yalnız katalog adlarıyla durur, budanmaz
     cloud_srclist; names="$CLOUD_ACTIVE"
     while IFS= read -r l; do [ -n "$l" ] && names+=" ${l%%|*}"; done <<< "$REPLY"
+    [ "${ASN_ACT_OK:-0}" = 1 ] || asn_active
+    names+=" $ASN_ACTIVE"                                  # etkin sağlayıcıların listeleri ("as<N>") de aynı dizinde durur
     list_prune "$CLOUD_DIR" $names
     svc_srclist; names=""
     while IFS= read -r l; do [ -n "$l" ] && names+=" ${l%%|*}"; done <<< "$REPLY"
@@ -7840,22 +7864,69 @@ cloud_srclist() { # → REPLY = araca verilecek "ad|adres" satırları (panelde 
     for x in $CLOUD_EXTRA; do o+="x-${x%%|*}|${x#*|}"$'\n'; done      # kendi listeleriniz
     REPLY="$o"
 }
-cloud_enforce() { # FORCE(1 = listeleri şimdi indir) → bulut listesi banını kur / onar / kaldır
-    local IFS=$' \t\n' tool="$SELF_DIR/tools/cloud-ban.sh" sig sigf="$CLOUD_DIR/.sig" act self="" i lf need=0 n st
+ASN_DIR="$(dirname "$SAYAC_FILE")/asn"                # eklentinin ASN verisi (ip2asn) ve ondan üretilen sağlayıcı listeleri (tools/asn-data.sh)
+# ASN verisinin TEK okunan dosyası: eklentinin kendi kopyası; yoksa CSF'inki (sağlayıcı banı olmayan sunucuda CSF ülke / ASN ayarı için
+# indirmiş olabilir: sahip bilgisi ve kapsama ondan okunur). Kopya geldiğinde (asn_lists) yeniden belirlenir.
+geo_file_set() { GEO_FILE="$ASN_DIR/ip2asn-combined.tsv"; [ -s "$GEO_FILE" ] || GEO_FILE="$CSF_VAR/Geo/ip2asn-combined.tsv"; }
+geo_file_set
+asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tools/asn-data.sh --lists): liste yoksa ya da veri listeden yeniyse.
+    # Veri eklentinin kendi kopyasıdır; kopya yokken CSF'inki varsa o kopyalanır (ağ gerekmez), o da yoksa indirilir (12 saatte bir denenir)
+    local IFS=$' \t\n' tool="$SELF_DIR/tools/asn-data.sh" data="$ASN_DIR/ip2asn-combined.tsv" n need=0 nums="" lf
+    [ -r "$tool" ] && [ -n "$ASN_ACTIVE" ] || return 0
+    mkdir -p "$ASN_DIR" || return 1
+    if [ ! -s "$data" ] && ! asn_seed; then
+        lf=$(cat "$ASN_DIR/.tried" 2>/dev/null)
+        if ! [[ "$lf" =~ ^[0-9]+$ ]] || [ $(( $(date +%s) - lf )) -ge 43200 ]; then
+            date +%s > "$ASN_DIR/.tried"
+            DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" --fetch >/dev/null 2>&1 9>&- && rm -f "$ASN_DIR/.tried"
+        fi
+    fi
+    [ -s "$data" ] || return 1
+    geo_file_set
+    for n in $ASN_ACTIVE; do
+        nums+=" ${n#as}"
+        { [ -e "$ASN_DIR/lists/$n.txt" ] && ! [ "$data" -nt "$ASN_DIR/lists/$n.txt" ]; } || need=1
+    done
+    [ "$need" = 1 ] || return 0
+    DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --lists $nums >/dev/null 2>&1 9>&-
+}
+cloud_enforce() { # FORCE(1 = listeleri şimdi indir) → kiralık liste ve sağlayıcı banının kuralını kur / onar / kaldır
+    # Sağlayıcı banı da aynı araçla uygulanır: etkin sağlayıcılar (ASN_ACTIVE, "as<N>") kiralık listelerin yanında araca verilir; kaynakları
+    # "as<N>|asn:<N>" (liste eklentinin ASN verisinden: asn_lists). CLOUD_ACTIVE kiralık listelerin kimliği olarak kalır, sağlayıcı ona katılmaz.
+    # → CLOUD_RULE_OK=1: kural bu çağrıda kurulu / yerinde ölçüldü (asn_release CSF'in ayarındaki kodu ancak o zaman siler)
+    local IFS=$' \t\n' tool="$SELF_DIR/tools/cloud-ban.sh" sig sigf="$CLOUD_DIR/.sig" act="" self="" i lf need=0 n st con=0 src="" asrc="" aonly="" af
+    CLOUD_RULE_OK=0
     [ -r "$tool" ] || return 1
-    if [ "$CLOUD_BAN" = 1 ] && [ -n "${CLOUD_ACTIVE// /}" ]; then
+    [ "${ASN_ACT_OK:-0}" = 1 ] || asn_active
+    [ "$CLOUD_BAN" = 1 ] && [ -n "${CLOUD_ACTIVE// /}" ] && con=1
+    if [ "$con" = 1 ] || [ -n "$ASN_ACTIVE" ]; then
         command -v ipset >/dev/null 2>&1 || return 1
         mkdir -p "$CLOUD_DIR" || return 1
         [ "$WL_LOADED" = 1 ] || load_whitelist
         for i in "${!WL_TXT[@]}"; do [[ "${WL_TXT[i]}" == "$M_WL_SELF: "* ]] && self+="${WL_TXT[i]#*: } "; done   # sunucunun kendi IP'leri listeden çıkarılır
-        act="$CLOUD_ACTIVE"
+        [ "$con" = 1 ] && act="$CLOUD_ACTIVE"
+        act+="${act:+ }$ASN_ACTIVE"
         printf '%s\n' "$act" > "$CLOUD_DIR/active"; printf '%s\n' "$self" > "$CLOUD_DIR/self"
         # liste başına politika (tools/cloud-ban.sh: "p AD KİP TCP UDP", boş "-"); aynı politikadaki listeler tek kümede
         for n in $act; do cl_pol "$n"; printf 'p %s %s %s %s\n' "$n" "$CP_K" "${CP_T:--}" "${CP_U:--}"; done > "$CLOUD_DIR/ports"
-        cloud_srclist; sig=$(printf '%s' "$REPLY" | cksum | cut -d' ' -f1)
-        for n in $act; do [ -s "$CLOUD_DIR/$n.txt" ] || need=1; done
+        REPLY=""; [ "$con" = 1 ] && cloud_srclist
+        src="$REPLY"; sig=$(printf '%s' "$src" | cksum | cut -d' ' -f1)
+        if [ -n "$ASN_ACTIVE" ]; then
+            asn_lists                                      # veriden listeler (veri yeniyse / liste yoksa); ağ gerekmez
+            for n in $ASN_ACTIVE; do
+                asrc+="$n|asn:${n#as}"$'\n'; af="$ASN_DIR/lists/$n.txt"
+                # sağlayıcının listesi araçta yok ya da veriden üretilen yenisi var: yalnız o kaynak işlenir (kiralık listeler yeniden inmez)
+                if [ ! -s "$CLOUD_DIR/$n.txt" ] || [ "$af" -nt "$CLOUD_DIR/$n.txt" ]; then aonly+="${aonly:+ }$n"; fi
+            done
+            # araç bir sağlayıcının listesini kabul etmediyse (veride aralığı yok, yarıdan çok küçüldü) zorlanmadıkça saatte birden sık denenmez
+            lf=$(cat "$CLOUD_DIR/.asnfail" 2>/dev/null)
+            [ -n "$aonly" ] && [ "${1:-0}" != 1 ] && [[ "$lf" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - lf )) -lt 3600 ] && aonly=""
+        fi
+        if [ "$con" = 1 ]; then
+            for n in $CLOUD_ACTIVE; do [ -s "$CLOUD_DIR/$n.txt" ] || need=1; done
+            [ "$(cat "$sigf" 2>/dev/null)" != "$sig" ] && need=2           # kaynak ya da adres değişti: hemen
+        fi
         [ "${1:-0}" = 1 ] && need=1
-        [ "$(cat "$sigf" 2>/dev/null)" != "$sig" ] && need=2               # kaynak ya da adres değişti: hemen
         st=$(cat "$CLOUD_DIR/active" "$CLOUD_DIR/ports" "$CLOUD_DIR/self" | cksum | cut -d' ' -f1)
         if [ "$need" != 0 ]; then
             # son indirme başarısızsa (sunucu dışarı bağlanamıyor) zorlanmadıkça saatte birden sık denenmez
@@ -7864,19 +7935,27 @@ cloud_enforce() { # FORCE(1 = listeleri şimdi indir) → bulut listesi banını
             local lfs=""; lf=""; [ -r "$CLOUD_DIR/.fail" ] && read -r lf lfs < "$CLOUD_DIR/.fail"
             if [ "${1:-0}" = 1 ] || ! [[ "$lf" =~ ^[0-9]+$ ]] || [ $(( $(date +%s) - lf )) -ge 3600 ] || { [ "$need" = 2 ] && [ "$lfs" != "$sig" ]; }; then
                 local ct0; ct0=$(date +%s)
-                if SRC="$REPLY" CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" >/dev/null 2>&1 9>&-; then
-                    printf '%s' "$sig" > "$sigf"; printf '%s' "$st" > "$CLOUD_DIR/.applied"; rm -f "$CLOUD_DIR/.fail"
+                if SRC="$src$asrc" CACHE="$CLOUD_DIR" ASN_DIR="$ASN_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" >/dev/null 2>&1 9>&-; then
+                    printf '%s' "$sig" > "$sigf"; printf '%s' "$st" > "$CLOUD_DIR/.applied"; rm -f "$CLOUD_DIR/.fail"; CLOUD_RULE_OK=1
                 else echo "$(date +%s) $sig" > "$CLOUD_DIR/.fail"; st_fail_mark "$CLOUD_DIR/status" "$ct0"; fi
                 return 0
             fi
+        fi
+        if [ -n "$aonly" ]; then      # yalnız sağlayıcı listeleri (yerel veriden; indirme yok), sonra kural
+            if SRC="$asrc" ONLY="$aonly" CACHE="$CLOUD_DIR" ASN_DIR="$ASN_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" >/dev/null 2>&1 9>&-; then
+                printf '%s' "$st" > "$CLOUD_DIR/.applied"; CLOUD_RULE_OK=1; rm -f "$CLOUD_DIR/.asnfail"
+                for n in $aonly; do [ -s "$CLOUD_DIR/$n.txt" ] && ! [ "$ASN_DIR/lists/$n.txt" -nt "$CLOUD_DIR/$n.txt" ] || date +%s > "$CLOUD_DIR/.asnfail"; done
+            else RULES_BAD+=" cloud"; fi
+            return 0
         fi
         # listeler hazır: kural yerinde ve Imunify360'ın zincirinden önce mi (araç sırayı kendisi düzeltir), csf.allow
         # değişti mi (muafiyetler), csfpost satırı yerinde mi, kaynak seçimi / portlar / sunucu IP'leri değişti mi
         if ! CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 30 bash "$tool" --check >/dev/null 2>&1 9>&- ||
            ! grep -qF "# csf_autogroup cloud" "$CSF_POST" 2>/dev/null ||
            [ "$(cat "$CLOUD_DIR/.applied" 2>/dev/null)" != "$st" ]; then
-            if CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --sync >/dev/null 2>&1 9>&-; then printf '%s' "$st" > "$CLOUD_DIR/.applied"
+            if CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --sync >/dev/null 2>&1 9>&-; then printf '%s' "$st" > "$CLOUD_DIR/.applied"; CLOUD_RULE_OK=1
             else RULES_BAD+=" cloud"; fi      # listeler indi ama kural kurulamadı: sağlık kaydına (RulesFail)
+        else CLOUD_RULE_OK=1
         fi
     elif [ -s "$CLOUD_DIR/active" ] || grep -qF "# csf_autogroup cloud" "$CSF_POST" 2>/dev/null; then
         CACHE="$CLOUD_DIR" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 120 bash "$tool" --remove >/dev/null 2>&1 9>&-
@@ -8011,9 +8090,13 @@ cls_of() {       # SEBEP → REPLY = servis; rakamları atılmış sebep metnine
 # açtığı bağlantıların cevapları hiçbir kipte kesilmez. Bütün ekranlar (IP kartı, ban penceresi, Etkisini ölç, kapsama, özet) buradan okur.
 declare -A CLP_C=()
 cl_pol() {       # AD → CP_K (svc | all | exc | none) · CP_T, CP_U = svc'de KAPANAN, exc'te AÇIK KALAN TCP / UDP portları ("80,443,30000:35000")
+    local IFS=$' \t\n'       # CLOUD_MODES ve servis listesi kelimelere bölünür: çağıranın IFS'inden bağımsız (durum çıktısı IFS=, ile çağırır;
+                             # o yolda sağlayıcının kayıtlı kuralı bulunamayıp varsayılan web yazılıyordu — gerçek CSF denemesi buldu)
     local n="$1" e="" k sv px x t="" u="" r BSVC BPORTS PART_UDPP PART_RNG PART_URNG PS_ONE PS_RNG PS_UONE PS_URNG   # elle banın seçimini ezmesin
     if [ -n "${CLP_C[$n]+x}" ]; then IFS='|' read -r CP_K CP_T CP_U <<< "${CLP_C[$n]}"; return 0; fi
     for x in $CLOUD_MODES; do [ "${x%%=*}" = "$n" ] && e="${x#*=}"; done
+    # sağlayıcı ("as<N>") kuralı kayıtlı değilse web: eski ortak ayarın varsayılanı; kiralık listelerin eski CLOUD_TCP yedeğine düşmez
+    [ -z "$e" ] && [[ "$n" =~ ^as[0-9]+$ ]] && e="svc:web:"
     IFS=: read -r k sv px <<< "$e"
     case "$k" in
         all) CP_K=all ;;
@@ -8406,16 +8489,17 @@ cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeler
 # YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (listelerdeki cloud_health / svc_health ile): yenileme süresi dolduğu hâlde uyarı
 # süresinden (…_FAIL_DAYS) uzun süredir yenilenemiyorsa bildirim (IE_RUN e-posta + Slack, günde bir; düzelince Slack'e bir kez), Geçmiş
 # olayı ve günlük. Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu; sahip bilgisi hiç bildirilmiyordu.
-# geo_over → REPLY = "yaş_gün denenen_sn": veri kaç günlük ve yenilemek için İLK denemeden beri geçen süre (geo_refresh'in yazdığı
-# $geo.fail0; veri tazelenince silinir). ASN banı yoksa, veri hiç yoksa ya da henüz denenmediyse boş (veri yokluğunu panel ayrıca söyler).
-# Önce dosyanın yaşına bakılıyordu: eski veri İLK görüldüğü turda (bir kez denenmişken) "yenilenemiyor" deniyordu (gerçek CSF'te görüldü)
+# geo_over → REPLY = "yaş_gün denenen_sn": eklentinin ASN verisi kaç günlük ve indirmek için İLK başarısız denemeden beri geçen süre
+# (tools/asn-data.sh'ın yazdığı ip2asn.fail; indirilince silinir). Sağlayıcı banı yoksa ya da başarısız deneme yoksa boş. Veri hiç yoksa
+# yaş ilk başarısız denemeden sayılır (sağlayıcı kuralı kurulamıyor demektir). Dosyanın yaşına tek başına bakılmaz: eski veri İLK görüldüğü
+# turda (bir kez denenmişken) "yenilenemiyor" denmesin
 geo_over() {
-    local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" asn gmt now f0; REPLY=""; now=$(date +%s)
-    asn=$( { conf_val CC_DENY; echo ","; conf_val CC_DENY_PORTS; } | tr ',' '\n' | grep -iE '^AS[0-9]+$' | paste -sd, -)
-    [ -n "$asn" ] || return 1
-    gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] || gmt=$(stat -c %Y "$geo.old" 2>/dev/null)   # indirme sırasında dosya kenarda
-    [[ "$gmt" =~ ^[0-9]+$ ]] && [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 1
-    f0=$(cat "$geo.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
+    local data="$ASN_DIR/ip2asn-combined.tsv" gmt now f0; now=$(date +%s)
+    geo_asns; [ -n "$REPLY" ] || { REPLY=""; return 1; }
+    REPLY=""
+    f0=$(cat "$ASN_DIR/ip2asn.fail" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
+    gmt=$(stat -c %Y "$data" 2>/dev/null)
+    if [[ "$gmt" =~ ^[0-9]+$ ]]; then [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 1; else gmt=$f0; fi
     REPLY="$(( ( now - gmt ) / 86400 )) $(( now - f0 ))"
 }
 # Yenilenemeyen kaynağın bildirimi sağlık kaydından (health_rec; 1.16.14'teki src_fail onun içine katıldı): e-posta (IE_SOURCE, 1.16.18'e
@@ -8494,19 +8578,48 @@ prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarla
         # aracı terminalden kullanmış sunucu: o zamanki kaynaklar (Google + Mollie) korunur
         [ "$inc" = 1 ] && [ -z "$SVC_SOURCES_SET" ] && SVC_SOURCES="google,mollie"
     fi
-    if [ "$ASN_BAN" = auto ]; then
-        local ap="" aa=""
-        d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS)
-        for x in ${p//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && ap+="${ap:+,}${x^^}"; done
-        for x in ${d//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && aa+="${aa:+,}${x^^}"; done
-        if [ -n "$ap$aa" ]; then
-            ASN_BAN=1; [ -n "$ASN_LIST" ] || ASN_LIST="$ap"; [ -n "$ASN_ALL" ] || ASN_ALL="$aa"
-            if [ -n "$ap" ]; then
-                ASN_TCP=$(conf_val CC_DENY_PORTS_TCP); ASN_UDP=$(conf_val CC_DENY_PORTS_UDP)
-                if [ "$ASN_TCP" = "80,443" ] && [ "$ASN_UDP" = "443" ]; then ASN_MODE=web; else ASN_MODE=ports; fi
-            fi
-        else ASN_BAN=0; fi
-    fi
+    # Sağlayıcı banı hiç kaydedilmemişse: CSF'in ayarında sağlayıcı kodu varsa açık (kodlar devralınır), yoksa kapalı
+    ASN_AUTO=0; ASN_TAKE=""
+    if [ "$ASN_BAN" = auto ]; then ASN_AUTO=1; csf_asns; if [ -n "$REPLY" ]; then ASN_BAN=1; else ASN_BAN=0; fi; fi
+    asn_take
+    return 0
+}
+csf_asns() {     # → REPLY = CSF'in ayarına yazılmış sağlayıcı kodları ("AS1,AS2") · CA_D = CC_DENY'dekiler, CA_P = CC_DENY_PORTS'takiler
+    local IFS=$' \t\n' x d p; CA_D=""; CA_P=""
+    d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS)
+    for x in ${d//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && CA_D=$(list_plus "$CA_D" "${x^^}"); done
+    for x in ${p//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && CA_P=$(list_plus "$CA_P" "${x^^}"); done
+    REPLY=$(list_plus "$CA_D" "$CA_P")
+}
+asn_take() {     # CSF'in ayarındaki sağlayıcı kodları: eşdeğer kuralları belleğe alınır; sağlayıcı banı açıksa eklentinin listesine katılır
+    # (bellekte; kalıcı yazımı asn_enforce yapar) → ASN_TAKE. Kural her durumda belleğe alınır: kod CSF'te durdukça CSF onu uyguluyordur ve
+    # okuyucular (asn_banned → cl_pol "as<N>") o kuralı söyler — sağlayıcı banı kapalıyken elle yazılmış kodda ve ipset olmayan sunucuda da.
+    # Listeye katma (devralma) yalnız eklentinin kuralı KURULABİLİYORSA: ipset yoksa kod CSF'te kalır, eklenti ona dokunmaz.
+    # Sağlayıcı banını eklenti kendi kuralıyla uygular; CSF'in ayarına yazılmış kod (eski sürümün yazdığı ya da elle yazılmış) aynı kuralla
+    # devralınır: CC_DENY → her şey; CC_DENY_PORTS → CSF'in ortak port listesi (TCP 80,443 + UDP 443 ise web). Port listesi boşsa CSF'teki
+    # kayıt hiçbir şey kapatmıyordur, devralınmaz. Listede zaten olan sağlayıcının kayıtlı kuralı geçerlidir.
+    local IFS=$' \t\n' x n t u y pl="" e cm
+    ASN_TAKE=""
+    csf_asns; [ -n "$REPLY" ] || return 0
+    t=$(conf_val CC_DENY_PORTS_TCP); u=$(conf_val CC_DENY_PORTS_UDP)
+    for y in ${t//,/ }; do [[ "$y" =~ ^[0-9]{1,5}(:[0-9]{1,5})?$ ]] && pl+="${pl:+,}${y/:/-}"; done
+    for y in ${u//,/ }; do [[ "$y" =~ ^[0-9]{1,5}(:[0-9]{1,5})?$ ]] && pl+="${pl:+,}${y/:/-}/udp"; done
+    for x in ${CA_D//,/ } ${CA_P//,/ }; do
+        n="as${x#AS}"
+        case ",$CA_D," in
+            *",$x,"*) e="all::" ;;
+            *) if [ "$t" = "80,443" ] && [ "$u" = "443" ]; then e="svc:web:"; elif [ -n "$pl" ]; then e="svc::$pl"; else continue; fi ;;
+        esac
+        if [[ " $CLOUD_MODES " != *" $n="* ]]; then
+            cm="$CLOUD_MODES${CLOUD_MODES:+ }$n=$e"
+            cfg_check CLOUD_MODES "$cm" || continue          # CSF'teki port listesi eklentinin kural biçimine sığmıyor: kod CSF'te kalır
+            CLOUD_MODES="$CFG_VAL"
+        fi
+        [ "$ASN_BAN" = 1 ] && command -v ipset >/dev/null 2>&1 || continue
+        case ",${ASN_LIST^^}," in *",$x,"*) continue ;; esac
+        ASN_LIST=$(list_plus "$ASN_LIST" "$x"); ASN_TAKE=$(list_plus "$ASN_TAKE" "$x")
+    done
+    return 0
 }
 conf_set() {     # ANAHTAR DEĞER → csf.conf'ta satırı değiştir (yoksa ekle)
     if grep -qE "^[[:space:]]*$1[[:space:]]*=" "$CSF_CONF"; then
@@ -8537,7 +8650,7 @@ self_asns() {    # → REPLY = sunucunun kendi IP'lerinin ASN'leri ("AS1,AS2"; s
     # DNS sorgulanamazsa son bilinen değer (yoksa kendi sağlayıcısı bir tur banlanıp sonraki turda kalkabilirdi)
     [ -z "$o" ] && [ -r "$PROV_STATE" ] && o=$(sed -n 's/^self=//p' "$PROV_STATE")
     # o da yoksa CSF'in kendi ASN verisi (ip2asn; ağ gerekmez): sağlayıcı banını CSF bu veriyle uyguluyor
-    local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" v a
+    local geo="$GEO_FILE" v a
     if [ -z "$o" ] && [ -r "$geo" ]; then
         for i in "${!WL_TXT[@]}"; do
             [[ "${WL_TXT[i]}" == "$M_WL_SELF: "* ]] || continue
@@ -8552,70 +8665,112 @@ self_asns() {    # → REPLY = sunucunun kendi IP'lerinin ASN'leri ("AS1,AS2"; s
     REPLY="$o"
 }
 list_and() { list_minus "$1" "$(list_minus "$1" "$2")"; }   # "A,B,C" "B,C,D" → "B,C"
-asn_enforce() {  # istenen sağlayıcı banını CSF'te kur / onar / kaldır → ASN_STATE (ok|off|conflict|self), ASN_MSG
-    # ASN_LIST: ortak port listesiyle (CC_DENY_PORTS; CSF'te bu listede tek port listesi var) · ASN_ALL: her şey (CC_DENY)
-    local had="" prev_tcp="" prev_udp="" pflag="" d p t u nd np nt nu others x changed=0 wp="" wa="" sa="" gone keep="" keepd="" wt wu pf=""
-    ASN_STATE=off; ASN_MSG=""
-    # ports=1: eklenti ortak port listesini kendisi yazdı (önceki değerler prev_*); yalnız o zaman geri yüklenir
-    [ -r "$PROV_STATE" ] && { had=$(sed -n 's/^asn=//p' "$PROV_STATE"); prev_tcp=$(sed -n 's/^prev_tcp=//p' "$PROV_STATE"); prev_udp=$(sed -n 's/^prev_udp=//p' "$PROV_STATE"); pflag=$(sed -n 's/^ports=//p' "$PROV_STATE"); }
-    d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS); t=$(conf_val CC_DENY_PORTS_TCP); u=$(conf_val CC_DENY_PORTS_UDP)
-    if [ "$ASN_BAN" = 1 ]; then
-        if [ "$ASN_MODE" = all ]; then wa=$(list_plus "$ASN_ALL" "$ASN_LIST")      # eski ayar: hepsi "her şey"
-        else wp="$ASN_LIST"; wa=$(list_minus "$ASN_ALL" "$ASN_LIST"); fi
-    fi
-    if [ -n "$wp$wa" ]; then                       # sunucunun kendi sağlayıcısı hiçbir kipte banlanmaz
-        self_asns; sa="$REPLY"
-        if [ -z "$sa" ]; then
-            # kendi sağlayıcısı hiçbir yoldan öğrenilemedi: yeni sağlayıcı eklenmez, yalnız önceden uygulanmış olanlar kalır
-            for x in ${wp//,/ } ${wa//,/ }; do
-                case ",$had," in *",$x,"*) ;; *) ASN_STATE=self; ASN_MSG=$(m "$M_ASN_NOSELF" "$x"); wp=$(list_minus "$wp" "$x"); wa=$(list_minus "$wa" "$x") ;; esac
-            done
+asn_active() {   # → ASN_ACTIVE = kuralı uygulanacak sağlayıcıların liste adları ("as24940 as9009": kiralık liste aracındaki adları) ·
+    # ASN_STATE (ok | off | self) · ASN_MSG · ASN_SELF. Sunucunun kendi sağlayıcısı hiçbir kuralla banlanmaz; kendi sağlayıcısı hiçbir
+    # yoldan öğrenilemiyorsa yeni sağlayıcı eklenmez, yalnız önceden uygulanmış olanlar (PROV_STATE asn=) kalır. Kuralı hiçbir şey
+    # kapatmayan sağlayıcı (cl_pol "none") etkin sayılmaz.
+    local IFS=$' \t\n' x had="" sa=""
+    ASN_ACTIVE=""; ASN_STATE=off; ASN_MSG=""; ASN_SELF=""; ASN_ACT_OK=1; ASN_EFF="$ASN_BAN"
+    [ "$ENABLED" = 0 ] && ASN_EFF=0                       # duraklatılmış: sağlayıcı kuralı da kalkar (kiralık listeyle aynı)
+    [ "$ASN_EFF" = 1 ] && [ -n "${ASN_LIST//[, ]/}" ] || return 0
+    command -v ipset >/dev/null 2>&1 || { ASN_STATE=noipset; ASN_MSG="$M_ASN_NOIPSET"; return 0; }
+    [ -r "$PROV_STATE" ] && had=$(sed -n 's/^asn=//p' "$PROV_STATE")
+    self_asns; sa="$REPLY"; ASN_SELF="$sa"
+    for x in ${ASN_LIST//,/ }; do
+        x="${x^^}"; [[ "$x" =~ ^AS[0-9]+$ ]] || continue
+        if [ -z "$sa" ]; then case ",$had," in *",$x,"*) ;; *) ASN_STATE=self; ASN_MSG=$(m "$M_ASN_NOSELF" "$x"); continue ;; esac; fi
+        case ",$sa," in *",$x,"*) ASN_STATE=self; ASN_MSG=$(m "$M_ASN_SELF" "$x"); continue ;; esac
+        cl_pol "as${x#AS}"; [ "$CP_K" = none ] && continue
+        ASN_ACTIVE+="${ASN_ACTIVE:+ }as${x#AS}"
+    done
+    [ -n "$ASN_ACTIVE" ] && [ "$ASN_STATE" = off ] && ASN_STATE=ok
+    return 0
+}
+asn_enforce() {  # sağlayıcı banının istenen durumu → ASN_ACTIVE (asn_active) + CSF'in ayarından devralınanların kalıcı yazımı.
+    # Kuralı cloud_enforce kurar (kiralık listelerle aynı araç ve zincir); CSF'in ayarındaki kodları, kural kurulduktan SONRA asn_release
+    # siler. Çağrı sırası her yerde: asn_enforce; cloud_enforce; asn_release
+    asn_active
+    if [ "$ASN_BAN" = 1 ] && [ -n "$ASN_TAKE" ] && [ "${ASN_SAVED:-0}" != 1 ]; then
+        # "auto" yalnız hiç kaydedilmemişken geçerli: devralınan liste ve kurallar config.env'e yazılır (yoksa kodlar CSF'ten silinince
+        # sonraki tur "CSF'te kod yok" deyip sağlayıcı banını kapalı sayardı)
+        if cfg_write "ASN_BAN=1"$'\n'"ASN_LIST=$ASN_LIST"$'\n'"CLOUD_MODES=\"$CLOUD_MODES\""$'\n'; then
+            ASN_SAVED=1
+            [ -n "$ASN_TAKE" ] && { log "$(m "$M_ASN_TAKEN" "$ASN_TAKE")"; ev provider "" "asn=\"$ASN_TAKE\"" "op=\"take\"" "by=\"${AG_BY:-cron}\""; }
         fi
-        for x in ${wp//,/ } ${wa//,/ }; do
-            case ",$sa," in *",$x,"*) ASN_STATE=self; ASN_MSG=$(m "$M_ASN_SELF" "$x"); wp=$(list_minus "$wp" "$x"); wa=$(list_minus "$wa" "$x") ;; esac
-        done
     fi
-    wt="$ASN_TCP"; wu="$ASN_UDP"; [ "$ASN_MODE" = web ] && { wt="80,443"; wu="443"; }
-    # ortak port listesi başka bir kayıtla (ülke ya da elle eklenmiş ASN) farklı kullanılıyorsa port kısmı uygulanmaz;
-    # eklentinin o listede önceden uyguladıkları da olduğu gibi kalır (yanlışlıkla kaldırılmaz)
-    if [ -n "$wp" ]; then
-        others=$(list_minus "$p" "$(list_plus "$wp" "$had")")
-        if [ -n "$others" ] && { [ "$t" != "$wt" ] || [ "$u" != "$wu" ]; }; then
-            ASN_STATE=conflict; ASN_MSG=$(m "$M_ASN_CONFLICT" "$others" "${t:--}" "${u:--}")
-            # port listesinde önceden uyguladıkları ve "her şey"den port listesine alınmak istenenler olduğu gibi kalır
-            keep=$(list_and "$p" "$had"); keepd=$(list_and "$(list_and "$d" "$had")" "$wp"); wp=""; wt="$t"; wu="$u"
-        fi
-    fi
-    gone=$(list_minus "$had" "$(list_plus "$(list_plus "$(list_plus "$wp" "$wa")" "$keep")" "$keepd")")
-    nd=$(list_minus "$d" "$gone"); np=$(list_minus "$p" "$gone"); nt="$t"; nu="$u"
-    [ -n "$wa" ] && { nd=$(list_plus "$nd" "$wa"); np=$(list_minus "$np" "$wa"); }
-    if [ -n "$wp" ]; then
-        [ "$pflag" = 1 ] || { prev_tcp="$t"; prev_udp="$u"; }      # ilk kez yazarken kullanıcının değerleri saklanır
-        np=$(list_plus "$np" "$wp"); nd=$(list_minus "$nd" "$wp"); nt="$wt"; nu="$wu"; pf=1
-    elif [ -n "$keep" ]; then pf="$pflag"
-    fi
-    # port listeleri yalnız eklentinin kullandığı sürece eklentinin: liste boşaldıysa önceki değerler geri gelir
-    [ -z "$pf" ] && [ -z "$np" ] && [ "$pflag" = 1 ] && { nt="$prev_tcp"; nu="$prev_udp"; }
-    [ -n "$wp$wa" ] && [ "$ASN_STATE" = off ] && ASN_STATE=ok
-    [ "$nd" != "$d" ] || [ "$np" != "$p" ] || [ "$nt" != "$t" ] || [ "$nu" != "$u" ] && changed=1
-    if [ "$changed" = 1 ]; then
-        cp -p "$CSF_CONF" "$CSF_CONF.autogroup.bak" 2>/dev/null
-        conf_set CC_DENY "$nd"; conf_set CC_DENY_PORTS "$np"; conf_set CC_DENY_PORTS_TCP "$nt"; conf_set CC_DENY_PORTS_UDP "$nu"
-        csf_run -r
-        lfd_restart   # setleri lfd doldurur; kilit ona geçmesin
-        if [ -n "$wp$wa" ]; then
-            log "$(m "$M_ASN_APPLIED" "${wp:+$wp ($ASN_MODE)}${wp:+${wa:+ · }}${wa:+$wa (all)}")"
-            ev provider "" "asn=\"$wp\"" "all=\"$wa\"" "mode=\"$ASN_MODE\"" "by=\"${AG_BY:-cron}\""
-        else log "$(m "$M_ASN_REMOVED" "${gone:-?}")"; ev provider "" "asn=\"\"" "removed=\"$gone\"" "by=\"${AG_BY:-cron}\""; fi
-    fi
-    # çakışma / kendi sağlayıcısı: günde bir kez log'a (her turda değil)
-    if [ "$ASN_STATE" = conflict ] || [ "$ASN_STATE" = self ]; then
+    # kendi sağlayıcısı: günde bir kez günlüğe (her turda değil)
+    if [ "$ASN_STATE" = self ] || [ "$ASN_STATE" = noipset ]; then
         grep -qF "ASN_WARN $TODAY" "$SAYAC_FILE" 2>/dev/null || { log "$ASN_MSG"; cnt_add "ASN_WARN $TODAY"; }
     fi
-    # eklentinin yazdıkları (bir sonraki değişiklikte yalnız bunlar geri alınır)
-    x=$(list_plus "$(list_plus "$(list_plus "$wp" "$wa")" "$keep")" "$keepd")
-    [ -n "$pf" ] || { prev_tcp=""; prev_udp=""; }
-    if [ -n "$x$sa" ]; then printf 'asn=%s\nports=%s\nprev_tcp=%s\nprev_udp=%s\nself=%s\n' "$x" "$pf" "$prev_tcp" "$prev_udp" "$sa" > "$PROV_STATE"
+    return 0
+}
+asn_set_has() {  # LİSTE_ADI → 0: sağlayıcının listesi kural kümesinde (ölçülür: listenin ilk aralıklarından biri ag_cloud'da). İzinli bir
+    # aralığın içinde kaldığı için kümeye alınmayan aralık olabilir; bu yüzden ilk 8 aralığa bakılır
+    local f="$CLOUD_DIR/$1.txt" c
+    [ -s "$f" ] || return 1
+    command -v ipset >/dev/null 2>&1 || return 1
+    while read -r c; do
+        [[ "$c" =~ ^[0-9.]+(/[0-9]+)?$ ]] || continue
+        ipset test ag_cloud "$c" >/dev/null 2>&1 && return 0
+    done < <(head -n 8 "$f")
+    return 1
+}
+asn_release() {  # CSF'in ayarındaki sağlayıcı kodlarını siler ve eklentinin uyguladığı durumu (PROV_STATE) kaydeder.
+    # Sıra boşluk bırakmaz: bir kod ancak eklentinin kuralı o sağlayıcı için KURULU ve kümesi dolu ölçüldükten sonra silinir (önce yeni
+    # kural, sonra eskisi). Silinenler: (1) kuralı kurulu sağlayıcılar — eski sürümün yazdığı ya da elle yazılmış, fark etmez; (2) eski
+    # sürümün yazdığı (PROV_STATE'te "v=2" yok) ve artık istenmeyen kodlar (sağlayıcı banı kapatıldı / duraklatıldı / listeden çıkarıldı).
+    # Sağlayıcı banı kapalıyken elle yazılmış koda dokunulmaz. Eski sürüm CSF'in ortak port listesini kendisi yazdıysa (ports=1) ve
+    # CC_DENY_PORTS boşaldıysa önceki değerler geri gelir. Ülke kodları CSF'te kalır.
+    local IFS=$' \t\n' x n d p t u nd np nt nu had="" pflag="" ptcp="" pudp="" v="" osig="" rm="" codes="" allc="" sig
+    if [ -r "$PROV_STATE" ]; then
+        had=$(sed -n 's/^asn=//p' "$PROV_STATE"); pflag=$(sed -n 's/^ports=//p' "$PROV_STATE"); v=$(sed -n 's/^v=//p' "$PROV_STATE")
+        ptcp=$(sed -n 's/^prev_tcp=//p' "$PROV_STATE"); pudp=$(sed -n 's/^prev_udp=//p' "$PROV_STATE"); osig=$(sed -n 's/^sig=//p' "$PROV_STATE")
+    fi
+    csf_asns
+    if [ -n "$REPLY" ]; then
+        if [ -n "$ASN_ACTIVE" ] && [ "${CLOUD_RULE_OK:-0}" = 1 ]; then
+            for x in ${REPLY//,/ }; do n="as${x#AS}"; [[ " $ASN_ACTIVE " == *" $n "* ]] && asn_set_has "$n" && rm=$(list_plus "$rm" "$x"); done
+        fi
+        if [ "$v" != 2 ]; then
+            for x in ${had//,/ }; do
+                case ",$REPLY," in *",$x,"*) ;; *) continue ;; esac
+                if [ "${ASN_EFF:-0}" = 1 ]; then case ",${ASN_LIST^^}," in *",$x,"*) continue ;; esac; fi   # isteniyor: kuralı kurulunca (1) siler
+                rm=$(list_plus "$rm" "$x")
+            done
+        fi
+        if [ -n "$rm" ]; then
+            d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS); t=$(conf_val CC_DENY_PORTS_TCP); u=$(conf_val CC_DENY_PORTS_UDP)
+            nd=$(list_minus "$d" "$rm"); np=$(list_minus "$p" "$rm"); nt="$t"; nu="$u"
+            [ -z "$np" ] && [ "$pflag" = 1 ] && { nt="$ptcp"; nu="$pudp"; pflag=""; ptcp=""; pudp=""; }
+            cp -p "$CSF_CONF" "$CSF_CONF.autogroup.bak" 2>/dev/null
+            [ "$nd" != "$d" ] && conf_set CC_DENY "$nd"
+            [ "$np" != "$p" ] && conf_set CC_DENY_PORTS "$np"
+            [ "$nt" != "$t" ] && conf_set CC_DENY_PORTS_TCP "$nt"
+            [ "$nu" != "$u" ] && conf_set CC_DENY_PORTS_UDP "$nu"
+            csf_run -r
+            lfd_restart   # ayar değişti: lfd eski ayarla küme doldurmasın; kilit ona geçmesin
+            log "$(m "$M_ASN_MOVED" "$rm")"
+            ev provider "" "asn=\"$rm\"" "op=\"migrate\"" "by=\"${AG_BY:-cron}\""
+        fi
+    fi
+    # uygulanan durum değiştiyse kayıt: asn = seçilen servisler / hariç kurallılar, all = her şey kurallılar (olay kaydının eski alanları)
+    for n in $ASN_ACTIVE; do
+        [ -s "$CLOUD_DIR/$n.txt" ] || continue           # adres listesi yok (ASN verisinde aralığı yok): kuralı kapatacak adres yok, uygulanmış sayılmaz
+        cl_pol "$n"; x="AS${n#as}"; codes=$(list_plus "$codes" "$x"); sig+="$n=$CP_K|$CP_T|$CP_U "
+        [ "$CP_K" = all ] && allc=$(list_plus "$allc" "$x")
+    done
+    sig=$(printf '%s' "${sig:-}" | cksum | cut -d' ' -f1); [ -n "$codes" ] || sig=""
+    if [ -n "$codes" ] && [ "${CLOUD_RULE_OK:-0}" != 1 ]; then return 0; fi        # kural henüz kurulamadı: kayıt eski hâliyle kalır
+    if [ "$sig" != "$osig" ] || { [ "$v" != 2 ] && [ -n "$had$codes" ]; }; then
+        if [ -n "$codes" ]; then
+            log "$(m "$M_ASN_APPLIED" "$codes")"
+            ev provider "" "asn=\"$(list_minus "$codes" "$allc")\"" "all=\"$allc\"" "mode=\"own\"" "by=\"${AG_BY:-cron}\""
+        elif [ -n "$had" ]; then
+            log "$(m "$M_ASN_REMOVED" "$had")"; ev provider "" "asn=\"\"" "removed=\"$had\"" "by=\"${AG_BY:-cron}\""
+        fi
+    fi
+    if [ -n "$codes$ASN_SELF" ] || [ "$pflag" = 1 ]; then
+        printf 'v=2\nasn=%s\nsig=%s\nports=%s\nprev_tcp=%s\nprev_udp=%s\nself=%s\n' "$codes" "$sig" "$pflag" "$ptcp" "$pudp" "$ASN_SELF" > "$PROV_STATE.tmp.$$" && mv -f "$PROV_STATE.tmp.$$" "$PROV_STATE"
     else rm -f "$PROV_STATE"; fi
     return 0
 }
@@ -8698,7 +8853,7 @@ svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler a
 }
 prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına sayı, son güncelleme) ve sağlayıcı banı (set boyutları)
     local IFS=$' \t\n'     # durum çıktısı IFS=, ile çağırır; buradaki döngüler boşlukla bölünür
-    local nm o s="" n c t e a sets="" geo="$CSF_VAR/Geo/ip2asn-combined.tsv" gt=0 cache
+    local nm o s="" n c t e a sets="" geo="$GEO_FILE" gt=0 cache
     cache="$(dirname "$SAYAC_FILE")/services"
     if [ -r "$cache/status" ]; then
         while IFS='|' read -r n c t e f w wm; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45)
@@ -8708,7 +8863,7 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     fi
     prof prov_svc
     local -A SN=(); local pl=() al
-    al=$(list_plus "$ASN_LIST" "$ASN_ALL" | tr ',' ' ')
+    al="${ASN_LIST//,/ }"
     for a in $al; do asn_setn "$a"; SN[$a]="$REPLY"; [ "$CLOUD_ON" = 1 ] && [ "$REPLY" -gt 0 ] 2>/dev/null && pl+=("$a"); done
     prof prov_sets
     # kiralık liste yüzdesi (bütün listeler + her sağlayıcı kümesinin dökümü, sıralama): yalnız etkin listeler, sağlayıcılar, küme
@@ -8771,7 +8926,7 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
         done
     done
     jstr "${ASN_MSG:-}"                     # yukarıdaki döngüler REPLY'yi ezdi: sağlayıcı banı iletisi burada hazırlanır
-    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"all\":\"$ASN_ALL\",\"mode\":\"$ASN_MODE\",\"tcp\":\"$ASN_TCP\",\"udp\":\"$ASN_UDP\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true)},\"cc\":[$ccj]}"
+    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true)},\"cc\":[$ccj]}"
     REPLY="$o"
 }
 asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aralıklarına düşen csf.deny banları ve şu anki kapsamları
@@ -8818,7 +8973,7 @@ asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aral�
 src_rng() {      # ANAHTAR DOSYA → DOSYA'ya sıralı "lo hi" aralıkları: sağlayıcı (ASnnn; CSF'in ASN verisi) ya da kiralık liste (cl:ad;
     # indirilen liste, seçili olmayan liste probe/ altında — kutudaki ihlal sayısı cloud_pot da aynı dosyayı okur). Çıkış 3 = ASN
     # verisi yok, 4 = liste yok, 2 = anahtar hatalı. Ayrıntı penceresinin IP listesi ve ölçümü aynı aralıkları kullanır.
-    local k="$1" f geo="$CSF_VAR/Geo/ip2asn-combined.tsv"
+    local k="$1" f geo="$GEO_FILE"
     case "$k" in
         AS[0-9]*) [ -r "$geo" ] || return 3
             awk -F'\t' -v n="${k#AS}" '$3 == n && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
@@ -9141,11 +9296,12 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     asn_banned; local ban="" bsince=0 bkey=""; [ -n "$n" ] && ban="${ASB[$n]:-}"   # kiralık listede sağlayıcı banı yok
     # banlıysa banın konduğu an: sağlayıcı olaylarında bu ASN'nin kesintisiz yer aldığı son dizinin ilk olayı;
     # ondan sonraki istekler ayrıca sayılır (ban işliyorsa web günlüğünde açık adreslerden istek kalmaz)
-    # yalnız ban web portlarını kapatıyorsa (her şey ya da CSF'in port listesinde 80 ve 443) ölçülür
-    local dpt bweb=0; dpt=",$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:'),"
-    [ -n "$ban" ] && { [ "$ban" = all ] || { port_in 80 "$dpt" && port_in 443 "$dpt"; }; } && bweb=1
+    # yalnız ban web portlarını kapatıyorsa (sağlayıcının kendi kuralı 80 ve 443'ü kapatıyorsa) ölçülür. "Hariç" kuralı da kısmi sayılır
+    local bweb=0
+    [ -n "$ban" ] && cl_port_closed "as$n" tcp 80 && cl_port_closed "as$n" tcp 443 && bweb=1
+    [ "$ban" = exc ] && ban=ports
     if [ "$bweb" = 1 ] && [ -r "$EVENTS_FILE" ]; then
-        bsince=$(grep -F '"type":"provider"' "$EVENTS_FILE" 2>/dev/null | awk -v a="AS$n" '
+        bsince=$(grep -F '"type":"provider"' "$EVENTS_FILE" 2>/dev/null | grep -vF '"op":"' | awk -v a="AS$n" '
             { t = $0; sub(/.*"t":/, "", t); t += 0; s = ""
               if (match($0, /"asn":"[^"]*"/)) s = substr($0, RSTART + 7, RLENGTH - 8)
               if (match($0, /"all":"[^"]*"/)) s = s "," substr($0, RSTART + 7, RLENGTH - 8)
@@ -9462,39 +9618,32 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
     fi
     return 0
 }
-geo_asns() { REPLY=$( { conf_val CC_DENY; echo ","; conf_val CC_DENY_PORTS; } | tr ',' '\n' | grep -iE '^AS[0-9]+$' | paste -sd, -); }   # ASN banı (CSF verisini lfd indirir)
-geo_refresh() {  # her tur: ASN banı varsa ve CSF'in ASN verisi (ip2asn) ayardaki günden (GEO_REFRESH_DAYS) eskiyse kenara alınır ve lfd
-    # yeniden başlatılır, lfd güncel veriyi indirip setleri yeniden doldurur. Önce günlük işlerin içindeydi (günde bir, günün ilk
-    # turunda): süre gün içinde dolunca ertesi günü bekliyordu, 25 gün ayarında veri 26–27 günlük oluyordu. Dosyanın tarihine
-    # bakmak her turda bedava. lfd 12 saatte yenisini indiremezse eski veri geri konur ve 12 saat yeniden denenmez (her turda
-    # lfd yeniden başlatılmasın).
-    local geo="$CSF_VAR/Geo/ip2asn-combined.tsv" asn now gmt age mv0 tr0
-    geo_asns; asn="$REPLY"
-    [ -n "$asn" ] || return 0
-    now=$(date +%s)
-    mv0=$(cat "$geo.moved" 2>/dev/null); [[ "$mv0" =~ ^[0-9]+$ ]] || mv0=0
-    # tur kaydının işi (Tur süresi ipucu) ÖLÇÜLEN sonuçtan (1.16.39): "geo" lfd yeni dosyayı indirdikten sonraki turda (kenara alınmışken
-    # dosya yeniden belirdi), "geo:0/1" indirilemeyince. Önce lfd yeniden başlatıldığı an "yenilendi" yazılıyor, inmeyince hiçbir şey yazılmıyordu
-    if [ ! -e "$geo" ] && [ -e "$geo.old" ] && [ $(( now - mv0 )) -ge 43200 ]; then
-        mv -f "$geo.old" "$geo" && lfd_restart
-        echo "$now" > "$geo.tried"; log "$M_ASN_REFRESH_NODL"; RF_JOBS+="${RF_JOBS:+,}geo:0/1"
-    elif [ -e "$geo" ] && [ -e "$geo.moved" ]; then RF_JOBS+="${RF_JOBS:+,}geo"
-    fi
-    [ -e "$geo" ] && rm -f "$geo.moved"
-    # ilk deneme anı (geo_over / geo_health): veri tazeyken silinir, eskiyken ilk denemede yazılır — "N gündür denendiği hâlde alınamıyor"
-    gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] && [ $(( now - gmt )) -lt $(( GEO_REFRESH_DAYS * 86400 )) ] && rm -f "$geo.fail0"
-    tr0=$(cat "$geo.tried" 2>/dev/null); ! rf_forced geo && [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
-    gmt=$(stat -c %Y "$geo" 2>/dev/null); [[ "$gmt" =~ ^[0-9]+$ ]] || return 0
-    rf_forced geo || [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0
-    age=$(( ( now - gmt ) / 86400 ))
-    [ -e "$geo.fail0" ] || echo "$now" > "$geo.fail0"
-    if mv -f "$geo" "$geo.old" && echo "$now" > "$geo.moved" && lfd_restart; then
-        rm -f "$geo.tried"; log "$(m "$M_ASN_REFRESH" "$age" "$asn")"
-    else
-        [ -e "$geo" ] || mv -f "$geo.old" "$geo"           # lfd başlatılamadıysa eski veri yerine dönsün
-        rm -f "$geo.moved"; echo "$now" > "$geo.tried"
-        log "$(m "$M_ASN_REFRESH_FAIL" "$age")"; RF_JOBS+="${RF_JOBS:+,}geo:0/1"
-    fi
+geo_asns() {      # → REPLY = ASN verisine ihtiyacı olan sağlayıcı banı ("AS1,AS2"; kapalı / duraklatılmış / liste boşsa boş)
+    REPLY=""; [ "$ASN_BAN" = 1 ] && [ "$ENABLED" != 0 ] && REPLY="${ASN_LIST// /}"; return 0; }
+asn_seed() {      # eklentinin ASN verisi yokken CSF'inki varsa o alınır (ağ gerekmez; dosya zamanı korunur: yaşı ondan sayılır)
+    local data="$ASN_DIR/ip2asn-combined.tsv"
+    [ -s "$data" ] && return 0
+    [ -s "$CSF_VAR/Geo/ip2asn-combined.tsv" ] || return 1
+    mkdir -p "$ASN_DIR" && cp -p "$CSF_VAR/Geo/ip2asn-combined.tsv" "$data.tmp.$$" && mv -f "$data.tmp.$$" "$data" && geo_file_set
+}
+geo_refresh() {  # her tur: sağlayıcı banı açıksa ve eklentinin ASN verisi (ip2asn) GEO_REFRESH_DAYS'ten eskiyse ya da hiç yoksa indirilir
+    # (tools/asn-data.sh --fetch; kabul kuralı araçta: indirme tam, biçim doğru, yarıdan çok küçülmemiş — kabul edilmeyen indirmede önceki
+    # veri yerinde kalır, ilk başarısız denemenin anı ip2asn.fail'e yazılır). İndirilemezse 12 saat yeniden denenmez. lfd'ye ve CSF'in kendi
+    # kopyasına dokunulmaz: sağlayıcı kodu CSF'in ayarında durmadığı için lfd o veriyi indirmez. Yeni veri gelince listeler ve kural aynı
+    # turda yenilenir (asn_lists veriyi listeden yeni görür). Tur kaydının işi ÖLÇÜLEN sonuçtan: "geo" indirildi, "geo:0/1" indirilemedi.
+    local tool="$SELF_DIR/tools/asn-data.sh" data="$ASN_DIR/ip2asn-combined.tsv" now gmt tr0
+    geo_asns; [ -n "$REPLY" ] || return 0
+    [ -r "$tool" ] || return 0
+    now=$(date +%s); mkdir -p "$ASN_DIR" || return 0
+    asn_seed
+    gmt=$(stat -c %Y "$data" 2>/dev/null)
+    if [[ "$gmt" =~ ^[0-9]+$ ]]; then rf_forced geo || [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0; fi
+    tr0=$(cat "$ASN_DIR/.tried" 2>/dev/null); ! rf_forced geo && [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
+    echo "$now" > "$ASN_DIR/.tried"
+    if DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" --fetch >/dev/null 2>&1 9>&-; then
+        rm -f "$ASN_DIR/.tried"; geo_file_set; RF_JOBS+="${RF_JOBS:+,}geo"
+        cloud_enforce 0; asn_release                       # yeni veriyle listeler ve kural bu turda (turda uygulama adımı bundan önce koştu)
+    else RF_JOBS+="${RF_JOBS:+,}geo:0/1"; fi
     return 0
 }
 part_note() {    # LO HI → REPLY = "CIDR|svc" (aralıktaki ilk kısmi ban) ya da boş
@@ -9834,19 +9983,49 @@ do_action() {    # NAME TARGET [DAYS]
 }
 
 # ── Top attacking networks: gruplar + tekiller ASN'e göre ────────────────────
-asn_banned() {   # → ASB[ASN numarası]=all|ports, ASB_ORD: CSF'te şu an banlı sağlayıcılar (CC_DENY / CC_DENY_PORTS)
-    declare -gA ASB=(); ASB_ORD=""; ASB_A=()
-    local c k IFS=$' \t\n'                                     # durum çıktısı IFS=, ile çağırır
-    for k in CC_DENY CC_DENY_PORTS; do
-        for c in $(conf_val "$k" | LC_ALL=C tr '[:lower:],' '[:upper:] '); do
-            [[ "$c" =~ ^AS([0-9]+)$ ]] || continue
-            [ -n "${ASB[${BASH_REMATCH[1]}]}" ] && continue
-            ASB[${BASH_REMATCH[1]}]=$([ "$k" = CC_DENY ] && echo all || echo ports); ASB_ORD+="${BASH_REMATCH[1]} "; ASB_A+=("${BASH_REMATCH[1]}")
-        done
+asn_banned() {   # → ASB[ASN numarası] = all | ports | exc · ASB_ORD, ASB_A: eklentinin kuralıyla ŞU AN banlı sağlayıcılar.
+    # Kaynak UYGULANMIŞ durum: kural aracına verilen etkin liste ve politika dosyası (cloud_enforce yazar: $CLOUD_DIR/active, ports
+    # "p as<N> KİP TCP UDP") ve sağlayıcının liste dosyası; kural kümesi yüklü değilse (duraklatılmış, ipset var ama ag_cloud yok) boş.
+    # csf.conf okunmaz: sağlayıcı kodu CSF'in ayarında durmaz (kalmış kod ilk turda eklentinin kuralına taşınır). Kuralın portları tek
+    # yerden sorulur: cl_pol / cl_port_closed / cl_svc_closed "as<N>" (kiralık listelerle aynı işlevler)
+    # ASBC[numara]=1: kod CSF'in ayarında duruyor ve eklentinin kuralı (henüz) kurulu değil — CSF uyguluyor (güncellemeden sonraki ilk tura
+    # kadar; sağlayıcı banı kapalıyken elle yazılmış kod; ipset olmayan sunucu). Kuralı asn_take'in belleğe aldığı eşdeğer kuraldan okunur.
+    declare -gA ASB=() ASBC=(); ASB_ORD=""; ASB_A=()
+    local k n pk pt pu act a x IFS=$' \t\n'                    # durum çıktısı IFS=, ile çağırır
+    if [ "$ENABLED" != 0 ] && [ -r "$CLOUD_DIR/ports" ] && [ -r "$CLOUD_DIR/active" ] &&
+       { ! command -v ipset >/dev/null 2>&1 || ipset list -n ag_cloud >/dev/null 2>&1; }; then
+        act=" $(tr '\n' ' ' < "$CLOUD_DIR/active") "
+        while read -r k n pk pt pu; do
+            [ "$k" = p ] && [[ "$n" =~ ^as([0-9]+)$ ]] || continue
+            a="${BASH_REMATCH[1]}"
+            [[ "$act" == *" $n "* ]] && [ -s "$CLOUD_DIR/$n.txt" ] && [ -z "${ASB[$a]:-}" ] || continue
+            case "$pk" in all) ASB[$a]=all ;; svc) ASB[$a]=ports ;; exc) ASB[$a]=exc ;; *) continue ;; esac
+            ASB_ORD+="$a "; ASB_A+=("$a")
+        done < "$CLOUD_DIR/ports"
+    fi
+    csf_asns
+    for x in ${CA_D//,/ } ${CA_P//,/ }; do
+        a="${x#AS}"; [ -z "${ASB[$a]:-}" ] || continue
+        case ",$CA_D," in *",$x,"*) ASB[$a]=all ;; *) cl_pol "as$a"; [ "$CP_K" = none ] && continue; ASB[$a]=ports ;; esac
+        ASBC[$a]=1; ASB_ORD+="$a "; ASB_A+=("$a")
     done
+    return 0
+}
+geo_codes() {    # → GC_D / GC_P = şu an banlı kodlar (boşlukla, büyük harf): her şeyi kapatanlar / yalnız bazı portları kapatanlar.
+    # Ülke kodu CSF'in ayarından (CC_DENY / CC_DENY_PORTS), sağlayıcı (AS…) eklentinin uygulanmış kuralından (asn_banned)
+    local c a IFS=$' \t\n'; GC_D=""; GC_P=""
+    for c in $(conf_val CC_DENY | LC_ALL=C tr '[:lower:],' '[:upper:] '); do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_D+="${GC_D:+ }$c"; done
+    for c in $(conf_val CC_DENY_PORTS | LC_ALL=C tr '[:lower:],' '[:upper:] '); do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_P+="${GC_P:+ }$c"; done
+    asn_banned
+    for a in "${ASB_A[@]}"; do if [ "${ASB[$a]}" = all ]; then GC_D+="${GC_D:+ }AS$a"; else GC_P+="${GC_P:+ }AS$a"; fi; done
+    return 0
+}
+geo_zone() {     # KOD → REPLY = kodun adres aralığı dosyası (satır başına CIDR): sağlayıcıda eklentinin uygulanmış listesi, ülkede CSF'in bölge dosyası
+    # (eklentinin listesi yoksa — kod CSF'in ayarında duruyor — CSF'in bölge dosyası)
+    if [[ "$1" =~ ^AS([0-9]+)$ ]] && [ -r "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt" ]; then REPLY="$CLOUD_DIR/as${BASH_REMATCH[1]}.txt"; else REPLY="$CSF_VAR/zone/${1,,}.zone"; fi
 }
 asn_name() {     # ASNNN → REPLY = sağlayıcının adı (CSF'in ASN verisinden bir kez okunur, önbellekte tutulur)
-    local a="$1" cache geo="$CSF_VAR/Geo/ip2asn-combined.tsv"
+    local a="$1" cache geo="$GEO_FILE"
     cache="$(dirname "$SAYAC_FILE")/services"
     REPLY=$(grep -m1 "^$a|" "$cache/asn_names2" 2>/dev/null | cut -d'|' -f2-)
     if [ -z "$REPLY" ] && [ -r "$geo" ]; then
@@ -9854,9 +10033,10 @@ asn_name() {     # ASNNN → REPLY = sağlayıcının adı (CSF'in ASN verisinde
         [ -n "$REPLY" ] && { mkdir -p "$cache"; printf '%s|%s\n' "$a" "$REPLY" >> "$cache/asn_names2"; }
     fi
 }
-asn_setn() {     # ASNNN → REPLY = CSF'in yüklediği aralık sayısı (-1: ipset yok, bilinmiyor)
+asn_setn() {     # KOD → REPLY = yüklü aralık sayısı. Sağlayıcı (AS…): eklentinin uygulanmış listesindeki aralık sayısı (liste yoksa 0).
+    # Ülke: CSF'in yüklediği küme (cc_xx; -1: ipset yok ya da LF_IPSET=0 — CSF aralıkları küme yerine tek tek kural kurar, bilinmiyor)
+    if [[ "$1" =~ ^[Aa][Ss]([0-9]+)$ ]] && [ -r "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt" ]; then REPLY=$(grep -c . "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt" 2>/dev/null); [[ "$REPLY" =~ ^[0-9]+$ ]] || REPLY=0; return 0; fi
     REPLY=-1; command -v ipset >/dev/null 2>&1 || return 0
-    # LF_IPSET=0: CSF ülke/ASN aralıklarını küme yerine tek tek iptables kuralı olarak kurar; küme yok diye "boş" denmez
     [ "$(conf_val LF_IPSET)" = 0 ] && return 0
     REPLY=$(ipset list -t "cc_${1,,}" 2>/dev/null | awk -F': *' '/^Number of entries/ { print $2; f = 1 } END { if (!f) print "x" }')
     [ "$REPLY" = x ] && REPLY=$(ipset list "cc_${1,,}" 2>/dev/null | grep -cE '^[0-9]')   # başlıkta sayı olmayan eski ipset
@@ -10396,8 +10576,7 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
     local IFS=$' \t\n' x c k tp sv up a q="" el ew dt du rf ok pt
     PCOV=(); PCOVW=()      # PCOVW: aralığı içine alan ama bu banın kapattığı her şeyi kapatmayan (1.16.57; çağıran local -A tanımlar)
     pa "pcov · öncesi"; asn_banned; pa "pcov · asn_banned"
-    { [ ${#ASB_A[@]} -gt 0 ] && command -v ipset >/dev/null 2>&1; } || [ "$CLOUD_ON" = 1 ] || return 0
-    dt=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; du=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"
+    [ ${#ASB_A[@]} -gt 0 ] || [ "$CLOUD_ON" = 1 ] || return 0
     local cx; local -A CPK1=()      # listenin kipi bir kez (satır başına cl_pol değil)
     if [ "$CLOUD_ON" = 1 ]; then for cx in $CLOUD_ACTIVE; do cl_pol "$cx"; CPK1[$cx]="$CP_K"; done; fi
     for x in "$@"; do
@@ -10408,11 +10587,10 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
         for a in "${ASB_A[@]}"; do
             if [ "${ASB[$a]}" = all ]; then el+="${el:+,}$a"
             elif [ "$k" = partial ] && [ -n "$tp" ]; then
-                ok=1
-                for pt in ${tp//,/ }; do port_in "$pt" "$dt" || { ok=0; break; }; done
-                for pt in ${up//,/ }; do port_in "$pt" "$du" || { ok=0; break; }; done   # banın UDP satırları UDP listesinde
+                ok=1; cl_ports_closed "as$a" "$tp" || ok=0                   # sağlayıcının kendi kuralı (seçilen servisler / hariç)
+                for pt in ${up//,/ }; do [ "$ok" = 1 ] || break; cl_port_closed "as$a" udp "$pt" || ok=0; done
                 [ "$ok" = 1 ] && el+="${el:+,}$a"
-            elif [ "$k" != partial ]; then ew+=",w_$a"                          # port listeli sağlayıcı banı tam banın yalnız bir kısmını kapatır
+            elif [ "$k" != partial ]; then ew+=",w_$a"                          # her şeyi kapatmayan sağlayıcı kuralı tam banın yalnız bir kısmını kapatır
             fi
         done
         # kısmen kapsayan kiralık liste (1.16.57): tam banın aralığını içine alan ama yalnız seçili portları kapatan liste ("Azure yalnız Web")
@@ -10433,11 +10611,8 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
     pa "pcov · ban döngüsü"
     [ -n "$q" ] || return 0
     rf=$(mktemp) || return 0
-    for a in "${ASB_A[@]}"; do
-        command -v ipset >/dev/null 2>&1 || break
-        ipset list "cc_as$a" 2>/dev/null | awk -v a="$a" '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ {
-            split($1, s, "/"); split(s[1], p, "."); b = (s[2] == "" ? 32 : s[2] + 0)
-            lo = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]; printf "%s %.0f %.0f\n", a, lo, lo + 2 ^ (32 - b) - 1 }'
+    for a in "${ASB_A[@]}"; do      # sağlayıcının uygulanmış listesi (kural kümesinin kaynağı)
+        geo_zone "AS$a"; [ -r "$REPLY" ] && awk -F'[./]' -v a="$a" 'NF >= 4 && $1 ~ /^[0-9]+$/ { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%s %.0f %.0f\n", a, lo, lo + 2 ^ (32 - b) - 1 }' "$REPLY"
     done > "$rf.a"
     if [ "$CLOUD_ON" = 1 ]; then
         for cx in $CLOUD_ACTIVE; do
@@ -10451,7 +10626,7 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
     while read -r c a; do [ -n "$a" ] || continue; wv="${a#w_}"; if [[ "$wv" == c_* ]]; then wv="cloud:${wv#c_}"; else wv="AS$wv"; fi
         # kısmen kapsayanın kuralı değerin içinde ("cloud:azure|svc|80,443|443"; exc'te TCP / UDP açık kalanlar): panel ayarları yüklemeden yazar
         if [[ "$a" == w_c_* ]]; then cl_pol "${a#w_c_}"; PCOVW[$c]="$wv|$CP_K|$CP_T|$CP_U"
-        elif [[ "$a" == w_* ]]; then wt="${dt#,}"; wu="${du#,}"; PCOVW[$c]="$wv|svc|${wt%,}|${wu%,}"
+        elif [[ "$a" == w_* ]]; then cl_pol "as${a#w_}"; PCOVW[$c]="$wv|$CP_K|$CP_T|$CP_U"
         else PCOV[$c]="$wv"; fi; done < <(printf '%s' "$q" | awk -v rf="$rf" '
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); a = x[1]; lo = x[2] + 0; hi = x[3] + 0; n = N[a] + 0
                     if (n && lo <= H[a, n] + 1) { if (hi > H[a, n]) H[a, n] = hi } else { N[a] = ++n; L[a, n] = lo; H[a, n] = hi } } }
@@ -10465,8 +10640,7 @@ prov_covmap() {  # "CIDR:TÜR:TCP:SERVİS:UDP" … → PCOV[CIDR]=ASNNN (çağı
 prov_near() {    # stdin "ip|sebep|asn" → 0: her IP banlı bir sağlayıcıda ya da bulut listesinde ama bazı saldırılar
     # kapalı olmayan portlara (PN_SRC = kapsayanlar, PN_SVC = kapanmayan servisler; panel "port listesine ekleyin" der)
     local IFS=$' \t\n' ip r a k n=0 tcp udp ct lab pl
-    tcp=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; udp=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"; ct=""
-    PN_SRC=""; PN_SVC=""
+    ct=""; PN_SRC=""; PN_SVC=""
     pa "pnear · başı"
     local -a pnl=(); mapfile -t pnl; cloud_prefill $(printf '%s\n' "${pnl[@]}" | cut -d'|' -f1)
     geo_ips_load $(printf '%s\n' "${pnl[@]}" | cut -d'|' -f1)                   # sağlayıcı banı CSF'in kendi verisinden (cov_decide gibi)
@@ -10484,14 +10658,14 @@ prov_near() {    # stdin "ip|sebep|asn" → 0: her IP banlı bir sağlayıcıda 
         pa "pnear · perm_cls"
         if [ -n "$a" ] && [ -n "${ASB[$a]}" ]; then
             n=$((n + 1)); [ "${ASB[$a]}" = all ] && continue
-            lab="AS$a"; pl="$tcp"
+            lab="AS$a"; pl="as:as$a"
         elif cloud_has "$ip"; then ct="$REPLY"; cloud_label "$REPLY"; lab="$REPLY"; pl="cl:$ct"; n=$((n + 1))
         elif bkl_has "$ip"; then n=$((n + 1)); continue                 # CSF blok listesi: gelen her port zaten kapalı
         else return 1; fi
         [[ ", $PN_SRC, " == *", $lab, "* ]] || PN_SRC+="${PN_SRC:+, }$lab"
         # sağlayıcının port listesi bu servisi kapatmıyorsa kiralık liste kapatıyor olabilir (ikisi birden geçerli)
-        if [ "$pl" = "$tcp" ] && ! pc_ports "$k" "$pl" "$udp" && cloud_has "$ip" && cl_svc_closed "$REPLY" "$k"; then continue; fi
-        if { [ "$pl" = "$tcp" ] && ! pc_ports "$k" "$pl" "$udp"; } || { [[ "$pl" == cl:* ]] && ! cl_svc_closed "${pl#cl:}" "$k"; }; then case "$k" in other|repeat|scan) ;; *) [[ ",$PN_SVC," == *",$k,"* ]] || PN_SVC+="${PN_SVC:+,}$k" ;; esac; fi
+        if [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k" && cloud_has "$ip" && cl_svc_closed "$REPLY" "$k"; then continue; fi
+        if { [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k"; } || { [[ "$pl" == cl:* ]] && ! cl_svc_closed "${pl#cl:}" "$k"; }; then case "$k" in other|repeat|scan) ;; *) [[ ",$PN_SVC," == *",$k,"* ]] || PN_SVC+="${PN_SVC:+,}$k" ;; esac; fi
         pa "pnear · kapsama"
     done
     [ "$n" -gt 0 ] && [ -n "$PN_SVC" ]
@@ -10542,7 +10716,6 @@ asn_top() {      # [N] [evidence|blocks] → ASN_TOP satırları: "ASN|KURUM|CC|
     perm_cls_load "${rp[@]}"
     for c in "${rp[@]}"; do [ -n "${PERM_CLS[$c]}" ] && SCL[$c]="${PERM_CLS[$c]}"; done
     pa "asn PERMBLOCK servisi"
-    ptl=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; ptu=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"
     while read -r c k; do SEP[$c]="$k"; done < <(for c in "${!ASG[@]}"; do printf '%s|%s\n' "$c" "${ASG[$c]}"; done |
         awk -F'|' '{ n = split($2, a, /[ \t]+/); if (n < 5 || a[n] !~ /^[0-9]{4}$/ || a[n-1] !~ /^[0-9]{2}:[0-9]{2}:[0-9]{2}$/) next
                    m = index("JanFebMarAprMayJunJulAugSepOctNovDec", a[n-3]); if (!m) next
@@ -10568,13 +10741,12 @@ asn_top() {      # [N] [evidence|blocks] → ASN_TOP satırları: "ASN|KURUM|CC|
     pa "asn bulut kapsaması"
     for c in "${AGG[@]}"; do IS_AG[$c]=1; done
     for c in "${MANB[@]}"; do IS_M[$c]=1; done                   # elle banlar: listede görünür, kanıt ağırlığı almaz
-    for c in $(conf_val CC_DENY | LC_ALL=C tr '[:lower:],' '[:upper:] '); do DEN[$c]=1; done
     for c in "${!ASG[@]}"; do
         p="${c%.*}"; a="${OWN_A[$p]}"; [ -n "$a" ] || continue
         NM[$a]="${OWN_N[$p]}"; CC[$a]="${OWN_C[$p]}"
         if [ -n "${CCOV[$c]}" ]; then CV[$a]=$(( ${CV[$a]:-0} + 1 )); CVS[$a]="${CCOV[$c]}"; continue; fi
-        # port listesiyle banlı sağlayıcı: o portlara yapılan saldırı kapalı (sayılmaz); açık servislere olanlar sayılır
-        if [ -n "${ASB[$a]}" ] && [ "${ASB[$a]}" != all ] && pc_ports "${SCL[$c]}" "$ptl" "$ptu"; then PBC[$a]=$(( ${PBC[$a]:-0} + 1 )); continue; fi
+        # her şeyi kapatmayan kuralla banlı sağlayıcı: kuralının kapattığı servise yapılan ihlal kapalı (sayılmaz); açık servislere olanlar sayılır
+        if [ -n "${ASB[$a]}" ] && [ "${ASB[$a]}" != all ] && cl_svc_closed "as$a" "${SCL[$c]}"; then PBC[$a]=$(( ${PBC[$a]:-0} + 1 )); continue; fi
         T[$a]=$(( ${T[$a]:-0} + 1 )); SVN[$a|${SCL[$c]:-other}]=$(( ${SVN[$a|${SCL[$c]:-other}]:-0} + 1 ))   # saldırılan servis
         [ -n "${SEP[$c]}" ] && (( ${SEP[$c]} > ${LA[$a]:-0} )) && LA[$a]="${SEP[$c]}"                  # son saldırı
     done
@@ -10869,10 +11041,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
     h_card "$M_H_NEWT" "$hr"; DGH+="$REPLY"; hr=""; hi=0
     # sağlayıcı banı: CSF'te banlı sağlayıcılar (sıralamalara girmezler) + izinli servislerin durumu
     asn_banned
-    local pt pu pk svl="" svf="" stf
-    pt=$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:'); pu=$(conf_val CC_DENY_PORTS_UDP | tr -cd '0-9,:')
-    ports_names "$pt" "$pu"; rule_text ports "$REPLY"; pk="$REPLY"     # panelin satırıyla aynı söz ("kapalı: Web"); önce ham "TCP 80, 443"
-    rule_text all; local pka="$REPLY"
+    local svl="" svf="" stf
     stf="$(dirname "$SAYAC_FILE")/services/status"
     if [ "$SVC_ALLOW" = 1 ] && [ -r "$stf" ]; then
         local sn st se stot=0 slast=0
@@ -10892,7 +11061,8 @@ digest_build() { # → DG_SUBJ, DG_BODY
         DG_BODY+="$M_DG_PBH$NL"
         for a in "${ASB_A[@]}"; do
             asn_name "AS$a"; owner="$REPLY"; asn_setn "AS$a"; b="$REPLY"
-            hv="$([ "${ASB[$a]}" = all ] && echo "$pka" || echo "$pk")"
+            cl_text "as$a"; hv="$REPLY"          # sağlayıcının kendi kuralı, panelin satırıyla aynı söz ("kapalı: Web" / "her şey kapalı")
+            asn_name "AS$a"; owner="$REPLY"
             DG_BODY+="$(m "$M_DG_PBL" "AS$a" "${owner:0:44}" "$hv$([ "$b" -ge 0 ] && echo " · $([ "$b" -gt 0 ] && echo "$b $M_H_PBR" || echo "$M_H_PBNL")")")$NL"
             h_esc "$owner"; hi=$((hi + 1)); line="$REPLY"; h_esc "$hv"
             hr+="<tr$([ $((hi % 2)) = 0 ] && echo ' bgcolor="#f7f8fa" style="background:#f7f8fa;"')><td style=\"padding:8px 8px 8px 18px;\"><b style=\"font-family:$H_MONO;color:#4338ca;\">AS$a</b> $line</td><td style=\"padding:8px;color:#4b5563;\">$REPLY</td>"
@@ -11110,11 +11280,11 @@ do_config() {
                 read -r en en0 er er0 <<< "${eo:-0 0 0 0}"
                 o+=",\"ev\":{\"n\":$(num "$en"),\"oldest\":$(num "$en0"),\"runs\":$(num "$er"),\"runs_oldest\":$(num "$er0"),\"bytes\":$(num "$(stat -c %s "$EVENTS_FILE" 2>/dev/null)"),\"bl_n\":$(num "$(grep -c . "$BANLOG_FILE" 2>/dev/null)"),\"bl_oldest\":$(num "$(awk -F'|' -v n="$(date +%s)" '$3 + 0 > 0 && $4 + 0 > 0 && $4 + 0 <= n { if (!m || $3 < m) m = $3 } END { print m + 0 }' "$BANLOG_FILE" 2>/dev/null)"),\"bl_on\":$(num "$(awk -F'|' -v n="$(date +%s)" '$4 == 0 || $4 + 0 > n { c++ } END { print c + 0 }' "$BANLOG_FILE" 2>/dev/null)"),\"bl_bytes\":$(num "$(stat -c %s "$BANLOG_FILE" 2>/dev/null)")}"
                 # Ayarlar → Kaynaklar → Yenileme tablosunun "Şu an" sütunu: liste sayısı ARACIN durum dosyasından (satır = liste), son yenileme
-                # .refreshed'den, ASN verisi CSF'in dosyasının saatinden, sahip önbelleği satır sayısından (ölçülen; ayardan türetilmez)
+                # .refreshed'den, ASN verisi okunan dosyanın (GEO_FILE) saatinden, sahip önbelleği satır sayısından (ölçülen; ayardan türetilmez)
                 local rfd rfc rfs rfg=0 rfo=0; rfd="$(dirname "$SAYAC_FILE")"
                 rfc="$(grep -c '|' "$CLOUD_DIR/status" 2>/dev/null),$(num "$(cat "$CLOUD_DIR/.refreshed" 2>/dev/null)")"
                 rfs="$(grep -c '|' "$rfd/services/status" 2>/dev/null),$(num "$(cat "$rfd/services/.refreshed" 2>/dev/null)")"
-                [ -e "$CSF_VAR/Geo/ip2asn-combined.tsv" ] && rfg=$(stat -c %Y "$CSF_VAR/Geo/ip2asn-combined.tsv" 2>/dev/null || echo 0)
+                [ -e "$GEO_FILE" ] && rfg=$(stat -c %Y "$GEO_FILE" 2>/dev/null || echo 0)
                 [ -r "$OWNERS_FILE" ] && rfo=$(grep -c . "$OWNERS_FILE" 2>/dev/null)
                 bkl_over      # CSF blok listeleri: ölçüm turunkiyle aynı işlev (işaret yazmaz)
                 o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over "$CLOUD_DIR/status" "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false)},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")}}"
@@ -11418,7 +11588,7 @@ case "$MODE" in
     srcips) LOG_MODE=quiet; do_src_ips "${ARGS[0]}"; exit $? ;;
     prov)   LOG_MODE=file; take_lock || { act_out 3 "$M_BUSY"; exit 3; }
             svc_enforce 0; svc_export
-            if [ "$ENABLED" = 0 ]; then ASN_BAN=0 asn_enforce; CLOUD_BAN=0 cloud_enforce 0; else asn_enforce; cloud_enforce 0; guard_update; fi
+            if [ "$ENABLED" = 0 ]; then ASN_BAN=0 asn_enforce; CLOUD_BAN=0 cloud_enforce 0; asn_release; else asn_enforce; cloud_enforce 0; asn_release; guard_update; fi
             prov_json; echo "{\"ok\":true,\"prov\":$REPLY}"; exit 0 ;;
     action) LOG_MODE=file; do_action "$ACT" "${ARGS[0]}" "${ARGS[1]}"; exit $? ;;
     config) LOG_MODE=file; do_config; exit $? ;;
@@ -11462,7 +11632,7 @@ owners_load
 RUN_MODE=1
 logr "$M_START (v$VERSION)"
 if [ "$ENABLED" = 0 ]; then
-    [ "$DRY" = 1 ] || { ASN_BAN=0 asn_enforce; CLOUD_BAN=0 cloud_enforce 0; hits_remove; guard_remove; }    # sağlayıcı ve bulut banı, sayaç, ban koruması CSF'te kapalı kalsın
+    [ "$DRY" = 1 ] || { ASN_BAN=0 asn_enforce; CLOUD_BAN=0 cloud_enforce 0; asn_release; hits_remove; guard_remove; }    # sağlayıcı ve bulut banı, sayaç, ban koruması CSF'te kapalı kalsın
     logr "$M_PAUSED"
     ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=0" "warn16=0" "paused=true"
     exit 0
@@ -11520,7 +11690,7 @@ deny_rd 'parse_deny "$DENY_FILE" 1'       # kilitle alınmış kopyadan (deny_rd
 pa "turn csf.deny okuma"; [ "$DRY" = 1 ] || deny_rd orphans_clean       # eklenti dışından kaldırılmış elle banların artıkları
 pa "turn artık temizliği"; [ "$DRY" = 1 ] || deny_rd limit_watch # CSF sınır dolunca sildiyse: izlemeye al, bildir
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
-pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
+pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; asn_release; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
 pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; own_health; imu_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)

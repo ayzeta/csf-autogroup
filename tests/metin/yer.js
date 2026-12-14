@@ -36,21 +36,17 @@ for (const k of Object.keys(M.tr)) {
   if (a !== b) { bad++; console.log(`  ✗ ${k}: TR ${a} ↔ EN ${b} tane %s`); }
 }
 // sınırlar
-const asn = /ASN_TCP\|ASN_UDP\|CLOUD_TCP\|CLOUD_UDP\)\s*\n\s*\[\[ "\$v" =~ \^\(\[0-9\]\{1,5\}\(:\[0-9\]\{1,5\}\)\?\(,\[0-9\]\{1,5\}\(:\[0-9\]\{1,5\}\)\?\)\{0,(\d+)\}/.exec(sh);
+const asn = /CLOUD_TCP\|CLOUD_UDP\)\s*\n\s*\[\[ "\$v" =~ \^\(\[0-9\]\{1,5\}\(:\[0-9\]\{1,5\}\)\?\(,\[0-9\]\{1,5\}\(:\[0-9\]\{1,5\}\)\?\)\{0,(\d+)\}/.exec(sh);
 const cm = /CLOUD_MODES\)[\s\S]{0,400}?\(,\[0-9\]\{1,5\}\(-\[0-9\]\{1,5\}\)\?\(\/\(tcp\|udp\)\)\?\)\{0,(\d+)\}/.exec(sh);
 const cmn = /CLOUD_MODES\)[\s\S]{0,700}?"\$n" -gt (\d+)/.exec(sh);
 if (!asn || !cm || !cmn) { bad++; console.log('  ✗ cfg_check port desenleri bulunamadı (test güncellenmeli)'); }
 else {
   const nA = +asn[1] + 1, nC = +cm[1] + 1, nL = +cmn[1];
   const want = [['M_CFG_PORTS', M.tr.M_CFG_PORTS, 'en çok ' + nA], ['M_CFG_PORTS', M.en.M_CFG_PORTS, 'at most ' + nA],
-    ['bad_ports', TR.bad_ports, 'en çok ' + nA], ['bad_ports', EN.bad_ports, 'at most ' + nA],
     ['M_CFG_CLM', M.tr.M_CFG_CLM, 'en çok ' + nC], ['M_CFG_CLM', M.en.M_CFG_CLM, 'at most ' + nC],
     ['M_CFG_CLM', M.tr.M_CFG_CLM, 'en çok ' + nL + ' liste'], ['M_CFG_CLM', M.en.M_CFG_CLM, 'at most ' + nL + ' lists'],
     ['bad_cm', TR.bad_cm, 'en çok ' + nC], ['bad_cm', EN.bad_cm, 'at most ' + nC]];
-  for (const [k, v, w] of want) if (!v || v.indexOf(w) < 0) { bad++; console.log(`  ✗ ${k}: «${w}» yok (motor deseni: ASN/CLOUD portu ${nA}, CLOUD_MODES portu ${nC}, liste ${nL})`); }
-  // panelin ASN_TCP/UDP deseni motorla aynı sınırda
-  const pj = /\['ASN_TCP', 'ASN_UDP'\]\.forEach\(function \(k\) \{ if \(!\/\^\(\\d\{1,5\}\(:\\d\{1,5\}\)\?\(,\\d\{1,5\}\(:\\d\{1,5\}\)\?\)\{0,(\d+)\}/.exec(src);
-  if (!pj || +pj[1] + 1 !== nA) { bad++; console.log(`  ✗ ag.js cfgErrors ASN_TCP/UDP sınırı motorla aynı değil (${pj ? +pj[1] + 1 : '?'} ↔ ${nA})`); }
+  for (const [k, v, w] of want) if (!v || v.indexOf(w) < 0) { bad++; console.log(`  ✗ ${k}: «${w}» yok (motor deseni: CLOUD portu ${nA}, CLOUD_MODES portu ${nC}, liste ${nL})`); }
 }
 if (bad) { console.log(`Yer tutucu / sınır: ${bad} sorun`); process.exit(1); }
 console.log('Yer tutucu / sınır: TR ↔ EN yer tutucuları ve port sınırı metinleri motorla aynı');

@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.17.0
+
+- Provider ban: applied with the plugin's own rule instead of CSF's `CC_DENY` / `CC_DENY_PORTS`, and every provider has a rule of
+  its own — selected services, everything, or everything except the selected services — changed from its row with the window the
+  rented-server lists use. The single port list shared by all providers is gone. The rule cuts only new connections coming from
+  the provider, so connections this server opens to it (backups, APIs, outgoing mail) keep working even with "everything"; with
+  CSF's `CC_DENY` they were cut too.
+- Moving existing bans: the old settings in `config.env` are converted on update (`tools/migrate-1.17.sh`, a backup is kept as
+  `config.env.pre-1.17`), and provider codes found in CSF's `CC_DENY` / `CC_DENY_PORTS` — written by an earlier version or by
+  hand — are taken over with the same rule. A code is removed from the CSF settings only after the plugin's rule for that provider
+  is in place and its address set is filled, with one `csf -r`; country codes are not touched, and a port list an earlier version
+  had written is put back to what it was. Saving a provider change no longer reloads CSF.
+- The ASN table is now downloaded by the plugin itself into its own directory (it used to have lfd download CSF's copy, restarting
+  lfd for it). An incomplete, wrongly formatted or much smaller download is not accepted and the previous data stays.
+- The provider ban needs `ipset`. On a server without it nothing is taken over: provider codes in the CSF settings stay there,
+  CSF keeps applying them, the panel shows them as banned and the Providers tab says the plugin's rule cannot be applied.
+- Removed settings: `ASN_ALL`, `ASN_MODE`, `ASN_TCP`, `ASN_UDP` (`ASN_LIST` holds every banned provider; a provider's rule is in
+  `CLOUD_MODES` under the name `as<number>`, Web when none is saved). A rule may carry up to 50 extra ports (was 15).
+- Fixed: a rented-server list with an "everything except" rule was written as "closed: port exc-22" in the state badges; the
+  status output read a rule saved for a list with the caller's separator and could fall back to the default ports.
+
 ## 1.16.77
 
 - Rented-server lists: the rule is back sooner after CSF reloads its firewall (`csf -r`). The sets are now built in one pass and
