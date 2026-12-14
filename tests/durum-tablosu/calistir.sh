@@ -126,6 +126,12 @@ provkur() {  # ad → kök + araçlar + taklit ipset (her komutu kabul eder) + e
         'case "$*" in *"-S PREROUTING"*) printf -- "-P PREROUTING ACCEPT\n-A PREROUTING ! -i lo -j AG_CLOUD\n" ;; *"-S LOCALINPUT"*) echo "-N LOCALINPUT" ;; esac' 'exit 0' > "$R/bin/iptables"; chmod +x "$R/bin/iptables"
     printf '34.64.0.0\t34.64.255.255\t396982\tUS\tGOOGLE-CLOUD\n45.55.0.0\t45.55.255.255\t14061\tUS\tDIGITALOCEAN\n' > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
 }
+# zamanlanmış tur (AG_BY yok: cron) sağlayıcı olaylarına kim alanı yazmaz; panelin başlattığı işlem (AG_BY dolu) yazar. Önce her
+# zaman "root" yazılıyordu (ölü "${AG_BY:-cron}" yedeği): canlıda turun taşıma olayı "root tarafından" göründü
+provkur provby; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
+kok_on && env -u AG_BY SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+mcheck "sağlayıcı banı: zamanlanmış turun yazdığı olaylar kim alanı taşımaz (panel 'root tarafından' demez)" \
+    "grep -q '\"type\":\"provider\".*\"op\":\"migrate\"' '$R/var/lib/csf_autogroup/events.jsonl' && ! grep '\"type\":\"provider\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"by\"'"
 provkur prov;  printf '%s\n' 'CC_DENY = "VN,AS14061"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 quiet
 mcheck "sağlayıcı banı: CSF'in ayarındaki kodlar devralınır, kural kurulunca oradan silinir; ülke kodu kalır" \

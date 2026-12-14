@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.1
+
+- Providers tab: the "Rented-server lists" layer counted the addresses of banned providers as well, since both use the same
+  address set. It now counts only the ranges of the rented-server lists.
+- History: provider-ban events written by a scheduled run (taking over the codes from CSF, moving them to the plugin's rule)
+  said "by root". They carry a name only when someone started the change from the panel.
+- IP card: the data source line said "CSF data" for the provider even when it came from the ASN data the plugin downloads
+  itself. It now names that source.
+
 ## 1.17.0
 
 - Provider ban: applied with the plugin's own rule instead of CSF's `CC_DENY` / `CC_DENY_PORTS`, and every provider has a rule of

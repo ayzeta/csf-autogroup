@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.0"   # sürüm — başlangıç log satırında görünür
+VERSION="1.17.1"  # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -684,7 +684,9 @@ fi
 # 2>/dev/null ile yutuluyordu. install.sh / update.sh'taki tek satırın aynısı; --help ve --version yukarıda çıktı. Taklit kökte (SIM_ROOT) atlanır
 if [ -z "${SIM_ROOT:-}" ] && [ "$(id -u)" != 0 ]; then tx "HATA: root olarak çalıştırın (CSF ve iptables gerekir)." "ERROR: run as root (needs CSF and iptables)." >&2; echo >&2; exit 1; fi
 # İşlemi kimin yaptığı: WHM eklentisi AG_BY ile WHM kullanıcısını geçirir.
+AG_BY_ENV="${AG_BY:+1}"     # 1: işlemi bir kişi başlattı (panel AG_BY verdi); boş: zamanlanmış tur — turun kendi yazdığı olay "kim" taşımaz
 AG_BY="${AG_BY:-root}"; [[ "$AG_BY" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || AG_BY="root"
+EVBY=""; [ -n "$AG_BY_ENV" ] && EVBY="by=\"$AG_BY\""     # olay alanı ya da boş: ev'e ${EVBY:+"$EVBY"} ile verilir
 
 # Tur işareti (panelin "tur çalışıyor" göstergesi; api.php runstate okur). 1.15.156 işareti tur kilidinden sonra yazıyordu: kilide kadar
 # betiğin yüklenmesi ve ayarlar sunucuda ~5–9 sn sürdü, mavi tikten o kadar geç yandı (kullanıcı gördü). Şimdi tur kipi anlaşılır
@@ -2794,7 +2796,7 @@ owner_resolve() { # IP → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLO
         RES_REG=$(printf '%s' "$txt" | cut -d'|' -f4 | tr -d ' ')
         RES_ALLOC=$(printf '%s' "$txt" | cut -d'|' -f5 | tr -d ' ')
     fi
-    if [ -n "$CSO_A" ]; then RES_ASN="$CSO_A"; RES_NAME="$CSO_N"; RES_ASRC=csf
+    if [ -n "$CSO_A" ]; then RES_ASN="$CSO_A"; RES_NAME="$CSO_N"; RES_ASRC=csf; [[ "$GEO_FILE" == "$ASN_DIR/"* ]] && RES_ASRC=asn   # asn: eklentinin indirdiği ASN verisi
     elif [[ "$casn" =~ ^[0-9]+$ ]]; then
         RES_ASN="$casn"; RES_ASRC="$RES_PSRC"
         if [ -z "${ASNAME[$casn]+x}" ]; then
@@ -8695,7 +8697,7 @@ asn_enforce() {  # sağlayıcı banının istenen durumu → ASN_ACTIVE (asn_act
         # sonraki tur "CSF'te kod yok" deyip sağlayıcı banını kapalı sayardı)
         if cfg_write "ASN_BAN=1"$'\n'"ASN_LIST=$ASN_LIST"$'\n'"CLOUD_MODES=\"$CLOUD_MODES\""$'\n'; then
             ASN_SAVED=1
-            [ -n "$ASN_TAKE" ] && { log "$(m "$M_ASN_TAKEN" "$ASN_TAKE")"; ev provider "" "asn=\"$ASN_TAKE\"" "op=\"take\"" "by=\"${AG_BY:-cron}\""; }
+            [ -n "$ASN_TAKE" ] && { log "$(m "$M_ASN_TAKEN" "$ASN_TAKE")"; ev provider "" "asn=\"$ASN_TAKE\"" "op=\"take\"" ${EVBY:+"$EVBY"}; }
         fi
     fi
     # kendi sağlayıcısı: günde bir kez günlüğe (her turda değil)
@@ -8750,7 +8752,7 @@ asn_release() {  # CSF'in ayarındaki sağlayıcı kodlarını siler ve eklentin
             csf_run -r
             lfd_restart   # ayar değişti: lfd eski ayarla küme doldurmasın; kilit ona geçmesin
             log "$(m "$M_ASN_MOVED" "$rm")"
-            ev provider "" "asn=\"$rm\"" "op=\"migrate\"" "by=\"${AG_BY:-cron}\""
+            ev provider "" "asn=\"$rm\"" "op=\"migrate\"" ${EVBY:+"$EVBY"}
         fi
     fi
     # uygulanan durum değiştiyse kayıt: asn = seçilen servisler / hariç kurallılar, all = her şey kurallılar (olay kaydının eski alanları)
@@ -8764,9 +8766,9 @@ asn_release() {  # CSF'in ayarındaki sağlayıcı kodlarını siler ve eklentin
     if [ "$sig" != "$osig" ] || { [ "$v" != 2 ] && [ -n "$had$codes" ]; }; then
         if [ -n "$codes" ]; then
             log "$(m "$M_ASN_APPLIED" "$codes")"
-            ev provider "" "asn=\"$(list_minus "$codes" "$allc")\"" "all=\"$allc\"" "mode=\"own\"" "by=\"${AG_BY:-cron}\""
+            ev provider "" "asn=\"$(list_minus "$codes" "$allc")\"" "all=\"$allc\"" "mode=\"own\"" ${EVBY:+"$EVBY"}
         elif [ -n "$had" ]; then
-            log "$(m "$M_ASN_REMOVED" "$had")"; ev provider "" "asn=\"\"" "removed=\"$had\"" "by=\"${AG_BY:-cron}\""
+            log "$(m "$M_ASN_REMOVED" "$had")"; ev provider "" "asn=\"\"" "removed=\"$had\"" ${EVBY:+"$EVBY"}
         fi
     fi
     if [ -n "$codes$ASN_SELF" ] || [ "$pflag" = 1 ]; then
@@ -8907,6 +8909,15 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
         if ipset list -n ag_cloud >/dev/null 2>&1; then cn=$(ipset list -t ag_cloud 2>/dev/null | awk -F': ' '/^Number of entries/ { print $2 }'); else cn=-2; fi
     fi
     [[ "$cn" =~ ^-?[0-9]+$ ]] || cn=0
+    # ag_cloud birleşim kümesi: sağlayıcıların (as<N>) adresleri de içinde. Kiralık listelerin sayısı yalnız kendi listelerinden
+    # (uygulanmış liste dosyalarındaki farklı aralık); sağlayıcı yokken kümenin sayısı aynen kalır
+    [ "${ASN_ACT_OK:-0}" = 1 ] || asn_active
+    if [ "$cn" -gt 0 ] && [ -n "${ASN_ACTIVE:-}" ]; then
+        local cfl=() cf
+        for cf in $CLOUD_ACTIVE; do [ -s "$CLOUD_DIR/$cf.txt" ] && cfl+=("$CLOUD_DIR/$cf.txt"); done
+        cn=0; [ ${#cfl[@]} -gt 0 ] && cn=$(grep -hE '^[0-9.]+(/[0-9]+)?$' "${cfl[@]}" 2>/dev/null | sort -u | grep -c .)
+        [[ "$cn" =~ ^[0-9]+$ ]] || cn=0
+    fi
     prof prov_cloudlist
     local cpot; cloud_pot; cpot="$REPLY"
     prof prov_cloudpot

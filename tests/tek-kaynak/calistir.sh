@@ -581,5 +581,16 @@ else echo "DÜŞTÜ: panelde elle kurulan ya da ham tarih"; [ -n "$zb" ] && prin
 # 2) motor: düz metin sorgunun izleme ve susturma satırı günü stamp_text ile yazar (ham ISO değil)
 if [ "$(grep -c 'lk_day "\$\(pend\|lkd\|ign\)"' "$ME")" = 3 ] && ! grep -q 'lk_row "\$M_L_IGN" "\$ign"' "$ME"; then echo "GEÇTİ: düz metin sorguda izleme / susturma günü stamp_text ile"
 else echo "DÜŞTÜ: düz metin sorgu izleme / susturma gününü ham ISO yazıyor"; F=$((F + 1)); fi
+# SAĞLAYICI BANI EKLENTİNİN KURALINDA (1.17.1; canlıda görülen üç kusur) — üç kural:
+# 1) turun kendi yazdığı olay "kim" taşımaz: AG_BY her zaman dolu olduğu için "${AG_BY:-cron}" yedeği ölüydü, zamanlanmış turun
+#    taşıma olayı "root tarafından" görünüyordu. Alan yalnız panel işlemi başlattıysa (EVBY)
+if ! grep -q 'AG_BY:-cron' "$ME" && grep -q '^AG_BY_ENV="\${AG_BY:+1}"' "$ME" && [ "$(grep -c 'ev provider .*\${EVBY:+"\$EVBY"}' "$ME")" = 4 ]; then echo "GEÇTİ: turun sağlayıcı olayı kim alanını yalnız panel işleminde taşır"
+else echo "DÜŞTÜ: turun sağlayıcı olayı her zaman 'root' yazıyor (ölü yedek) ya da kim alanı elle"; F=$((F + 1)); fi
+# 2) kiralık listelerin aralık sayısı sağlayıcıların adreslerini içermez (ag_cloud birleşim kümesi: sağlayıcı varken liste dosyalarından)
+if grep -q 'if \[ "\$cn" -gt 0 \] && \[ -n "\${ASN_ACTIVE:-}" \]; then' "$ME"; then echo "GEÇTİ: kiralık liste sayısı sağlayıcı adreslerini saymaz"
+else echo "DÜŞTÜ: kiralık liste sayısı birleşim kümesinden (sağlayıcı adresleri de sayılıyor)"; F=$((F + 1)); fi
+# 3) sağlayıcının kaynağı eklentinin ASN verisiyse kart öyle söyler (asrc=asn, iki dilde src_asn)
+if grep -q 'RES_ASRC=asn' "$ME" && [ "$(grep -o "src_asn: '" "$J" | wc -l)" = 2 ]; then echo "GEÇTİ: veri kaynağı eklentinin ASN verisini adıyla söyler"
+else echo "DÜŞTÜ: sağlayıcının kaynağı eklentinin verisiyken kart 'CSF verisi' diyor"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
