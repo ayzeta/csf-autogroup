@@ -3,7 +3,10 @@
 # {"status":"ok",…,"data":{"asns":["24940"],"prefix":"195.201.0.0/16"}}). 151.80.x.x → AS16276 151.80.0.0/17 (Cymru taklidinin /16'sından
 # ayrı: aralığın hangi kaynaktan geldiği sınanabilsin); başka adres kayıtsız. RIPE_FAIL=1: zaman aşımı (çıkış 28). RIPE_LOG: istek satırları.
 # stat.ripe.net dışındaki istekler PATH'teki bir sonraki (gerçek) curl'e gider.
-url=""; w=0; for a in "$@"; do case "$a" in https://stat.ripe.net/*) url="$a" ;; -w) w=1 ;; esac; done
+# announced-prefixes (sağlayıcı listesi tamamlaması, 1.17.4; biçim gerçek cevaptan: data.prefixes[].prefix): RIPE_PFX=1 iken AS396982 →
+# 34.64.0.0/16 (veride kendi), 34.65.0.0/24 (veride sahipsiz: eklenir), 45.55.1.0/24 (veride AS14061: eklenmez); yoksa boş liste.
+# -o DOSYA verilirse gövde oraya yazılır (araçların indirme yolu fetch_to böyle çağırır), stdout'a yalnız -w kodu.
+url=""; w=0; of=""; pv=""; for a in "$@"; do [ "$pv" = -o ] && of="$a"; pv="$a"; case "$a" in https://stat.ripe.net/*) url="$a" ;; -w) w=1 ;; esac; done
 if [ -z "$url" ]; then
   self=$(cd "$(dirname "$0")" && pwd)
   IFS=: read -ra P <<< "$PATH"
@@ -16,8 +19,14 @@ r="${url#*resource=}"
 case "$url" in
   */network-info/*) case "$r" in 151.80.*) d='{"asns":["16276"],"prefix":"151.80.0.0/17"}' ;; *) d='{"asns":[],"prefix":""}' ;; esac ;;
   */as-overview/*) case "$r" in AS16276) d='{"type":"as","resource":"16276","holder":"OVH OVH SAS","announced":true}' ;; *) d='{"type":"as","resource":"","holder":"","announced":false}' ;; esac ;;
+  */announced-prefixes/*) if [ "${RIPE_PFX:-0}" = 1 ] && [ "$r" = AS396982 ]; then d='{"prefixes":[{"prefix":"34.64.0.0/16"},{"prefix":"34.65.0.0/24"},{"prefix":"45.55.1.0/24"},{"prefix":"2001:db8::/32"}],"resource":"396982"}'; else d='{"prefixes":[]}'; fi ;;
   *) d='{}' ;;
 esac
+if [ -n "$of" ]; then
+  printf '{"messages":[],"see_also":[],"version":"1.1","data_call_name":"x","status":"ok","status_code":200,"data":%s}' "$d" > "$of"
+  [ "$w" = 1 ] && printf '200'
+  exit 0
+fi
 printf '{"messages":[],"see_also":[],"version":"1.1","data_call_name":"x","status":"ok","status_code":200,"data":%s}' "$d"
 [ "$w" = 1 ] && printf '\n200'
 exit 0

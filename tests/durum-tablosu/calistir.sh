@@ -163,6 +163,20 @@ mcheck "sağlayıcı banı: ikinci turda değişiklik yok (olay yok, csf.conf ay
 quiet --config set ASN_BAN=0; quiet --prov-apply
 mcheck "sağlayıcı banı kapatılınca kural kalkar, CSF'in ayarına geri yazılmaz" \
     "! [ -s '$R/var/lib/csf_autogroup/cloud/active' ] && ! [ -e '$R/var/lib/csf_autogroup/provider' ] && grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY = \"VN\"' '$R/etc/csf/csf.conf'"
+# TAMAMLAMA (1.17.4, ASN_RIPE): sağlayıcının RIPEstat'ta duyurulan öneklerinden yalnız ASN verisinin kimseye yazmadığı adres listeye girer
+# (34.65.0.0/24); verinin başka sağlayıcıya yazdığı (45.55.1.0/24 → AS14061) girmez, sayılır. Eklenen adres kuralın kümesinde olduğu için
+# okuyucular (WHMCS ucu, IP kartı: geo_zone uygulanan listeyi okur) onu sağlayıcı banı altında gösterir. Ayar kapatılınca liste yalnız veriden
+provkur provfill; kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"
+RIPE_PFX=1 quiet
+mcheck "sağlayıcı banı tamamlama: sahipsiz adres listeye girer, başka sağlayıcıya yazılı olan girmez; durum satırı eklenen / çekişmeli adresi taşır" \
+    "grep -qx '34.65.0.0/24' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && ! grep -q '^45\\.55\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|\\|[0-9]{9,}\$' '$R/var/lib/csf_autogroup/asn/lists/fill.status'"
+mcheck "sağlayıcı banı tamamlama: eklenen adres sağlayıcı banı altında görünür (WHMCS ucu), tur kaydı işi ölçülen sonuçla yazar (ripe:1/1)" \
+    "run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"kind\":\"asn_ports\",\"entry\":\"AS396982\"' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'ripe:1/1'"
+mcheck "sağlayıcı banı tamamlama: ayar çıktısı özeti taşır (eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı)" \
+    "run --config get --json 2>/dev/null | grep -q '\"fill\":{\"on\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1}}'"
+quiet --config set ASN_RIPE=0; RIPE_PFX=1 quiet
+mcheck "sağlayıcı banı tamamlama kapatılınca liste yalnız veriden, durum dosyası kalmaz, eklenen adres artık ban altında görünmez" \
+    "! grep -q '^34\\.65\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qx '34.64.0.0/16' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && [ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.status' ] && ! run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"entry\":\"AS396982\"'"
 # eski sürüm ortak port listesini kendisi yazdıysa (ports=1) ve CC_DENY_PORTS boşaldıysa kullanıcının önceki değeri geri gelir
 provkur prov2; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 kok_on && { printf 'asn=AS396982\nports=1\nprev_tcp=22\nprev_udp=\nself=\n' > "$R/var/lib/csf_autogroup/provider"; printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"; }

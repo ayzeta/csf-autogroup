@@ -44,9 +44,11 @@ fetch_to() {     # DOSYA ADRES SÜRE UA → 0 = liste TAMAMEN indi (DOSYA'da); d
     # bağlantı kopması) indirme yok sayılır; içerik JSON ise baştan sona ayrıştırılabilmeli (yarım JSON ayrıştırılamaz).
     # FETCH_CODE: durum dosyasının hata alanına giden kısa kod (panel, bildirim ve günlük sebebi buradan söyler; yalnız [a-z0-9:]).
     # HTTP kodu -w ile: -f hatasında da yazılır (ölçüldü curl 7.76: 403 → rc 22 kod 403; süre aşımı 28 / DNS 6 → kod 000)
-    local f="$1" rc code
+    # FETCH_HDR (isteğe bağlı): cevap başlıklarının yazılacağı dosya — kaynağın Last-Modified tarihi için (ASN verisi; ölçüldü curl 7.76:
+    # https ve file:// ikisinde de "Last-Modified:" satırı gelir, yönlendirmede her cevabın başlığı sırayla yazılır)
+    local f="$1" rc code; local -a hx=(); [ -n "${FETCH_HDR:-}" ] && hx=(-D "$FETCH_HDR")
     FETCH_ERR=""; FETCH_CODE=""
-    code=$(curl -fsSL --max-time "$3" -A "$4" -o "$f" -w '%{http_code}' "$2" 2>/dev/null); rc=$?
+    code=$(curl -fsSL --max-time "$3" -A "$4" ${hx[@]+"${hx[@]}"} -o "$f" -w '%{http_code}' "$2" 2>/dev/null); rc=$?
     if [ "$rc" != 0 ]; then
         code="${code//[^0-9]/}"
         case "$rc" in

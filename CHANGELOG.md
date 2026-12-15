@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.17.4
+
+- Provider ban: provider lists are completed with RIPEstat (`ASN_RIPE`, on by default; Settings → Sources). The ASN table the
+  lists are built from can go weeks without an update at its source, so addresses a provider started announcing in the meantime
+  were missing from its list. Once a day the prefixes each banned provider announces are asked from RIPEstat, and the addresses
+  the ASN table assigns to no provider are added. An address the table assigns to another provider is never added; the refresh
+  table shows how many were added and how many were left out. When RIPEstat does not answer, the previous answer is used.
+- Settings → Sources: the ASN data row and the Providers tab show when the source last changed the file, next to when it was
+  downloaded. "Downloaded today" said nothing about how old the data was.
+- A banned provider's detail window and impact measurement use the address list the rule is applied with (they read the ASN table
+  before, which no longer holds every address of the list).
+
 ## 1.17.3
 
 - Leak check (`tools/ban-leak.sh`): a request from a banned provider's range was reported under "rented-server list", since

@@ -410,14 +410,36 @@ AT="$REPO/tools/asn-data.sh"; AD=$(mktemp -d); AS=$(mktemp -d)
 ad() { DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr ASN_MIN_LINES=50 SIM_ROOT=1 ASN_URL="file://$1" bash "$AT" --fetch >/dev/null 2>&1; echo $?; }
 adst() { cut -d'|' -f2,4 "$AD/status" 2>/dev/null; }
 gzip -c "$O/ip2asn-ornek.tsv" > "$AS/tam.gz"; head -c 600 "$AS/tam.gz" > "$AS/yarim.gz"; printf '<html>503</html>\n' > "$AS/html"; head -n 60 "$O/ip2asn-ornek.tsv" > "$AS/kucuk.tsv"
+touch -d '2026-11-01 09:38:50 UTC' "$AS/tam.gz"; ADSRC=$(date -d '2026-11-01 09:38:50 UTC' +%s)      # kaynağın dosyayı son değiştirdiği an (Last-Modified)
 N=$((N + 1)); r=$(ad "$AS/tam.gz"); if [ "$r" = 0 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|" ]; then echo "  ✓ asn-data: sıkıştırılmış tam dosya indi, açıldı, durum 159 satır"; else F=$((F + 1)); echo "  ✗ asn-data tam indirme → rc $r durum «$(adst)»"; fi
+N=$((N + 1)); r=$(cut -d'|' -f6 "$AD/status"); if [ "$r" = "$ADSRC" ] && ! ls "$AD" | grep -q 'hdr\.'; then echo "  ✓ asn-data: durum satırı kaynağın dosyayı son değiştirdiği anı taşır (indirme anı değil)"; else F=$((F + 1)); echo "  ✗ asn-data kaynak tarihi → «$r» (beklenen $ADSRC), $(ls "$AD" | paste -sd' ' -)"; fi
 for c in "yarim.gz|badgz|yarım sıkıştırılmış dosya" "html|badfmt|ASN tablosu olmayan dosya" "kucuk.tsv|shrink:60:159|yarıdan küçük dosya" "yok|curl:37|olmayan kaynak"; do
     IFS='|' read -r cf ck cl <<< "$c"
     N=$((N + 1)); r=$(ad "$AS/$cf"); if [ "$r" = 1 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|$ck" ] && [ -s "$AD/ip2asn.fail" ]; then echo "  ✓ asn-data: $cl kabul edilmez ($ck), önceki veri yerinde"; else F=$((F + 1)); echo "  ✗ asn-data $cl → rc $r durum «$(adst)»"; fi
 done
+N=$((N + 1)); r=$(cut -d'|' -f6 "$AD/status"); if [ "$r" = "$ADSRC" ]; then echo "  ✓ asn-data: alınamayan denemede eldeki verinin kaynak tarihi aynen kalır"; else F=$((F + 1)); echo "  ✗ asn-data alınamayınca kaynak tarihi → «$r» (beklenen $ADSRC)"; fi
 N=$((N + 1)); r=$(ad "$O/ip2asn-ornek.tsv"); if [ "$r" = 0 ] && [ ! -e "$AD/ip2asn.fail" ] && ! ls "$AD" | grep -qE 'dl\.|new\.|tmp'; then echo "  ✓ asn-data: düz dosya da kabul; başarıda ilk hata anı silinir, geçici dosya kalmaz"; else F=$((F + 1)); echo "  ✗ asn-data düz dosya → rc $r, $(ls "$AD" | paste -sd' ' -)"; fi
 N=$((N + 1)); r=$(DIR="$AD" SIM_ROOT=1 bash "$AT" --lists 24940 209854 2>&1 | cut -f1-3 | paste -sd' ' -)
 if [ "$r" = "24940	110	4 209854	70	21" ] && cmp -s <(LC_ALL=C sort "$AD/lists/as24940.txt") <(LC_ALL=C sort "$O/ip2asn-as24940.txt"); then echo "  ✓ asn-data --lists: listeler veriden üretilir"; else F=$((F + 1)); echo "  ✗ asn-data --lists → «$r»"; fi
+# TAMAMLAMA (ASN_RIPE=1; tools/asn-fill.pl): sağlayıcının duyurduğu öneklerden yalnız verinin KİMSEYE yazmadığı adresler eklenir; verinin
+# başka sağlayıcıya yazdığı adres eklenmez, sayılır. Cevap biçimi RIPEstat announced-prefixes'in (gerçek cevaptan: status, data.prefixes[].prefix).
+# Örnekte: 31.169.123.0/24 kendi (değişmez) · 31.169.124.0/23 sahipsiz (+512) · 45.144.226.0/23'ün yarısı sahipsiz (+256), yarısı kendi ·
+# 45.145.227.0/24 veride AS24940 (çekişmeli 256, eklenmez) · IPv6 önek atlanır
+mkdir -p "$AS/ripe"
+printf '%s' '{"status":"ok","data":{"prefixes":[{"prefix":"31.169.123.0/24","timelines":[]},{"prefix":"31.169.124.0/23"},{"prefix":"45.144.226.0/23"},{"prefix":"45.145.227.0/24"},{"prefix":"2a01:4f8::/32"}],"resource":"209854"}}' > "$AS/ripe/209854.json"
+printf '%s' '{"status":"ok","data":{"prefixes":[' > "$AS/ripe/24940.json"       # yarım cevap: kabul edilmez
+adl() { DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr SIM_ROOT=1 ASN_RIPE="$1" ASN_RIPE_AGE="${2:-72000}" ASN_RIPE_URL="file://$AS/ripe/%s.json" bash "$AT" --lists 24940 209854 >/dev/null 2>&1; echo $?; }
+cp "$AD/lists/as209854.txt" "$AS/taban209854"; cp "$AD/lists/as24940.txt" "$AS/taban24940"
+N=$((N + 1)); r=$(adl 1); fs=$(cut -d'|' -f1-3,5 "$AD/lists/fill.status" 2>/dev/null | paste -sd' ' -)
+if [ "$r" = 0 ] && [ "$fs" = "as24940|0|0|badjson as209854|768|256|" ] && grep -qx '31.169.124.0/23' "$AD/lists/as209854.txt" && grep -qx '45.144.226.0/23' "$AD/lists/as209854.txt" && ! grep -q '^45\.145\.227\.' "$AD/lists/as209854.txt" && cmp -s "$AD/lists/as24940.txt" "$AS/taban24940"; then
+    echo "  ✓ asn-data tamamlama: sahipsiz adres eklenir, başka sağlayıcıya yazılı olan eklenmez (sayılır); yarım cevap kabul edilmez, liste veriden kalır"
+else F=$((F + 1)); echo "  ✗ asn-data tamamlama → rc $r durum «$fs» $(grep -c . "$AD/lists/as209854.txt") satır"; fi
+N=$((N + 1)); rm -f "$AS/ripe/209854.json"; r=$(adl 1 0); fs=$(cut -d'|' -f1-3,5 "$AD/lists/fill.status" 2>/dev/null | paste -sd' ' -)
+if [ "$r" = 0 ] && [[ "$fs" == "as24940|0|0|badjson as209854|768|256|curl:"* ]] && grep -qx '31.169.124.0/23' "$AD/lists/as209854.txt"; then echo "  ✓ asn-data tamamlama: kaynak sorulamayınca önceki kayıt kullanılır, hata durum satırında"
+else F=$((F + 1)); echo "  ✗ asn-data tamamlama (kaynak yok) → rc $r durum «$fs»"; fi
+N=$((N + 1)); r=$(adl 0)
+if [ "$r" = 0 ] && [ ! -e "$AD/lists/fill.status" ] && cmp -s "$AD/lists/as209854.txt" "$AS/taban209854" && ! ls "$AD/lists" | grep -qE 'tmp|dl\.|new\.'; then echo "  ✓ asn-data tamamlama kapalıyken liste yalnız veriden, durum dosyası yok, geçici dosya kalmaz"
+else F=$((F + 1)); echo "  ✗ asn-data tamamlama kapalı → rc $r $(ls "$AD/lists" | paste -sd' ' -)"; fi
 N=$((N + 1)); DIR="$AS/bos" SIM_ROOT=1 bash "$AT" --lists 1 >/dev/null 2>&1; r1=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" --lists AS1 >/dev/null 2>&1; r2=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" >/dev/null 2>&1; r3=$?
 if [ "$r1 $r2 $r3" = "3 2 2" ]; then echo "  ✓ asn-data: veri yokken 3, geçersiz ASN 2, argümansız 2"; else F=$((F + 1)); echo "  ✗ asn-data çıkış kodları → $r1 $r2 $r3 (beklenen 3 2 2)"; fi
 # kiralık liste aracında sağlayıcı kaynağı ("ad|asn:NNN"): liste indirilmez, ASN verisinden üretilmiş dosyadan alınır; verisi olmayan
