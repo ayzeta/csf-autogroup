@@ -177,7 +177,7 @@
 .ag-row-a { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .ag-row-x { flex: none; font-size: 12.5px; color: var(--ag-text-3); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ag-cidr { font-family: var(--ag-mono); font-size: 13px; font-weight: 600; color: var(--ag-accent); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ag-accent-line); text-underline-offset: 3px; }
-.ag-asn-x { color: var(--ag-accent); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ag-accent-line); text-underline-offset: 3px; }   /* metindeki ASnnn (addrHtml): sağlayıcı kartı */
+.ag-asn-x { white-space: nowrap; color: var(--ag-accent); cursor: pointer; text-decoration: underline; text-decoration-color: var(--ag-accent-line); text-underline-offset: 3px; }   /* metindeki ASnnn (addrHtml): sağlayıcı kartı */
 .ag-cidr:hover { text-decoration-color: currentColor; }
 
 /* ── Pills ──────────────────────────────────────────────────────── */

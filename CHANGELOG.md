@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.3
+
+- Leak check (`tools/ban-leak.sh`): a request from a banned provider's range was reported under "rented-server list", since
+  both use the same address sets. The report now says "provider ban", or names both when a set holds lists and providers
+  that share one rule.
+- History: a list of provider codes in an event's text ("AS1,AS2,…") could wrap in the middle of a code. Codes no longer
+  break, and the list is spaced.
+
 ## 1.17.2
 
 - Rented-server lists: the address lists of banned providers were counted as rented-server lists wherever the lists' status is

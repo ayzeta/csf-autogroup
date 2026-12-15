@@ -139,7 +139,7 @@ const INV = {};
 // vardı, adreste "bölünmez" yoktu). Her genişlikteki her taramada denetlenir
 const BOLUNEN = [];
 async function adresBol(page, ad) {
-  const b = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-cidr')).filter(e => e.offsetWidth > 0 && e.getClientRects().length > 1).map(e => e.textContent.trim()).slice(0, 3));
+  const b = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-cidr, .ag-asn-x')).filter(e => e.offsetWidth > 0 && e.getClientRects().length > 1).map(e => e.textContent.trim()).slice(0, 3));
   b.forEach(x => { if (BOLUNEN.length < 8) BOLUNEN.push(ad + ' ‹' + x + '›'); });
 }
 // sonlu CSS canlandırmalarının bitmesini bekler (sonsuzlar — dönen simge, iskelet — beklenmez). Kaydet çubuğu ve pencereler

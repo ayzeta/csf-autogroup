@@ -597,5 +597,15 @@ else echo "DÜŞTÜ: sağlayıcının kaynağı eklentinin verisiyken kart 'CSF 
 cs=$(grep -n 'CLOUD_DIR/status' "$ME" | grep -v '^[0-9]*:cl_st() \|st_fail_mark "\$CLOUD_DIR/status"\|\[ -r "\$CLOUD_DIR/status" \]; then$\|local st="\$CLOUD_DIR/status"' | cut -c1-150)
 if [ -z "$cs" ] && grep -q '^cl_st() ' "$ME" && [ "$(grep -c '<(cl_st)' "$ME")" -ge 5 ]; then echo "GEÇTİ: kiralık liste durumu tek okuyucudan (sağlayıcı satırı kiralık liste sayılmaz)"
 else echo "DÜŞTÜ: aracın durum dosyası doğrudan okunuyor (sağlayıcı listesi kiralık liste sayılır)"; [ -n "$cs" ] && printf '%s\n' "$cs"; F=$((F + 1)); fi
+# 1.17.3 — iki kural:
+# 1) metindeki sağlayıcı kodu bölünmez; boşluksuz kod listesi ("AS1,AS2,…": taşıma olayı) boşlukla ayrılır. Canlıda sağlayıcı kartının
+#    Geçmiş'inde satır "AS1322 / 03" diye kodun ortasından bölünüyordu
+CSSF="$(dirname "$J")/ag.css"
+if grep -q "replace(/\\\\b(AS\\\\d{3,}),(?=AS\\\\d{3,}\\\\b)/g, '\$1, ')" "$J" && grep -q '^\.ag-asn-x { white-space: nowrap;' "$CSSF"; then echo "GEÇTİ: metindeki sağlayıcı kodu bölünmez, kod listesi boşlukla ayrılır"
+else echo "DÜŞTÜ: metindeki sağlayıcı kodu satır sonunda bölünebiliyor (boşluksuz liste ya da nowrap yok)"; F=$((F + 1)); fi
+# 2) sızıntı raporu kümenin üyelerini (kiralık liste / sağlayıcı) küme kaydının 5. alanından okur; aracın yazdığı kayıt o alanı taşır
+TLD="${TOOLS:-$D/tools}"
+if grep -q 'printf .%s %s %s %s %s\\n. "\$S" "\$pk"' "$TLD/cloud-ban.sh" && grep -q 'while read -r gs gk gt gu gm; do' "$TLD/ban-leak.sh" && grep -q '(\$2 in GM) ? GM\[\$2\] : L_CLD' "$TLD/ban-leak.sh"; then echo "GEÇTİ: sızıntı raporu sağlayıcı kümesini adıyla söyler"
+else echo "DÜŞTÜ: sızıntı raporu sağlayıcı kümesini kiralık liste diye etiketliyor"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

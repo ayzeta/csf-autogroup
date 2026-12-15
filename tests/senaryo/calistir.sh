@@ -554,6 +554,7 @@ if [ "${GERCEK:-0}" = 1 ] && command -v ip >/dev/null 2>&1 && command -v python3
     printf '%s\n' ASN_BAN=1 ASN_LIST=AS64999 "CLOUD_MODES=\"as64999=svc::$P1\"" >> "$R/app/config.env"
     run --prov-apply >/dev/null 2>&1
     check "sağlayıcı kuralı · motor sağlayıcının kuralını politika dosyasına yazar" G "$(grep -qx "p as64999 svc $P1 -" "$R/var/lib/csf_autogroup/cloud/ports" && echo G || echo "-:$(tr '\n' ' ' < "$R/var/lib/csf_autogroup/cloud/ports")")"
+    check "sağlayıcı kuralı · küme kaydı üyelerin sağlayıcı olduğunu söyler (sızıntı raporu etiketi)" G "$(grep -qx "ag_cloud svc $P1 - as" "$R/var/lib/csf_autogroup/cloud/groups" && echo G || echo "-:$(tr '\n' ' ' < "$R/var/lib/csf_autogroup/cloud/groups")")"
     check "sağlayıcı kuralı · seçilen port kesilir, öteki port geçer" -G "$(tp $P1)$(tp $P2)"
     check "sağlayıcı kuralı · WHMCS ucu sağlayıcı banını kuralıyla söyler" G "$(run --ip-info $NC 2>/dev/null | grep -q "\"kind\":\"asn_ports\",\"entry\":\"AS64999\",\"rule\":\"tcp:$P1\"" && echo G || echo "-:$(run --ip-info $NC 2>/dev/null | cut -c1-200)")"
     sed -i "s/as64999=svc::$P1/as64999=all::/" "$R/app/config.env"; run --prov-apply >/dev/null 2>&1

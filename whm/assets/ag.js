@@ -6404,7 +6404,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var sf = String(self || '').replace(/\/32$/, '');
     return esc(s).replace(/\b(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?\b/g, function (a) {
       return a.replace(/\/32$/, '') === sf ? '<span class="ag-addr-self">' + a + '</span>' : cidrLink(a);
-    }).replace(/\bAS(\d{3,})\b/g, function (a, n) {   // metindeki sağlayıcı (A1): rozetle aynı yere, sağlayıcı kartına açılır
+    }).replace(/\b(AS\d{3,}),(?=AS\d{3,}\b)/g, '$1, ')   // boşluksuz kod listesi (olay kaydı "AS1,AS2,…"): satır kodun ortasından bölünüyordu
+      .replace(/\bAS(\d{3,})\b/g, function (a, n) {   // metindeki sağlayıcı (A1): rozetle aynı yere, sağlayıcı kartına açılır
       return a === sf ? a : '<span class="ag-asn-x" role="button" tabindex="0" data-act="asncard" data-v="' + a + '" title="' + esc(t('asc_open')) + '">' + a + '</span>';
     });
   }

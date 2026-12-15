@@ -35,6 +35,8 @@ L_TBLK="$(tx "geçici blok banı" "temporary block ban")"
 L_CCA="$(tx "sağlayıcı / ülke banı (her şey): " "provider / country ban (everything): ")"
 L_CCP="$(tx "sağlayıcı / ülke banı (port listesi): " "provider / country ban (port list): ")"
 L_CLD="$(tx "kiralık liste" "rented-server list")"
+L_ASN="$(tx "sağlayıcı banı" "provider ban")"
+L_MIX="$(tx "kiralık liste / sağlayıcı banı" "rented-server list / provider ban")"
 L_NOW="$(tx "şu an kümede" "currently in the set")"
 
 conf() { sed -n "s/^$1 *= *\"\(.*\)\".*/\1/p" "$CSF_DIR/csf.conf" 2>/dev/null | head -n 1 | tr -d ' ' | tr '[:lower:]' '[:upper:]'; }
@@ -93,14 +95,16 @@ adim "$(tx "kümeler okunuyor (sağlayıcı/ülke, kiralık liste, Imunify gri l
 # kiralık liste kümeleri ve web portlarından (80, 443) hangilerini kapattıkları: cloud-ban.sh'ın groups dosyası ("küme kip tcp udp";
 # liste başına kip: svc = yalnız seçilen portlar, all = her şey, exc = seçilenler dışında her şey). Dosya yoksa (eski sürüm) ag_cloud ve
 # ports dosyasının tcp= satırı
-CGR=""
+# 5. alan kümenin üyeleri (cl kiralık liste, as sağlayıcı, mix ikisi; eski dosyada yok = kiralık liste): etiket ondan
+CGR=""; CGM=""
 if [ -r /var/lib/csf_autogroup/cloud/groups ]; then
-    while read -r gs gk gt gu; do
+    while read -r gs gk gt gu gm; do
         [[ "$gs" =~ ^ag_cl(oud|[0-9]+)$ ]] || continue; [ "$gt" = - ] && gt=""; w=""
         for p in 80 443; do
             case "$gk" in all) w+="${w:+,}$p" ;; svc) [[ ",$gt," == *",$p,"* ]] && w+="${w:+,}$p" ;; exc) [[ ",$gt," == *",$p,"* ]] || w+="${w:+,}$p" ;; esac
         done
         CGR+="$gs=${w:-0} "      # web portu kapatmayan küme: 0 (boş liste inport'ta "her port" sayılır)
+        case "${gm:-cl}" in as|mix) CGM+="$gs=$gm " ;; esac
     done < /var/lib/csf_autogroup/cloud/groups
 fi
 CPT=$(sed -n 's/^tcp=//p' /var/lib/csf_autogroup/cloud/ports 2>/dev/null); [ -n "$CPT" ] || CPT="80,443"
@@ -109,16 +113,17 @@ CPT=$(sed -n 's/^tcp=//p' /var/lib/csf_autogroup/cloud/ports 2>/dev/null); [ -n 
 CSN=$(cat /var/lib/csf_autogroup/cloud/rule.since 2>/dev/null); [[ "$CSN" =~ ^[0-9]+$ ]] || CSN=0
 [ "$CSN" -gt 0 ] && adim "$(txf "kiralık liste kuralı %s'den beri yerinde: öncesindeki istekler sayılmaz" "rented-server list rule in place since %s: earlier requests are not counted" "$(date -d "@$CSN" '+%d.%m %H:%M')")"
 ipset save 2>/dev/null | grep -E '^add (cc_|ag_cloud |ag_cl[0-9]+ |[^ ]*graylist )' > "$W/ipset"     # yalnız gereken kümeler, bir kez
-awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v df="$W/setdef" -v L_CCA="$L_CCA" -v L_CCP="$L_CCP" -v L_CLD="$L_CLD" '
+awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v df="$W/setdef" -v L_CCA="$L_CCA" -v L_CCP="$L_CCP" -v L_CLD="$L_CLD" -v L_ASN="$L_ASN" -v L_MIX="$L_MIX" -v cgm="$CGM" '
     function out(k, c,  s, p, b, lo) { split(c, s, "/"); split(s[1], p, "."); b = (s[2] == "" ? 32 : s[2] + 0); lo = ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4]
         printf "%s %.0f %.0f\n", k, lo, lo + 2 ^ (32 - b) - 1 }
     $1 == "add" && $2 ~ /^cc_/ { c = toupper(substr($2, 4))
         if (index(ccd, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCA c "|" > df; out($2, $3) }
         else if (index(ccp, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCP c "|" substr(ccpt, 2, length(ccpt) - 2) > df; out($2, $3) } }
-    BEGIN { n = split(cgr, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GP[q[1]] = q[2] } }
+    BEGIN { n = split(cgr, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GP[q[1]] = q[2] }
+            n = split(cgm, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GM[q[1]] = (q[2] == "as" ? L_ASN : L_MIX) } }
     # kural kümeleri (politika tekse ag_cloud, birden çoksa ag_cl1 …; o zaman ag_cloud yalnız birleşim, kural değil)
     $1 == "add" && ($2 in GP) { k = ($4 == "nomatch") ? "ag_cloud_nomatch" : $2
-        if (!D[k]++) print k "|" (k == "ag_cloud_nomatch" ? "muaf" : L_CLD) "|" (k == "ag_cloud_nomatch" ? "" : GP[$2]) "|" (k == "ag_cloud_nomatch" ? 0 : csn) > df; out(k, $3) }' "$W/ipset" | sort -k1,1 -k2,2n > "$W/sets"
+        if (!D[k]++) print k "|" (k == "ag_cloud_nomatch" ? "muaf" : (($2 in GM) ? GM[$2] : L_CLD)) "|" (k == "ag_cloud_nomatch" ? "" : GP[$2]) "|" (k == "ag_cloud_nomatch" ? 0 : csn) > df; out(k, $3) }' "$W/ipset" | sort -k1,1 -k2,2n > "$W/sets"
 awk '$2 ~ /graylist$/ { print $3 }' "$W/ipset" > "$W/gray"
 adim "$(txf "küme aralığı: %s · gri listede: %s" "set ranges: %s · on the graylist: %s" "$(grep -c . "$W/sets")" "$(grep -c . "$W/gray")")"
 

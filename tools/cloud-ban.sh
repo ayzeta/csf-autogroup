@@ -18,7 +18,7 @@
 #   cloud-ban.sh --sync     --apply + csfpost.sh satırını denetle
 #   cloud-ban.sh --remove   kuralı, ipset'i ve csfpost.sh satırını kaldır
 # Durum dosyaları CACHE altında: active (kaynak adları), ports (liste başına "p AD KİP TCP UDP"; eski biçim tcp=… / udp=… bütün
-# listeler için), self (sunucu IP'leri), <ad>.txt, groups (uygulanan küme başına "küme kip tcp udp"; tools/ban-leak.sh okur).
+# listeler için), self (sunucu IP'leri), <ad>.txt, groups (uygulanan küme başına "küme kip tcp udp üye"; üye cl / as / mix; tools/ban-leak.sh okur).
 # Kipler: svc = yalnız seçilen portlarda yeni bağlantı düşer · all = her yeni bağlantı düşer · exc = seçilen portlar dışında her yeni
 # bağlantı düşer. Aynı politikadaki listeler tek kümede; politika tekse küme ag_cloud, birden çoksa ag_cl1, ag_cl2 … (ag_cloud her
 # zaman bütün listelerin birleşimi: eklentinin sayım ve "bu IP listede mi" sorusu ondan okur)
@@ -227,7 +227,9 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
                  M -A "$X" -j DROP || return 1
                  M -A "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j "$X" || return 1 ;;
         esac
-        printf '%s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" >> "$CACHE/groups.tmp"
+        # 5. alan: kümenin üyeleri — cl yalnız kiralık liste, as yalnız sağlayıcı (as<N>), mix ikisi (aynı kural aynı kümede)
+        local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
+        printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups.tmp"
     done
     mv -f "$CACHE/groups.tmp" "$CACHE/groups"
     # artık kullanılmayan grup kümeleri (politika sayısı azaldı)
