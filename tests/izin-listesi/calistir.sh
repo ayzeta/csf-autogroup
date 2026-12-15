@@ -66,5 +66,22 @@ want 'F 11.0.0.4' 0 'yalnız dışarı geçici izin alınmaz'
 pk() { N=$((N + 1)); if ag_port_hit "$1" "$2"; then r=1; else r=0; fi
        if [ "$r" = "$3" ]; then OUT+="  ✓ port $1 ∩ $2 = $3"$'\n'; else F=$((F + 1)); OUT+="  ✗ port $1 ∩ $2 (beklenen $3)"$'\n'; fi; }
 pk 443 80,443 1; pk 22 80,443 0; pk 8080 8000:8100 1; pk 2000:2010 2005 1; pk 2000:2010 80,443 0
+# İKİ OKUYUCU AYNI KARAR (S1): motorun izin okuması (IP kartı "wl" / "wfull") ↔ bu araç, aynı dosyalarda. Fark = panel "izinli" derken
+# mangle kuralının kesmesi (ya da tersi). İzinli servis dosyası CSF'e Include ile girer (motor oradan okur); bütün portlar gelen ve çift
+# satır eklenir. Bilerek tek fark: eklentinin "exception for" satırı araçta port izni, motorda izin değil (kısmi banın açık servisi).
+{ printf '%s\n' 'tcp|in|d=1:65535|s=13.0.0.1 # bütün portlar gelen' 'tcp|in|d=22|s=14.0.0.1' 'tcp|out|s=22|d=14.0.0.1' \
+    "Include $CSF_DIR/csf_autogroup.services.allow"; } >> "$CSF_DIR/csf.allow"
+printf '%s\n' "$NOW|11.0.0.5||inout|3600|iki yön" >> "$CSF_VAR/csf.tempallow"
+ES=$(bash "$H/motor-esit.sh" "$CSF_DIR" "$CSF_VAR" 1.1.1.1 2.2.2.9 3.3.3.3 3.3.3.4 3.3.3.5 4.4.4.9 5.5.5.5 3.3.3.6 6.6.6.6 99.1.2.3 13.0.0.1 14.0.0.1 \
+    7.7.7.7 7.7.7.8 8.8.8.9 9.9.9.9 9.9.9.10 10.0.0.1 10.0.0.2 11.0.0.1 11.0.0.2 11.0.0.3 11.0.0.4 11.0.0.5 12.12.12.12)
+while IFS=$'\t' read -r v ip a m wl; do
+    [ -n "$ip" ] || continue; N=$((N + 1))
+    if [ "$ip" = 4.4.4.9 ]; then
+        if [ "$a" = "P tcp:443 tcp:80" ] && [ "$m" = - ]; then OUT+="  ✓ iki okuyucu · $ip: istisna satırı araçta port izni, motorda izin değil (bilerek)"$'\n'
+        else F=$((F + 1)); OUT+="  ✗ iki okuyucu · $ip: araç «$a» motor «$m»"$'\n'; fi
+    elif [ "$v" = "=" ]; then OUT+="  ✓ iki okuyucu · $ip: $a"$'\n'
+    else F=$((F + 1)); OUT+="  ✗ iki okuyucu · $ip: araç «$a» motor «$m» ($wl)"$'\n'; fi
+done <<< "$ES"
+[ "$(grep -c . <<< "$ES")" = 25 ] || { F=$((F + 1)); N=$((N + 1)); OUT+="  ✗ iki okuyucu: 25 adres beklenirken $(grep -c . <<< "$ES") satır"$'\n'; }
 printf '%s' "$OUT"
 [ "$F" = 0 ] && echo "izin listesi: $N/$N geçti" || { echo "izin listesi: $F/$N kural ihlali"; exit 1; }

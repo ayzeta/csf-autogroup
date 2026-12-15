@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.7
+
+- Temporary allows with a port list (`csf -ta IP … -p 22,53;udp`): each port carries its own protocol, as CSF applies it (TCP
+  unless the port says otherwise). The panel read the first protocol in the list as the protocol of every port, so the IP card
+  showed "udp 22, 53" for an allow that opens TCP 22 and UDP 53. The rented-server rule and ban protection already read it
+  correctly; a test now compares the two readers on the same files.
+
 ## 1.17.6
 
 - Provider lists: RIPEstat is asked only during a run. A panel action that re-checks the rules (allowing an address, saving a

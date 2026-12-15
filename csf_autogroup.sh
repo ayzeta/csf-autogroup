@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.6" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.7" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -3437,9 +3437,20 @@ load_whitelist() {
                 # karşı, out tek başına izin değil; ikisi birlikte tam izin). Önce yönüne bakılmadan tam izin sayılıyordu.
                 if (($3 == "" || $3 == "*") && ($4 == "in" || $4 == "out")) lab = "csf.tempallow (tcp " $4 " d=1:65535): " $2
                 else if ($3 == "" || $3 == "*") lab = "csf.tempallow: " $2
-                else { pr = "tcp"; pt = $3; k = index(pt, ";"); if (k) { pr = substr(pt, k + 1); pt = substr(pt, 1, k - 1) }
-                       if (pr !~ /^[a-z]+$/) pr = "?"; if (pt !~ /^[0-9,:_*-]*$/) pt = ""
-                       lab = "csf.tempallow (" pr " " ($4 == "out" ? "out" : "in") " d=" pt "): " $2 }
+                else {
+                    # port alani: virgulle ayrilan her parcanin KENDI protokolu ("22,53;udp" = 22 tcp + 53 udp; csf.pl dotempallow:
+                    # split /,/ sonra split /;/, protokol yoksa tcp; olculdu CSF 16.33). Once ilk ";" butun listeye uygulaniyordu
+                    # (22 de udp okunuyordu); tools/allow-list.sh dogru okuyordu, iki okuyucu ayrisiyordu (tests/izin-listesi)
+                    nt = split($3, pp, ","); tl = ""; ul = ""
+                    for (x = 1; x <= nt; x++) {
+                        nq = split(pp[x], pq, ";"); if (pq[1] !~ /^[0-9:_*-]+$/) continue
+                        if (nq < 2 || pq[2] == "" || pq[2] == "tcp") tl = tl (tl == "" ? "" : ",") pq[1]
+                        else if (pq[2] == "udp") ul = ul (ul == "" ? "" : ",") pq[1] }
+                    dn = ($4 == "out" ? "out" : "in")
+                    if (tl != "") printf "WL_LO+=(%.0f);WL_HI+=(%.0f);WL_TXT+=(%s);WL_CM+=(%s)\n", lo, lo + size - 1, q("csf.tempallow (tcp " dn " d=" tl "): " $2), q(cm)
+                    if (ul != "") printf "WL_LO+=(%.0f);WL_HI+=(%.0f);WL_TXT+=(%s);WL_CM+=(%s)\n", lo, lo + size - 1, q("csf.tempallow (udp " dn " d=" ul "): " $2), q(cm)
+                    if (tl != "" || ul != "") next
+                    lab = "csf.tempallow (? " dn " d=): " $2 }
                 printf "WL_LO+=(%.0f);WL_HI+=(%.0f);WL_TXT+=(%s);WL_CM+=(%s)\n", lo, lo + size - 1, q(lab), q(cm) }' "$CSF_VAR/csf.tempallow")"
     fi
     # Imunify360'ın yerel beyaz listesi (elle eklenenler ve Imunify'ın doğruladığı arama motoru botları).
