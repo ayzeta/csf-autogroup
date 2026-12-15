@@ -16,7 +16,7 @@ globalThis.setInterval = () => 0; globalThis.setTimeout = () => 0; globalThis.cl
 try { new Function(src)(); } catch (e) { console.log('DÜŞTÜ: ag.js yüklenemedi: ' + e.message); process.exit(1); }
 const AG = globalThis.__AG;
 AG.set({ svcp: { web: '80,443', ssh: '22', smtp: '25,465,587', mread: '110,143,993,995', ftp: '21', cp: '2082,2083,2086,2087,2095,2096', dns: '53' },
-  svcpu: { web: '443', dns: '53' }, dports: ['80,443', '443'], cron_min: '*/15' });
+  svcpu: { web: '443', dns: '53' }, svclu: { dns: '53' }, dports: ['80,443', '443'], cron_min: '*/15' });
 const end = Math.round(Date.now() / 1000) + 5 * 3600;
 const K = [
   { t: 'ip', a: '198.51.100.7', m: 'all' }, { t: 'cidr', a: '198.51.100.0/24', m: 'all' },

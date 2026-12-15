@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.11
+
+- The ports written under each service in the "what to close" picker, and the UDP ports the panel requires before it calls a
+  service closed, now come from the engine's own service table. The panel kept its own copy of both, so the picker could show
+  ports other than the ones a ban actually writes.
+
 ## 1.17.10
 
 - An address that is in more than one rented-server list (one list inside another, or two lists that overlap): every list is

@@ -211,6 +211,14 @@ else echo "GEÇTİ: kart tutarlılığı (ülke adıyla, sahip bir kez, banlı b
 pt=$(grep -cE "SVC_TCP|SVC_UDP" "$J"); pu=$(awk '/^part_ports\(\) \{/ { p = 1 } p { print } p && /^\}/ { exit }' "$SHF" | grep -cE '"(443|53)"|,\}443|,\}53')
 if [ "$pt" != 0 ] || [ "$pu" != 0 ]; then echo "DÜŞTÜ: servis-port haritası tek tanımda değil (panel tablosu $pt satır; part_ports sabit UDP $pu)"; F=$((F + 1))
 else echo "GEÇTİ: servis-port haritası motordan (svc_ports / svc_wudp → svcp / svcpu)"; fi
+# S4 (1.17.11): panelin port YAZAN iki işlevi (çipin altındaki port metni svcPorts; "servis kapalı mı" kararının UDP portları
+# svcLiveUdp) kendi içinde port sayısı taşımaz — hepsi durum JSON'undan (svcp, svclu = motorun svc_ports / svc_uports). Önce web, FTP,
+# cPanel, DNS portları svcPorts'ta sabit metindi; svcLiveUdp 53 ve 443'ü kendisi yazıyordu
+sp=$(awk '/^  function svcPorts\(/ { p = 1 } p { print } p && /^  }/ { exit }' "$J" | grep -v '^ *//' | grep -cE "[^0-9a-zA-Z_][0-9]{2,5}[^0-9]")
+sl=$(grep -E "^  function svcLiveUdp\(" "$J" | grep -cE "\[[0-9]+\]|[^0-9a-zA-Z_][0-9]{2,5}[^0-9]")
+sm=$(grep -c '"svclu":{' "$SHF")
+if [ "$sp" != 0 ] || [ "$sl" != 0 ] || [ "$sm" -lt 1 ]; then echo "DÜŞTÜ: panelde sabit servis portu (svcPorts $sp satır, svcLiveUdp $sl; motorda svclu $sm)"; F=$((F + 1))
+else echo "GEÇTİ: panelin port metni ve UDP kuralı motordan (svcPorts / svcLiveUdp sabit port taşımaz; svclu = svc_uports)"; fi
 # İZLEME SINIRI (M-K, 1.15.143): "blok izleniyor mu" tek ölçüt (watch_cut). Sınırı kendisi hesaplayan yer (WATCH_DAYS days ago)
 # ya da İzlenenler listesinin eski gün hesabı (ret - age >= 0; yaz saati geçişinde IP kartından bir gün ayrışıyordu) geri gelmez
 wc=$(grep -c 'WATCH_DAYS days ago' "$SHF"); wa=$(grep -c 'ret - age >= 0' "$SHF")

@@ -4366,10 +4366,11 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function svcPorts(k, d, exc) {
     // SSH portu sunucudan (svcTcp: durum JSON svcp.ssh); önce d verilmeyince sabit '22' yazıyordu (Kontrol notu, SSH'si 22 olmayan sunucuda)
     if (k === 'ssh') return (d && d.ssh ? String(d.ssh).split(',') : svcTcp('ssh')).join(', ');
-    if (k === 'ftp') return '21' + (exc && d && d.ftp_pasv ? ' · ' + t('svc_pasv', String(d.ftp_pasv).replace('_', '–')) : '');
-    // cp: motorun listesiyle aynı (2081, 2084–2085, 2088–2094 cPanel portu değil; "2077–2096" yazmak yanıltırdı)
-    if (k === 'smtp' || k === 'mread') return svcTcp(k).join(', ');   // sunucudan okunan (motor mail_ports)
-    return { web: '80, 443', cp: '2077–2080, 2082, 2083, 2086, 2087, 2095, 2096', min: '25', sync: '465, 587, IMAP, POP3', dns: '53', mout: '25', wout: '80, 443' }[k] || '';
+    if (k === 'ftp') return portRuns(svcTcp('ftp')) + (exc && d && d.ftp_pasv ? ' · ' + t('svc_pasv', String(d.ftp_pasv).replace('_', '–')) : '');
+    // bütün servisler motorun listesinden (durum JSON svcp = svc_ports; 1.17.11 S4): önce web, FTP, cPanel, DNS ve eski anahtarların
+    // portları burada sabit metindi — motorun listesi değişse çipin yazdığı port eski kalırdı. cPanel listesinde 2081, 2084–2085,
+    // 2088–2094 yok: portRuns yalnız ardışık portları aralık yazar
+    return portRuns(svcTcp(k));
   }
   function svcNames(keys, extra) {   // "web,ssh" + "8080,443/udp" → "Web, SSH, port 8080, UDP 443"
     var a = String(keys || '').split(',').filter(Boolean).map(function (k) { return t('svc_' + k); });
@@ -5808,7 +5809,15 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   // "servis kapalı mı" kararının istediği UDP portları — motorun svc_uports'u ile aynı kural, panelde TEK yer (1.15.134): DNS 53; web 443
   // yalnız sunucu HTTP/3 dinliyorsa (durum JSON svcp.quic = motorun web_quic'i). Önce polCloses ve aralık kartının closedBy'ı ayrı
   // yazıyordu: closedBy QUIC'e bakmadan UDP 443 istiyor, DNS'in UDP 53'ünü hiç istemiyordu (aynı kural kart ile ayrıntıda farklı karar)
-  function svcLiveUdp(k) { return k === 'dns' ? [53] : k === 'web' && (S.svcp || {}).quic ? [443] : []; }
+  // 1.17.11 (S4): kuralın kendisi de motordan (durum JSON svclu = svc_uports); panelde sabit port yok
+  function svcLiveUdp(k) { return k === 'mout' || k === 'wout' ? [] : portsOf((S.svclu || {})[k]); }
+  // port listesi → okunur metin: ardışık üç ve daha çok port aralık olarak ("2077–2080, 2082, 2083")
+  function portRuns(a) {
+    var o = [], i = 0, j;
+    while (i < a.length) { j = i; while (j + 1 < a.length && a[j + 1] === a[j] + 1) j++;
+      if (j - i >= 2) { o.push(a[i] + '–' + a[j]); i = j + 1; } else { o.push(String(a[i])); i++; } }
+    return o.join(', ');
+  }
   // CSF port listesi → okunur ad ("80,443" + "443" → "Web"; "22,80,443" → "Web, SSH"; kalanlar "port 8080, UDP 53"): her ekran aynı adı yazsın
   // csf.deny'nin port sınırlı satırları (eklentinin olmayanlar; --inside "ports" = "adres proto portlar", "portc" = satırın yorumu) adres
   // başına: lfd AUTHRELAY gibi bir banı posta portlarına ayrı satırlarla yazar; "4 port kuralı" bir IP'nin tek banıydı

@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.10" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.11" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -5992,8 +5992,11 @@ do_status() {
         # buradan. ssh / smtp / mread sunucudan okunur (sshd -T, Exim / Dovecot'un dinlediği portlar); eski anahtarlar (min, sync, mout,
         # wout) eski kayıtları okumak için
         local svj="" svk
-        local svu=""; for svk in web ssh ftp cp smtp mread dns min sync mout wout; do svc_ports "$svk"; svj+="\"$svk\":\"$REPLY\","; svc_wudp "$svk"; [ -n "$REPLY" ] && svu+="${svu:+,}\"$svk\":\"$REPLY\""; done
-        printf '"svcp":{%s"quic":%s},"svcpu":{%s},' "$svj" "$wq" "$svu"
+        # svclu: "servis kapalı mı" kararının istediği UDP portları (svc_uports: DNS 53; web 443 yalnız HTTP/3 dinleniyorsa) — panel
+        # bu kuralı kendisi yazıyordu (svcLiveUdp içinde sabit 53 / 443): aynı kural iki yerde (S4, 1.17.11)
+        local svu="" svl=""; for svk in web ssh ftp cp smtp mread dns min sync mout wout; do svc_ports "$svk"; svj+="\"$svk\":\"$REPLY\","; svc_wudp "$svk"; [ -n "$REPLY" ] && svu+="${svu:+,}\"$svk\":\"$REPLY\""
+            svc_uports "$svk"; [ -n "$REPLY" ] && svl+="${svl:+,}\"$svk\":\"$REPLY\""; done
+        printf '"svcp":{%s"quic":%s},"svcpu":{%s},"svclu":{%s},' "$svj" "$wq" "$svu" "$svl"
         # ev_start: olay kaydının ilk satırının zamanı — panel, kaydı olmayan eski ban / izleme için "kayıt şu tarihte başladı" der
         local evs; evs=$(head -c 200 "$EVENTS_FILE" 2>/dev/null | sed -n '1s/^{"t":\([0-9]*\).*/\1/p')
         printf '"cron_interval":%s,"ev_start":%s,' "$(cron_interval "$cronm")" "$(num "$evs")"

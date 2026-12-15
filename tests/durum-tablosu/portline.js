@@ -19,8 +19,8 @@ try { new Function(src)(); } catch (e) { console.error('yükleme hatası:', e.me
 // sunucu ve motorun varsayılanı (25, 465, 587) ayrı sınanır. Değerler motorun svc_ports / svc_wudp çıktısıyla aynı
 const SVCP = { web: '80,443', ssh: '22', ftp: '21', cp: '2077,2078,2079,2080,2082,2083,2086,2087,2095,2096', mread: '110,143,993,995', dns: '53',
   min: '25', sync: '465,587,110,995,143,993', mout: '25', wout: '80,443' };
-const SRV26 = { svcp: Object.assign({}, SVCP, { smtp: '25,26,465,587' }), svcpu: { web: '443', dns: '53' } };
-const SRVDEF = { svcp: Object.assign({}, SVCP, { smtp: '25,465,587' }), svcpu: { web: '443', dns: '53' } };
+const SRV26 = { svcp: Object.assign({}, SVCP, { smtp: '25,26,465,587' }), svcpu: { web: '443', dns: '53' }, svclu: { dns: '53' } };
+const SRVDEF = { svcp: Object.assign({}, SVCP, { smtp: '25,465,587' }), svcpu: { web: '443', dns: '53' }, svclu: { dns: '53' } };
 const AG = globalThis.__AG; AG.set(SRV26, 'tr');
 const d = JSON.parse(fs.readFileSync(0, 'utf8'));
 if (process.argv[3] === 'ip') {   // IP kartı (--lookup): port satırları adres + yön başına bir grup; sonuç kutusunda adres bir kez
