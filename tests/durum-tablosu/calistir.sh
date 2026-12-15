@@ -132,6 +132,18 @@ provkur provby; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = 
 kok_on && env -u AG_BY SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
 mcheck "sağlayıcı banı: zamanlanmış turun yazdığı olaylar kim alanı taşımaz (panel 'root tarafından' demez)" \
     "grep -q '\"type\":\"provider\".*\"op\":\"migrate\"' '$R/var/lib/csf_autogroup/events.jsonl' && ! grep '\"type\":\"provider\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"by\"'"
+# ASN verisinde aralığı olmayan sağlayıcı (durum satırı hatalı: "nodata") kiralık listelerin "inemeyen liste var, saatte bir yeniden dene"
+# işaretini (.refreshed.retry) KURMAZ: kiralık listeler eksiksiz inmişken her saat yeniden indirilmez. Sağlık kaydı da onu kiralık liste saymaz
+provkur provrt; kok_on && { printf '198.51.100.0/24\n' > "$R/lst.txt"
+    printf '%s\n' CLOUD_BAN=1 CLOUD_SOURCES= "CLOUD_EXTRA=\"test|file://$R/lst.txt\"" ASN_BAN=1 ASN_LIST=AS396982,AS64777 >> "$R/app/config.env"; }
+quiet
+mcheck "sağlayıcı banı: verisi olmayan sağlayıcı kiralık listeleri saatte bir yeniden indirtmez (.retry yok; liste inmiş, sağlayıcı satırı hatalı)" \
+    "[ -s '$R/var/lib/csf_autogroup/cloud/x-test.txt' ] && grep -q '^as64777|.*|nodata|' '$R/var/lib/csf_autogroup/cloud/status' && [ -s '$R/var/lib/csf_autogroup/cloud/.refreshed' ] && [ ! -e '$R/var/lib/csf_autogroup/cloud/.refreshed.retry' ]"
+# liste üreten araç çalışamazsa (asn-cidr.pl yok) günlük GERÇEK sebebi söyler; önce yalnız liste aracının "ASN verisinde aralığı yok" satırı vardı
+provkur provlf; kok_on && { rm -f "$R/app/tools/asn-cidr.pl"; printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"; }
+quiet
+mcheck "sağlayıcı banı: liste aracı çalışamazsa günlük sebebi söyler (üretilemedi + çıkış kodu), kural kurulmuş sayılmaz" \
+    "grep -qE 'üretilemedi|could not be built' '$R/autogroup.log' && [ ! -s '$R/var/lib/csf_autogroup/cloud/as396982.txt' ] && ! grep -q '^asn=AS396982' '$R/var/lib/csf_autogroup/provider' 2>/dev/null"
 provkur prov;  printf '%s\n' 'CC_DENY = "VN,AS14061"' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 quiet
 mcheck "sağlayıcı banı: CSF'in ayarındaki kodlar devralınır, kural kurulunca oradan silinir; ülke kodu kalır" \
@@ -142,6 +154,10 @@ mcheck "sağlayıcı banı: uygulanan durum kaydı yeni biçimde, olaylar devral
     "grep -q '^v=2' '$R/var/lib/csf_autogroup/provider' && grep -q '\"type\":\"provider\".*\"op\":\"take\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\".*\"op\":\"migrate\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\",\"asn\":\"AS396982\",\"all\":\"AS14061\",\"mode\":\"own\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 mcheck "sağlayıcı banı: durum çıktısında banlı sağlayıcı kendi kuralıyla (how, aralık sayısı, portlar sonda)" \
     "run --status --json 2>/dev/null > '$W/out/prov.st.json'; grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"80,443\",\"udp\":\"443\"}' '$W/out/prov.st.json' && grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\",\"n\":1,\"tcp\":\"\",\"udp\":\"\"}' '$W/out/prov.st.json'"
+# sağlayıcının listesi aracın durum dosyasında satırdır ama KİRALIK LİSTE değildir: panelin kiralık liste kaynakları (cloud.src) onu taşımaz
+# (önce katmanın "son indirme" saati ve alınamayan liste sayısı sağlayıcı listelerini de sayıyordu; haftalık özet ve yenileme tablosu da)
+mcheck "sağlayıcı banı: sağlayıcının listesi kiralık liste kaynağı sayılmaz (durum dosyasında var, cloud.src'de yok)" \
+    "grep -q '^as396982|' '$R/var/lib/csf_autogroup/cloud/status' && grep -q '\"cloud\":{' '$W/out/prov.st.json' && ! grep -o '\"cloud\":{.*\"cc\":' '$W/out/prov.st.json' | grep -o '\"src\":\[[^]]*\]' | grep -q '\"n\":\"as[0-9]'"
 e0=$(kok_on && grep -c '"type":"provider"' "$R/var/lib/csf_autogroup/events.jsonl"); c0=$(kok_on && cksum < "$R/etc/csf/csf.conf"); quiet
 mcheck "sağlayıcı banı: ikinci turda değişiklik yok (olay yok, csf.conf aynı)" "[ \"\$(grep -c '\"type\":\"provider\"' '$R/var/lib/csf_autogroup/events.jsonl')\" = '$e0' ] && [ \"\$(cksum < '$R/etc/csf/csf.conf')\" = '$c0' ]"
 quiet --config set ASN_BAN=0; quiet --prov-apply

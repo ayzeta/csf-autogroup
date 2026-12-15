@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.2
+
+- Rented-server lists: the address lists of banned providers were counted as rented-server lists wherever the lists' status is
+  read — the layer's "last download" time and failed-list count, the refresh table, the weekly summary's list line, the
+  "could not be downloaded" notification, and the hourly retry after a failed download. They are counted as lists no more.
+- Provider ban: when the provider lists cannot be built from the ASN data (perl or `tools/asn-cidr.pl` missing), the log says so
+  with the exit code, once a day. Only "the ASN data has no ranges for this provider" was logged before.
+
 ## 1.17.1
 
 - Providers tab: the "Rented-server lists" layer counted the addresses of banned providers as well, since both use the same

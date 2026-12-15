@@ -109,7 +109,7 @@ if [ "${GERCEK:-0}" = 1 ]; then
         R="$W/r$N"; rm -rf "$R"; mkdir -p "$R/app/tools" "$R/var/lib/csf_autogroup/cloud"
         D=/etc/csf/csf.deny; T=/var/lib/csf/csf.tempban; A=/etc/csf/csf.allow; C="$R/var/lib/csf_autogroup/counter"; CF=/etc/csf/csf.conf
         cloud_off; restore; csf -tf >/dev/null 2>&1; : > "$C"; : > "$R/lfd.log"
-        cp "$REPO/csf_autogroup.sh" "$R/app/csf_autogroup.sh"; cp "$REPO"/tools/*.sh "$R/app/tools/"
+        cp "$REPO/csf_autogroup.sh" "$R/app/csf_autogroup.sh"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"   # .pl: sağlayıcı listesini ASN verisinden üreten araç (yokken liste "nodata" kalıyordu)
         printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$CF" "CSF_BIN=/usr/sbin/csf" "CSF_VAR=/var/lib/csf" \
             "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "LFD_LOG=$R/lfd.log" > "$R/app/config.env"
         NEEDR=1
@@ -542,6 +542,24 @@ if [ "${GERCEK:-0}" = 1 ] && command -v ip >/dev/null 2>&1 && command -v python3
     check "liste kipi · motor politika dosyasını liste başına yazar" G "$(grep -qx 'p x-test exc 80,443 443' "$R/var/lib/csf_autogroup/cloud/ports" && echo G || echo "-:$(tr '\n' ' ' < "$R/var/lib/csf_autogroup/cloud/ports")")"
     check "liste kipi · motor: web hariç her şey kapalı (öteki port kesilir)" - "$(tp $P1)"
     check "liste kipi · motor: IP kartı listenin kipini söyler" G "$(run --lookup $NC --json 2>/dev/null | grep -q '"kind":"cloud","what":"x-test","mode":"exc","tcp":"80,443","udp":"443"' && echo G || echo -)"
+    cloud_off
+    # SAĞLAYICI BANI eklentinin kendi kuralıyla (1.17): liste eklentinin ASN verisinden üretilir (istemcinin aralığı → AS64999; sunucunun
+    # adresi 10.99.0.1 aralığın dışında: kendi sağlayıcısı sayılmasın), kural sağlayıcı başına (CLOUD_MODES "as<N>=…"). Gerçek paketle:
+    # seçilen port kesilir / öteki geçer; "her şey"de sunucunun o adrese açtığı bağlantı geçer; sağlayıcı banı kapatılınca açılır
+    kmk; mkdir -p "$R/var/lib/csf_autogroup/asn"
+    # sunucunun kendi adresleri de veride (AS64998): kendi sağlayıcısı öğrenilemezse motor yeni sağlayıcı eklemez (asn_active)
+    { printf '10.99.0.2\t10.99.0.255\t64999\tZZ\tTEST-PROV\n'
+      ip -4 -o addr show | awk '{ split($4, a, "/"); if (a[1] != "10.99.0.2") printf "%s\t%s\t64998\tZZ\tTEST-SELF\n", a[1], a[1] }'
+    } | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+    printf '%s\n' ASN_BAN=1 ASN_LIST=AS64999 "CLOUD_MODES=\"as64999=svc::$P1\"" >> "$R/app/config.env"
+    run --prov-apply >/dev/null 2>&1
+    check "sağlayıcı kuralı · motor sağlayıcının kuralını politika dosyasına yazar" G "$(grep -qx "p as64999 svc $P1 -" "$R/var/lib/csf_autogroup/cloud/ports" && echo G || echo "-:$(tr '\n' ' ' < "$R/var/lib/csf_autogroup/cloud/ports")")"
+    check "sağlayıcı kuralı · seçilen port kesilir, öteki port geçer" -G "$(tp $P1)$(tp $P2)"
+    check "sağlayıcı kuralı · WHMCS ucu sağlayıcı banını kuralıyla söyler" G "$(run --ip-info $NC 2>/dev/null | grep -q "\"kind\":\"asn_ports\",\"entry\":\"AS64999\",\"rule\":\"tcp:$P1\"" && echo G || echo "-:$(run --ip-info $NC 2>/dev/null | cut -c1-200)")"
+    sed -i "s/as64999=svc::$P1/as64999=all::/" "$R/app/config.env"; run --prov-apply >/dev/null 2>&1
+    check "sağlayıcı kuralı · her şey: iki port da kesilir, sunucunun bu adrese açtığı bağlantı geçer" --G "$(tp $P1)$(tp $P2)$(tsrv)"
+    run --config set ASN_BAN=0 >/dev/null 2>&1; run --prov-apply >/dev/null 2>&1
+    check "sağlayıcı kuralı · sağlayıcı banı kapatılınca bağlantı açılır, küme ve kural kalmaz" GG- "$(tp $P1)$(tp $P2)$({ ipset list -n ag_cloud || iptables -t mangle -S AG_CLOUD; } >/dev/null 2>&1 && echo G || echo -)"
     cloud_off
     ip netns exec agcli pkill -f "^python3 -m http.server --bind 0.0.0.0 $PC" 2>/dev/null
     pkill -f "^python3 -m http.server --bind 0.0.0.0 $P1" 2>/dev/null; pkill -f "^python3 -m http.server --bind 0.0.0.0 $P2" 2>/dev/null

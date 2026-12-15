@@ -592,5 +592,10 @@ else echo "DÜŞTÜ: kiralık liste sayısı birleşim kümesinden (sağlayıcı
 # 3) sağlayıcının kaynağı eklentinin ASN verisiyse kart öyle söyler (asrc=asn, iki dilde src_asn)
 if grep -q 'RES_ASRC=asn' "$ME" && [ "$(grep -o "src_asn: '" "$J" | wc -l)" = 2 ]; then echo "GEÇTİ: veri kaynağı eklentinin ASN verisini adıyla söyler"
 else echo "DÜŞTÜ: sağlayıcının kaynağı eklentinin verisiyken kart 'CSF verisi' diyor"; F=$((F + 1)); fi
+# 4) aracın durum dosyasını (cloud/status) kiralık liste diye okuyan her yer cl_st üzerinden (sağlayıcı satırı ayıklanır). Dosyaya doğrudan
+#    dokunabilenler: cl_st, varlık denetimi ([ -r … ]) ve st_fail_mark (zaman aşımında bütün satırları işaretler)
+cs=$(grep -n 'CLOUD_DIR/status' "$ME" | grep -v '^[0-9]*:cl_st() \|st_fail_mark "\$CLOUD_DIR/status"\|\[ -r "\$CLOUD_DIR/status" \]; then$\|local st="\$CLOUD_DIR/status"' | cut -c1-150)
+if [ -z "$cs" ] && grep -q '^cl_st() ' "$ME" && [ "$(grep -c '<(cl_st)' "$ME")" -ge 5 ]; then echo "GEÇTİ: kiralık liste durumu tek okuyucudan (sağlayıcı satırı kiralık liste sayılmaz)"
+else echo "DÜŞTÜ: aracın durum dosyası doğrudan okunuyor (sağlayıcı listesi kiralık liste sayılır)"; [ -n "$cs" ] && printf '%s\n' "$cs"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
