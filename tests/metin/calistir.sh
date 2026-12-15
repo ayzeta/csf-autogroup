@@ -120,7 +120,7 @@ YASAK=(
   "mail command|sendmail"
   "blacklist|Imunify360 block list"
   "Imunify block list|Imunify360 block list"
-  "automatic permanent ban(s)|block / range ban(s)"
+  "automatic permanent ban(s)|block / range bans"
 )
 # kullanıcıya görünen metinler: ag.js sözlüğündeki 'anahtar: "metin"' değerleri ve motorun M_* değişkenleri
 texts() {
@@ -182,6 +182,7 @@ node "$(wp "$H/sozluk.js")" "$(wp "$JS")" || bad=$((bad + 1))     # her durum ro
 node "$(wp "$H/olu.js")" "$(wp "$JS")" "$(wp "$REPO")" || bad=$((bad + 1))   # sözlükte kullanılmayan anahtar yok
 node "$(wp "$H/yol.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))     # "Ayarlar → …" yolları ayar ekranında var
 node "$(wp "$H/yer.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))     # TR ↔ EN yer tutucuları, port sınırı metinleri
+node "$(wp "$H/motor-sozluk.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))   # motor ↔ panel: aynı söz iki dilde de aynı (S5)
 node "$(wp "$H/devrik.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))  # Türkçe cümle yüklemle biter ("… daha önce." yok)
 node "$(wp "$H/gecmis.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))  # ayar geçmişinin sabit anahtarları panelde adıyla
 node "$(wp "$H/siz.js")" "$(wp "$JS")" "$(wp "$SH")" || bad=$((bad + 1))     # hitap / iyelik dili yok ("sizin izinleriniz", "banlarsanız", "your")

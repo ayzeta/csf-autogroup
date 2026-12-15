@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.11" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.12" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -1011,7 +1011,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_SVCX_WROTE="Birleşik servis dosyası yazıldı: %s IP / aralık (%s)"; M_SVCX_SHRINK="Birleşik servis dosyası yazılmadı: yeni liste %s IP / aralık, öncekinin (%s) yarısından az (%s)"; M_SVCX_FAIL="Birleşik servis dosyası yazılamadı (%s)"; M_SVCX_RELOAD="Web sunucusu yeniden yüklendi: %s"; M_SVCX_RELOADF="Web sunucusu yeniden yüklenemedi: %s (çıkış %s): %s"; M_SVCX_BAD="Birleşik servis dosyası yazılmadı: Apache yeni listeyi (%s adres) ModSecurity kuralında kabul etmedi, önceki dosya korunuyor (%s): %s"
   M_H_NOREASON="geçici ban (günlükte sebep yok)"
   M_CFG_BAD="Geçersiz değer: %s = %s (%s olmalı)"
-  M_CFG_RANGE="%s ile %s arası bir tam sayı"
+  M_CFG_RANGE="%s–%s arası bir tam sayı"
   M_CFG_EMAIL="geçerli bir e-posta adresi"
   M_CFG_ONEOF="şunlardan biri: %s"
   M_CFG_UNKNOWN="Bu ayar buradan değiştirilemez: %s"
@@ -1127,9 +1127,9 @@ else
   M_RNG_B="%s (%s) -> %s: permanent ban"
   M_RNG_TB="%s (%s) -> %s: temp ban: %s; watched for %s days"
   M_RNG_PB="%s (%s) -> %s, %s times while watched: made permanent%s"
-  M_MAILRNG_SUBJ="%s block / range ban(s)"
+  M_MAILRNG_SUBJ="%s block / range bans"
   M_MAILRNG_BODY="The following units (block, announced range, network or wide network; the kind is on each line) were banned permanently by the Ban rules settings; the single bans inside them stay:"
-  M_MAILRNGT_SUBJ="%s temp block / range ban(s)"
+  M_MAILRNGT_SUBJ="%s temp block / range bans"
   M_MAILRNGT_BODY="The following units (block, announced range, network or wide network; the kind is on each line) were temp-banned by the Ban rules settings and are now watched; the single bans inside them stay:"
   M_MAILRNGP_SUBJ="%s unit(s) made permanent"
   M_MAILRNGP_BODY="The following units (block, announced range, network or wide network; the kind is on each line) were being watched and reached the repeat count of the Ban rules, so they are now permanently banned:"
@@ -1215,10 +1215,10 @@ else
   M_HR_OK_BODY="%s (the problem lasted %s)."
   M_HR_MAIL_SUBJ="Email notifications cannot be sent"; M_HR_MAIL_BODY="Notification emails have not been sent for %s (last error: %s). Queued emails are retried for up to 24 hours; check the notification address and the server's mail delivery."; M_HR_MAIL_OK="Email notifications are sent again"
   M_HR_SLACK_SUBJ="Slack notifications cannot be sent"; M_HR_SLACK_BODY="Slack notifications have not been sent for %s (last error: %s). Queued messages are retried for up to 24 hours; check the Slack address in WHM → Contact Manager."; M_HR_SLACK_OK="Slack notifications are sent again"
-  M_HR_STATE_SUBJ="The state directory cannot be written"; M_HR_STATE_W="%s cannot be written"; M_HR_STATE_F="%s has very little free space (%s MB)"; M_HR_STATE_BODY="%s. The plugin may not be able to keep its event log, counters and notification queues; check the disk and the directory permissions."; M_HR_STATE_OK="The state directory can be written again"
+  M_HR_STATE_SUBJ="State directory not writable"; M_HR_STATE_W="%s cannot be written"; M_HR_STATE_F="%s has very little free space (%s MB)"; M_HR_STATE_BODY="%s. The plugin may not be able to keep its event log, counters and notification queues; check the disk and the directory permissions."; M_HR_STATE_OK="The state directory can be written again"
   M_HR_LOCK_SUBJ="Runs are skipped one after another"; M_HR_LOCK_BODY="Runs are skipped one after another because the run lock is held (%s). Check the process holding it: ps aux | grep csf_autogroup"; M_HR_LOCK_PID="current run: PID %s, started %s ago"; M_HR_LOCK_NOPID="no run marker"; M_HR_LOCK_OK="Runs work again"
   M_HR_CSF_SUBJ="A CSF file is missing"; M_HR_CSF_BODY="%s is missing; runs do not work. Check that CSF is installed and where the file is."; M_HR_CSF_OK="The CSF files are found again"
-  M_HR_DNS_SUBJ="DNS lookups fail"; M_HR_DNS_BODY="DNS lookups keep failing (%s): owner data and the host names in the allow list cannot be verified; %s bans were postponed because the allow check could not be verified. Check the server's DNS resolver (/etc/resolv.conf)."; M_HR_DNS_OK="DNS lookups work again"
+  M_HR_DNS_SUBJ="DNS lookups failing"; M_HR_DNS_BODY="DNS lookups keep failing (%s): owner data and the host names in the allow list cannot be verified; %s bans were postponed because the allow check could not be verified. Check the server's DNS resolver (/etc/resolv.conf)."; M_HR_DNS_OK="DNS lookups work again"
   M_HR_RULES_SUBJ="Rules cannot be applied"; M_HR_RULES_BODY="These rules cannot be applied to the firewall: %s. The reason is in the tool lines of the log (%s); ipset and iptables are needed."; M_HR_R_guard="ban guard (AG_GUARD)"; M_HR_R_cloud="rented-server list rule (AG_CLOUD)"; M_HR_R_hits="block counter (ag_hits)"; M_HR_RULES_OK="Rules are applied again"
   M_DG_HR="Problems: %s problem records this week · ongoing now: %s"
   M_PANEL_GEN="Panel: %s → Plugins → CSF Auto-Group"

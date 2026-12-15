@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.12
+
+- Wording: four phrases were written differently in notifications and in the panel (the subject of the block / range ban
+  email, the names of the "state directory not writable" and "DNS lookups failing" problems, the range in a rejected
+  setting). They now read the same in both places, in both languages.
+
 ## 1.17.11
 
 - The ports written under each service in the "what to close" picker, and the UDP ports the panel requires before it calls a
