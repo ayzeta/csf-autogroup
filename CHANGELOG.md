@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.9
+
+- Temporary bans with a port list (`csf -td IP … -p 80,443;udp`): each port carries its own protocol, as CSF applies it (TCP
+  unless the port says otherwise). The state shown for such a ban (lists, IP card, the rule text "closed: …") took the whole
+  field as TCP ports, so a ban that closes UDP 443 was shown as closing a TCP port named "443;udp". The ban leak check
+  already read it correctly; a test now compares the two readers on the same files, port by port.
+
 ## 1.17.8
 
 - Ban leak check (`tools/ban-leak.sh`): requests are matched by protocol. A request logged as `HTTP/3` came over UDP 443;

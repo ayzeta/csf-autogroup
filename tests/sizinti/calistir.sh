@@ -54,4 +54,48 @@ chk "HTTP/3 sızıntısının örnek satırı protokolü söyler (UDP 443)" "$(g
 chk "kiralık liste yalnız TCP kapatıyorsa HTTP/3 isteği sızıntı sayılmaz" "$(no 198.18.1.5)"
 chk "kümenin kuralı UDP 443'ü de kapatıyorsa HTTP/3 isteği sızıntı (sağlayıcı banı)" "$(has 198.18.2.5)"
 chk "toplam: 6 istek, 6 IP" "$(grep -q 'ulaşan istek: 6 (6 IP)' <<< "$R"; echo $?)"
+# --- İKİ OKUYUCU (S2): aynı csf.deny / csf.tempban satırını motor (IP sorgusunun "st" kaydı: tcp / udp port listesi) ve bu araç aynı
+# okuyor mu. Her adres × (TCP 80, TCP 443, UDP 443): motor "kapalı" diyorsa araç o isteği sızıntı sayar, "açık" diyorsa saymaz.
+E="$W/esit"; mkdir -p "$E/app" "$E/state" "$E/d80" "$E/d443" "$E/du"
+cp "${AG_ENGINE:-$REPO/csf_autogroup.sh}" "$E/app/csf_autogroup.sh"
+printf '%s\n' \
+    "tcp|in|d=80|s=192.0.2.20 # yalnız 80 - $BD" \
+    "tcp|in|d=400_500|s=192.0.2.21 # port aralığı - $BD" \
+    "tcp|in|d=22|s=192.0.2.22 # web dışı port - $BD" \
+    "tcp|out|d=443|d=192.0.2.23 # dışarı giden - $BD" \
+    "tcp|in|d=22,80,8080|s=192.0.2.24 # karışık liste - $BD" \
+    "udp|in|d=53,443|s=192.0.2.25 # udp listesi - $BD" >> "$W/etc/csf.deny"
+printf '%s\n' "$((NOW - 7200))|192.0.2.51|80;tcp,443;udp|in|86400|geçici: karışık protokol" >> "$W/var/csf.tempban"
+: > "$E/state/counter"
+printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$W/etc/csf.deny" "CSF_CONF=$W/etc/csf.conf" "CSF_BIN=/bin/true" "CSF_VAR=$W/var" \
+    "LOG_FILE=$E/log" "SAYAC_FILE=$E/state/counter" "IMUNIFY_BIN=$E/yok" "LFD_LOG=$W/lfd.log" "LOOKUP=0" > "$E/app/config.env"
+IPS="198.51.100.5 203.0.113.7 192.0.2.9 192.0.2.20 192.0.2.21 192.0.2.22 192.0.2.23 192.0.2.24 192.0.2.25 192.0.2.50 192.0.2.51 192.0.2.60 192.0.2.99"
+for ip in $IPS; do
+    L "$ip" /x HTTP/1.1 >> "$E/d80/site.invalid"; L "$ip" /x HTTP/1.1 >> "$E/d443/site.invalid-ssl_log"; L "$ip" /x HTTP/3 >> "$E/du/site.invalid-ssl_log"
+done
+leak() { env PATH="$W/bin:/usr/bin:/bin" MSG_LANG=tr CSF_DIR="$W/etc" CSF_VAR="$W/var" LFD_LOG="$W/lfd.log" STATE_DIR="$W/state" DOMLOGS="$1" \
+    OUT="$E/r.txt" bash "$TOOLS/ban-leak.sh" 2 2>&1; }
+R80=$(leak "$E/d80"); R443=$(leak "$E/d443"); RU=$(leak "$E/du")
+ar() { grep -qE "^ +${2//./\\.} +[0-9]+ istek" <<< "$1" && echo 1 || echo 0; }
+inl() {   # PORT LİSTE ("80,443" ya da "400:500" aralıklı) → 1 kapalı
+    local IFS=, x; for x in $2; do
+        if [[ "$x" == *:* ]]; then [ "$1" -ge "${x%%:*}" ] && [ "$1" -le "${x##*:}" ] && { echo 1; return; }
+        elif [ "$x" = "$1" ]; then echo 1; return; fi
+    done; echo 0; }
+BAD=""; NE=0
+for ip in $IPS; do
+    j=$(env SIM_ROOT="$E" PATH="/usr/bin:/bin" AG_BY=root bash "$E/app/csf_autogroup.sh" --lookup "$ip" --json 2>/dev/null)
+    k=$(printf '%s' "$j" | sed -n 's/.*"st":{"e":"[a-z]*","k":\[\([^]]*\)\].*/\1/p')
+    [ -n "$j" ] || { BAD+=" $ip(motor cevap vermedi)"; continue; }
+    m80=0; m443=0; mu=0
+    while IFS= read -r o; do
+        [ -n "$o" ] || continue
+        if [[ "$o" == *'"m":"all"'* ]]; then m80=1; m443=1; mu=1; continue; fi
+        t=$(sed -n 's/.*"tcp":"\([^"]*\)".*/\1/p' <<< "$o"); u=$(sed -n 's/.*"udp":"\([^"]*\)".*/\1/p' <<< "$o")
+        [ "$(inl 80 "$t")" = 1 ] && m80=1; [ "$(inl 443 "$t")" = 1 ] && m443=1; [ "$(inl 443 "$u")" = 1 ] && mu=1
+    done <<< "$(grep -o '{[^}]*}' <<< "$k")"
+    a="$(ar "$R80" "$ip")$(ar "$R443" "$ip")$(ar "$RU" "$ip")"; NE=$((NE + 1))
+    [ "$a" = "$m80$m443$mu" ] || BAD+=" $ip(araç $a motor $m80$m443$mu)"
+done
+chk "iki okuyucu: $NE adreste motorun kapalı dediği port (TCP 80 / TCP 443 / UDP 443) = aracın sızıntı saydığı istek${BAD:+ —$BAD}" "$([ -z "$BAD" ] && [ "$NE" -ge 13 ]; echo $?)"
 [ "$F" = 0 ] && echo "GEÇTİ: ban sızıntısı raporu ($N kural)" || { echo "DÜŞTÜ: ban sızıntısı raporu $F/$N"; echo "--- rapor"; echo "$R"; exit 1; }

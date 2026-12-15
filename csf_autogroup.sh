@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.8" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.9" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -6623,6 +6623,11 @@ function rng(a,  y, b) { split(a, y, "/"); b = (y[2] == "" ? 32 : y[2] + 0); RL 
 function js(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); gsub(/\t/, " ", s); return "\"" s "\"" }
 function addk(t, a, m, tc, ud, en, ow, xj) { NK++; KS = KS (KS == "" ? "" : ",") "{\"t\":\"" t "\",\"a\":" js(a) ",\"m\":\"" m "\"" (tc != "" ? ",\"tcp\":\"" tc "\"" : "") (ud != "" ? ",\"udp\":\"" ud "\"" : "") ",\"end\":" (en + 0) (ow ? ",\"own\":1" : "") xj "}"
     if (m == "all") FULL = 1; else PART = 1 }
+# csf.tempban port alani: virgulle ayrilan her parcanin KENDI protokolu ("80,443;udp" = 80 tcp + 443 udp; csf.pl dotempdeny, protokol
+# yoksa tcp) → TPT tcp listesi, TPU udp listesi (izin tarafindaki okuyucuyla ayni kural; bekci tests/sizinti "iki okuyucu")
+function tpsplit(p,  n, i, z, y) { TPT = ""; TPU = ""; n = split(p, z, ",")
+    for (i = 1; i <= n; i++) { split(z[i], y, ";"); if (y[1] == "") continue
+        if (y[2] == "udp") TPU = TPU (TPU == "" ? "" : ",") y[1]; else TPT = TPT (TPT == "" ? "" : ",") y[1] } }
 function inset(s, v,  i, hit) { hit = 0
     for (i = 1; i <= SN[s]; i++) if (v >= SL[s, i] && v <= SH[s, i]) { if (SX[s, i]) return 0; hit = 1 }
     return hit }
@@ -6697,7 +6702,7 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
       if (!(k in PS)) { PS[k] = 1; pa = pa SUBSEP k } }
   n = split(substr(pa, 2), q, SUBSEP)
   for (i = 1; i <= n; i += 2) { k = q[i] SUBSEP q[i + 1]; addk("port", q[i], "ports", PC[k], PU[k], 0, q[i + 1]); delete PC[k]; delete PU[k]; delete PS[k] }
-  for (i = 1; i <= tn; i++) { if (TL[i] <= lo && TH[i] >= hi) { addk("temp", TA[i], TP[i] == "" ? "all" : "ports", TP[i], "", TE[i], TO[i]); if (TD[i] ~ /out/) BIDIR = 1 } }
+  for (i = 1; i <= tn; i++) { if (TL[i] <= lo && TH[i] >= hi) { tpsplit(TP[i]); addk("temp", TA[i], TP[i] == "" ? "all" : "ports", TPT, TPU, TE[i], TO[i]); if (TD[i] ~ /out/) BIDIR = 1 } }
   a = 1; b = gn; kx = 0; while (a <= b) { c = int((a + b) / 2); if (GL[c] <= lo) { kx = c; a = c + 1 } else b = c - 1 }
   nm = 0; for (j = kx; j >= 1 && GX[j] >= hi; j--) if (GH[j] >= hi) { nm++; MQ[nm] = GQ[j]; MI2[nm] = j }
   for (j = 2; j <= nm; j++) { q0 = MQ[j]; i0 = MI2[j]; z = j - 1; while (z >= 1 && MQ[z] > q0) { MQ[z + 1] = MQ[z]; MI2[z + 1] = MI2[z]; z-- } MQ[z + 1] = q0; MI2[z + 1] = i0 }
