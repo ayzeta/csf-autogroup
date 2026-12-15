@@ -15,7 +15,7 @@
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 [--show | --if-older GÜN]   (argümansız: siteleri yeniden tarar)" "usage: $0 [--show | --if-older DAYS]   (no argument: scan the sites again)")" '--show|--if-older' "$@"
-OUT="${OUT:-/var/lib/csf_autogroup/cdn_sites}"
+OUT="${OUT:-$(dirname "$(ag_path SAYAC_FILE)")/cdn_sites}"
 LOG_FILE="${LOG_FILE:-}"
 log() { [ -n "$LOG_FILE" ] && printf '[%s] cdn-sites: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$LOG_FILE" 2>/dev/null; }
 

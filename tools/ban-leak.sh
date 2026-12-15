@@ -19,8 +19,8 @@ set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: bash $0 [SAAT]   (son SAAT saatin web günlükleri; varsayılan 24)" "usage: bash $0 [HOURS]   (web logs of the last HOURS hours; default 24)")" '[0-9]+' "$@"   # geçersiz sayı artık sessizce 24 sayılmaz
 H="${1:-24}"
-CSF_DIR="${CSF_DIR:-/etc/csf}"; CSF_VAR="${CSF_VAR:-/var/lib/csf}"; LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"
-STATE_DIR="${STATE_DIR:-/var/lib/csf_autogroup}"     # eklentinin durum dizini (test başka dizin verir)
+CSF_DIR="${CSF_DIR:-$(dirname "$(ag_path CSF_CONF)")}"; CSF_VAR="${CSF_VAR:-$(ag_path CSF_VAR)}"; LFD_LOG="${LFD_LOG:-$(ag_path LFD_LOG)}"
+STATE_DIR="${STATE_DIR:-$(dirname "$(ag_path SAYAC_FILE)")}"     # eklentinin durum dizini (test başka dizin verir)
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 NOW=$(date +%s); SINCE=$(( NOW - H * 3600 )); SKEY=$(date -d "@$SINCE" +%Y%m%d%H%M%S)
 # çıktı ekrana ve rapor dosyasına (uzun çıktı terminalde kaybolmasın)

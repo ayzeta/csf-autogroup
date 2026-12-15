@@ -25,6 +25,28 @@ ag_lang() {
     [ "$l" = tr ] && MSG_TR=1 || MSG_TR=0
 }
 ag_lang
+# YOLLAR TEK TANIM (S6, 1.17.13): araç elle ya da csfpost.sh'tan çalışınca motorun ortamı yoktur. Yol ayarları (config.env.example
+# "dosya yolları": DENY_FILE, CSF_CONF, CSF_VAR, LOG_FILE, SAYAC_FILE, LFD_LOG) motorun okuduğu config.env'den okunur; önce her aracın
+# kendi sabit varsayılanı vardı — durum dizini başka yere alınmış sunucuda elle çalışan araç boş dizine bakıyordu. Sıra: ortam
+# (motor ya da csfpost satırı verir; araç "${AD:-$(ag_path …)}" yazar) → config.env → aşağıdaki varsayılan (motorunkiyle aynı: bekçi
+# tests/tek-kaynak "yol varsayılanları"). CONFIG_ENV: yalnız test.
+ag_path() {      # ANAHTAR → stdout: yol
+    local d v def
+    case "$1" in
+        DENY_FILE)  def=/etc/csf/csf.deny ;;
+        CSF_CONF)   def=/etc/csf/csf.conf ;;
+        CSF_VAR)    def=/var/lib/csf ;;
+        LOG_FILE)   def=/var/log/csf_autogroup.log ;;
+        SAYAC_FILE) def=/var/lib/csf_autogroup/counter ;;
+        LFD_LOG)    def=/var/log/lfd.log ;;
+        *) return 1 ;;
+    esac
+    d="${CONFIG_ENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/config.env}"
+    v=$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1=//p" "$d" 2>/dev/null | tail -n 1 | tr -d "\"'\r") || v=""
+    v="${v%%[[:space:]]#*}"; v="${v%"${v##*[![:space:]]}"}"
+    [[ "$v" == /* ]] || v=""            # yalnız mutlak yol; boş ya da bozuk satır varsayılana düşer
+    printf '%s' "${v:-$def}"
+}
 tx()  { if [ "$MSG_TR" = 1 ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 txf() { local f; if [ "$MSG_TR" = 1 ]; then f="$1"; else f="$2"; fi; shift 2; printf -- "$f" "$@"; }
 # Kısa komutun (/usr/sbin/csf-autogroup, install.sh yazar) yardımı: komut dosyası her çalışmada bunu okur, dil o anki MSG_LANG'dan

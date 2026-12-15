@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.12" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.13" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -7665,8 +7665,8 @@ state_prune() {  # tur sonunda: süresi dolmuş susturmalar, AbuseIPDB önbelle�
     list_prune "$CLOUD_DIR" $names
     svc_srclist; names=""
     while IFS= read -r l; do [ -n "$l" ] && names+=" ${l%%|*}"; done <<< "$REPLY"
-    if [ -r /etc/csf/csf_autogroup.services.extra ]; then
-        while IFS= read -r l; do l="${l%%#*}"; l="${l//[[:space:]]/}"; [[ "$l" == *"|"* ]] && names+=" ${l%%|*}"; done < /etc/csf/csf_autogroup.services.extra
+    if [ -r "$CSF_DIR/csf_autogroup.services.extra" ]; then
+        while IFS= read -r l; do l="${l%%#*}"; l="${l//[[:space:]]/}"; [[ "$l" == *"|"* ]] && names+=" ${l%%|*}"; done < "$CSF_DIR/csf_autogroup.services.extra"
     fi
     list_prune "$sd/services" $names
     if [ -r "$CSF_DIR/csf.blocklists" ]; then

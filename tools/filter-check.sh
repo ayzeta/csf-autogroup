@@ -12,7 +12,7 @@ set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: bash $0   (argüman almaz; yalnız okur)" "usage: bash $0   (takes no argument; read-only)")" '' "$@"
 D="$(cd "$(dirname "$0")" && pwd)"; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-CUR="${CUR:-/var/lib/csf_autogroup/cloud}"
+CUR="${CUR:-$(dirname "$(ag_path SAYAC_FILE)")/cloud}"
 AZ='https://www.microsoft.com/en-us/download/details.aspx?id=56519'; AZL='download.microsoft.com/*ServiceTags_Public_*.json'
 AWS='https://ip-ranges.amazonaws.com/ip-ranges.json'; OCI='https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json'
 SRC="aws|$AWS|j:service=EC2

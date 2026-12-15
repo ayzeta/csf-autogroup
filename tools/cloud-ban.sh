@@ -26,10 +26,10 @@ set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 [--apply | --sync | --check | --remove]   (argümansız: listeleri indirir ve uygular)" "usage: $0 [--apply | --sync | --check | --remove]   (no argument: download the lists and apply them)")" '--apply|--sync|--check|--remove' "$@"
-CACHE="${CACHE:-/var/lib/csf_autogroup/cloud}"
-CSF_DIR="${CSF_DIR:-/etc/csf}"
-CSF_VAR="${CSF_VAR:-/var/lib/csf}"
-LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
+CACHE="${CACHE:-$(dirname "$(ag_path SAYAC_FILE)")/cloud}"
+CSF_DIR="${CSF_DIR:-$(dirname "$(ag_path CSF_CONF)")}"
+CSF_VAR="${CSF_VAR:-$(ag_path CSF_VAR)}"
+LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
 SET=ag_cloud CHAIN=AG_CLOUD MARK="# csf_autogroup cloud"
 # CSF yalnız birini çalıştırır: /usr/local/csf/bin/csfpost.sh varsa onu, yoksa /etc/csf/csfpost.sh (csf.pl, CSF 16.33'te
 # ölçüldü). Satır CSF'in çalıştıracağı dosyaya yazılır; öteki dosyada kalmış eski satır temizlenir.

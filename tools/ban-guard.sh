@@ -27,10 +27,10 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 --apply | --sync | --check | --remove" "usage: $0 --apply | --sync | --check | --remove")" '--apply|--sync|--check|--remove' "$@"
-CSF_DIR="${CSF_DIR:-/etc/csf}"
-CSF_VAR="${CSF_VAR:-/var/lib/csf}"
-LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
-STATE="${STATE:-/var/lib/csf_autogroup/guard.sum}"
+CSF_DIR="${CSF_DIR:-$(dirname "$(ag_path CSF_CONF)")}"
+CSF_VAR="${CSF_VAR:-$(ag_path CSF_VAR)}"
+LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
+STATE="${STATE:-$(dirname "$(ag_path SAYAC_FILE)")/guard.sum}"
 CHAIN=AG_GUARD MARK="# csf_autogroup guard" OWN="AG_GUARD|AG_CLOUD" ASET=ag_allow
 # CSF yalnız birini çalıştırır: /usr/local/csf/bin/csfpost.sh varsa onu, yoksa /etc/csf/csfpost.sh (csf.pl, CSF 16.33'te
 # ölçüldü). Satır CSF'in çalıştıracağı dosyaya yazılır; öteki dosyada kalmış eski satır temizlenir.

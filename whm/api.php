@@ -50,7 +50,7 @@ function ag_tempban_check(string $ip): void
     if (!ag_valid(AG_RE_IP, $ip)) {
         ag_json(['ok' => false, 'error' => 'bad_ip'], 400);
     }
-    $f = (ag_env('AG_CSF_VAR') ?: '/var/lib/csf') . '/csf.tempban';    // AG_CSF_VAR: yalnız test (HTTP isteği ortam değişkeni kuramaz)
+    $f = ag_path('CSF_VAR', '/var/lib/csf', 'AG_CSF_VAR') . '/csf.tempban';    // AG_CSF_VAR: yalnız test (HTTP isteği ortam değişkeni kuramaz)
     if (!file_exists($f)) {
         ag_json(['ok' => true, 'blocked' => false, 'until' => null, 'ports' => '', 'rows' => [], 'locked_read' => true]);
     }
@@ -117,7 +117,7 @@ function ag_tempban_check(string $ip): void
  */
 function ag_run_state(): array
 {
-    $f = ag_env('AG_RUN_MARK') ?: '/run/csf_autogroup.running';    // AG_RUN_MARK: yalnız test
+    $f = ag_path('RUN_MARK', '/run/csf_autogroup.running', 'AG_RUN_MARK');    // AG_RUN_MARK: yalnız test
     $s = is_file($f) ? @file_get_contents($f) : false;
     if ($s === false || !preg_match('/^(\d+) (\d+)\s*$/', $s, $m)) {
         return ['ok' => true, 'running' => false];

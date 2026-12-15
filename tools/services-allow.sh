@@ -24,12 +24,13 @@ set -u
 # Tanınmayan argümanda hiçbir şey yapılmaz, desteklenen argümanlar yazılır (önce yok sayılıyor, argümansız çağrı gibi çalışıyordu)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 [--check | --remove]   (argümansız: listeleri günceller)" "usage: $0 [--check | --remove]   (no argument: update the lists)")" '--check|--remove' "$@"
-OUT="${OUT:-/etc/csf/csf_autogroup.services.allow}"
-ALLOW="${ALLOW:-/etc/csf/csf.allow}"
-EXTRA="${EXTRA:-/etc/csf/csf_autogroup.services.extra}"
-CACHE="${CACHE:-/var/lib/csf_autogroup/services}"
+CSF_DIR="${CSF_DIR:-$(dirname "$(ag_path CSF_CONF)")}"
+OUT="${OUT:-$CSF_DIR/csf_autogroup.services.allow}"
+ALLOW="${ALLOW:-$CSF_DIR/csf.allow}"
+EXTRA="${EXTRA:-$CSF_DIR/csf_autogroup.services.extra}"
+CACHE="${CACHE:-$(dirname "$(ag_path SAYAC_FILE)")/services}"
 CSF_BIN="${CSF_BIN:-/usr/sbin/csf}"
-LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
+LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
 EXCEPT="${EXCEPT:-}"     # eklenti verir; elle çalıştırmada boş (set -u altında tanımsızdı: elle çalıştırma liste üretemiyordu)
 SOURCES=(
     "google-common|https://developers.google.com/static/crawling/ipranges/common-crawlers.json"

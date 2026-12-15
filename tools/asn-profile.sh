@@ -7,7 +7,7 @@
 USAGE="$(tx "kullanım: bash $0 ASN   (ör. 9009 ya da AS9009)" "usage: bash $0 ASN   (e.g. 9009 or AS9009)")"
 ag_args "$USAGE" '([Aa][Ss])?[0-9]+' "$@"
 A="${1#AS}"; A="${A#as}"; [[ "$A" =~ ^[0-9]+$ ]] || { echo "$USAGE" >&2; exit 2; }
-GEO="${GEO:-/var/lib/csf/Geo/ip2asn-combined.tsv}"
+GEO="${GEO:-$(ag_path CSF_VAR)/Geo/ip2asn-combined.tsv}"
 [ -r "$GEO" ] || { echo "$(txf "CSF'in ASN verisi yok: %s" "CSF ASN data is missing: %s" "$GEO")" >&2; exit 1; }
 TMPF=$(mktemp) && TMPR=$(mktemp) || exit 1; trap 'rm -f "$TMPF" "$TMPR"' EXIT
 DIRS="${DIRS:-/var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs}"

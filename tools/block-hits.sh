@@ -18,9 +18,9 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 --sync | --apply | --read | --remove" "usage: $0 --sync | --apply | --read | --remove")" '--sync|--apply|--read|--remove' "$@"
-DENY="${DENY:-/etc/csf/csf.deny}"
-CSF_DIR="${CSF_DIR:-/etc/csf}"
-LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
+DENY="${DENY:-$(ag_path DENY_FILE)}"
+CSF_DIR="${CSF_DIR:-$(dirname "$(ag_path CSF_CONF)")}"
+LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
 SET=ag_hits MARK="# csf_autogroup hits"
 # CSF yalnız birini çalıştırır: /usr/local/csf/bin/csfpost.sh varsa onu, yoksa /etc/csf/csfpost.sh (csf.pl, CSF 16.33'te
 # ölçüldü). Satır CSF'in çalıştıracağı dosyaya yazılır; öteki dosyada kalmış eski satır temizlenir.

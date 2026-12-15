@@ -15,11 +15,11 @@
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: $0 --fetch | --lists ASN… | --show" "usage: $0 --fetch | --lists ASN… | --show")" '--fetch|--lists|--show' "$@"
-DIR="${DIR:-/var/lib/csf_autogroup/asn}"
+DIR="${DIR:-$(dirname "$(ag_path SAYAC_FILE)")/asn}"
 ASN_URL="${ASN_URL:-https://iptoasn.com/data/ip2asn-combined.tsv.gz}"
 ASN_RIPE_URL="${ASN_RIPE_URL:-https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS%s}"   # %s = AS numarası
 ASN_MIN_LINES="${ASN_MIN_LINES:-100000}"                  # gerçek dosya ~720.000 satır (2026-12); testte küçültülür
-LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
+LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 UA="Mozilla/5.0 (compatible; csf-autogroup asn-data)"
 . "$SELF_DIR/fetch-lib.sh" || exit 1                       # fetch_to, list_accept (kiralık listeler ve izinli servislerle ortak)

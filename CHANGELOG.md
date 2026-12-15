@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.13
+
+- Paths set in `config.env` (`SAYAC_FILE`, `CSF_VAR`, `CSF_CONF`, `DENY_FILE`, `LOG_FILE`) are now honoured everywhere. The
+  tools in `tools/` each had their own built-in default, and two panel endpoints had the path written in: on a server where
+  the state directory or a CSF path was moved, a tool run by hand (the ban leak check, a list refresh) and those endpoints
+  looked at the default location instead. They now read the same file as the engine.
+
 ## 1.17.12
 
 - Wording: four phrases were written differently in notifications and in the panel (the subject of the block / range ban

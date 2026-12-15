@@ -615,5 +615,25 @@ else echo "DÜŞTÜ: metindeki sağlayıcı kodu satır sonunda bölünebiliyor 
 TLD="${TOOLS:-$D/tools}"
 if grep -q 'printf .%s %s %s %s %s\\n. "\$S" "\$pk"' "$TLD/cloud-ban.sh" && grep -q 'while read -r gs gk gt gu gm; do' "$TLD/ban-leak.sh" && grep -q '(\$2 in GM) ? GM\[\$2\] : L_CLD' "$TLD/ban-leak.sh"; then echo "GEÇTİ: sızıntı raporu sağlayıcı kümesini adıyla söyler"
 else echo "DÜŞTÜ: sızıntı raporu sağlayıcı kümesini kiralık liste diye etiketliyor"; F=$((F + 1)); fi
+# YOLLAR TEK TANIM (S6, 1.17.13): araçların ve motoru çalıştırmadan dosya okuyan uçların (api.php) yolu motorun config.env'inden.
+#  a) araçlarda sabit yol varsayılanı yok ("${AD:-/var/…}"): hepsi ag_path'ten (args-lib.sh); istisna asn-profile.sh'ın web günlüğü dizinleri
+#  b) ag_path'in varsayılanları motorun varsayılanlarıyla aynı
+#  c) api.php yolu ag_path ile okur, varsayılanı motorunkiyle aynı
+#  d) ag_path: config.env'deki değer okunur; göreli / bozuk değer varsayılana düşer
+ya=$(grep -nE ':-/(var|etc|run|opt)/' "$TLD"/*.sh | grep -v 'asn-profile.sh:.*DIRS=' | wc -l)
+yb=0; for k in DENY_FILE CSF_CONF CSF_VAR LOG_FILE SAYAC_FILE LFD_LOG; do
+    m=$(sed -n "s|^$k=\"\${$k:-\([^}\"]*\)}\".*|\1|p" "$SHF" | head -n 1)
+    a=$(sed -n "s|^ *$k) *def=\([^ ;]*\) ;;.*|\1|p" "$TLD/args-lib.sh" | head -n 1)
+    [ -n "$m" ] && [ "$m" = "$a" ] || { yb=$((yb + 1)); echo "  $k: motor «$m» ↔ araç «$a»"; }
+done
+API="$D/whm/api.php"
+yc=0; grep -q "ag_path('CSF_VAR', '$(sed -n 's|^CSF_VAR="${CSF_VAR:-\([^}"]*\)}".*|\1|p' "$SHF" | head -n 1)'" "$API" || yc=1
+grep -q "ag_path('RUN_MARK', '$(sed -n 's|^RUN_MARK="${RUN_MARK:-\([^}"]*\)}".*|\1|p' "$SHF" | head -n 1)'" "$API" || yc=$((yc + 1))
+[ "$(grep -cE "\?: '/(var|run|etc)/" "$API")" = 0 ] || yc=$((yc + 1))
+yt=$(mktemp); printf '%s\n' 'SAYAC_FILE="/srv/ag/counter"   # taşındı' 'CSF_VAR=goreli/yol' 'export LOG_FILE=/srv/ag/log' > "$yt"
+yd=$(CONFIG_ENV="$yt" bash -c ". '$TLD/args-lib.sh'; printf '%s|%s|%s|%s' \"\$(ag_path SAYAC_FILE)\" \"\$(ag_path CSF_VAR)\" \"\$(ag_path LOG_FILE)\" \"\$(ag_path LFD_LOG)\"" 2>/dev/null); rm -f "$yt"
+if [ "$ya" != 0 ] || [ "$yb" != 0 ] || [ "$yc" != 0 ] || [ "$yd" != "/srv/ag/counter|/var/lib/csf|/srv/ag/log|/var/log/lfd.log" ]; then
+    echo "DÜŞTÜ: yol varsayılanları tek tanımda değil (araçta sabit yol $ya satır; motor ↔ ag_path farkı $yb; api.php $yc; ag_path okuması «$yd»)"; F=$((F + 1))
+else echo "GEÇTİ: yollar tek tanım (araçlar ve api.php motorun config.env'inden; varsayılanlar motorla aynı)"; fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

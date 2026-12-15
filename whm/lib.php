@@ -272,6 +272,32 @@ function ag_script(): ?string
     return $s;
 }
 
+/**
+ * Motorun yol ayarı (S6, 1.17.13): motoru çalıştırmadan dosya okuyan uçlar (tempban_check, runstate) yolu motorun okuduğu
+ * config.env'den alır; önce sabit yazılıydı — yolu config.env'de değiştirilmiş sunucuda uç başka dosyaya bakardı. Sıra: test
+ * ortamı ($testEnv) → config.env → varsayılan (motorunkiyle aynı; bekçi tests/tek-kaynak "yol varsayılanları"). Yalnız mutlak yol.
+ */
+function ag_path(string $key, string $default, string $testEnv = ''): string
+{
+    if ($testEnv !== '' && ag_env($testEnv) !== '') {
+        return ag_env($testEnv);
+    }
+    $s = ag_script();
+    $f = $s === null ? '' : dirname($s) . '/config.env';
+    if ($f !== '' && is_readable($f)) {
+        $v = '';
+        foreach (@file($f, FILE_IGNORE_NEW_LINES) ?: [] as $l) {
+            if (preg_match('/^\s*(?:export\s+)?' . preg_quote($key, '/') . '=(.*)$/', $l, $m)) {
+                $v = trim(preg_replace('/\s#.*$/', '', $m[1]), " \t\r\"'");
+            }
+        }
+        if ($v !== '' && $v[0] === '/' && preg_match('#^[A-Za-z0-9_./-]+$#', $v)) {
+            return $v;
+        }
+    }
+    return $default;
+}
+
 function ag_which(string $bin): ?string
 {
     foreach (['/usr/bin/', '/bin/', '/usr/local/bin/', '/usr/sbin/', '/sbin/'] as $d) {
