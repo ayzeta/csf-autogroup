@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.17.10
+
+- An address that is in more than one rented-server list (one list inside another, or two lists that overlap): every list is
+  now taken into account. Membership was answered in three places, each returning a single list, and not the same one: the
+  IP card named the first list in the configured order, the range card the list with the widest range. If the list named
+  closed only some ports while the other closed everything, the card showed the weaker rule, and a violation on a service
+  that only the second list closes was counted as "service open". Now the IP card lists each covering list with its own
+  rule, the strongest first; the range card names the strongest; counting and the "violation under a ban" decision ask
+  whether any covering list closes the service. The order of the lists no longer changes the answer.
+
 ## 1.17.9
 
 - Temporary bans with a port list (`csf -td IP … -p 80,443;udp`): each port carries its own protocol, as CSF applies it (TCP

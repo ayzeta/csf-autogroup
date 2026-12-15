@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.9" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.10" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -4414,9 +4414,8 @@ cov_decide() {
             [ -n "$und" ] || { und="$key"; ut=$st; }
         done
         if cloud_has "$ip"; then
-            x="$REPLY"
-            if cl_svc_closed "$x" "$k"; then
-                cl_pol "$x"; key="cl:$x|$CP_K|$CP_T|$CP_U"; st="${COV_T[$key]:-$now}"
+            if cl_any_closed "$CLOUD_ALL" "$k"; then       # kapsayan listelerden HERHANGİ biri servisi kapatıyorsa
+                x="$REPLY"; cl_pol "$x"; key="cl:$x|$CP_K|$CP_T|$CP_U"; st="${COV_T[$key]:-$now}"
                 if [ "$t" -le $(( st + COV_PAY )) ]; then COV_KEY="$key"; COV_T0=$st; REPLY=once; return 0; fi
                 [ -n "$und" ] || { und="$key"; ut=$st; }
             fi
@@ -6376,6 +6375,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         local cqf csrc=""
         if [ "$CLOUD_ON" = 1 ] && cqf=$(mktemp); then
             echo "r $clo $chi" > "$cqf"; csrc=$(cloud_cover "$cqf" | awk '{ print $2; exit }'); rm -f "$cqf"
+            [ -n "$csrc" ] && { cl_pick "$csrc"; csrc="$REPLY"; }     # birden çok liste kapsıyorsa tek ad: en çok kapatan (IP kartıyla aynı seçim)
         fi
         if [ -n "$csrc" ]; then cl_pol "$csrc"; o+=",\"cloud\":\"$csrc\",\"cloud_mode\":\"$CP_K\",\"cloud_tcp\":\"$CP_T\",\"cloud_udp\":\"$CP_U\""; else o+=",\"cloud\":\"\""; fi
         # CSF blok listesi aralığın tamamını kapsıyorsa (her şey kapalı): bilgi — ban engellenmez (liste günlük değişir, kendi ban kalıcı)
@@ -6917,7 +6917,13 @@ do_lookup() {
             else covers+=("4294967298|{\"kind\":\"ccport\",\"what\":\"$w\",\"tcp\":\"$cpt\",\"udp\":\"$cpu\"}"); fi
         fi
     done
-    if cloud_has "$ip"; then local cwn="$REPLY"; cl_desc "$cwn"; covers+=("4294967299|{\"kind\":\"cloud\",\"what\":\"$cwn\",$REPLY}"); fi
+    if cloud_has "$ip"; then      # kapsayan HER liste kendi kuralıyla (ilk sırada cl_pick: en çok kapatan)
+        local cwn cwf="$REPLY" cwi=0
+        for cwn in $cwf ${CLOUD_ALL}; do
+            [ "$cwi" -gt 0 ] && [ "$cwn" = "$cwf" ] && continue
+            cl_desc "$cwn"; covers+=("4294967299.$cwi|{\"kind\":\"cloud\",\"what\":\"$cwn\",$REPLY}"); cwi=$((cwi + 1))
+        done
+    fi
     bkl_has "$ip" && covers+=("4294967300|{\"kind\":\"bkl\",\"what\":\"$REPLY\"}")    # CSF blok listesi (her port, gelen)
     cvj=$(printf '%s\n' "${covers[@]}" | grep . | sort -t'|' -k1,1n | cut -d'|' -f2- | paste -sd, -)
     if tb_cover "$n"; then                 # geçici liste: tek okuyucu (satır dosyadaysa ban duruyor; süresi dolmuşsa lfd kaldırıyor)
@@ -8121,28 +8127,54 @@ cloud_ranges() {  # → CR_MERGED ("lo hi kaynak", başlangıca göre sıralı) 
     rm -f "$t" "$CR_MERGED.tmp.$$" "$CR_BYSRC.tmp.$$"
     [ -r "$CR_MERGED" ] && [ -r "$CR_BYSRC" ] && CR_OK="$CLOUD_ACTIVE"
 }
-cloud_prefill() { # IP … → CLOUD_MEMO[ip] = kaynak adı ya da "-" (bütün etkin listeler tek awk geçişinde; IP başına dosya taraması yok)
-    local IFS=$' \t\n' x ip want=() files=()
+# ── Kiralık liste üyeliği: TEK YOL (cloud_cover). Bir adres ya da aralık BİRDEN ÇOK listede olabilir (kiralık liste + sağlayıcı
+# kuralı, iç içe iki liste) ve her listenin kendi kuralı vardır: çekirdekte her kümenin kuralı ayrı uygulanır, kapanan portlar
+# birleşimdir. Bu yüzden üyelik sorusu HER kapsayan listeyi verir (etkin sırayla); "kapalı mı" sorusu cl_any_closed ile, tek ad
+# gereken yerde cl_pick (en çok kapatan) ile cevaplanır. Önce üç ayrı yol vardı ve tek liste döndürüyorlardı: biri sıradaki ilk
+# listeyi, öteki en geniş aralığın listesini — aynı adres için IP kartı bir listeyi, aralık kartı ötekini söylüyordu; yalnız 443
+# kapatan liste öne düşünce her şeyi kapatan liste görülmüyordu (ölçüldü 2026-12-15; bekçi tests/durum-tablosu "clcok").
+cloud_cover() {  # DOSYA ("anahtar lo hi" satırları) → stdout "anahtar liste1,liste2": sorguyu içine alan BÜTÜN etkin listeler
+    # (etkin sırayla); hiçbir listede olmayan anahtar yazılmaz. Üyeliğin TEK yolu: cloud_prefill / cloud_has da bunu çağırır
+    local IFS=$' \t\n'
+    [ "$CLOUD_ON" = 1 ] && [ -n "${CLOUD_ACTIVE// /}" ] && [ -s "$1" ] || return 0
+    cloud_ranges || return 0
+    # her liste kendi içinde başlangıca göre sıralı (CR_BYSRC): liste başına ikili arama; o ana kadarki en büyük bitiş ≥ sorgunun
+    # bitişi ise sorgu o listenin bir aralığının içindedir
+    awk -v bf="$CR_BYSRC" 'BEGIN { while ((getline l < bf) > 0) { split(l, x, " "); k = x[1] + 0; c = ++N[k]; L[k, c] = x[2] + 0; h = x[3] + 0
+                             PM[k, c] = (c == 1 || h > PM[k, c - 1]) ? h : PM[k, c - 1]; NM[k] = x[4]; if (k > ns) ns = k } }
+        { lo = $2 + 0; hi = $3 + 0; s = ""
+          for (k = 1; k <= ns; k++) { a = 1; b = N[k]; j = 0
+              while (a <= b) { m = int((a + b) / 2); if (L[k, m] <= lo) { j = m; a = m + 1 } else b = m - 1 }
+              if (j && PM[k, j] >= hi) s = s (s == "" ? "" : ",") NM[k] }
+          if (s != "") print $1, s }' "$1"
+}
+cloud_prefill() { # IP … → CLOUD_MEMO[ip] = kapsayan listelerin adları (boşlukla, etkin sırayla) ya da "-"
+    local IFS=$' \t\n' x ip want=() qf
     [ "$CLOUD_ON" = 1 ] || return 0
     for ip in "$@"; do [ -n "${CLOUD_MEMO[$ip]+x}" ] || want+=("$ip"); done
     [ "${#want[@]}" -gt 0 ] || return 0
     cloud_ranges || return 0
     # CSF'e yüklenmiş küme varsa (sunucu IP'leri ve izinli adresler nomatch) kümede olmayan IP listede sayılmaz
     local set=0; command -v ipset >/dev/null 2>&1 && ipset list -n ag_cloud >/dev/null 2>&1 && set=1
+    qf=$(mktemp) || return 0
+    printf '%s\n' "${want[@]}" | awk -F. 'NF == 4 { v = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%s %.0f %.0f\n", $0, v, v }' > "$qf"
+    for ip in "${want[@]}"; do CLOUD_MEMO[$ip]="-"; done
     while read -r ip x; do
-        if [ "$x" != "-" ] && [ "$set" = 1 ] && ! ipset test ag_cloud "$ip" >/dev/null 2>&1; then x="-"; fi
-        CLOUD_MEMO[$ip]="$x"
-    # her liste kendi içinde başlangıca göre sıralı (CR_BYSRC), listeler etkin sıradaki gibi: IP başına liste sırasıyla ikili arama,
-    # ilk kapsayan liste (önce her IP her liste satırıyla karşılaştırılıyordu: sunucuda çağrı başına ~190 ms)
-    done < <(printf '%s\n' "${want[@]}" | awk -v bf="$CR_BYSRC" '
-        function v4(a,  p) { split(a, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
-        BEGIN { while ((getline l < bf) > 0) { split(l, x, " "); k = x[1] + 0; c = ++N[k]; L[k, c] = x[2] + 0; h = x[3] + 0
-                    PM[k, c] = (c == 1 || h > PM[k, c - 1]) ? h : PM[k, c - 1]; NM[k] = x[4]; if (k > ns) ns = k } }
-        { v = v4($1); src = "-"
-          for (k = 1; k <= ns; k++) { a = 1; b = N[k]; j = 0
-              while (a <= b) { m = int((a + b) / 2); if (L[k, m] <= v) { j = m; a = m + 1 } else b = m - 1 }
-              if (j && PM[k, j] >= v) { src = NM[k]; break } }
-          print $1, src }')
+        if [ "$set" = 1 ] && ! ipset test ag_cloud "$ip" >/dev/null 2>&1; then continue; fi
+        CLOUD_MEMO[$ip]="${x//,/ }"
+    done < <(cloud_cover "$qf")
+    rm -f "$qf"
+}
+cl_pick() {      # LİSTELER (boşluk ya da virgülle) → REPLY = tek ad gereken yerde gösterilecek liste: en çok kapatan (her şey >
+    # her şey hariç > seçilen servisler), eşitlikte etkin sıradaki ilk
+    local IFS=$' \t\n,' x best="" br=-1 r
+    for x in $1; do cl_pol "$x"; case "$CP_K" in all) r=3 ;; exc) r=2 ;; svc) r=1 ;; *) r=0 ;; esac; [ "$r" -gt "$br" ] && { br=$r; best="$x"; }; done
+    REPLY="$best"; [ -n "$best" ]
+}
+cl_any_closed() { # LİSTELER SERVİS → 0: listelerden birinin kuralı servisi kapatıyor (REPLY = o liste)
+    local IFS=$' \t\n,' x
+    for x in $1; do cl_svc_closed "$x" "$2" && { REPLY="$x"; return 0; }; done
+    REPLY=""; return 1
 }
 cls_of() {       # SEBEP → REPLY = servis; rakamları atılmış sebep metnine göre akılda (IP ve tarih farkı türü değiştirmez)
     local k="${1//[0-9]/}"
@@ -8213,19 +8245,13 @@ cl_text() {      # AD → REPLY = iletilerde kuralın kapattığı (rule_text): 
     ports_names "$CP_T" "$CP_U"; p="$REPLY"          # servis adıyla (panel ve cov_text ile aynı)
     case "$CP_K" in all|exc|svc) rule_text "$CP_K" "$p" ;; *) rule_text svc "" ;; esac
 }
-cloud_has() {    # IP → 0: etkin bir bulut listesinde (REPLY = kaynak adı)
-    local IFS=$' \t\n' x ip="$1" v
-    REPLY=""
+cloud_has() {    # IP → 0: etkin bir kiralık listede. CLOUD_ALL = kapsayan BÜTÜN listeler (boşlukla), REPLY = cl_pick (tek ad)
+    local ip="$1"
+    REPLY=""; CLOUD_ALL=""
     [ "$CLOUD_ON" = 1 ] || return 1
-    if [ -n "${CLOUD_MEMO[$ip]+x}" ]; then [ "${CLOUD_MEMO[$ip]}" = "-" ] && return 1; REPLY="${CLOUD_MEMO[$ip]}"; return 0; fi
-    # CSF'e yüklenmiş küme varsa önce ona sorulur (hızlı; sunucu IP'leri nomatch); hangi listede olduğu dosyalardan
-    if command -v ipset >/dev/null 2>&1 && ipset list -n ag_cloud >/dev/null 2>&1; then ipset test ag_cloud "$ip" >/dev/null 2>&1 || return 1; fi
-    ip2int "$ip" || return 1; v="$REPLY"; REPLY=""
-    for x in $CLOUD_ACTIVE; do
-        [ -r "$CLOUD_DIR/$x.txt" ] || continue
-        awk -F'[./]' -v n="$v" '{ lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; b = (NF == 5 ? $5 : 32); if (n >= lo && n <= lo + 2 ^ (32 - b) - 1) { f = 1; exit } } END { exit !f }' "$CLOUD_DIR/$x.txt" && { REPLY="$x"; return 0; }
-    done
-    return 1
+    [ -n "${CLOUD_MEMO[$ip]+x}" ] || cloud_prefill "$ip"
+    [ -n "${CLOUD_MEMO[$ip]+x}" ] && [ "${CLOUD_MEMO[$ip]}" != "-" ] || return 1
+    CLOUD_ALL="${CLOUD_MEMO[$ip]}"; cl_pick "$CLOUD_ALL"
 }
 # ── CSF'in blok listeleri (csf.blocklists: Spamhaus DROP, DShield, Tor …) — TEK OKUYUCU ─────────────────────────────────────────────
 # Ölçüldü (WSL gerçek CSF 16.33, 2026-11-23): satır "AD|süre|en çok|adres"; lfd listeyi $CSF_VAR/csf.block.AD'ye indirir (satır başına IP
@@ -10758,13 +10784,13 @@ prov_near() {    # stdin "ip|sebep|asn" → 0: her IP banlı bir sağlayıcıda 
         if [ -n "$a" ] && [ -n "${ASB[$a]}" ]; then
             n=$((n + 1)); [ "${ASB[$a]}" = all ] && continue
             lab="AS$a"; pl="as:as$a"
-        elif cloud_has "$ip"; then ct="$REPLY"; cloud_label "$REPLY"; lab="$REPLY"; pl="cl:$ct"; n=$((n + 1))
+        elif cloud_has "$ip"; then ct="$CLOUD_ALL"; cloud_label "$REPLY"; lab="$REPLY"; pl="cl:$ct"; n=$((n + 1))
         elif bkl_has "$ip"; then n=$((n + 1)); continue                 # CSF blok listesi: gelen her port zaten kapalı
         else return 1; fi
         [[ ", $PN_SRC, " == *", $lab, "* ]] || PN_SRC+="${PN_SRC:+, }$lab"
         # sağlayıcının port listesi bu servisi kapatmıyorsa kiralık liste kapatıyor olabilir (ikisi birden geçerli)
-        if [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k" && cloud_has "$ip" && cl_svc_closed "$REPLY" "$k"; then continue; fi
-        if { [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k"; } || { [[ "$pl" == cl:* ]] && ! cl_svc_closed "${pl#cl:}" "$k"; }; then case "$k" in other|repeat|scan) ;; *) [[ ",$PN_SVC," == *",$k,"* ]] || PN_SVC+="${PN_SVC:+,}$k" ;; esac; fi
+        if [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k" && cloud_has "$ip" && cl_any_closed "$CLOUD_ALL" "$k"; then continue; fi
+        if { [[ "$pl" == as:* ]] && ! cl_svc_closed "${pl#as:}" "$k"; } || { [[ "$pl" == cl:* ]] && ! cl_any_closed "${pl#cl:}" "$k"; }; then case "$k" in other|repeat|scan) ;; *) [[ ",$PN_SVC," == *",$k,"* ]] || PN_SVC+="${PN_SVC:+,}$k" ;; esac; fi
         pa "pnear · kapsama"
     done
     [ "$n" -gt 0 ] && [ -n "$PN_SVC" ]
@@ -10775,17 +10801,6 @@ ev_ipsrc() {     # OLAY_SATIRI → stdout "ip|sebep|asn" (olaydaki IP listesinde
             o = EVO; ip = EVIP; w = ev_why(o)
             a = ""; if (match(o, /"asn":"[0-9]*"/)) a = substr(o, RSTART + 7, RLENGTH - 8)
             gsub(/\|/, " ", w); print ip "|" w "|" a } }'
-}
-cloud_cover() {  # DOSYA ("anahtar lo hi" satırları) → stdout "anahtar kaynak": etkin bir bulut listesinin içinde kalanlar
-    local IFS=$' \t\n' x rf
-    [ "$CLOUD_ON" = 1 ] && [ -n "${CLOUD_ACTIVE// /}" ] && [ -s "$1" ] || return 0
-    cloud_ranges || return 0; rf="$CR_MERGED"     # önbellekteki sıralı aralıklar (her çağrıda yeniden okuma + sıralama yok)
-    # aralıklar başlangıca göre sıralı; i'ye kadarki en büyük bitiş ≥ sorgunun bitişi ise sorgu bir aralığın içindedir
-    awk -v rf="$rf" 'BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); n++; L[n] = x[1] + 0; h = x[2] + 0
-                             if (n == 1 || h > PM[n - 1]) { PM[n] = h; PS[n] = x[3] } else { PM[n] = PM[n - 1]; PS[n] = PS[n - 1] } } }
-        { lo = $2 + 0; hi = $3 + 0; a = 1; b = n; k = 0
-          while (a <= b) { c = int((a + b) / 2); if (L[c] <= lo) { k = c; a = c + 1 } else b = c - 1 }
-          if (k && PM[k] >= hi) print $1, PS[k] }' "$1"
 }
 declare -A CLB_S=()   # bütün banları bulut listesinde kalan sağlayıcılar → kaynak (asn_top doldurur)
 declare -A AWHY=()    # sağlayıcı → en sık ban sebebi (tekil ban notlarından; asn_top doldurur)
@@ -10833,8 +10848,9 @@ asn_top() {      # [N] [evidence|blocks] → ASN_TOP satırları: "ASN|KURUM|CC|
         for c in "${!ASG[@]}"; do
             [ -n "${CCOV[$c]}" ] || continue
             cl="${SCL[$c]}"
-            [ -n "${CLS_OK[${CCOV[$c]}:$cl]}" ] || { cl_svc_closed "${CCOV[$c]}" "$cl" && CLS_OK[${CCOV[$c]}:$cl]=1 || CLS_OK[${CCOV[$c]}:$cl]=0; }
-            [ "${CLS_OK[${CCOV[$c]}:$cl]}" = 1 ] || unset "CCOV[$c]"
+            # CCOV kapsayan BÜTÜN listeler ("a,b"): servisi kapatan ilk liste kalır (CLS_OK = o listenin adı ya da "-")
+            [ -n "${CLS_OK[${CCOV[$c]}:$cl]}" ] || { cl_any_closed "${CCOV[$c]}" "$cl" && CLS_OK[${CCOV[$c]}:$cl]="$REPLY" || CLS_OK[${CCOV[$c]}:$cl]=-; }
+            if [ "${CLS_OK[${CCOV[$c]}:$cl]}" = - ]; then unset "CCOV[$c]"; else CCOV[$c]="${CLS_OK[${CCOV[$c]}:$cl]}"; fi
         done
     fi
     pa "asn bulut kapsaması"
