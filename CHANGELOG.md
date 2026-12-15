@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.8
+
+- Ban leak check (`tools/ban-leak.sh`): requests are matched by protocol. A request logged as `HTTP/3` came over UDP 443;
+  the check treated every request as TCP. So an HTTP/3 request under a ban that closes only TCP 80/443 was reported as a
+  leak although UDP was never closed, and one under a ban that does close UDP 443 (a partial ban, a temporary ban, a
+  rented-server list or provider rule, CSF's port list) was not reported at all. Port lists are now read with their
+  protocol, and the example line of an HTTP/3 leak says "UDP 443".
+
 ## 1.17.7
 
 - Temporary allows with a port list (`csf -ta IP … -p 22,53;udp`): each port carries its own protocol, as CSF applies it (TCP

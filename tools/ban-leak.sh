@@ -11,12 +11,16 @@
 #
 # Notlar: geçici banların zamanı lfd günlüklerinden (döndürülmüşler dahil) okunur; sağlayıcı/ülke kümelerinin ve kiralık
 # listenin ne zamandan beri yürürlükte olduğu bilinmez, şu anki içerikleriyle bütün pencere boyunca var sayılır.
-# Web günlüğünde bağlantı portu yazmaz: -ssl_log dosyaları 443, diğerleri 80 sayılır.
+# Web günlüğünde bağlantı portu yazmaz: -ssl_log dosyaları 443, diğerleri 80 sayılır. Protokol istek satırından: "HTTP/3"
+# ile biten istek UDP 443 (QUIC), ötekiler TCP (ölçüldü: LiteSpeed HTTP/3 isteğini SSL günlüğüne "GET /yol HTTP/3" yazar).
+# Port listeleri protokolüyle taşınır ("T:80,443;U:443"; boş = bütün portlar): yalnız TCP kapatan ban altında HTTP/3 isteği
+# sızıntı değildir, UDP 443 kapatan ban altında ise sızıntıdır (önce yalnız TCP satırları okunuyordu).
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 ag_args "$(tx "kullanım: bash $0 [SAAT]   (son SAAT saatin web günlükleri; varsayılan 24)" "usage: bash $0 [HOURS]   (web logs of the last HOURS hours; default 24)")" '[0-9]+' "$@"   # geçersiz sayı artık sessizce 24 sayılmaz
 H="${1:-24}"
 CSF_DIR="${CSF_DIR:-/etc/csf}"; CSF_VAR="${CSF_VAR:-/var/lib/csf}"; LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"
+STATE_DIR="${STATE_DIR:-/var/lib/csf_autogroup}"     # eklentinin durum dizini (test başka dizin verir)
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 NOW=$(date +%s); SINCE=$(( NOW - H * 3600 )); SKEY=$(date -d "@$SINCE" +%Y%m%d%H%M%S)
 # çıktı ekrana ve rapor dosyasına (uzun çıktı terminalde kaybolmasın)
@@ -40,17 +44,22 @@ L_MIX="$(tx "kiralık liste / sağlayıcı banı" "rented-server list / provider
 L_NOW="$(tx "şu an kümede" "currently in the set")"
 
 conf() { sed -n "s/^$1 *= *\"\(.*\)\".*/\1/p" "$CSF_DIR/csf.conf" 2>/dev/null | head -n 1 | tr -d ' ' | tr '[:lower:]' '[:upper:]'; }
-CCD=",$(conf CC_DENY),"; CCP=",$(conf CC_DENY_PORTS),"; CCPT=",$(conf CC_DENY_PORTS_TCP),"
+CCD=",$(conf CC_DENY),"; CCP=",$(conf CC_DENY_PORTS),"; CCPT="T:$(conf CC_DENY_PORTS_TCP);U:$(conf CC_DENY_PORTS_UDP)"
 
 # 1) izin listesi: CSF'in içeri aldığı adresler (tools/allow-list.sh, kiralık liste ve ban korumasıyla aynı tanım:
 #    csf.allow + Include, izinli servisler, GLOBAL_ALLOW, DYNDNS, geçici izinler). Web günlüğü yalnız 80/443'ü görür: tek
 #    portluk izinlerden yalnız web portuna (ya da protokolün bütün portlarına) açılanlar izinli sayılır.
 adim "$(tx "izin listesi okunuyor (csf.allow, izinli servisler, GLOBAL_ALLOW, geçici izinler)" "reading the allow list (csf.allow, allowed services, GLOBAL_ALLOW, temporary allows)")"
 . "$(cd "$(dirname "$0")" && pwd)/allow-list.sh"
-ag_allow_entries | awk '$1 == "F" { print $2; next }
+ag_allow_entries > "$W/allow.raw"
+rng() { sort -u | awk -F'[./]' '{ b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' | sort -n -k1,1; }
+awk '$1 == "F" { print $2; next }
       $1 == "P" && $2 == "tcp" { if ($4 == "all") { print $3; next }; n = split($4, r, ":"); lo = r[1] + 0; hi = (n == 2 ? r[2] : r[1]) + 0
-                                 if ((lo <= 80 && hi >= 80) || (lo <= 443 && hi >= 443)) print $3 }' | sort -u |
-  awk -F'[./]' '{ b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' | sort -n -k1,1 > "$W/allow"
+                                 if ((lo <= 80 && hi >= 80) || (lo <= 443 && hi >= 443)) print $3 }' "$W/allow.raw" | rng > "$W/allow"
+# UDP 443 (HTTP/3) için izinli: düz kayıtlar ve UDP 443 e açılan tek portluk izinler
+awk '$1 == "F" { print $2; next }
+      $1 == "P" && $2 == "udp" { if ($4 == "all") { print $3; next }; n = split($4, r, ":"); lo = r[1] + 0; hi = (n == 2 ? r[2] : r[1]) + 0
+                                 if (lo <= 443 && hi >= 443) print $3 }' "$W/allow.raw" | rng > "$W/allowu"
 
 adim "$(txf "izinli aralık: %s" "allowed ranges: %s" "$(grep -c . "$W/allow")")"
 adim "$(tx "banlar okunuyor (csf.deny, lfd günlüğü, csf.tempban)" "reading bans (csf.deny, lfd log, csf.tempban)")"
@@ -70,7 +79,8 @@ awk -v now="$NOW" -v L_PERM="$L_PERM" -v L_NET="$L_NET" -v L_BLK="$L_BLK" -v L_R
       if (c ~ /\|s=/ && c ~ /(^|\|)in(\||$)/ || c ~ /^(tcp|udp)\|in\|/) {          # gelişmiş satır: tcp|in|d=80,443|s=CIDR
           s = c; sub(/.*s=/, "", s); sub(/\|.*/, "", s); d = ""; if (match(c, /d=[0-9,_:]+/)) { d = substr(c, RSTART + 2, RLENGTH - 2) }
           split(s, sq, "/"); if (sq[2] != "" && sq[2] + 0 < 8) next      # /8 den geniş kaynak: herkese port kuralı, ban değil
-          if (s ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ && c ~ /^tcp/) print s "|" t "|9999999999|" L_PART "|" d } }' "$CSF_DIR/csf.deny" 2>/dev/null > "$W/bans"
+          if (d == "") next                                              # portsuz gelişmiş satır: CSF reddeder
+          if (s ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ && c ~ /^(tcp|udp)/) print s "|" t "|9999999999|" L_PART "|" (c ~ /^udp/ ? "U:" : "T:") d } }' "$CSF_DIR/csf.deny" 2>/dev/null > "$W/bans"
 # 2b) geçici banlar lfd günlüğünden: "*Blocked in csf* for N secs"; erken kaldırma ("temporary block removed") bitişi öne çeker
 #     pencereden 1 gün öncesinden beri değişmiş bütün lfd günlükleri, eskiden yeniye (döndürme biçiminden bağımsız:
 #     lfd.log.1, lfd.log-20261012, .gz); geçici ban pencereden önce başlamış olabilir
@@ -86,7 +96,12 @@ while IFS= read -r f; do zcat -f "$f" 2>/dev/null; done < <(find "$(dirname "$LF
         for (n = N[ip]; n >= 1; n--) if (S[ip, n] <= t) { if (E[ip, n] > t) E[ip, n] = t; break } }
     END { for (k in S) { split(k, x, SUBSEP); print x[1] "|" S[k] "|" E[k] "|" L_TMP "|" } }' >> "$W/bans"
 # 2c) şu anki csf.tempban (eklentinin geçici blok banları dahil: aralıklar, portlu geçici banlar)
-awk -F'|' -v L_TBLK="$L_TBLK" -v L_TMP="$L_TMP" '$2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { k = ($2 ~ /\//) ? L_TBLK : L_TMP; print $2 "|" $1 "|" ($1 + $5) "|" k "|" $3 }' "$CSF_VAR/csf.tempban" 2>/dev/null >> "$W/bans"
+# port alanı "80,443" ya da "443;udp": virgülle ayrılan her parçanın kendi protokolü, yoksa tcp (csf.pl; geçici izinle aynı biçim)
+awk -F'|' -v L_TBLK="$L_TBLK" -v L_TMP="$L_TMP" '$2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { k = ($2 ~ /\//) ? L_TBLK : L_TMP
+    pl = ""; if ($3 != "" && $3 != "*") { n = split($3, a, ","); tl = ""; ul = ""
+        for (i = 1; i <= n; i++) { m = split(a[i], q, ";"); if (m > 1 && q[2] == "udp") ul = ul (ul == "" ? "" : ",") q[1]; else tl = tl (tl == "" ? "" : ",") q[1] }
+        pl = "T:" tl ";U:" ul }
+    print $2 "|" $1 "|" ($1 + $5) "|" k "|" pl }' "$CSF_VAR/csf.tempban" 2>/dev/null >> "$W/bans"
 
 # 3) kümeler (zamansız): sağlayıcı/ülke banları (cc_*) ve kiralık sunucu listesi (ag_cloud; nomatch muaf); Imunify gri listesi (yalnız not)
 # "küme lo hi" (kümeye ve başlangıca göre sıralı) + "küme|tür|portlar" tanımları; kiralık listenin nomatch girdileri ayrı küme
@@ -97,20 +112,22 @@ adim "$(tx "kümeler okunuyor (sağlayıcı/ülke, kiralık liste, Imunify gri l
 # ports dosyasının tcp= satırı
 # 5. alan kümenin üyeleri (cl kiralık liste, as sağlayıcı, mix ikisi; eski dosyada yok = kiralık liste): etiket ondan
 CGR=""; CGM=""
-if [ -r /var/lib/csf_autogroup/cloud/groups ]; then
+if [ -r "$STATE_DIR/cloud/groups" ]; then
     while read -r gs gk gt gu gm; do
-        [[ "$gs" =~ ^ag_cl(oud|[0-9]+)$ ]] || continue; [ "$gt" = - ] && gt=""; w=""
+        [[ "$gs" =~ ^ag_cl(oud|[0-9]+)$ ]] || continue; [ "$gt" = - ] && gt=""; [ "${gu:-}" = - ] && gu=""; w=""; wu=""
         for p in 80 443; do
             case "$gk" in all) w+="${w:+,}$p" ;; svc) [[ ",$gt," == *",$p,"* ]] && w+="${w:+,}$p" ;; exc) [[ ",$gt," == *",$p,"* ]] || w+="${w:+,}$p" ;; esac
         done
-        CGR+="$gs=${w:-0} "      # web portu kapatmayan küme: 0 (boş liste inport'ta "her port" sayılır)
+        case "$gk" in all) wu=443 ;; svc) [[ ",${gu:-}," == *",443,"* ]] && wu=443 ;; exc) [[ ",${gu:-}," == *",443,"* ]] || wu=443 ;; esac
+        CGR+="$gs=T:${w:-0};U:${wu:-0} "      # web portu kapatmayan küme: 0 (boş liste inport'ta "her port" sayılır)
         case "${gm:-cl}" in as|mix) CGM+="$gs=$gm " ;; esac
-    done < /var/lib/csf_autogroup/cloud/groups
+    done < "$STATE_DIR/cloud/groups"
 fi
-CPT=$(sed -n 's/^tcp=//p' /var/lib/csf_autogroup/cloud/ports 2>/dev/null); [ -n "$CPT" ] || CPT="80,443"
-[ -n "$CGR" ] || CGR="ag_cloud=$CPT"
+CPT=$(sed -n 's/^tcp=//p' "$STATE_DIR/cloud/ports" 2>/dev/null); [ -n "$CPT" ] || CPT="80,443"
+CPU=$(sed -n 's/^udp=//p' "$STATE_DIR/cloud/ports" 2>/dev/null)
+[ -n "$CGR" ] || CGR="ag_cloud=T:$CPT;U:${CPU:-0}"
 # kiralık liste kuralının doğru yerde olduğu an (tools/cloud-ban.sh yazar): öncesindeki istekler eski durumdur, sayılmaz
-CSN=$(cat /var/lib/csf_autogroup/cloud/rule.since 2>/dev/null); [[ "$CSN" =~ ^[0-9]+$ ]] || CSN=0
+CSN=$(cat "$STATE_DIR/cloud/rule.since" 2>/dev/null); [[ "$CSN" =~ ^[0-9]+$ ]] || CSN=0
 [ "$CSN" -gt 0 ] && adim "$(txf "kiralık liste kuralı %s'den beri yerinde: öncesindeki istekler sayılmaz" "rented-server list rule in place since %s: earlier requests are not counted" "$(date -d "@$CSN" '+%d.%m %H:%M')")"
 ipset save 2>/dev/null | grep -E '^add (cc_|ag_cloud |ag_cl[0-9]+ |[^ ]*graylist )' > "$W/ipset"     # yalnız gereken kümeler, bir kez
 awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v df="$W/setdef" -v L_CCA="$L_CCA" -v L_CCP="$L_CCP" -v L_CLD="$L_CLD" -v L_ASN="$L_ASN" -v L_MIX="$L_MIX" -v cgm="$CGM" '
@@ -118,8 +135,8 @@ awk -v ccd="$CCD" -v ccp="$CCP" -v ccpt="$CCPT" -v cgr="$CGR" -v csn="$CSN" -v d
         printf "%s %.0f %.0f\n", k, lo, lo + 2 ^ (32 - b) - 1 }
     $1 == "add" && $2 ~ /^cc_/ { c = toupper(substr($2, 4))
         if (index(ccd, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCA c "|" > df; out($2, $3) }
-        else if (index(ccp, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCP c "|" substr(ccpt, 2, length(ccpt) - 2) > df; out($2, $3) } }
-    BEGIN { n = split(cgr, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GP[q[1]] = q[2] }
+        else if (index(ccp, "," c ",")) { if (!D[$2]++) print $2 "|" L_CCP c "|" ccpt > df; out($2, $3) } }
+    BEGIN { n = split(cgr, g, " "); for (i = 1; i <= n; i++) { e = index(g[i], "="); GP[substr(g[i], 1, e - 1)] = substr(g[i], e + 1) }
             n = split(cgm, g, " "); for (i = 1; i <= n; i++) { split(g[i], q, "="); GM[q[1]] = (q[2] == "as" ? L_ASN : L_MIX) } }
     # kural kümeleri (politika tekse ag_cloud, birden çoksa ag_cl1 …; o zaman ag_cloud yalnız birleşim, kural değil)
     $1 == "add" && ($2 in GP) { k = ($4 == "nomatch") ? "ag_cloud_nomatch" : $2
@@ -133,7 +150,7 @@ DIR=""; for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs
 find -L "$DIR" -type f -mmin -$(( H * 60 )) ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' 2>/dev/null | sort -u > "$W/files"
 # CDN arkasındaki siteler (motorun günlük taraması; yoksa geçici dosyaya, eklentinin durumuna yazmadan): bu sitelere gelen
 # istekler güvenlik duvarına CDN'den gelir, ziyaretçinin IP'si görünmez → sızıntı değil, ayrı bölüm
-CDNF=/var/lib/csf_autogroup/cdn_sites
+CDNF="$STATE_DIR/cdn_sites"
 if [ ! -r "$CDNF" ] && [ -r "$(dirname "$0")/cdn-sites.sh" ]; then adim "$(tx "CDN arkasındaki siteler taranıyor (DNS)" "scanning sites behind a CDN (DNS)")"; OUT="$W/cdn" DOMLOGS="$DIR" bash "$(dirname "$0")/cdn-sites.sh" >/dev/null 2>&1; CDNF="$W/cdn"; fi
 adim "$(txf "web günlükleri taranıyor: %s dosya, %s" "scanning web logs: %s files, %s" "$(grep -c . "$W/files")" "$(tr '\n' '\0' < "$W/files" | xargs -0 -r stat -L -c %s 2>/dev/null | awk '{ t += $1 } END { printf "%.0f MB", t / 1048576 }')")"
 
@@ -152,16 +169,22 @@ F_LAY="$(tx "■ %s — %d istek, %d IP (ilk %s, son %s)" "■ %s — %d request
 F_TOPIP="$(tx "    %-15s %5d istek%s · %s" "    %-15s %5d requests%s · %s")"
 T_GRAY="$(tx " · Imunify gri listesinde" " · on the Imunify graylist")"
 T_BAN="$(tx " · ban " " · ban ")"
-awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/setdef" -v af="$W/allow" -v gf="$W/gray" -v lf="$W/files" -v cdf="$CDNF" -v L_NOW="$L_NOW" -v F_WIN="$F_WIN" -v F_UNK1="$F_UNK1" -v T_UNK2="$T_UNK2" -v F_CDN1="$F_CDN1" -v F_CDN2="$F_CDN2" -v T_CDNO="$T_CDNO" -v T_CDN3="$T_CDN3" -v T_CDN4="$T_CDN4" -v T_NONE="$T_NONE" -v F_TOT="$F_TOT" -v F_LAY="$F_LAY" -v F_TOPIP="$F_TOPIP" -v T_GRAY="$T_GRAY" -v T_BAN="$T_BAN" '
+awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/setdef" -v af="$W/allow" -v auf="$W/allowu" -v gf="$W/gray" -v lf="$W/files" -v cdf="$CDNF" -v L_NOW="$L_NOW" -v F_WIN="$F_WIN" -v F_UNK1="$F_UNK1" -v T_UNK2="$T_UNK2" -v F_CDN1="$F_CDN1" -v F_CDN2="$F_CDN2" -v T_CDNO="$T_CDNO" -v T_CDN3="$T_CDN3" -v T_CDN4="$T_CDN4" -v T_NONE="$T_NONE" -v F_TOT="$F_TOT" -v F_LAY="$F_LAY" -v F_TOPIP="$F_TOPIP" -v T_GRAY="$T_GRAY" -v T_BAN="$T_BAN" '
     function v4(s,  p) { split(s, p, "."); return ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4] }
     function rg(c, r,  s, b) { split(c, s, "/"); b = (s[2] == "" ? 32 : s[2] + 0); r[1] = v4(s[1]); r[2] = r[1] + 2 ^ (32 - b) - 1 }
-    function inport(port, list,  n, a, i, x) { if (list == "") return 1; gsub(/_/, ":", list); n = split(list, a, ","); for (i = 1; i <= n; i++) { split(a[i], x, ":"); if (x[2] == "") x[2] = x[1]; if (port >= x[1] + 0 && port <= x[2] + 0) return 1 }; return 0 }
+    # port listesi "T:80,443;U:443" (boş = bütün portlar, her protokol); pr "T" ya da "U"
+    function inport(pr, port, list,  n, a, i, x, s) { if (list == "") return 1
+        s = ""; n = split(list, a, ";"); for (i = 1; i <= n; i++) if (substr(a[i], 1, 2) == pr ":") s = substr(a[i], 3)
+        if (s == "") return 0
+        gsub(/_/, ":", s); n = split(s, a, ","); for (i = 1; i <= n; i++) { split(a[i], x, ":"); if (x[2] == "") x[2] = x[1]; if (port >= x[1] + 0 && port <= x[2] + 0) return 1 }; return 0 }
     function bs(k, v,  a, z, c, j) {     # küme k (sıralı, önek-en-büyük bitişli) v adresini kapsıyor mu
         a = 1; z = SN[k]; j = 0; while (a <= z) { c = int((a + z) / 2); if (SL[k, c] <= v) { j = c; a = c + 1 } else z = c - 1 }
         return j && SM[k, j] >= v }
     BEGIN {
         while ((getline l < af) > 0) { split(l, x, " "); lo = x[1] + 0; hi = x[2] + 0          # izin aralıkları (sıralı) → birleşik
             if (an && lo <= AH[an] + 1) { if (hi > AH[an]) AH[an] = hi } else { an++; AL[an] = lo; AH[an] = hi } }
+        while ((getline l < auf) > 0) { split(l, x, " "); lo = x[1] + 0; hi = x[2] + 0          # UDP 443 için izinli aralıklar
+            if (un && lo <= UH[un] + 1) { if (hi > UH[un]) UH[un] = hi } else { un++; UL[un] = lo; UH[un] = hi } }
         while ((getline l < bf) > 0) { split(l, x, "|"); bn++; BC[bn] = x[1]; BS[bn] = x[2] + 0; BE[bn] = x[3] + 0; BK[bn] = x[4]; BP[bn] = x[5]
             if (x[1] ~ /\//) { rg(x[1], r); BLO[bn] = r[1]; BHI[bn] = r[2]; o8 = int(r[1] / 16777216); h8 = int(r[2] / 16777216)
                 for (j = o8; j <= h8; j++) OCT[j] = OCT[j] " " bn } else EXB[x[1]] = EXB[x[1]] " " bn }
@@ -175,6 +198,9 @@ awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/
     function allowed(ip,  v, a, z, c, j) { v = v4(ip); a = 1; z = an; j = 0
         while (a <= z) { c = int((a + z) / 2); if (AL[c] <= v) { j = c; a = c + 1 } else z = c - 1 }
         return j && AH[j] >= v }
+    function allowedu(ip,  v, a, z, c, j) { v = v4(ip); a = 1; z = un; j = 0
+        while (a <= z) { c = int((a + z) / 2); if (UL[c] <= v) { j = c; a = c + 1 } else z = c - 1 }
+        return j && UH[j] >= v }
     function hits(ip,  v, i, o, k, m, cc) {     # bu IP için eşleşen banlar: numara (zamanlı) ya da "s:küme" (zamansız), IP başına bir kez
         v = v4(ip); o = EXB[ip]; m = split(OCT[int(v / 16777216)], cc, " ")
         for (i = 1; i <= m; i++) { k = cc[i] + 0; if (v >= BLO[k] && v <= BHI[k]) o = o " " k }
@@ -185,20 +211,22 @@ awk -v since="$SINCE" -v skey="$SKEY" -v bf="$W/bans" -v sf="$W/sets" -v df="$W/
       split(substr($4, 2), a, /[\/:]/); tk = a[3] sprintf("%02d", MI[a[2]]) a[1] a[4] a[5] a[6]; if (tk < skey) next     # pencere dışı: hiçbir kontrol yok
       ip = $1; if (ip !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) next
       LINES++
-      if (!(ip in AW)) AW[ip] = allowed(ip); if (AW[ip]) next
+      q = index($0, "\""); rq = substr($0, q + 1); e = index(rq, "\""); rq = substr(rq, 1, e - 1); rest = substr($0, q + e + 2); split(rest, f, " ")
+      port = (FILENAME ~ /-ssl_log$/) ? 443 : 80
+      pr = (port == 443 && rq ~ / HTTP\/3(\.0)?$/) ? "U" : "T"          # HTTP/3 = QUIC = UDP 443
+      if (pr == "U") { if (!(ip in AU)) AU[ip] = allowedu(ip); if (AU[ip]) next }
+      else { if (!(ip in AW)) AW[ip] = allowed(ip); if (AW[ip]) next }
       if (!(ip in HT)) HT[ip] = hits(ip); if (HT[ip] == "") next
       ts = mktime(a[3] " " MI[a[2]] " " a[1] " " a[4] " " a[5] " " a[6])
-      port = (FILENAME ~ /-ssl_log$/) ? 443 : 80
       site = FILENAME; sub(/.*\//, "", site); sub(/-ssl_log$/, "", site)
-      q = index($0, "\""); rq = substr($0, q + 1); e = index(rq, "\""); rq = substr(rq, 1, e - 1); rest = substr($0, q + e + 2); split(rest, f, " ")
       nm = split(HT[ip], hh, " ")
       if (site in CDN) { CQ[site]++; CIP[site, ip] = 1; CDT++; next }    # CDN üzerinden: güvenlik duvarı bu ziyaretçiyi görmez
       for (i = 1; i <= nm; i++) { h = hh[i]; if (h == "") continue
-          if (h ~ /^s:/) { k = substr(h, 3); if (!inport(port, KP[k])) continue; if (KS[k] && ts < KS[k]) continue; lay = KK[k]; st = 0; det = L_NOW }
-          else { k = h + 0; if (!inport(port, BP[k])) continue; if (BS[k] == -1) { UNK++; UNKI[ip] = 1; continue }; if (ts < BS[k] + 5 || ts >= BE[k]) continue; lay = BK[k]; st = BS[k]; det = BC[k] }
+          if (h ~ /^s:/) { k = substr(h, 3); if (!inport(pr, port, KP[k])) continue; if (KS[k] && ts < KS[k]) continue; lay = KK[k]; st = 0; det = L_NOW }
+          else { k = h + 0; if (!inport(pr, port, BP[k])) continue; if (BS[k] == -1) { UNK++; UNKI[ip] = 1; continue }; if (ts < BS[k] + 5 || ts >= BE[k]) continue; lay = BK[k]; st = BS[k]; det = BC[k] }
           LN[lay]++; LI[lay, ip]++; if (!((lay, ip) in LSEEN)) { LSEEN[lay, ip] = 1; LU[lay]++ }
           if (!(lay in LF) || ts < LF[lay]) LF[lay] = ts; if (ts > LL[lay]) LL[lay] = ts
-          if (!((lay, ip) in EX)) EX[lay, ip] = strftime("%d.%m %H:%M:%S", ts) " " site " " f[1] " " substr(rq, 1, 60) (st ? T_BAN strftime("%d.%m %H:%M", st) : "") " · " det
+          if (!((lay, ip) in EX)) EX[lay, ip] = strftime("%d.%m %H:%M:%S", ts) " " site " " f[1] " " substr(rq, 1, 60) (pr == "U" ? " · UDP 443" : "") (st ? T_BAN strftime("%d.%m %H:%M", st) : "") " · " det
           TOT++; TIP[ip] = 1
           break } }                           # bir istek tek katmanda sayılır (ilk eşleşen)
     END {

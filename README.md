@@ -846,7 +846,9 @@ first. The rented-server lists use the same place (see below).
 
 `bash tools/ban-leak.sh [HOURS]` (read only) checks the web logs of the last
 24 hours, or the hours given, for requests that reached the sites while a ban
-was in force, layer by layer. Allowed addresses are left out. It also lists the
+was in force, layer by layer. Allowed addresses are left out. A request logged
+as `HTTP/3` arrived over UDP 443, every other request over TCP: it is counted
+only against a ban that closes that protocol's port. It also lists the
 rules that rewrite or accept traffic before CSF, and the banned addresses that
 sit inside an allow list (those bans have no effect). Requests to sites behind
 a CDN are listed separately, not as leaks: the firewall sees the CDN, not the
