@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.17.5
+
+- Settings → Sources → Refresh: the RIPEstat completion of provider lists has its own row. In 1.17.4 it was written into the
+  ASN data row, so one row spoke for two sources: the time RIPEstat was last asked was not shown, how often it is asked was
+  fixed, and a failure was not reported. The row now has the same columns as every other source: how often it is asked
+  (`ASN_RIPE_DAYS`, default 1), when a failure is reported (`ASN_RIPE_FAIL_DAYS`, default 3; email, Slack and History, and
+  "recovered" afterwards, like the other sources), its current state (providers asked, last query, addresses added and left
+  out, which providers got no answer) and its own "Refresh now". The ASN data row shows only the downloaded file.
+
 ## 1.17.4
 
 - Provider ban: provider lists are completed with RIPEstat (`ASN_RIPE`, on by default; Settings → Sources). The ASN table the

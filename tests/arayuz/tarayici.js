@@ -954,7 +954,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
       // 1.16.20 sahip kaynakları: satır başına Etkin / Devre dışı ve sıra (ortak ayar tablosu); taslak OWNER_SOURCES etkinleri sırayla yazar
       if (await tik(page, '.ag-setnav [data-s="src"]')) await page.waitForSelector('[data-act="osrc"]', { timeout: 10000 }).catch(() => {});
-      const osRows = () => page.evaluate(() => [...document.querySelectorAll('.ag-stb-r')].map(x => x.innerText.split('\n')[0].trim()).filter(x => /Cymru|RIPEstat/.test(x)));
+      const osRows = () => page.evaluate(() => [...document.querySelectorAll('.ag-stb-r')].map(x => x.innerText.split('\n')[0].trim()).filter(x => /Cymru|^RIPEstat/.test(x)));   // ^: Yenileme tablosunun "… tamamlaması (RIPEstat)" satırı sahip kaynağı değil
       const os0 = await osRows();
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ownsrc', w); await shot('ownsrc-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);

@@ -172,8 +172,28 @@ mcheck "sağlayıcı banı tamamlama: sahipsiz adres listeye girer, başka sağl
     "grep -qx '34.65.0.0/24' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && ! grep -q '^45\\.55\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|\\|[0-9]{9,}\$' '$R/var/lib/csf_autogroup/asn/lists/fill.status'"
 mcheck "sağlayıcı banı tamamlama: eklenen adres sağlayıcı banı altında görünür (WHMCS ucu), tur kaydı işi ölçülen sonuçla yazar (ripe:1/1)" \
     "run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"kind\":\"asn_ports\",\"entry\":\"AS396982\"' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'ripe:1/1'"
-mcheck "sağlayıcı banı tamamlama: ayar çıktısı özeti taşır (eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı)" \
-    "run --config get --json 2>/dev/null | grep -q '\"fill\":{\"on\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1}}'"
+# 1.17.5: tamamlama KENDİ kaynağı (rf.ripe; ASN verisinin nesnesinde değil) — kendi sıklığı, bildirimi, "Şimdi yenile"si
+mcheck "sağlayıcı banı tamamlama: ayar çıktısında kendi kaynağı (rf.ripe: eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı); ASN verisi nesnesi onu taşımaz" \
+    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\"}}' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
+# sorulamayınca: önceki kayıt kullanılır (eklenen adres listede kalır), ilk an fill.fail0'da; bildirim süresi (3 gün) dolmadan olay yok
+kok_on && : > "$R/ripe.log"
+RIPE_FAIL=1 RIPE_LOG="$R/ripe.log" quiet --refresh ripe
+mcheck "tamamlama Şimdi yenile (--refresh ripe): süre dolmadan sorulur; cevap yoksa önceki kayıt kullanılır, ilk başarısızlık anı yazılır, olay henüz yok" \
+    "grep -q 'announced-prefixes.*AS396982' '$R/ripe.log' && grep -qx '34.65.0.0/24' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|[^|]+\\|[0-9]{9,}\$' '$R/var/lib/csf_autogroup/asn/lists/fill.status' && [ -s '$R/var/lib/csf_autogroup/asn/lists/fill.fail0' ] && ! grep -q '\"type\":\"ripe_fail\"' '$R/var/lib/csf_autogroup/events.jsonl'"
+kok_on && echo $(( $(date +%s) - 4 * 86400 )) > "$R/var/lib/csf_autogroup/asn/lists/fill.fail0"
+RIPE_FAIL=1 quiet
+mcheck "tamamlama bildirim süresinden uzun süredir yapılamıyorsa bildirilir (olay ripe_fail: gün ve sorulamayan sağlayıcı), ayar çıktısı aynı ölçümü taşır" \
+    "grep -qE '\"type\":\"ripe_fail\",\"days\":4,\"names\":\"AS396982 \\(30 sn içinde inmedi' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -qE '\"bad\":1,\"k\":1,\"over\":4,\"e\":\"AS396982 \\(30 sn içinde inmedi'"
+RIPE_PFX=1 quiet --refresh ripe
+mcheck "tamamlama yeniden yapılınca arıza kapanır (fill.fail0 silinir, düzeldi olayı)" \
+    "[ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.fail0' ] && grep -q '\"type\":\"health_ok\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|\\|' '$R/var/lib/csf_autogroup/asn/lists/fill.status'"
+# sıklık ayarı (ASN_RIPE_DAYS): son başarılı sorgu 2 gün önceyse 7 günlük ayarda sorulmaz, 1 günlükte sorulur
+kok_on && { sed -i "s/^\\(as396982|[0-9]*|[0-9]*|\\)[0-9]*|/\\1$(( $(date +%s) - 2 * 86400 ))|/" "$R/var/lib/csf_autogroup/asn/lists/fill.status"; : > "$R/ripe.log"; }
+quiet --config set ASN_RIPE_DAYS=7 REFRESH_HOUR=off; RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
+kok_on && cp "$R/ripe.log" "$R/ripe.7"
+quiet --config set ASN_RIPE_DAYS=1; RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
+mcheck "tamamlama sıklığı ayardan (ASN_RIPE_DAYS): 2 günlük kayıt 7 günlük ayarda sorulmaz, 1 günlükte sorulur" \
+    "! grep -q announced-prefixes '$R/ripe.7' && grep -q 'announced-prefixes.*AS396982' '$R/ripe.log'"
 quiet --config set ASN_RIPE=0; RIPE_PFX=1 quiet
 mcheck "sağlayıcı banı tamamlama kapatılınca liste yalnız veriden, durum dosyası kalmaz, eklenen adres artık ban altında görünmez" \
     "! grep -q '^34\\.65\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qx '34.64.0.0/16' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && [ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.status' ] && ! run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"entry\":\"AS396982\"'"

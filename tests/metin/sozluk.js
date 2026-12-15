@@ -8,7 +8,7 @@ const ETIKET = ['ab_b', 'ab_i', 'ab_y', 'ab_s', 'ab_g', 'po', 'ev_under_ban', 'r
   'kind_manual', 'kind_partial', 'kind_lfdnet', 'kind_ext', 'dnd_s', 'f_old', 'ev_health_fail', 'ev_health_ok'];
 // Bir maddenin birden çok rozeti açıkladığı yerler (1.16.27): rozet madde gövdesinde «etiket» olarak geçer. Madde adı TR / EN
 const GRUP = { ev_svc_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_cloud_fail: 'Yenilenemeyen kaynak|Source not refreshing',
-  ev_svcx_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_geo_fail: 'Yenilenemeyen kaynak|Source not refreshing',
+  ev_svcx_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_ripe_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_geo_fail: 'Yenilenemeyen kaynak|Source not refreshing',
   ev_own_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_imu_fail: 'Yenilenemeyen kaynak|Source not refreshing',
   ev_cdn_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_bkl_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_limit_gone: 'İzlenen|Watched' };
 const enAt = src.indexOf('\n    en: {');

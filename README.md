@@ -1096,14 +1096,17 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   screen shows how many ranges are loaded. That file can go weeks without an
   update at its source, so Settings → Sources shows when the source last changed
   it, not only when it was downloaded.
-- **Completion with RIPEstat (`ASN_RIPE`, on by default):** once a day the
-  prefixes each banned provider announces are asked from RIPEstat
-  (`stat.ripe.net`, one request per provider), and the addresses the ASN table
-  assigns to no provider are added to that provider's list — these are mostly
-  prefixes announced after the table's last update. An address the table assigns
-  to another provider is never added; the count of such addresses is shown. When
-  RIPEstat does not answer, the previous answer is used and it is asked again an
-  hour later. Only IPv4 lists are completed.
+- **Completion with RIPEstat (`ASN_RIPE`, on by default):** every
+  `ASN_RIPE_DAYS` days (default 1) the prefixes each banned provider announces
+  are asked from RIPEstat (`stat.ripe.net`, one request per provider), and the
+  addresses the ASN table assigns to no provider are added to that provider's
+  list — these are mostly prefixes announced after the table's last update. An
+  address the table assigns to another provider is never added; the count of
+  such addresses is shown. When RIPEstat does not answer, the previous answer is
+  used and it is asked again an hour later; not answering for
+  `ASN_RIPE_FAIL_DAYS` days (default 3) is reported like any other source that
+  does not refresh. It has its own row in Settings → Sources → Refresh, apart
+  from the ASN data. Only IPv4 lists are completed.
 - **Needs `ipset`:** the rule works with an address set. On a server without
   `ipset` the provider ban is not applied and the tab says so.
 - **Moving from CSF's own provider ban:** provider codes (`ASnnn`) found in

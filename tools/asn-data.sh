@@ -56,7 +56,9 @@ case "$1" in
             y="${RY[$k]:-0}"; [[ "$y" =~ ^[0-9]+$ ]] || y=0
             # başarılı sorgu süreden yeniyse yeniden sorulmaz; başarısız deneme bir saat sonra yinelenir (cevap vermeyen kaynak her turda
             # beklenmesin, ama bir süre aşımı yüzünden bir gün de kaybedilmesin — gerçek kaynakta 574 KB'lik cevap bir kez 20 sn'yi aştı)
-            if [ -n "${RE[$k]:-}" ]; then [ $(( now - y )) -lt 3600 ] && continue
+            # ASN_RIPE_AGE=0 (panelin "Şimdi yenile"si): hepsi şimdi sorulur, başarısız deneme de beklenmez
+            if [ "$age" = 0 ]; then :
+            elif [ -n "${RE[$k]:-}" ]; then [ $(( now - y )) -lt 3600 ] && continue
             elif [ -e "$rf" ] && [ $(( now - t )) -lt "$age" ]; then continue; fi
             [ $(( $(date +%s) - now )) -le 90 ] || continue      # toplam süre sınırı: kalan sağlayıcılar sonraki çağrıda sorulur (tur beklemesin)
             RY[$k]="$now"; FETCH_ERR=""; FETCH_CODE=""
@@ -67,7 +69,7 @@ case "$1" in
                    < "$DIR/lists/ripe.dl.$$" > "$DIR/lists/ripe.new.$$" 2>/dev/null; then
                 mv -f "$DIR/lists/ripe.new.$$" "$rf"; RT[$k]="$now"; RE[$k]=""
             else
-                RE[$k]="${FETCH_CODE:-badfmt}"
+                RE[$k]="${FETCH_CODE:-badjson}"
                 log "$(txf "AS%s için duyurulan önekler alınamadı (%s); %s" "announced prefixes for AS%s not received (%s); %s" "$a" "${FETCH_ERR:+$FETCH_ERR; }${RE[$k]}" "$([ -e "$rf" ] && tx "önceki kayıt kullanılıyor" "the previous record is in use" || tx "liste yalnız ASN verisinden" "the list comes from the ASN data only")")"
             fi
         done

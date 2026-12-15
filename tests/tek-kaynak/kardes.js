@@ -162,6 +162,16 @@ for (const lang of ['tr', 'en']) {
   const fdEks = fdK.filter(k => stbB.indexOf("'" + k + "'") < 0 || !new RegExp('\\b' + k + '\\b').test(mot.replace(/^    '[A-Z_]+_FAIL_DAYS\|.*$/gm, '')));
   const hrN = (mot.match(/^\s+\[[A-Za-z]+\]="SOURCE /gm) || []).length;
   chk('her …_FAIL_DAYS ayarı Yenileme tablosunda ve motorda okunuyor; her kaynak arızası sağlık kaydında', fdK.length >= 7 && !fdEks.length && hrN >= fdK.length - 1, 'eksik: ' + fdEks.join(', ') + ' · ' + fdK.length + ' ayar, ' + hrN + ' SOURCE');
+  // 1.17.5: Yenileme tablosunda SATIR = TEK KAYNAK. 1.17.4 RIPEstat tamamlamasını ASN verisi satırına yazmıştı (sorgu zamanı yok, sıklığı
+  // sabit, bildirimi yok). ASN verisi satırının çizicisi tamamlamadan söz etmez; tamamlamanın kendi satırı (STB_RF.ripe: sıklık + bildirim
+  // ayarı), sağlık kaydı ve "Şimdi yenile"si (--refresh ripe) var. Düğmesi olan her satırın kaynağı motorun --refresh listesinde
+  const geoB = (/function geoNow\(g\) \{[\s\S]*?\n        \}/.exec(src) || [''])[0];
+  const rfM = ((/\[\[ "\$RF_FORCE" =~ \^\(([a-z|]+)\)\$ \]\]/.exec(mot) || [])[1] || '').split('|');
+  const rfP = (src.match(/\{ rf: [^,]*'([a-z]+)'/g) || []).map(x => /'([a-z]+)'$/.exec(x)[1]).concat((src.match(/rows\.push\(\{ rf: '([a-z]+)'/g) || []).map(x => /'([a-z]+)'$/.exec(x)[1]));
+  const rfEks = rfP.filter(k => rfM.indexOf(k) < 0);
+  chk('Yenileme tablosunda satır = tek kaynak (ASN verisi satırı tamamlamayı söylemez; tamamlamanın satırı, ayarları, sağlık kaydı var)',
+    geoB.length > 40 && !/fill|ripe/i.test(geoB) && /ripe: \['ASN_RIPE_DAYS', 'ASN_RIPE_FAIL_DAYS'\]/.test(stbB) && /\[RipeFail\]="SOURCE /.test(mot) && rfP.length >= 6 && rfP.indexOf('ripe') >= 0 && !rfEks.length,
+    'geoNow ' + geoB.length + ' · satır kaynakları ' + rfP.join(',') + ' · --refresh ' + rfM.join(',') + ' · eksik ' + rfEks.join(','));
   // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
   // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir
   const evIc = (src.match(/class="ag-ev-ic /g) || []).length, evFn = /function evRowHtml\(e, i, o\)/.test(src);
