@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.5" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.6" # sürüm — başlangıç log satırında görünür
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -7913,12 +7913,15 @@ asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tool
         if [ -n "$fe" ]; then [ $(( now - fy )) -ge 3600 ] && rp=1
         elif due_at "$ft" "$ASN_RIPE_DAYS"; then rp=1; fi
     done
+    # sorgu yalnız TURDA: panel eylemi (izin, sağlayıcı kaydı …) kuralı bakarken ağ beklemez — yeni sağlayıcının listesi veriden hemen
+    # kurulur, tamamlaması sonraki turda sorulur (araç ASN_RIPE_ASK=0 iken hiç sormaz, eldeki kayıtları kullanır)
+    local ask=1; [ "$MODE" = run ] || { ask=0; rp=0; }
     [ "$rp" = 1 ] && need=1
     [ "$need" = 1 ] || return 0
     # araç çalışamazsa (perl ya da asn-cidr.pl yok, zaman aşımı) sebep günlüğe: yoksa liste aracı satıra "ASN verisinde aralığı yok" yazar
     # (yanlış sebep; gerçek CSF sınamasında araç eksikken görüldü). Günde bir kez
     local rc=0
-    DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" ASN_RIPE="$ASN_RIPE" ASN_RIPE_AGE="$age" timeout 300 bash "$tool" --lists $nums >/dev/null 2>&1 9>&- || rc=$?
+    DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" ASN_RIPE="$ASN_RIPE" ASN_RIPE_AGE="$age" ASN_RIPE_ASK="$ask" timeout 300 bash "$tool" --lists $nums >/dev/null 2>&1 9>&- || rc=$?
     if [ "$rc" != 0 ]; then
         grep -qF "ASN_LISTFAIL $TODAY" "$SAYAC_FILE" 2>/dev/null || { log "$(m "$M_ASN_LISTFAIL" "$rc")"; [ "$DRY" = 1 ] || cnt_add "ASN_LISTFAIL $TODAY"; }
         return 1

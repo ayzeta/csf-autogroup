@@ -57,6 +57,8 @@ case "$1" in
             # başarılı sorgu süreden yeniyse yeniden sorulmaz; başarısız deneme bir saat sonra yinelenir (cevap vermeyen kaynak her turda
             # beklenmesin, ama bir süre aşımı yüzünden bir gün de kaybedilmesin — gerçek kaynakta 574 KB'lik cevap bir kez 20 sn'yi aştı)
             # ASN_RIPE_AGE=0 (panelin "Şimdi yenile"si): hepsi şimdi sorulur, başarısız deneme de beklenmez
+            # ASN_RIPE_ASK=0 (motor tur dışında çağırdı: panel eylemi): hiç sorulmaz, eldeki kayıtlar kullanılır
+            [ "${ASN_RIPE_ASK:-1}" = 1 ] || continue
             if [ "$age" = 0 ]; then :
             elif [ -n "${RE[$k]:-}" ]; then [ $(( now - y )) -lt 3600 ] && continue
             elif [ -e "$rf" ] && [ $(( now - t )) -lt "$age" ]; then continue; fi

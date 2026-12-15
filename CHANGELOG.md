@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.6
+
+- Provider lists: RIPEstat is asked only during a run. A panel action that re-checks the rules (allowing an address, saving a
+  provider) could also start the query when a record was due, and then waited for the network before answering. A provider
+  added from the panel gets its list from the ASN data at once; its completion is asked on the next run.
+
 ## 1.17.5
 
 - Settings → Sources → Refresh: the RIPEstat completion of provider lists has its own row. In 1.17.4 it was written into the

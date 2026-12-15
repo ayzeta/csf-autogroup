@@ -194,6 +194,13 @@ kok_on && cp "$R/ripe.log" "$R/ripe.7"
 quiet --config set ASN_RIPE_DAYS=1; RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
 mcheck "tamamlama sıklığı ayardan (ASN_RIPE_DAYS): 2 günlük kayıt 7 günlük ayarda sorulmaz, 1 günlükte sorulur" \
     "! grep -q announced-prefixes '$R/ripe.7' && grep -q 'announced-prefixes.*AS396982' '$R/ripe.log'"
+# 1.17.6: sorgu yalnız turda — panel eylemi (izin verme kuralı yeniden bakar) süresi dolmuş kaydı SORMAZ (eylem ağ beklemez), sonraki tur sorar
+kok_on && { sed -i "s/^\\(as396982|[0-9]*|[0-9]*|\\)[0-9]*|/\\1$(( $(date +%s) - 2 * 86400 ))|/" "$R/var/lib/csf_autogroup/asn/lists/fill.status"; : > "$R/ripe.log"; }
+RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet --action allow1 203.0.113.77 --ttl 3600
+kok_on && cp "$R/ripe.log" "$R/ripe.act"
+RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
+mcheck "tamamlama sorgusu yalnız turda: panel eylemi süresi dolmuş kaydı sormaz (ağ beklemez), sonraki tur sorar" \
+    "! grep -q announced-prefixes '$R/ripe.act' && grep -q 'announced-prefixes.*AS396982' '$R/ripe.log'"
 quiet --config set ASN_RIPE=0; RIPE_PFX=1 quiet
 mcheck "sağlayıcı banı tamamlama kapatılınca liste yalnız veriden, durum dosyası kalmaz, eklenen adres artık ban altında görünmez" \
     "! grep -q '^34\\.65\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qx '34.64.0.0/16' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && [ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.status' ] && ! run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"entry\":\"AS396982\"'"
