@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.17.17
+
+- IP card opens sooner: the reverse-DNS lookup (hostname and its forward check) now runs while the deny list is read and
+  the owner is looked up, instead of before them. The result is the same.
+- Measure impact: the per-service detail headings no longer repeat the request and IP counts already shown in the
+  service table above them.
+- Diagnostics: `AG_PROF=1` now splits the owner lookup into its parts (local ASN / country data, each owner source).
+
 ## 1.17.16
 
 - **Fixed: rented-server list / provider rules and ban protection let traffic through while they were being rebuilt.**

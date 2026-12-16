@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.16" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.17" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -2717,7 +2717,7 @@ own_q() {        # IP → REPLY = "ASN | ÖNEK | CC | KAYIT | TARİH" (boş = ka
     # sorulamayanlar ("Team Cymru: SERVFAIL; RIPEstat: TIMEOUT"). Hiçbiri cevap vermediyse 1
     local s IFS=$' \t\n'; OQ_SRC=""; OQ_ERR=""
     for s in ${OWNER_SOURCES//,/ }; do
-        if os_usable "$s"; then "own_q_$s" "$1" && { OQ_SRC="$s"; return 0; }; REPLY="${OS_ERR[$s]:-?}"; fi
+        if os_usable "$s"; then "own_q_$s" "$1" && { OQ_SRC="$s"; pa "own · $s (cevap)"; return 0; }; REPLY="${OS_ERR[$s]:-?}"; pa "own · $s (sorulamadı)"; fi
         local why="$REPLY"; own_src_name "$s"; OQ_ERR+="${OQ_ERR:+; }$REPLY: $why"
     done
     REPLY=""; return 1
@@ -2806,7 +2806,7 @@ owner_resolve() { # IP → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLO
     # tur önbelleği (owner_lookup) ve IP kartı (do_lookup) bunu çağırır
     local a b c d txt casn="" ccc="" cname=""
     RES_ASN=""; RES_NAME=""; RES_CC=""; RES_PFX=""; RES_REG=""; RES_ALLOC=""; RES_ASRC=""; RES_CSRC=""; RES_DNS=0; RES_SERR=""; RES_PSRC=""
-    csf_own_q "$1"
+    pa "own · önce"; csf_own_q "$1"; pa "own · ASN / ülke verisi (perl)"
     if ! own_q "$1"; then
         [ "$LOOKUP" = 1 ] && RES_SERR="$OQ_ERR"   # hiçbir kaynak sorulamadı (SERVFAIL, zaman aşımı, HTTP hatası): aralık bilinmiyor
     else
@@ -6855,14 +6855,30 @@ do_lookup() {
         return 2
     fi
     n=$R_LO; now=$(date +%s); pa "lk · başlangıç"
+    # Ters DNS (ad + ileri doğrulama) ARKA PLANDA: ağ cevabını beklerken csf.deny okunur ve sahip sorulur (lin'de ölçüldü: ters DNS
+    # 720 ms, sahip 2640 ms art arda). Sonuç dosyadan; dosya açılamazsa eski sıra (önce ters DNS)
+    local ptf="" ptp=""
+    ptf=$(mktemp 2>/dev/null) || ptf=""
+    if [ -n "$ptf" ]; then
+        ( ptr_lookup "$ip"; h="$REPLY"; f=false
+          [ -n "$h" ] && resolve_a "$h" && printf '%s\n' "$REPLY" | grep -qxF "$ip" && f=true
+          printf '%s\n%s\n' "$h" "$f" > "$ptf" ) >/dev/null 2>&1 &
+        ptp=$!
+    else
+        ptr_lookup "$ip"; host="$REPLY"
+        if [ -n "$host" ] && resolve_a "$host" && printf '%s\n' "$REPLY" | grep -qxF "$ip"; then fwd=true; fi; pa "lk · ters DNS"
+    fi
     parse_deny "$DENY_FILE" 1; pa "lk · csf.deny okuma"
-    ptr_lookup "$ip"; host="$REPLY"
-    if [ -n "$host" ] && resolve_a "$host" && printf '%s\n' "$REPLY" | grep -qxF "$ip"; then fwd=true; fi; pa "lk · ters DNS"
     IFS=. read -r a b c d <<< "$ip"
     # sahip: listelerin önbelleğiyle aynı çözücü (ASN, ad, ülke CSF verisinden; duyurulan aralık Team Cymru'dan)
     local serr psrc pfxc=0 asrc csrc rdns
     owner_resolve "$ip"; asn="$RES_ASN"; asname="$RES_NAME"; cc="$RES_CC"; pfx="$RES_PFX"; reg="$RES_REG"; alloc="$RES_ALLOC"; serr="$RES_SERR"; psrc="$RES_PSRC"; rdns="$RES_DNS"
-    pa "lk · sahip"; asrc="$RES_ASRC"; csrc="$RES_CSRC"      # sağlayıcının ve ülkenin kaynağı (csf | cymru | cache): kartın Kim bölümü yazar
+    pa "lk · sahip"
+    if [ -n "$ptp" ]; then
+        wait "$ptp" 2>/dev/null; { IFS= read -r host; IFS= read -r fwd; } 2>/dev/null < "$ptf"; rm -f "$ptf"
+        [ "$fwd" = true ] || fwd=false; pa "lk · ters DNS (kalan bekleme)"
+    fi
+    asrc="$RES_ASRC"; csrc="$RES_CSRC"      # sağlayıcının ve ülkenin kaynağı (csf | cymru | cache): kartın Kim bölümü yazar
     # Team Cymru sorulamadıysa (SERVFAIL, REFUSED, zaman aşımı) bilinmeyen alanlar sahip önbelleğinden (son başarılı sorgu); kaynak
     # "cache" / pfxc. CSF verisi olmayan sunucuda sahip, verisi olan sunucuda duyurulan aralık böyle gelir; önbellek silinmez
     # Sorgu kapalıyken ya da cevap eksikken de (LOOKUP=0): tur kararlarını sahip önbelleğinden verir (duyurulan aralık sayımı, otomatik

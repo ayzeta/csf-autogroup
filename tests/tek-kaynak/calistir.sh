@@ -659,6 +659,11 @@ rd=$(grep -c 'delta(rDelta' "$J"); rw=$(grep -c "t('k_rv_win', winLbl(), num(rwn
 if [ "$rd" != 0 ] || [ "$rw" != 1 ]; then
     echo "DÜŞTÜ: özet kutusunda ok başka ölçüyü gösteriyor (Kontrol edilecek: ok $rd, adıyla yazım $rw/1)"; F=$((F + 1))
 else echo "GEÇTİ: Kontrol edilecek kutusunda dönemde işaretlenen sayı adıyla yazılır, ok yok"; fi
+# AYNI SAYI BİR KEZ (D2, 1.17.17): Etkisini ölç servis ayrıntısının başlığı, üstteki servis tablosunun "Gelen" sayısını yinelemez
+sn=$(grep -c "t('im_sv_n'" "$J")
+if [ "$sn" != 1 ]; then
+    echo "DÜŞTÜ: servis sayısı (im_sv_n) $sn yerde yazılıyor (yalnız servis tablosunda olmalı)"; F=$((F + 1))
+else echo "GEÇTİ: Etkisini ölç servis sayısı yalnız servis tablosunda"; fi
 # ZİNCİR TEK İŞLEMDE (S11, 1.17.16): mangle zincirini kuran araçlar kuralı tek tek eklemez (boşaltma ile son kural arasında zincir hiçbir
 # şeyi kesmez) → ag_rule kuyruğu + ag_chain_load. WEB GÜNLÜĞÜ LİSTESİ TEKİL: günlük ağacını tarayan her yer dosyayı aygıt:inode ile
 # tekilleştirir (cPanel aynı dosyayı iki yoldan gösterir; her istek iki kez sayılıyordu)

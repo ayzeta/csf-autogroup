@@ -3569,7 +3569,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       var x = V[k];
       var top = (x.top || []).map(function (r) { return '<li><span>' + esc(k === 'mailin' ? String(r[0]).replace(' > ', ' → ') : r[0]) + '</span><b>' + num(r[1]) + (r[2] ? ' · ' + esc(t('im_ok_n', num(r[2]))) : '') + '</b></li>'; }).join('');
       var ips = (x.ex || []).map(function (r) { return '<tr><td>' + cidrLink(r[0]) + '</td><td>' + esc(t('im_sv_ev', num(r[1]))) + (r[2] ? ' · ' + esc(t('im_ok_n', num(r[2]))) : '') + '</td><td class="ag-im-st">' + impState(r[3]) + '</td></tr>'; }).join('');
-      return '<details class="ag-im-more" id="ag-imsv-' + k + '"><summary><span class="ag-im-mt">' + esc(imSvName(k)) + '</span><span class="ag-im-ms">' + esc(t('im_sv_n', num(x.n), num(x.ips))) + '</span></summary><div class="ag-im-mb">' +
+      return '<details class="ag-im-more" id="ag-imsv-' + k + '"><summary><span class="ag-im-mt">' + esc(imSvName(k)) + '</span></summary><div class="ag-im-mb">' +   // sayı üstteki servis tablosunda: başlıkta yinelenmez
         (top ? '<p class="ag-im-note"><b>' + esc(t(k === 'mailin' ? 'im_sv_top_mailin' : 'im_sv_top')) + '</b></p><ul class="ag-im-l">' + top + '</ul>' : '') +
         (ips ? '<table class="ag-im-t"><thead><tr><th>' + esc(t('col_ip')) + '</th><th>' + esc(t('im_sv_evc')) + '</th><th class="ag-im-st">' + esc(t('col_now')) + '</th></tr></thead><tbody>' + ips + '</tbody></table>' : '') +
         '</div></details>';
