@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.18.0" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.1" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -3002,6 +3002,11 @@ owners_load() {  # sahip önbelleği → OWN_A/C/N/T/P/L/S (geçerli ve süresi 
     # tek eval ile yüklenir: banlı tekillerin her /24'ü bir satır, binlerce satırda satır başına bash read + düzenli ifade durum
     # çıktısını ~1 sn uzatıyordu. Değerler çift tırnak içinde, \ " $ ` kaçışlı.
     [ -r "$OWNERS_FILE" ] || return 0
+    # süreç başına bir kez (dosya değişmediyse): IP sorgusu iki ayrı yerden çağırıyordu, her biri bütün dosyayı yeniden yükledi
+    # (lin kopyasında ölçüldü: 2 çağrı, awk 237 + eval 504 ms)
+    local osg; osg=$(stat -c '%Y.%s' "$OWNERS_FILE" 2>/dev/null)
+    [ -n "$osg" ] && [ "$osg" = "${OWN_LDS:-}" ] && return 0
+    OWN_LDS="$osg"
     local min=$(( $(date +%s) - OWNER_TTL_DAYS * 86400 )) ows
     # 1.15.91 kesimi: bu andan (2026-11-11 15:46 UTC) önce yazılan kayıtların duyurulan aralığı Cymru cevabının ilk satırından (çok satırda
     # rastgele; artık cymru_line en darı seçer) — bir kez eskimiş sayılır, tur her seferinde BACKFILL_MAX kadarını yeniler (877 blok ≈ 18 tur).
@@ -6696,6 +6701,26 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
     # ülke / sağlayıcı (CSF verisi: bölge dosyası, sağlayıcı için ip2asn): "lo hi tür:KOD:all|ports"
     geo_codes
+    # ARALIK ve KURAL dosyaları SAKLANIR (1.18.1): girdileri (kodlar, bölge dosyaları, kiralık / sağlayıcı listeleri, blok listeleri,
+    # kural ayarları) değişmedikçe yeniden kurulmaz. Önce her salt okur istek (IP kartı, aralık kartı, durum, WHMCS ucu) on binlerce
+    # aralığı baştan okuyup sıralıyor, her listenin kuralını yeniden çözüyordu (lin'de ölçüldü: 480–540 + 300–600 ms / istek).
+    # İmza: kod ve ayar değerleri + girdi dosyalarının zamanı ve boyutu (tek stat çağrısı). Saklanan dosyalar durum dizininde
+    # (st.geo, st.clp, st.sig; tmp + mv); yazılamıyorsa eski yol (geçici dizinde kurulur)
+    local sg="" sgf=() sdir stc=0; sdir="$(dirname "$SAYAC_FILE")"
+    for c in $GC_D $GC_P; do geo_zone "$c"; if [ -r "$REPLY" ]; then sgf+=("$REPLY"); elif [[ "$c" == AS* ]]; then sgf+=("$geo"); fi; done
+    if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do sgf+=("$CLOUD_DIR/$x.txt"); done; fi
+    sgf+=("$CSF_DIR/csf.blocklists" "$CLOUD_DIR/ports" "$CLOUD_DIR/active" "$CSF_CONF")
+    for x in "$CSF_VAR"/csf.block.*; do [ -e "$x" ] && sgf+=("$x"); done
+    # kuralın servis → port çözümü sunucunun dinlediği portlara da bağlı (posta portları önbelleği mailports; SSH portu): içerik ve
+    # saat dilimi imzada — bilinmeyen bir girdi değişse de saklanan kopya en çok bir saat yaşar; sürüm de (biçim değişirse)
+    sg=$( { printf '%s\n' "$VERSION|$(date +%Y%m%d%H)|$(cat "$sdir/mailports" 2>/dev/null | tr '\n' ' ')|$GC_D|$GC_P|$CLOUD_ON|$CLOUD_ACTIVE|${ASB_A[*]}|$CLOUD_MODES|${CLOUD_TCP:-}|${CLOUD_UDP:-}|$CLOUD_BAN|$ASN_BAN|$ASN_LIST"
+            # dosya ADI yoldan bağımsız (CSF dosyaları her istekte başka bir geçici dizindeki kilitli kopyadan / bağdan okunur: tam yol
+            # imzaya girince imza her istekte değişiyor, saklanan kopya hiç kullanılmıyordu — ölçüldü); zaman ve boyut bağın hedefinden (-L)
+            printf '%s\n' "${sgf[@]##*/}"; stat -L -c '%Y %s' "${sgf[@]}" 2>/dev/null; } | cksum | tr -d ' ')
+    if [ -n "$sg" ] && [ "$(cat "$sdir/st.sig" 2>/dev/null)" = "$sg" ] && [ -r "$sdir/st.geo" ] && [ -r "$sdir/st.clp" ] &&
+       ln -s "$sdir/st.geo" "$ST_D/geo" 2>/dev/null && ln -s "$sdir/st.clp" "$ST_D/clp" 2>/dev/null; then stc=1; pa "st · ülke / sağlayıcı / kiralık / blok listesi (saklanan)"; fi
+    if [ "$stc" != 1 ]; then
+    rm -f "$ST_D/geo" "$ST_D/clp"
     { for k in all ports; do
           for c in $([ "$k" = all ] && echo "$GC_D" || echo "$GC_P"); do
               geo_zone "$c"; z="$REPLY"; x="$k"
@@ -6723,6 +6748,13 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do cl_pol "$x"; printf '%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; fi
     # sağlayıcıların kuralı aynı dosyada, anahtar "AS<N>" (ülkenin port listesi CSF'in ortak listesi: ccpt / ccpu)
     for x in "${ASB_A[@]}"; do cl_pol "as$x"; printf 'AS%s %s %s %s\n' "$x" "${CP_K:-svc}" "${CP_T:--}" "${CP_U:--}" >> "$ST_D/clp"; done; pa "st · kiralık liste kuralları"
+    # sakla: üçü de yerine konduysa imza yazılır (yarım kalan yazımda eski imza eşleşmez, sonraki istek yeniden kurar)
+    if [ -n "$sg" ] && [ -w "$sdir" ]; then
+        cp "$ST_D/geo" "$sdir/st.geo.tmp.$$" 2>/dev/null && cp "$ST_D/clp" "$sdir/st.clp.tmp.$$" 2>/dev/null && printf '%s\n' "$sg" > "$sdir/st.sig.tmp.$$" 2>/dev/null &&
+            mv -f "$sdir/st.geo.tmp.$$" "$sdir/st.geo" && mv -f "$sdir/st.clp.tmp.$$" "$sdir/st.clp" && mv -f "$sdir/st.sig.tmp.$$" "$sdir/st.sig"
+        rm -f "$sdir/st.geo.tmp.$$" "$sdir/st.clp.tmp.$$" "$sdir/st.sig.tmp.$$" 2>/dev/null
+    fi
+    fi
     # Imunify: filtre tablosunun kuralları (yalnız imunify zincirleri) ve kurallarda geçen kümelerin üyeleri
     : > "$ST_D/imr"; : > "$ST_D/ims"
     if [ -z "${ST_IPT+x}" ]; then ST_IPT=$(iptables -S 2>/dev/null | grep -E '^-A (INPUT_imunify360|imunify360)'); fi
@@ -7107,14 +7139,20 @@ do_lookup() {
         # düğmelerini ve sonucu buna göre çizer (önce etiketten kendisi tahmin ediyordu: Imunify etiketini tam izin sayıyordu)
         if [ "$wff" = 3 ] && [ "$wle" = in_ok ]; then o+=",\"wfull\":1,\"wfin\":1"; else o+=",\"wfull\":$([ "$wff" = 1 ] && echo 1 || echo 0)"; fi
         [ -n "$ign_t" ] && o+=",\"ign_t\":$ign_t"
-        pa "lk · izin, yoksayma"; obj_state1 "$ip"; o+=",\"st\":$REPLY"; pa "lk · durum kaydı (IP)"    # tek durum kaydı (Etkisini ölç, aralık kartı, kaynak ayrıntısı aynı işlevden)
+        pa "lk · izin, yoksayma"     # tek durum kaydı (Etkisini ölç, aralık kartı, kaynak ayrıntısı aynı işlevden)
         # üst seviyelerin kaydı (kartın Blok / Duyurulan aralık / Ağ satırları "kapalı mı, neyin içinde"yi buradan okur): blok, ağ ve
         # /8–/23 duyurulan aralık (blok ya da ağa eşit değilse)
         local lvk="${ip%.*}.0/24"$'\n'"${ip%.*.*}.0.0/16" lvj
         if [[ "$pfx" =~ ^[0-9.]+/([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -ge 8 ] && [ "${BASH_REMATCH[1]}" -lt 24 ] && [ "${BASH_REMATCH[1]}" != 16 ]; then lvk+=$'\n'"$pfx"; fi
         if wid_on; then wid_unit "$ip"; [[ $'\n'"$lvk"$'\n' == *$'\n'"$REPLY"$'\n'* ]] || lvk+=$'\n'"$REPLY"; fi
-        lvj=$(printf '%s\n' "$lvk" | obj_state | awk -F'\t' 'NF >= 3 { printf "%s\"%s\":%s", (n++ ? "," : ""), $1, $3 }')
-        o+=",\"lvs\":{$lvj}"; pa "lk · durum kaydı (seviyeler)"
+        # IP'nin ve üst seviyelerin kaydı TEK çağrıda (1.18.1): durum kaydının awk'ı her çağrıda bütün girdileri (geçici liste, csf.deny,
+        # izin satırları, ülke / sağlayıcı / kiralık / blok aralıkları, Imunify kümeleri) baştan yükler — ayrı iki çağrı hepsini iki kez
+        # yüklüyordu (lin'de ölçüldü: 590 + 600 ms)
+        local stall="" stj=""
+        st_prep && stall=$(printf '%s\n%s\n' "$ip" "$lvk" | obj_state)
+        stj=$(awk -F'\t' -v k="$ip" '$1 == k { print $3; exit }' <<< "$stall"); [ -n "$stj" ] || stj='{"e":"none","k":[]}'
+        lvj=$(awk -F'\t' -v k="$ip" 'NF >= 3 && $1 != k { printf "%s\"%s\":%s", (n++ ? "," : ""), $1, $3 }' <<< "$stall")
+        o+=",\"st\":$stj,\"lvs\":{$lvj}"; pa "lk · durum kaydı (IP + seviyeler)"
         # IP'nin kendi izni (panelden kaldırılabilen): csf.allow'daki kendi satırı ve geçici izin (kalan saniye)
         local al_l al_t
         al_l=$(grep -m1 -E "^${ip//./\\.}([[:space:]]|$)" "$CSF_DIR/csf.allow" 2>/dev/null)

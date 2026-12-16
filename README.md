@@ -1030,7 +1030,8 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `karar.json`
+`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `st.geo` /
+`st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,
 `slack_queue`, `slack_last`, `mail.err`, `slack.err`.
 

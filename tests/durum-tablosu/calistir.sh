@@ -935,6 +935,15 @@ mcheck "ağ verisi · ayar doğrulaması: bilinmeyen dosya reddedilir, yinelenen
 mk osr10; netkur; NDIR="$R/var/lib/csf_autogroup/net"; kok_on && printf '#!/bin/bash\nexit 3\n' > "$R/app/tools/net-data.sh"
 netenv quiet
 mcheck "ağ verisi · indirme aracı çalışamayınca her dosyanın satırında sebep (noapp) ve ilk hata anı, tur kaydında net:0/3" "[ \"\$(grep -c '^[a-z]*|0|0|noapp|[1-9][0-9]*|' '$NDIR/status')\" = 3 ] && [ -s '$NDIR/ris.fail' ] && grep -q '\"jobs\":\"[^\"]*net:0/3' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q 'indirme aracı çalışamadı'"
+# ARALIK / KURAL DOSYASI SAKLANIR (1.18.1): girdi değişmedikçe ikinci istek saklanan kopyayı kullanır (imza aynı kalır — CSF dosyaları her
+# istekte başka bir geçici dizinden okunduğu için imza tam yolu DEĞİL dosya adını taşır; ilk yazımda imza her istekte değişiyor, kopya hiç
+# kullanılmıyordu), cevap aynıdır; bir girdi (csf.conf) değişince yeniden kurulur
+mk stsak; SSG="$R/var/lib/csf_autogroup/st.sig"; single 151.80.7.9 sshd
+run --lookup 151.80.7.9 --json > "$W/out/stsak1.json" 2>/dev/null; SS1=$(cat "$SSG" 2>/dev/null)
+AG_PROF=1 run --lookup 151.80.7.9 --json > "$W/out/stsak2.json" 2> "$W/out/stsak2.prof"; SS2=$(cat "$SSG" 2>/dev/null)
+kok_on && touch -d "@$(( $(date +%s) + 120 ))" "$R/etc/csf/csf.conf"
+run --lookup 151.80.7.9 --json > "$W/out/stsak3.json" 2>/dev/null; SS3=$(cat "$SSG" 2>/dev/null)
+mcheck "durum kaydı · aralık ve kural dosyası saklanır: ikinci istekte imza aynı ve saklanan kopya kullanılır, cevap aynı; girdi değişince yeniden kurulur" "[ -n '$SS1' ] && [ '$SS1' = '$SS2' ] && grep -q 'blok listesi (saklanan)' '$W/out/stsak2.prof' && [ -s '$R/var/lib/csf_autogroup/st.geo' -o -e '$R/var/lib/csf_autogroup/st.geo' ] && cmp -s <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak1.json') <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak2.json') && [ '$SS3' != '$SS1' ] && grep -q '\"st\":{' '$W/out/stsak3.json'"
 mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
 RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
 mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.18.1
+
+- Faster IP card, range card and status rows: three pieces of work that every panel request repeated are now done once.
+  The state record is computed for the IP and its upper levels in one pass (it ran twice and loaded all its inputs
+  twice); the covering ranges (country, provider, rented-server and block lists) and their rules are kept until one of
+  their inputs changes instead of being rebuilt on every request; the owner cache is loaded once per request. The answers
+  are unchanged.
+
 ## 1.18.0
 
 - **Owner data from local network data.** The plugin now downloads three public files once a day, at the refresh hour,
