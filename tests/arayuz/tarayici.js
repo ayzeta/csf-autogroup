@@ -958,14 +958,14 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const os0 = await osRows();
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ownsrc', w); await shot('ownsrc-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
-      await page.click('[data-act="osrc"][data-v="ripestat"][data-d="up"]').catch(() => {}); await page.waitForTimeout(300);
+      await page.click('[data-act="osrc"][data-v="cymru"][data-d="up"]').catch(() => {}); await page.waitForTimeout(300);
       const os1 = await osRows();
-      await page.click('[data-act="osrc"][data-v="cymru"][data-d="0"]').catch(() => {}); await page.waitForTimeout(300);
-      const os2 = await osRows(), osOff = await page.evaluate(() => { const r = [...document.querySelectorAll('.ag-stb-r')].find(x => /Cymru/.test(x.innerText)); return !!r && r.classList.contains('off'); });
+      await page.click('[data-act="osrc"][data-v="ripestat"][data-d="0"]').catch(() => {}); await page.waitForTimeout(300);
+      const os2 = await osRows(), osOff = await page.evaluate(() => { const r = [...document.querySelectorAll('.ag-stb-r')].find(x => /^RIPEstat/.test(x.innerText.trim())); return !!r && r.classList.contains('off'); });
       await page.click('[data-act="cfgsave"]').catch(() => {}); await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
       const osm = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText.replace(/\s+/g, ' ') : ''; });
       check('sahip kaynakları: tablo sırayla, ↑ sırayı değiştirir, Devre dışı kaynağı sona alır ve soluklaştırır; Kaydet penceresi ayarı adıyla söyler',
-        os0.join() === 'Team Cymru,RIPEstat' && os1.join() === 'RIPEstat,Team Cymru' && os2.join() === 'RIPEstat,Team Cymru' && osOff && /Sahip kaynakları/.test(osm),
+        os0.join() === 'RIPEstat,Team Cymru' && os1.join() === 'Team Cymru,RIPEstat' && os2.join() === 'Team Cymru,RIPEstat' && osOff && /Sahip kaynakları/.test(osm),
         JSON.stringify({ os0, os1, os2, osOff }) + ' ' + osm.slice(0, 200));
       if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
       await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);

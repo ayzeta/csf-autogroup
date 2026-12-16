@@ -27,7 +27,7 @@ mk() {   # temiz kök
     mkdir -p "$R/var/lib/csf/zone"; for z in fr as16276; do echo 151.80.0.0/16 > "$R/var/lib/csf/zone/$z.zone"; done
     cp "$REPO/csf_autogroup.sh" "$R/app/csf_autogroup.sh"
     printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$CF" "CSF_BIN=$W/bin/csf" "CSF_VAR=$R/var/lib/csf" \
-        "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "LFD_LOG=$R/lfd.log" > "$R/app/config.env"
+        "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "LFD_LOG=$R/lfd.log" "OWNER_SOURCES=cymru,ripestat" > "$R/app/config.env"
 }
 run() { env SIM_ROOT="$R" PATH="${XB:+$XB:}$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" "$@"; }
 # $1 zinciri mangle PREROUTING'te; önünde yalnız eklentinin kendi zincirleri olabilir (3h ve 3i kullanır; ortak başta: bölüm tek başına
@@ -111,7 +111,7 @@ if [ "${GERCEK:-0}" = 1 ]; then
         cloud_off; restore; csf -tf >/dev/null 2>&1; : > "$C"; : > "$R/lfd.log"
         cp "$REPO/csf_autogroup.sh" "$R/app/csf_autogroup.sh"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"   # .pl: sağlayıcı listesini ASN verisinden üreten araç (yokken liste "nodata" kalıyordu)
         printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$CF" "CSF_BIN=/usr/sbin/csf" "CSF_VAR=/var/lib/csf" \
-            "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "LFD_LOG=$R/lfd.log" > "$R/app/config.env"
+            "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "LFD_LOG=$R/lfd.log" "OWNER_SOURCES=cymru,ripestat" > "$R/app/config.env"
         NEEDR=1
     }
     run() {   # csf.deny / csf.conf değiştiyse önce gerçek CSF'e yüklenir

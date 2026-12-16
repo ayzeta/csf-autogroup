@@ -984,7 +984,7 @@ tab. Key options:
   and old-ban removal (`BLOCK_EXPIRE_*`) removes old unmarked ones.
   `WATCH_DAYS` is the watch period for watches outside the rules.
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups. `OWNER_SOURCES` — owner
-  sources in the order they are asked (`cymru`, `ripestat`; leave one out to
+  sources in the order they are asked (`ripestat`, `cymru`; leave one out to
   disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty: the
   server's own).
 

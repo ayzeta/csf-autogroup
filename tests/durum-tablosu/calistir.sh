@@ -45,7 +45,7 @@ mk() {   # ad → temiz kök: boş listeler, sınırlar, taklit araçlar
     mkdir -p "$W/lib/ConfigServer"; cp "$REPO/tests/durum-tablosu/LookUpIP.pm" "$W/lib/ConfigServer/LookUpIP.pm"
     printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$W/bin/csf" \
         "CSF_VAR=$R/var/lib/csf" "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "CSF_LIB=$W/lib" \
-        "RULE_B24_SLOW_ON=0" "LFD_LOG=$R/lfd.log" > "$R/app/config.env"
+        "RULE_B24_SLOW_ON=0" "LFD_LOG=$R/lfd.log" "OWNER_SOURCES=cymru,ripestat" > "$R/app/config.env"   # sahip sırası sabit: taklit Cymru bütün deneme adreslerini, taklit RIPEstat yalnız 151.80'i bilir
     : > "$R/lfd.log"
     # LFD_LOG her kökte KENDİ boş dosyası (1.16.8): ayarsız kök makinenin GERÇEK /var/log/lfd.log'unu okuyordu — aynı makinede gerçek CSF
     # testi koşarken (ya da test makinesinin kendi banlarıyla) ilgisiz kökte izinli IP ihlali doğuyor, o da deneme önbelleğini ilk turda
@@ -888,6 +888,18 @@ DIG_FAIL=cymru RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr1b.jso
 mcheck "sahip kaynakları · Cymru SERVFAIL → RIPEstat yedeği: aralık ve sağlayıcı adı ondan, kart ilk kaynağın sebebini söyler" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr1b.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr1b.json' && grep -q '\"serr\":\"Team Cymru: SERVFAIL\"' '$W/out/osr1b.json' && grep -q '\"asname\":\"OVH OVH SAS\"' '$W/out/osr1b.json' && ! grep -q pfxc '$W/out/osr1b.json'"
 DIG_FAIL=cymru RIPE_FAIL=1 run --lookup 151.80.7.9 --json > "$W/out/osr1c.json" 2>/dev/null
 mcheck "sahip kaynakları · ikisi de sorulamazsa sebepleri sırayla, aralık bilinmiyor" "grep -q '\"serr\":\"Team Cymru: SERVFAIL; RIPEstat: TIMEOUT\"' '$W/out/osr1c.json' && grep -q '\"pfx\":\"\"' '$W/out/osr1c.json'"
+# SORULAMAYAN KAYNAK SONA (1.17.18): ilk kaynak sorulamayınca sonraki İSTEKTE (yeni süreç) önce cevap veren sorulur, sorulamayana hiç
+# gidilmez (lin'de her IP kartı ilk kaynağın zaman aşımını bekliyordu); kart sebebi yine yazar; süre dolunca yeniden denenir
+mk osr6; SLF="$R/var/lib/csf_autogroup/owners.slow"
+DIG_FAIL=cymru quiet --lookup 151.80.7.9 --json
+DIG_LOG="$R/dig.log" RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr6.json" 2>/dev/null
+mcheck "sahip kaynakları · sorulamayan kaynak sonraki istekte sorulmaz, cevap öteki kaynaktan, kart sebebi yazar" "grep -q '^cymru [0-9]* SERVFAIL' '$SLF' && ! grep -q cymru '$R/dig.log' 2>/dev/null && grep -q network-info '$R/ripe.log' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr6.json' && grep -q '\"serr\":\"Team Cymru: SERVFAIL\"' '$W/out/osr6.json'"
+kok_on && { echo "cymru $(( $(date +%s) - 700 )) SERVFAIL" > "$SLF"; rm -f "$R/dig.log"; }
+DIG_LOG="$R/dig.log" run --lookup 151.80.7.9 --json > "$W/out/osr6b.json" 2>/dev/null
+mcheck "sahip kaynakları · süre dolunca kaynak yeniden ilk sırada sorulur" "grep -q 'origin.asn.cymru.com' '$R/dig.log' && grep -q '\"psrc\":\"cymru\"' '$W/out/osr6b.json' && grep -q '\"serr\":\"\"' '$W/out/osr6b.json'"
+mk osr7; kok_on && sed -i '/^OWNER_SOURCES=/d' "$R/app/config.env"
+DIG_LOG="$R/dig.log" RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr7.json" 2>/dev/null
+mcheck "sahip kaynakları · ayar yazılmamışken önce RIPEstat sorulur, cevap verince Team Cymru'ya gidilmez" "grep -q network-info '$R/ripe.log' && ! grep -q cymru '$R/dig.log' 2>/dev/null && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr7.json' && grep -q '\"serr\":\"\"' '$W/out/osr7.json'"
 mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
 RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
 mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"

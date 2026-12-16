@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.17.18
+
+- **Fixed: every IP card waited for an owner source that was not answering.** When the first owner source timed out, the
+  next one answered — but each panel request started from scratch and waited for the same timeout again. A source that
+  could not be asked is now moved to the end of the order for ten minutes: the sources that answer are asked first, and
+  the failing one is only tried if they fail too. The card still names the source that could not be asked and why; after
+  ten minutes it is tried first again.
+- **Changed default: owner sources are asked in the order RIPEstat, Team Cymru** (was Team Cymru first). Measured on the
+  same set of addresses, RIPEstat answered every query in under a second while Team Cymru left some unanswered and took
+  over two seconds for many. Servers that never set `OWNER_SOURCES` follow the new order; the order can be changed under
+  Settings → Sources and refresh. With RIPEstat answering, the IP card shows no registry / allocation date (only Team
+  Cymru provides them).
+
 ## 1.17.17
 
 - IP card opens sooner: the reverse-DNS lookup (hostname and its forward check) now runs while the deny list is read and

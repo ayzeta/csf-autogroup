@@ -157,10 +157,11 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.17" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.18" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
+OWN_SLOW_SEC=600       # sorulamayan sahip kaynağı (zaman aşımı, SERVFAIL, HTTP hatası) bu kadar saniye sıranın SONUNA alınır (os_seq)
 GEO_RETRY_SEC=43200    # ASN verisi (ip2asn) indirilemeyince yeniden deneme arası (12 saat; panel metni pv_geo_due / stb_how_geo aynı sayıyı söyler)
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
@@ -398,7 +399,8 @@ CFG_SCHEMA=(
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
     'BACKFILL_MAX|10-500|50|'                                                              # her turda en çok bu kadar /24'ün sahibi sorulur (listelerdekiler önce)
     'IMUNIFY_BACKFILL|0-1000|200|'                                                         # Imunify360 listesindeki adreslerin blokları için turda ayrıca bu kadar
-    'OWNER_SOURCES|f|cymru,ripestat|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): cymru ripestat
+    'OWNER_SOURCES|f|ripestat,cymru|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): ripestat cymru. Varsayılan sıra ölçümle
+    # (2026-12-16, aynı 20 adres, 5 sn sınır): RIPEstat 20/20 cevap, en uzun 748 ms; Team Cymru 18/20, 8 sorgu 2 sn'yi aştı (lin'de her IP kartı 2 sn bekliyordu)
     'CYMRU_DNS|f||t'                                                                       # Team Cymru sorgularının çözücüsü (boş = sunucunun /etc/resolv.conf'u; IPv4 / IPv6 adres)
     'REPEAT16_MIN|2-30|3|t'                                                                # şüpheli ağ kontrol süresi içinde bu kadar ayrı günde işaretlenirse "tekrar ediyor"
     'REVIEW_DAYS|1-90|7|t'                                                                 # "kontrol edilecekler" kaç gün geriye bakar
@@ -2713,18 +2715,55 @@ own_n_ripestat() {
     rs_get as-overview "AS$1" || return 1
     if [[ "$REPLY" =~ \"holder\"[[:space:]]*:[[:space:]]*\"([^\"]*)\" ]]; then REPLY="${BASH_REMATCH[1]}"; else REPLY=""; fi
 }
-own_q() {        # IP → REPLY = "ASN | ÖNEK | CC | KAYIT | TARİH" (boş = kayıt yok), OQ_SRC = cevap veren kaynak, OQ_ERR = ondan önce
-    # sorulamayanlar ("Team Cymru: SERVFAIL; RIPEstat: TIMEOUT"). Hiçbiri cevap vermediyse 1
-    local s IFS=$' \t\n'; OQ_SRC=""; OQ_ERR=""
-    for s in ${OWNER_SOURCES//,/ }; do
-        if os_usable "$s"; then "own_q_$s" "$1" && { OQ_SRC="$s"; pa "own · $s (cevap)"; return 0; }; REPLY="${OS_ERR[$s]:-?}"; pa "own · $s (sorulamadı)"; fi
-        local why="$REPLY"; own_src_name "$s"; OQ_ERR+="${OQ_ERR:+; }$REPLY: $why"
-    done
-    REPLY=""; return 1
+# SORULAMAYAN KAYNAK SONA (1.17.18). lin'de ölçüldü (2026-12-16, AG_PROF --lookup): ilk kaynak her IP kartında zaman aşımına kadar
+# bekletiyordu (2040 ms), sıradaki 100 ms'de cevap veriyordu; "art arda 3 hatada kapat" kuralı süreç içi, her panel isteği yeni süreç.
+# Hatıra dosyada ($OWNERS_FILE.slow, satır "ad zaman hata"): sorulamayan kaynak OWN_SLOW_SEC boyunca sıranın sonuna alınır — öncekiler
+# cevap verirse hiç sorulmaz (sebebi yine OQ_ERR'de: kart aynı sözü yazar), vermezse yine denenir. Cevap verince kayıt silinir
+declare -A OSD=() OSD_E=(); OSD_LD=""
+osd_load() {
+    [ -n "$OSD_LD" ] && return 0; OSD_LD=1
+    local s t e n; printf -v n '%(%s)T' -1
+    [ -r "$OWNERS_FILE.slow" ] && while read -r s t e; do
+        [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -le "$n" ] && [ $(( n - t )) -lt "$OWN_SLOW_SEC" ] && { OSD[$s]=$t; OSD_E[$s]="$e"; }
+    done 2>/dev/null < "$OWNERS_FILE.slow"
+    return 0
 }
-own_name_q() {   # ASN → REPLY = sağlayıcının adı (kaynaklar sırayla; ilk cevap veren)
-    local s IFS=$' \t\n'
-    for s in ${OWNER_SOURCES//,/ }; do os_usable "$s" && "own_n_$s" "$1" && [ -n "$REPLY" ] && return 0; done
+osd_save() {     # deneme turu yazmaz
+    [ "$DRY" = 1 ] && return 0
+    local s o=""; for s in "${!OSD[@]}"; do o+="$s ${OSD[$s]} ${OSD_E[$s]}"$'\n'; done
+    printf '%s' "$o" > "$OWNERS_FILE.slow.tmp.$$" 2>/dev/null && mv -f "$OWNERS_FILE.slow.tmp.$$" "$OWNERS_FILE.slow" 2>/dev/null
+    return 0
+}
+osd_mark() {     # KAYNAK 1|0 → sorulamadı (ilk kez: kaydet) | cevap verdi (kayıt varsa sil)
+    local n
+    if [ "$2" = 1 ]; then [ -n "${OSD[$1]}" ] && return 0; printf -v n '%(%s)T' -1; OSD[$1]=$n; OSD_E[$1]="${OS_ERR[$1]:-?}"; osd_save
+    else [ -n "${OSD[$1]}" ] || return 0; unset "OSD[$1]" "OSD_E[$1]"; osd_save; fi
+    return 0
+}
+os_seq() {       # → OS_SEQ = kaynaklar OWNER_SOURCES sırasıyla, yakında sorulamayanlar sonda
+    local s late="" IFS=$' \t\n'; osd_load; OS_SEQ=""
+    for s in ${OWNER_SOURCES//,/ }; do if [ -n "${OSD[$s]}" ]; then late+=" $s"; else OS_SEQ+=" $s"; fi; done
+    OS_SEQ+="$late"
+}
+own_q() {        # IP → REPLY = "ASN | ÖNEK | CC | KAYIT | TARİH" (boş = kayıt yok), OQ_SRC = cevap veren kaynak, OQ_ERR = sorulamayanlar
+    # OWNER_SOURCES sırasıyla ("Team Cymru: SERVFAIL; RIPEstat: TIMEOUT"; cevap veren kaynaktan SONRAKİLER yazılmaz). Hiçbiri cevap vermediyse 1
+    local s x got="" IFS=$' \t\n'; local -A er=(); OQ_SRC=""; OQ_ERR=""; os_seq
+    for s in $OS_SEQ; do
+        if os_usable "$s"; then
+            if "own_q_$s" "$1"; then got="$REPLY"; OQ_SRC="$s"; osd_mark "$s" 0; pa "own · $s (cevap)"; break; fi
+            er[$s]="${OS_ERR[$s]:-?}"; osd_mark "$s" 1; pa "own · $s (sorulamadı)"
+        else er[$s]="$REPLY"; fi
+    done
+    for s in ${OWNER_SOURCES//,/ }; do
+        [ "$s" = "$OQ_SRC" ] && break
+        x="${er[$s]-}"; [ -z "${er[$s]+x}" ] && [ -n "${OSD[$s]}" ] && x="${OSD_E[$s]:-?}"     # sona alındığı için sorulmayan: son hatası
+        [ -n "${er[$s]+x}${OSD[$s]}" ] && { own_src_name "$s"; OQ_ERR+="${OQ_ERR:+; }$REPLY: $x"; }
+    done
+    REPLY="$got"; [ -n "$OQ_SRC" ]
+}
+own_name_q() {   # ASN → REPLY = sağlayıcının adı (kaynaklar sırayla, sorulamayan sonda; ilk cevap veren)
+    local s IFS=$' \t\n'; os_seq
+    for s in $OS_SEQ; do os_usable "$s" && "own_n_$s" "$1" && [ -n "$REPLY" ] && return 0; done
     REPLY=""; return 1
 }
 declare -A OSL_O=() OSL_F=() OSL_E=()
