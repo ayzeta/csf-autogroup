@@ -653,5 +653,21 @@ ou=$(grep -c 'json_ips <<< ' "$SHF")
 if [ "$oe" != 1 ] || [ "$oi" != 1 ] || [ "$ou" -lt 6 ]; then
     echo "DÜŞTÜ: olay kaydı kopyaları (son karar kümesi $oe yerde, IP deseni $oi yerde, json_ips çağrısı $ou)"; F=$((F + 1))
 else echo "GEÇTİ: olay kaydında son karar kümesi ve IP deseni tek tanımda (EV_DECIDE_TYPES, json_ips)"; fi
+# ÖZET KUTUSUNDA OK = AYNI SAYININ DEĞİŞİMİ (D3, 1.17.16): ok (delta) yalnız yanındaki sayının kendi değişimini gösterir. "Kontrol
+# edilecek" kutusunun büyük sayısı listedeki satır, dönemde işaretlenen ise ayrı ölçü → ok değil, adıyla yazılır (k_rv_win)
+rd=$(grep -c 'delta(rDelta' "$J"); rw=$(grep -c "t('k_rv_win', winLbl(), num(rwn\[0\]))" "$J")
+if [ "$rd" != 0 ] || [ "$rw" != 1 ]; then
+    echo "DÜŞTÜ: özet kutusunda ok başka ölçüyü gösteriyor (Kontrol edilecek: ok $rd, adıyla yazım $rw/1)"; F=$((F + 1))
+else echo "GEÇTİ: Kontrol edilecek kutusunda dönemde işaretlenen sayı adıyla yazılır, ok yok"; fi
+# ZİNCİR TEK İŞLEMDE (S11, 1.17.16): mangle zincirini kuran araçlar kuralı tek tek eklemez (boşaltma ile son kural arasında zincir hiçbir
+# şeyi kesmez) → ag_rule kuyruğu + ag_chain_load. WEB GÜNLÜĞÜ LİSTESİ TEKİL: günlük ağacını tarayan her yer dosyayı aygıt:inode ile
+# tekilleştirir (cPanel aynı dosyayı iki yoldan gösterir; her istek iki kez sayılıyordu)
+TD="${TOOLS:-$D/tools}"
+za=$(grep -cE 'M -A "\$(CHAIN|X)"' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '{ s += $2 } END { print s + 0 }')
+zl=$(grep -c 'ag_chain_load ' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '$2 >= 1 { s++ } END { print s + 0 }')
+gf=$(grep -hE 'find -L "\$(dir|DIR)" -type f -mmin' "$SHF" "$TD"/*.sh | grep -c .); gu=$(grep -hE 'find -L "\$(dir|DIR)" -type f -mmin' "$SHF" "$TD"/*.sh | grep -c "%D:%i")
+if [ "$za" != 0 ] || [ "$zl" != 2 ] || [ "$gf" -lt 3 ] || [ "$gf" != "$gu" ]; then
+    echo "DÜŞTÜ: zincir tek işlemde / günlük listesi tekil (tek tek eklenen kural $za, ag_chain_load kullanan araç $zl/2, günlük taraması $gf, tekil olan $gu)"; F=$((F + 1))
+else echo "GEÇTİ: mangle zinciri tek işlemde yüklenir (2 araç), web günlüğü listesi aygıt:inode ile tekil ($gf yer)"; fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

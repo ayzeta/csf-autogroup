@@ -147,7 +147,7 @@ adim "$(txf "küme aralığı: %s · gri listede: %s" "set ranges: %s · on the 
 # 4) web günlükleri: son H saatte değişmiş dosyalar, her istek → ban anında mıydı?
 DIR=""; for d in ${DOMLOGS:-} /var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs; do [ -d "$d" ] && { DIR="$d"; break; }; done
 [ -n "$DIR" ] || { echo "$(tx "Web günlükleri bulunamadı (domlogs)." "Web logs not found (domlogs).")"; exit 1; }
-find -L "$DIR" -type f -mmin -$(( H * 60 )) ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' 2>/dev/null | sort -u > "$W/files"
+find -L "$DIR" -type f -mmin -$(( H * 60 )) ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' -printf '%D:%i\t%p\n' 2>/dev/null | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -u | cut -f2- > "$W/files"      # aygıt:inode ile tekil: aynı günlük iki yoldan (cPanel domlogs/SİTE ve domlogs/KULLANICI/SİTE) bir kez
 # CDN arkasındaki siteler (motorun günlük taraması; yoksa geçici dosyaya, eklentinin durumuna yazmadan): bu sitelere gelen
 # istekler güvenlik duvarına CDN'den gelir, ziyaretçinin IP'si görünmez → sızıntı değil, ayrı bölüm
 CDNF="$STATE_DIR/cdn_sites"

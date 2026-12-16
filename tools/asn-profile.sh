@@ -24,7 +24,7 @@ F_UA="$(tx "  %4d IP · %6d istek · %s" "  %4d IPs · %6d requests · %s")"
 H_PG="$(tx "En çok başarılı sayfa istekleri (dosya değil):" "Most requested successful pages (not assets):")"
 H_SITE="$(tx "Siteler:" "Sites:")"
 H_SPEC="$(tx "Özel adresler (robots, sitemap, wp-json, xmlrpc, wp-login, .env, .git):" "Special paths (robots, sitemap, wp-json, xmlrpc, wp-login, .env, .git):")"
-find -L "$DIR" -type f -mmin -1440 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' 2>/dev/null | sort -u > "$TMPF"
+find -L "$DIR" -type f -mmin -1440 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' -printf '%D:%i\t%p\n' 2>/dev/null | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -u | cut -f2- > "$TMPF"      # aygıt:inode ile tekil: aynı günlük iki yoldan bir kez
 LC_ALL=C awk -F'\t' -v a="$A" '$3 == a && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { split($1, p, "."); split($2, q, ".")
     printf "%.0f %.0f\n", ((p[1]*256+p[2])*256+p[3])*256+p[4], ((q[1]*256+q[2])*256+q[3])*256+q[4] }' "$GEO" | sort -n > "$TMPR"
 LC_ALL=C awk -v rf="$TMPR" -v lf="$TMPF" -v since="$SINCE" -v F_HEAD="$F_HEAD" -v F_CLS="$F_CLS" -v H_TOP="$H_TOP" -v H_UA="$H_UA" -v F_UA="$F_UA" -v H_PG="$H_PG" -v H_SITE="$H_SITE" -v H_SPEC="$H_SPEC" '

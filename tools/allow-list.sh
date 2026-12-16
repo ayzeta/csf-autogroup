@@ -74,6 +74,31 @@ ag_jump_place() {       # ZİNCİR SIRA → mangle PREROUTING'te atlama önce SI
     done
     return 0
 }
+# ZİNCİRİN KURALLARI TEK İŞLEMDE DEĞİŞİR (1.17.16). Önce zincir boşaltılıp kurallar tek tek ekleniyordu (kural başına bir iptables
+# çağrısı): boşaltma ile son DROP kuralı arasında zincir hiçbir şeyi kesmiyordu. Sunucuda ölçüldü (2026-12-16): kiralık liste / sağlayıcı
+# kuralı altındaki iki adresin bütün istekleri, liste yenilemesinde kuralların yeniden kurulduğu saniyelerde geçmişti. Şimdi kurallar
+# kuyruğa yazılır (ag_rule), sonda tek "iptables-restore --noflush" ile yüklenir: dosyada adı geçen zincir boşaltılıp yeni kurallarıyla
+# AYNI işlemde yerine konur, tablonun kalanına dokunulmaz. iptables-restore, kullanılan iptables'ın YANINDAKİ dosyadır (aynı arka uç:
+# nft / legacy; taklit iptables'lı testte gerçek tabloya yazılmaz). Yoksa ya da yükleme reddedilirse eski yol: boşalt, tek tek ekle.
+ag_chain_new() { AGC_L=(); AGC_M=(); }
+ag_rule() {             # [!] ZİNCİR KURAL… → kuyruğa; "!" zorunlu kural (yedek yolda eklenemezse yükleme başarısız sayılır)
+    local IFS=$' \t\n' m=0; [ "$1" = '!' ] && { m=1; shift; }
+    local c=$1; shift; AGC_L+=("-A $c $*"); AGC_M+=("$m")
+}
+ag_chain_load() {       # ZİNCİR… → 0 yüklendi · 1 zorunlu kural eklenemedi (zincir eksik kalmış olabilir) · 3 bazı kurallar eklenemedi
+    local IFS=$' \t\n' c i rc=0 ipr
+    ipr="$(command -v iptables 2>/dev/null)"; ipr="${ipr%/*}/iptables-restore"
+    if [ -x "$ipr" ]; then
+        { echo '*mangle'; for c in "$@"; do echo ":$c - [0:0]"; done
+          [ "${#AGC_L[@]}" -gt 0 ] && printf '%s\n' "${AGC_L[@]}"; echo COMMIT; } | "$ipr" --noflush 2>/dev/null && return 0
+    fi
+    for c in "$@"; do iptables -t mangle -N "$c" 2>/dev/null; iptables -t mangle -F "$c" || return 1; done
+    for i in "${!AGC_L[@]}"; do
+        # shellcheck disable=SC2086
+        iptables -t mangle ${AGC_L[$i]} || { [ "${AGC_M[$i]}" = 1 ] && return 1; rc=3; }
+    done
+    return $rc
+}
 ag_allow_cc() {         # → CC_ALLOW kodları (büyük harf, boşlukla): csf.conf'tan
     sed -n 's/^CC_ALLOW *= *"\([^"]*\)".*/\1/p' "$CSF_DIR/csf.conf" 2>/dev/null | head -n 1 | tr ',' ' ' | tr '[:lower:]' '[:upper:]'
 }

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.17.16
+
+- **Fixed: rented-server list / provider rules and ban protection let traffic through while they were being rebuilt.**
+  Whenever the rules were set up again (after a list refresh, after CSF reloads, after an allow-list change) the chain
+  was emptied first and the rules were added back one command at a time; until the last rule was in, the chain blocked
+  nothing. On a busy server a persistent crawler got its requests through in exactly those seconds. The rules are now
+  loaded in one operation (`iptables-restore --noflush`): the chain goes from the old rules to the new ones with no
+  moment in between, and the rest of the table is untouched. If `iptables-restore` is not available next to `iptables`
+  the old way is used.
+- **Fixed: "Measure impact", the leak report and the ASN profile counted every web request twice on cPanel.** cPanel
+  shows each site log under two paths (`domlogs/SITE` and `domlogs/USER/SITE` are the same file); both were read. Log
+  files are now taken once each.
+
+- Overview: the "To review" card showed an arrow next to the number of rows in the list, but the arrow compared how many
+  items were flagged in the period with the period before — a different measure, so it read as the list having grown.
+  The card now says it in words ("3 flagged in the last 7 days"); the earlier period's count is in the tooltip.
+
 ## 1.17.15
 
 - Internal: two pieces of the event-log reading that were written out in several places (which events count as a unit's

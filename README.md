@@ -137,8 +137,9 @@ settings, with no prompts. `config.env` is left untouched.
   any of them has a serious problem. Coming back to a tab that was hidden for a while, the run times
   show *updating…* until the new status arrives, never the old numbers.
 - **Summary cards** — active block bans, items to review, and how full CSF's
-  permanent and temp lists are, each with its change over the chosen period (the
-  list cards show it once there is a run record from the start of the period).
+  permanent and temp lists are. The ban and list cards show their change over the
+  chosen period (the list cards once there is a run record from the start of the
+  period); the review card says in words how many items were flagged in it.
   One selector above the cards (7 or 30 days) sets the cards and the chart.
   The number in a list card jumps to that list.
 - **Activity** — a daily chart of block bans, blocks made permanent, temp block

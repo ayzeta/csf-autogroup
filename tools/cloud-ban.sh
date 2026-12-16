@@ -198,19 +198,19 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
             END { if (ng > 1) for (g = 1; g <= ng; g++) { s = "ag_cl" g; head(s); for (i = 1; i <= C[g]; i++) print "add " s "_t " E[g, i] " -exist"; tail(s) }
                   head(un); for (i = 1; i <= cu; i++) print "add " un "_t " U[i] " -exist"; tail(un) }' |
         ipset restore -exist || { log "$(tx "ipset doldurulamadı" "could not fill the ipset")"; return 1; }
-    M -N "$CHAIN" 2>/dev/null; M -F "$CHAIN" || return 1
-    xchains_del
+    # kurallar kuyruğa yazılır, sonda TEK işlemde yüklenir (ag_chain_load): zincir yeniden kurulurken boş kaldığı an yok
+    ag_chain_new; local -a XC=()
     # tek portluk izinler: kapatılan portlarla kesişenler (bir "her şey" ya da "hariç" kipi varsa hepsi: kapalı port kümesi geniş)
     local pr pa pp wide=0 ctu="" cuu=""
     for g in "${!GK[@]}"; do read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""
         case "$pk" in svc) ctu+="${ctu:+,}$pt"; cuu+="${cuu:+,}$pu" ;; *) wide=1 ;; esac; done
     while read -r _ pr pa pp; do
         [ -n "$pa" ] || continue
-        if [ "$pp" = all ]; then M -A "$CHAIN" -p "$pr" -s "$pa" -j RETURN || return 1; continue; fi
+        if [ "$pp" = all ]; then ag_rule ! "$CHAIN" -p "$pr" -s "$pa" -j RETURN; continue; fi
         if [ "$wide" = 0 ]; then case "$pr" in tcp) ag_port_hit "$pp" "$ctu" || continue ;; udp) ag_port_hit "$pp" "$cuu" || continue ;; esac; fi
-        M -A "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN || return 1
+        ag_rule ! "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN
     done < <(printf '%s\n' "$ents" | grep '^P ')
-    for s in $(ag_allow_sets); do M -A "$CHAIN" -m set --match-set "$s" src -j RETURN || return 1; done   # CSF'in CC_ALLOW kümeleri
+    for s in $(ag_allow_sets); do ag_rule ! "$CHAIN" -m set --match-set "$s" src -j RETURN; done   # CSF'in CC_ALLOW kümeleri
     # küme başına kural. svc: her port (ya da a:b aralığı) için ayrı DROP; mangle PREROUTING'te hedef port henüz asıl port (nat sonra
     # gelir). all: kümeden her yeni bağlantı. exc: alt zincir — açık portlar RETURN (ana zincirde öteki kümelere bakılmaya devam
     # edilir), gerisi DROP. Yalnız ctstate NEW: sunucunun bu adreslere açtığı bağlantıların cevapları hiçbir kipte düşmez.
@@ -218,18 +218,23 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     for g in "${!GK[@]}"; do
         read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""; S="${GS[g]}"
         case "$pk" in
-            svc) for s in ${pt//,/ }; do M -A "$CHAIN" -p tcp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP || return 1; done
-                 for s in ${pu//,/ }; do M -A "$CHAIN" -p udp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP || return 1; done ;;
-            all) M -A "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP || return 1 ;;
-            exc) X="AG_CLX$((g + 1))"; M -N "$X" 2>/dev/null; M -F "$X" || return 1
-                 for s in ${pt//,/ }; do M -A "$X" -p tcp --dport "$s" -j RETURN || return 1; done
-                 for s in ${pu//,/ }; do M -A "$X" -p udp --dport "$s" -j RETURN || return 1; done
-                 M -A "$X" -j DROP || return 1
-                 M -A "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j "$X" || return 1 ;;
+            svc) for s in ${pt//,/ }; do ag_rule ! "$CHAIN" -p tcp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP; done
+                 for s in ${pu//,/ }; do ag_rule ! "$CHAIN" -p udp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP; done ;;
+            all) ag_rule ! "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP ;;
+            exc) X="AG_CLX$((g + 1))"; XC+=("$X")
+                 for s in ${pt//,/ }; do ag_rule ! "$X" -p tcp --dport "$s" -j RETURN; done
+                 for s in ${pu//,/ }; do ag_rule ! "$X" -p udp --dport "$s" -j RETURN; done
+                 ag_rule ! "$X" -j DROP
+                 ag_rule ! "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j "$X" ;;
         esac
         # 5. alan: kümenin üyeleri — cl yalnız kiralık liste, as yalnız sağlayıcı (as<N>), mix ikisi (aynı kural aynı kümede)
         local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
         printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups.tmp"
+    done
+    # alt zincirler ana zincirden ÖNCE bildirilir (ana zincirin kuralı onlara atlar); artık kullanılmayan alt zincir yüklemeden sonra silinir
+    ag_chain_load "${XC[@]}" "$CHAIN" || { rm -f "$CACHE/groups.tmp"; log "$(tx "kurallar yüklenemedi" "could not load the rules")"; return 1; }
+    for s in $(M -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do
+        printf '%s\n' "${XC[@]}" | grep -qx "$s" || { M -F "$s" 2>/dev/null; M -X "$s" 2>/dev/null; }
     done
     mv -f "$CACHE/groups.tmp" "$CACHE/groups"
     # artık kullanılmayan grup kümeleri (politika sayısı azaldı)

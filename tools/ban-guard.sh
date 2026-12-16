@@ -93,20 +93,21 @@ apply() {
     local ents; ents=$(ag_allow_entries)
     printf '%s\n' "$ents" | awk -v s="${ASET}_t" '$1 == "F" { print "add " s " " $2 " -exist" }' | ipset restore -exist || { log "$(tx "izin kümesi doldurulamadı" "could not fill the allow set")"; return 1; }
     ipset swap "${ASET}_t" "$ASET" && ipset destroy "${ASET}_t"
-    M -N "$CHAIN" 2>/dev/null; M -F "$CHAIN" || return 1
+    # kurallar kuyruğa yazılır, sonda TEK işlemde yüklenir (ag_chain_load): zincir yeniden kurulurken boş kaldığı an yok
+    ag_chain_new
     # izin (RETURN) kuralları DROP'lardan önce ve hepsi kurulmalı: biri eklenemezse (ör. xtables kilidi) zincir boşaltılır — izinli
     # adres hiçbir durumda kısmi ban / port banında düşmesin. Önce çıkış kodlarına bakılmıyordu: eksik RETURN'le DROP'lar kuruluyor,
     # durum dosyası yazıldığı için --check de düzeltmiyordu (kiralık liste aracı aynı yerde zaten || return 1 kullanıyor)
     rfail() { M -F "$CHAIN" 2>/dev/null; rm -f "$STATE"; log "$(tx "izin kuralı eklenemedi; koruma zinciri boşaltıldı (sonraki turda yeniden kurulur)" "could not add an allow rule; guard chain flushed (rebuilt on the next run)")"; }
-    M -A "$CHAIN" -m conntrack ! --ctstate NEW -j RETURN || { rfail; return 1; }
-    M -A "$CHAIN" -m set --match-set "$ASET" src -j RETURN || { rfail; return 1; }
+    ag_rule ! "$CHAIN" -m conntrack ! --ctstate NEW -j RETURN
+    ag_rule ! "$CHAIN" -m set --match-set "$ASET" src -j RETURN
     local pr pa pp
     while read -r _ pr pa pp; do
         [ -n "$pa" ] || continue
-        if [ "$pp" = all ]; then M -A "$CHAIN" -p "$pr" -s "$pa" -j RETURN || { rfail; return 1; }
-        else M -A "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN || { rfail; return 1; }; fi
+        if [ "$pp" = all ]; then ag_rule ! "$CHAIN" -p "$pr" -s "$pa" -j RETURN
+        else ag_rule ! "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN; fi
     done < <(printf '%s\n' "$ents" | grep '^P ')
-    local cs; for cs in $(ag_allow_sets); do M -A "$CHAIN" -m set --match-set "$cs" src -j RETURN || { rfail; return 1; }; done   # CSF'in CC_ALLOW kümeleri
+    local cs; for cs in $(ag_allow_sets); do ag_rule ! "$CHAIN" -m set --match-set "$cs" src -j RETURN; done   # CSF'in CC_ALLOW kümeleri
     # kısmi banlar (csf.deny: tcp|in|d=PORTLAR|s=ARALIK ve udp|in|…); /8'den geniş kaynak port kuralıdır, alınmaz
     local l s d p n=0 c cc ports bad=0 pt
     while IFS= read -r l; do
@@ -114,16 +115,19 @@ apply() {
         [[ "$l" =~ \|s=([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(/([0-9]+))?) ]] || continue; s="${BASH_REMATCH[1]}"
         [ -n "${BASH_REMATCH[3]}" ] && [ "${BASH_REMATCH[3]}" -lt 8 ] && continue
         [[ "$l" =~ \|d=([0-9,_:]+) ]] || continue; d="${BASH_REMATCH[1]//_/:}"
-        for p in ${d//,/ }; do if M -A "$CHAIN" -p "$pt" -s "$s" --dport "$p" -j DROP; then n=$((n + 1)); else bad=1; fi; done
+        for p in ${d//,/ }; do ag_rule "$CHAIN" -p "$pt" -s "$s" --dport "$p" -j DROP; n=$((n + 1)); done
     done < <(grep -E '^(tcp|udp)\|in\|' "$CSF_DIR/csf.deny" 2>/dev/null)
     # port listesiyle banlı sağlayıcı / ülke kümeleri (CC_DENY_PORTS × CC_DENY_PORTS_TCP / _UDP)
     for pt in tcp udp; do
         ports=$(conf "CC_DENY_PORTS_${pt^^}"); [ -n "$ports" ] || continue
         for c in $(conf CC_DENY_PORTS | tr ',' ' '); do
             cc="cc_${c,,}"; ipset list -n "$cc" >/dev/null 2>&1 || continue
-            for p in ${ports//,/ }; do if M -A "$CHAIN" -p "$pt" -m set --match-set "$cc" src --dport "${p//_/:}" -j DROP; then n=$((n + 1)); else bad=1; fi; done
+            for p in ${ports//,/ }; do ag_rule "$CHAIN" -p "$pt" -m set --match-set "$cc" src --dport "${p//_/:}" -j DROP; n=$((n + 1)); done
         done
     done
+    # 1: izin (RETURN) kuralı eklenemedi → zincir boşaltılır; 3: bazı ban kuralları eklenemedi (yalnız yedek yolda: tek işlemli
+    # yüklemede kurallar ya hep birlikte girer ya hiç)
+    ag_chain_load "$CHAIN"; case $? in 0) ;; 3) bad=1 ;; *) rfail; return 1 ;; esac
     order_fix || return 1
     # eksik ban kuralı varsa durum dosyası yazılmaz: --check "kaynaklar değişti" der, sonraki tur yeniden kurar
     if [ "$bad" = 1 ]; then rm -f "$STATE"; log "$(tx "bazı ban kuralları eklenemedi; sonraki turda yeniden kurulacak" "some ban rules could not be added; they will be rebuilt on the next run")"; return 1; fi

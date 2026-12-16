@@ -76,7 +76,7 @@
       upd_apply: 'Güncelle', upd_dirty: 'Sunucudaki kopyada yerel değişiklik var; güncelleme SSH üzerinden yapılmalı. Neyin değiştiğini kurulum klasöründe git status gösterir.',
       upd_diverged: 'Sunucudaki kopya GitHub\'dakinden ayrılmış; güncelleme SSH üzerinden yapılmalı. Farkı kurulum klasöründe git status gösterir.',
       k_perm: 'Kalıcı liste', k_temp: 'Geçici liste', k_groups: 'Aktif ban', k_review: 'Kontrol edilecek',
-      k_lines: '{0} / {1} satır', k_nolimit: 'limit tanımsız', k_dnd: '{0} tanesi silinmez', k_review_m: 'listede son {0} günün kayıtları',
+      k_lines: '{0} / {1} satır', k_nolimit: 'limit tanımsız', k_dnd: '{0} tanesi silinmez', k_review_m: 'listede son {0} günün kayıtları', k_rv_win: '{0} {1} kayıt işaretlendi', k_rv_prev: 'Ondan önceki {0} günde işaretlenen: {1}',
       s_review: 'Kontrol edilecekler', s_review_h: 'Eklentinin kendiliğinden banlamayıp karara bıraktıkları. Banlamak ya da susturmak için satırın ⋯ menüsü; satır türleri Terimler\'de.',
       s_groups: 'Aktif banlar', s_events: 'Son işlemler', s_lookup: 'IP sorgula', s_pending: 'İzlenenler',
       s_pending_h: 'Geçici blok banı almış ya da kalıcı banı eklenti dışında kalkmış bloklar; eklentinin otomatik geçici banladığı aralıklar da.', s_ignored: 'Susturulanlar', 
@@ -195,7 +195,7 @@ ip_unban_lfd: 'Bu banı lfd koymuş; kaldırınca lfd aynı ihlali yeniden gör�
       upd_apply: 'Update', upd_dirty: 'The server copy has local changes; update over SSH. Run git status in the install folder to see what changed.',
       upd_diverged: 'The server copy has diverged from GitHub; update over SSH. Run git status in the install folder to see the state.',
       k_perm: 'Permanent list', k_temp: 'Temp list', k_groups: 'Active bans', k_review: 'Needs review',
-      k_lines: '{0} / {1} lines', k_nolimit: 'no limit set', k_dnd: '{0} marked do not delete', k_review_m: 'the list holds the last {0} days',
+      k_lines: '{0} / {1} lines', k_nolimit: 'no limit set', k_dnd: '{0} marked do not delete', k_review_m: 'the list holds the last {0} days', k_rv_win: '{1} flagged {0}', k_rv_prev: 'Flagged in the {0} days before: {1}',
       s_review: 'Needs review', s_review_h: 'What the plugin did not ban on its own and leaves for a decision. Ban or mute it from the row\'s ⋯ menu; the row types are in the Glossary.',
       s_groups: 'Active bans', s_events: 'Recent actions', s_lookup: 'Look up an IP', s_pending: 'Watched',
       s_pending_h: 'Blocks that got a temp block ban, or whose permanent ban was removed outside the plugin; and ranges the plugin temp-banned automatically.', s_ignored: 'Muted', 
@@ -1087,8 +1087,10 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var added = G.filter(function (g) { return g.added && g.added >= wk && g.kind !== 'ext'; }).length;
     // kaldırılan: eklenenle aynı küme (her tür blok/ağ banı; yalnız /24 değil)
     var removed = (S.events || []).filter(function (e) { return e.t >= wk && (e.type === 'manual_unban' || e.type === 'expire' || e.type === 'limit_gone') && /\//.test(e.cidr || ''); }).length;
-    // kontrol edilecek: son N günde işaretlenen farklı kayıt − ondan önceki N günde işaretlenen (aynı ölçü)
-    var rwn = (S.review_win || {})[days], rv = S.review.length, rDelta = rwn ? rwn[0] - rwn[1] : (S.review_prev == null ? null : rv - S.review_prev);
+    // kontrol edilecek: büyük sayı listede ŞU AN duran satır; dönemde işaretlenen farklı kayıt AYRI ölçü → ok değil, adıyla yazılır
+    // (1.17.16; önce "2 ▲6": listenin 6 arttığı gibi okunuyordu). Önceki dönemin sayısı ipucunda, yalnız olay kaydı o dönemi kapsıyorsa
+    var rwn = (S.review_win || {})[days], rv = S.review.length, rvOld = (S.ev_start || 0) > nowSec() - days * 86400;
+    var rwin = rwn ? '<span' + (rvOld ? '' : ' title="' + esc(t('k_rv_prev', days, num(rwn[1]))) + '"') + '>' + esc(t('k_rv_win', winLbl(), num(rwn[0]))) + '</span>' : '';
     // alt satır: türe göre döküm, yalnız sıfır olmayanlar (şüpheli ağ / atlandı / izinli saldıran / açık servis)
     var rk = { warn: 0, skip: 0, allow: 0, po: 0, ub: 0 };
     S.review.forEach(function (e) { rk[/^warn/.test(e.type) ? 'warn' : e.type === 'skip_wl' ? 'skip' : e.type === 'part_open' ? 'po' : e.type === 'under_ban' ? 'ub' : /^allow_/.test(e.type) ? 'allow' : 'skip']++; });
@@ -1104,8 +1106,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
       kpi('ban', 'acc', t('k_groups'), kpiGo(num(n), 'groups', n), delta(added - removed, ''), esc(t('k_dnd', num(dnd))) +
         ((S.asn_banned || []).filter(function (b) { return b.how !== 'cloud'; }).length ? '<br><button class="ag-link" data-act="tab" data-tab="prov">' + esc(t('k_prov', num(S.asn_banned.filter(function (b) { return b.how !== 'cloud'; }).length))) + '</button>' : ''),
         '', '') +
-      kpi('alert', rv ? 'warn' : 'ok', t('k_review'), kpiGo('<span' + (rv ? ' class="warn"' : '') + '>' + num(rv) + '</span>', 'review', rv), delta(rDelta, ''),
-        rv ? rsub : esc(t('k_review_m', num(S.config.review_days))),
+      kpi('alert', rv ? 'warn' : 'ok', t('k_review'), kpiGo('<span' + (rv ? ' class="warn"' : '') + '>' + num(rv) + '</span>', 'review', rv), '',
+        (rv ? rsub : esc(t('k_review_m', num(S.config.review_days)))) + (rwin ? '<br>' + rwin : ''),
         '', '') +
       usageKpi('list', t('k_perm'), S.usage.perm, R7['p' + days] == null ? -1 : R7['p' + days]) +
       usageKpi('clock', t('k_temp'), S.usage.temp, R7['t' + days] == null ? -1 : R7['t' + days]) + '</div>';

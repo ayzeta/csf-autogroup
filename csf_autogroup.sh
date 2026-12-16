@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.15" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.16" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -9503,7 +9503,9 @@ do_asn_impact() { # ANAHTAR (ASnnn | cl:ad | bk:ad | net:CIDR) → son 24 saatin
     if [ -n "$IMP_STATES" ]; then bjf=$(mktemp)                       # yalnız durumlar: banlar dökümü gerekmez
     else bjf=$(mktemp) && PERM_SVM="$svm" BLK_SVM="$bsm" asn_bans_json "$rng" "$alw" "$clfa" "$cweb" "$cok" > "$bjf" 2>/dev/null; fi; rm -f "$svm" "$bsm"
     if [ -n "$IMP_STATES" ]; then : > "$lst"
-    else find -L "$dir" -type f -mmin -1440 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' 2>/dev/null > "$lst"; fi
+    # aynı günlük dosyası iki yoldan görünür (cPanel: domlogs/SİTE ve domlogs/KULLANICI/SİTE aynı dosyaya sabit bağlantı; sunucuda ölçüldü
+    # 2026-12-16): aygıt:inode ile tekilleştirilir. Önce her istek iki kez sayılıyordu
+    else find -L "$dir" -type f -mmin -1440 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' -printf '%D:%i\t%p\n' 2>/dev/null | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -u | cut -f2- > "$lst"; fi
     local se0 arcd="" covj=""; se0=$(( $(date +%s) - 86400 ))
     since=$(date -d "@$se0" +%Y%m%d%H%M%S)
     # günlüğü pencereden sonra başlayan siteler arşivden tamamlanır; gerçekte ölçülen kapsam cevapta (cov): ekran "son 24 saat" demez

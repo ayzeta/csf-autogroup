@@ -35,6 +35,10 @@ L() { printf '%s - - [%s] "GET %s %s" 200 1918 %s\n' "$1" "$T1" "$2" "$3" "$UA";
   L 198.18.1.5 /j.js HTTP/3        # kiralık liste yalnız TCP 80,443 kapatıyor, istek UDP → sızıntı değil
   L 198.18.2.5 /k.js HTTP/3        # sağlayıcı kuralı UDP 443 ü de kapatıyor, istek UDP → sızıntı
 } > "$W/dom/site.invalid-ssl_log"
+# cPanel aynı günlüğü iki yoldan gösterir: domlogs/SİTE ve domlogs/KULLANICI/SİTE aynı dosyaya sabit bağlantı (sunucuda ölçüldü 2026-12-16:
+# aynı aygıt:inode, bağlantı sayısı 2). Araç ağacın tamamını taradığı için her isteği iki kez sayıyordu (1.17.15: aşağıdaki "1 istek" ve
+# "toplam 6" kuralları 2 ve 12 verir) → dosya listesi aygıt:inode ile tekil
+mkdir -p "$W/dom/kullanici"; ln "$W/dom/site.invalid-ssl_log" "$W/dom/kullanici/site.invalid-ssl_log"
 R=$(env PATH="$W/bin:/usr/bin:/bin" MSG_LANG=tr CSF_DIR="$W/etc" CSF_VAR="$W/var" LFD_LOG="$W/lfd.log" STATE_DIR="$W/state" DOMLOGS="$W/dom" \
     OUT="$W/rapor.txt" bash "$TOOLS/ban-leak.sh" 2 2>&1)
 N=0; F=0
