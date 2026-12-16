@@ -157,7 +157,11 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.13" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.14" # sürüm — başlangıç log satırında görünür
+# ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
+# (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
+TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
+GEO_RETRY_SEC=43200    # ASN verisi (ip2asn) indirilemeyince yeniden deneme arası (12 saat; panel metni pv_geo_due / stb_how_geo aynı sayıyı söyler)
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
@@ -7127,7 +7131,6 @@ rng_chain_awk() { # " CIDR CIDR … " (stdin: olay satırları) → istenen her 
 slow_thr() {     # → REPLY = dağınık geçici banlarin eşiği (farklı IP): RULE_B24_SLOW_N (1.15.187'den beri düz sayı; eski "same" yüklemede çevrilir). TEK KAYNAK
     REPLY="${RULE_B24_SLOW_N:-3}"; [[ "$REPLY" =~ ^[0-9]+$ ]] && [ "$REPLY" -ge 2 ] || REPLY="$RULE_B24_SAME_N"
 }
-TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
 temp_block_sec() {   # [HÜCRE = B24_SAME | B24_SLOW | PFX_ALL | N16_ALL] → REPLY = o hücrenin geçici banının süresi (saniye; RULE_<HÜCRE>_DUR), TB_SRC = set (Ayarlar'da saat) | csf (LF_TRIGGER_PERM) | def (TEMP_BLOCK_DEF)
     # "CSF ile aynı": csf.conf'un açıklaması ve lfd ~1685 (ölçüldü 2026-11-29): LF_TRIGGER > 0 iken LF_TRIGGER_PERM 1 = kalıcı, > 1 = o kadar
     # saniye geçici; LF_TRIGGER 0 iken her servisin LF_*_PERM'i ayrı ve LF_TRIGGER_PERM kullanılmaz → tek süre yok, TEMP_BLOCK_DEF
@@ -7915,7 +7918,7 @@ asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tool
     mkdir -p "$ASN_DIR" || return 1
     if [ ! -s "$data" ] && ! asn_seed; then
         lf=$(cat "$ASN_DIR/.tried" 2>/dev/null)
-        if ! [[ "$lf" =~ ^[0-9]+$ ]] || [ $(( $(date +%s) - lf )) -ge 43200 ]; then
+        if ! [[ "$lf" =~ ^[0-9]+$ ]] || [ $(( $(date +%s) - lf )) -ge "$GEO_RETRY_SEC" ]; then
             date +%s > "$ASN_DIR/.tried"
             DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" --fetch >/dev/null 2>&1 9>&- && rm -f "$ASN_DIR/.tried"
         fi
@@ -9766,7 +9769,7 @@ geo_refresh() {  # her tur: sağlayıcı banı açıksa ve eklentinin ASN verisi
     asn_seed
     gmt=$(stat -c %Y "$data" 2>/dev/null)
     if [[ "$gmt" =~ ^[0-9]+$ ]]; then rf_forced geo || [ $(( now - gmt )) -ge $(( GEO_REFRESH_DAYS * 86400 )) ] || return 0; fi
-    tr0=$(cat "$ASN_DIR/.tried" 2>/dev/null); ! rf_forced geo && [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt 43200 ] && return 0
+    tr0=$(cat "$ASN_DIR/.tried" 2>/dev/null); ! rf_forced geo && [[ "$tr0" =~ ^[0-9]+$ ]] && [ $(( now - tr0 )) -lt "$GEO_RETRY_SEC" ] && return 0
     echo "$now" > "$ASN_DIR/.tried"
     if DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" --fetch >/dev/null 2>&1 9>&-; then
         rm -f "$ASN_DIR/.tried"; geo_file_set; RF_JOBS+="${RF_JOBS:+,}geo"

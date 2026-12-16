@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.14
+
+- Internal: the 12-hour retry gap for the ASN data download is one named value instead of a number written in two places,
+  and a test ties the "12 hours" in the panel text to it. No change in behaviour.
+
 ## 1.17.13
 
 - Paths set in `config.env` (`SAYAC_FILE`, `CSF_VAR`, `CSF_CONF`, `DENY_FILE`, `LOG_FILE`) are now honoured everywhere. The

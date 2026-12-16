@@ -635,5 +635,15 @@ yd=$(CONFIG_ENV="$yt" bash -c ". '$TLD/args-lib.sh'; printf '%s|%s|%s|%s' \"\$(a
 if [ "$ya" != 0 ] || [ "$yb" != 0 ] || [ "$yc" != 0 ] || [ "$yd" != "/srv/ag/counter|/var/lib/csf|/srv/ag/log|/var/log/lfd.log" ]; then
     echo "DÜŞTÜ: yol varsayılanları tek tanımda değil (araçta sabit yol $ya satır; motor ↔ ag_path farkı $yb; api.php $yc; ag_path okuması «$yd»)"; F=$((F + 1))
 else echo "GEÇTİ: yollar tek tanım (araçlar ve api.php motorun config.env'inden; varsayılanlar motorla aynı)"; fi
+# KARAR SABİTLERİ (S7, 1.17.14): ayar olmayan ama kararı belirleyen süre motorda adıyla ve tek yerde. 12 saat (43200 sn) iki ayrı
+# kararın değeri (TEMP_BLOCK_DEF, GEO_RETRY_SEC); ASN verisinin yeniden deneme arası iki işlevde çıplak sayıydı. Çıplak 43200 yalnız
+# iki tanımda ve gün yuvarlamasında ("+ 43200 ) / 86400") kalır; panelin metni sabitin saatini söyler.
+kd=$(grep -cE "^(TEMP_BLOCK_DEF|GEO_RETRY_SEC)=43200 " "$SHF")
+kb=$(grep -E "[^0-9]43200([^0-9]|$)" "$SHF" | grep -vE "^(TEMP_BLOCK_DEF|GEO_RETRY_SEC)=43200 |\+ 43200 \) / 86400" | wc -l)
+kh=$(sed -n 's/^GEO_RETRY_SEC=\([0-9]*\).*/\1/p' "$SHF" | head -n 1); kh=$(( ${kh:-0} / 3600 ))
+kt=$(grep -oE "$kh saat sonra" "$J" | wc -l); ke=$(grep -oE "$kh hours later" "$J" | wc -l)
+if [ "$kd" != 2 ] || [ "$kb" != 0 ] || [ "$kt" -lt 2 ] || [ "$ke" -lt 2 ]; then
+    echo "DÜŞTÜ: karar sabitleri (tanım $kd/2, çıplak 43200 $kb satır, panel metni «$kh saat sonra» $kt, «$kh hours later» $ke)"; F=$((F + 1))
+else echo "GEÇTİ: karar sabitleri adıyla ve tek yerde (TEMP_BLOCK_DEF, GEO_RETRY_SEC; panel metni aynı saati söyler)"; fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F
