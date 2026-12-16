@@ -1,0 +1,12 @@
+2|nro|20261216|8|19821213|20261216|+0000
+nro|*|asn|*|118020|summary
+nro|*|ipv4|*|272690|summary
+nro|*|ipv6|*|388105|summary
+apnic|JP|ipv4|126.0.0.0|2097152|20050208|assigned|A9153AE1|e-stats
+arin|US|asn|15169|1|20000330|assigned|9d99e3f7d38d1b8026f2ebbea4017c9f|e-stats
+arin|US|ipv4|18.128.0.0|8388608|20191007|assigned|4a8a91b5b89d3f900098ebf73ca0b118|e-stats
+arin|US|ipv4|8.8.8.0|256|20231228|assigned|9d99e3f7d38d1b8026f2ebbea4017c9f|e-stats
+iana|ZZ|ipv6|2001:db8::|32|20040701|reserved|ietf|iana
+ripencc|FR|ipv4|151.80.0.0|65536|19910513|assigned|12dfdd9a-7e7c-4e77-b22b-1229d7ae218d|e-stats
+ripencc|TR|ipv4|176.88.0.0|65536|20110704|assigned|38a5d6de-8146-477c-b85c-46e55ba4d242|e-stats
+ripencc|TR|ipv4|78.160.0.0|2097152|20070501|assigned|91808e03-ef22-4b92-aeb2-149df76fc464|e-stats

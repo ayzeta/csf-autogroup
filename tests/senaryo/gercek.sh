@@ -5,6 +5,7 @@
 #   bash tests/senaryo/gercek.sh                 (dağıtım adı: WSL_DISTRO, varsayılan AlmaLinux-9)
 #
 # Sanal makinenin CSF dosyaları (csf.deny, csf.allow, csf.conf…) test başında yedeklenir, her senaryoda ve sonda geri konur.
+export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 DIST="${WSL_DISTRO:-AlmaLinux-9}"
 command -v wsl.exe >/dev/null 2>&1 || { echo "wsl.exe yok (yalnız Windows geliştirme makinesinde)"; exit 2; }

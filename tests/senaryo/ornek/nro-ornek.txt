@@ -1,0 +1,9 @@
+2|nro|20261216|5|19821213|20261216|+0000
+nro|*|asn|*|1|summary
+nro|*|ipv4|*|3|summary
+nro|*|ipv6|*|1|summary
+ripencc|FR|ipv4|151.80.0.0|65536|20111019|allocated|a1b2c3
+apnic|JP|ipv4|126.0.0.0|16777216|20050101|allocated|d4e5f6
+arin|US|ipv4|8.8.8.0|256|19921201|assigned|g7h8i9
+apnic|AU|ipv6|2001:db8::|32|20000101|allocated|j1k2l3
+arin|US|asn|15169|1|20000330|assigned|m4n5o6

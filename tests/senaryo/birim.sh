@@ -451,4 +451,50 @@ N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$CC/as24940.txt") <(LC_ALL=C sort -u "$
 cb "as24940|asn:24940"$'\n'"as64500|asn:64500"; rm -f "$AD/lists/as24940.txt"; cb "as24940|asn:24940"
 N=$((N + 1)); if [ "$(grep -c . "$CC/as24940.txt")" = 110 ] && [ "$(cut -d'|' -f1,2,4 "$CC/status")" = "as24940|110|nodata" ] && [ ! -s "$CC/as64500.txt" ]; then echo "  ✓ cloud-ban: verisi olmayan sağlayıcı nodata, önceki liste korunur"; else F=$((F + 1)); echo "  ✗ cloud-ban asn nodata → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
 rm -rf "$AD" "$AS" "$CC"
+# YEREL AĞ VERİSİ (1.18.0; tools/net-data.sh kurar, tools/net-lookup.pl arar). Örnekler gerçek dosyaların biçiminde (ris: "AS<TAB>önek<TAB>eş",
+# % başlık satırları; nro: ilk satırda kayıt sayısı, summary satırları; names: "ASN AD, ÜLKE"). ris örneğinde: iç içe iki önek (en dar kazanır),
+# eşiğin altında görülen dar önek (alınmaz, adres kapsayan aralığa düşer), çok kaynaklı önek (en çok görülen AS başta), AS kümesi satırı
+# (alınmaz), onaltılık anahtarı sayıya benzeyen iki önek (126.40.0.0/16 "7e28000010", 126.149.0.0/16 "7e95000010": ayrı kayıt kalmalı)
+NT="$REPO/tools/net-data.sh"; NL="$REPO/tools/net-lookup.pl"; ND=$(mktemp -d); NS=$(mktemp -d)
+nd() { local r="$1" n="$2" a="$3"; shift 3
+       DIR="$ND" LOG_FILE="$NS/log" MSG_LANG=tr SIM_ROOT=1 NET_MIN_RIS=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_PEERS="${NRP:-10}" \
+           NET_RIS_URL="file://$r" NET_NRO_URL="file://$n" NET_NAMES_URL="file://$a" bash "$NT" --fetch "$@" >/dev/null 2>&1; echo $?; }
+nst() { awk -F'|' -v k="$1" '$1 == k { print $2 "|" $4 }' "$ND/status" 2>/dev/null; }
+gzip -c "$O/ris-ornek.txt" > "$NS/ris.gz"; head -c 60 "$NS/ris.gz" > "$NS/ris-yarim.gz"; head -n 8 "$O/nro-ornek.txt" > "$NS/nro-yarim.txt"
+N=$((N + 1)); r=$(nd "$NS/ris.gz" "$O/nro-ornek.txt" "$O/asn-ornek.txt")
+if [ "$r" = 0 ] && [ "$(nst ris)|$(nst nro)|$(nst names)" = "9||3||4|" ] && [ ! -e "$ND/ris.fail" ] && ! ls "$ND" | grep -qE '^(dl|new|hdr)\.|tmp'; then
+    echo "  ✓ net-data: üç dosya indi, doğrulandı, dizin kuruldu (ris 9 önek: eşik altı ve AS kümesi alınmadı; nro 3 ipv4; names 4), geçici dosya kalmadı"
+else F=$((F + 1)); echo "  ✗ net-data --fetch → rc $r durum «$(cat "$ND/status" 2>/dev/null | paste -sd' ' -)» $(ls "$ND" | paste -sd' ' -)"; fi
+NQ=$(printf '%s\n' 151.80.7.9 151.80.9.1 192.0.2.5 126.40.1.1 126.149.5.5 8.8.8.8 198.51.100.1 AS15169 AS99999 | perl "$NL" "$ND" | paste -sd'#' -)
+NB='16276|151.80.7.0/24|120|ripencc|FR|2011-10-19|a|OVH, FR#16276|151.80.0.0/16|300|ripencc|FR|2011-10-19|a|OVH, FR#64500,64501|192.0.2.0/24|250|||||'
+NB+='#2497|126.40.0.0/16|300|apnic|JP|2005-01-01|a|IIJ Internet Initiative Japan Inc., JP#2497|126.149.0.0/16|280|apnic|JP|2005-01-01|a|IIJ Internet Initiative Japan Inc., JP'
+NB+='#15169|8.8.8.0/24|350|arin|US|1992-12-01|a|GOOGLE - Google LLC, US#|||||||#GOOGLE - Google LLC, US#'
+N=$((N + 1)); if [ "$NQ" = "$NB" ]; then echo "  ✓ net-lookup: en dar önek, eşik altı önek atlanır, çok kaynaklı önekte AS'ler sırayla, 126.40 / 126.149 ayrı, tahsis ve AS adı"
+else F=$((F + 1)); echo "  ✗ net-lookup → «$NQ»"; echo "      beklenen «$NB»"; fi
+cp "$ND/nro.idx" "$NS/nro.onceki"; cp "$ND/ris.idx" "$NS/ris.onceki"
+N=$((N + 1)); r=$(nd "$NS/ris.gz" "$NS/nro-yarim.txt" "$O/asn-ornek.txt" nro)
+if [ "$r" = 1 ] && cmp -s "$ND/nro.idx" "$NS/nro.onceki" && [ "$(nst nro)" = "3|badfmt" ] && [ -s "$ND/nro.fail" ]; then echo "  ✓ net-data: yarım NRO dosyası (başlıktaki kayıt sayısı tutmuyor) kabul edilmez, önceki dizin yerinde, ilk hata anı yazıldı"
+else F=$((F + 1)); echo "  ✗ net-data yarım NRO → rc $r durum «$(nst nro)»"; fi
+N=$((N + 1)); r=$(nd "$NS/ris-yarim.gz" "$O/nro-ornek.txt" "$O/asn-ornek.txt" ris)
+if [ "$r" = 1 ] && cmp -s "$ND/ris.idx" "$NS/ris.onceki" && [ "$(nst ris)" = "9|badgz" ]; then echo "  ✓ net-data: bozuk sıkıştırılmış dosya kabul edilmez (badgz), önceki dizin yerinde"
+else F=$((F + 1)); echo "  ✗ net-data bozuk gz → rc $r durum «$(nst ris)»"; fi
+# eşik ayardan (NET_RIS_PEERS): 200'de 120 eşte görülen 151.80.7.0/24 alınmaz, adres /16'ya düşer; başarılı indirme ilk hata anını siler
+N=$((N + 1)); r=$(NRP=200 nd "$NS/ris.gz" "$O/nro-ornek.txt" "$O/asn-ornek.txt" ris nro)
+q=$(printf '151.80.7.9\n' | perl "$NL" "$ND" | cut -d'|' -f2)
+if [ "$r" = 0 ] && [ "$q" = 151.80.0.0/16 ] && [ "$(nst ris)" = "8|" ] && [ ! -e "$ND/nro.fail" ]; then echo "  ✓ net-data: duyuru eşiği ayardan (200 eş: dar önek alınmadı), başarıda ilk hata anı silinir"
+else F=$((F + 1)); echo "  ✗ net-data eşik 200 → rc $r önek «$q» durum «$(nst ris)»"; fi
+N=$((N + 1)); DIR="$ND" SIM_ROOT=1 bash "$NT" --fetch xyz >/dev/null 2>&1; r1=$?; DIR="$ND" SIM_ROOT=1 bash "$NT" >/dev/null 2>&1; r2=$?
+if [ "$r1 $r2" = "2 2" ]; then echo "  ✓ net-data: bilinmeyen dosya 2, argümansız 2"; else F=$((F + 1)); echo "  ✗ net-data çıkış kodları → $r1 $r2 (beklenen 2 2)"; fi
+# GERÇEK DOSYALARDAN KESİT (2026-12-16 indirmeleri; satırlar aynen, yalnız NRO başlığındaki kayıt sayısı kesite göre): beklenen cevaplar o gün
+# canlı kaynaklarla (RIPEstat, Team Cymru) birebir aynı çıkanlar. 35.208.0.0/15 iki AS'den duyuruluyor (175 ve 152 eş: çok görülen başta);
+# 78.165.184.0/21 yalnız 8 eşte (eşik 10: alınmaz, adres /17'ye düşer); 126.40 / 126.149 onaltılık anahtarı sayıya benzeyen iki önek
+N=$((N + 1)); r=$(nd "$O/ris-gercek.txt" "$O/nro-gercek.txt" "$O/asn-gercek.txt")
+NQ=$(printf '%s\n' 8.8.8.8 18.221.124.238 176.88.124.10 35.208.19.1 78.165.188.215 126.40.80.74 126.149.53.45 AS34984 | perl "$NL" "$ND" | paste -sd'#' -)
+NB='15169|8.8.8.0/24|363|arin|US|2023-12-28|a|GOOGLE - Google LLC, US#16509|18.220.0.0/14|328|arin|US|2019-10-07|a|AMAZON-02 - Amazon.com, Inc., US'
+NB+='#34984|176.88.120.0/21|327|ripencc|TR|2011-07-04|a|TELLCOM-AS Superonline Iletisim Hizmetleri A.S., TR#43515,15169|35.208.0.0/15|175|||||YOUTUBE Google Ireland Limited, IE'
+NB+='#9121|78.165.128.0/17|330|ripencc|TR|2007-05-01|a|TTNet Turk Telekomunikasyon Anonim Sirketi, TR#17676|126.40.0.0/16|328|||||#17676|126.149.0.0/16|327|||||'     # kesitteki 126.0.0.0 tahsisi /11 (126.31'e kadar): bu ikisi kapsam dışı, AS adı da kesitte yok
+NB+='#TELLCOM-AS Superonline Iletisim Hizmetleri A.S., TR'
+if [ "$r" = 0 ] && [ "$NQ" = "$NB" ]; then echo "  ✓ net-data + net-lookup: gerçek dosya kesitinde cevaplar canlı kaynaklarla ölçülenle aynı (çok kaynaklı önek, az görülen dar önek, tahsis, ad)"
+else F=$((F + 1)); echo "  ✗ gerçek kesit → rc $r «$NQ»"; echo "      beklenen «$NB»"; fi
+rm -rf "$ND" "$NS"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.18.0
+
+- **Owner data from local network data.** The plugin now downloads three public files once a day, at the refresh hour,
+  and keeps them as indexes in its state directory: the announced ranges (RIPE RIS), the allocation records (registry,
+  country, allocation date) and the AS names. An owner lookup reads these indexes with no network request, so IP cards
+  and runs no longer wait for an outside service. The new owner source `local` is first in the default order
+  (`OWNER_SOURCES=local,ripestat,cymru`); RIPEstat and Team Cymru remain as fallbacks when the data is not there yet.
+  The IP card shows the registry and allocation date again, whichever source gave the range.
+- New settings: `NET_FILES` (which files are downloaded), `NET_REFRESH_DAYS`, `NET_FAIL_DAYS` and `NET_RIS_PEERS` (how
+  many observation points must see a range for it to count as announced). The data has its own row in Settings →
+  Sources and refresh → Refresh, with "Refresh now" (`--refresh net`); a file that cannot be downloaded is tried again
+  every hour, and is reported after `NET_FAIL_DAYS` days like any other source.
+- Download errors now name a damaged compressed file, a file in the wrong format and a file shorter than expected
+  instead of "reason not recorded".
+
 ## 1.17.18
 
 - **Fixed: every IP card waited for an owner source that was not answering.** When the first owner source timed out, the

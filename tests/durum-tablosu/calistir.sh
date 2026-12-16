@@ -16,6 +16,7 @@
 export AG_KARAR=0
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi (tools/asn-data.sh): testte internetten indirilmez; indiren kök kendi yerel kaynağını verir
+export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 W="$(mktemp -d)"; trap '[ -n "${AG_KEEP:-}" ] && echo "kökler duruyor: $W" || rm -rf "$W"' EXIT   # AG_KEEP=1: inceleme için kökler silinmez
 mkdir -p "$W/out" "$W/bin"; cp "$H"/bin/* "$W/bin/"; chmod +x "$W"/bin/*
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
@@ -174,7 +175,7 @@ mcheck "sağlayıcı banı tamamlama: eklenen adres sağlayıcı banı altında 
     "run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"kind\":\"asn_ports\",\"entry\":\"AS396982\"' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'ripe:1/1'"
 # 1.17.5: tamamlama KENDİ kaynağı (rf.ripe; ASN verisinin nesnesinde değil) — kendi sıklığı, bildirimi, "Şimdi yenile"si
 mcheck "sağlayıcı banı tamamlama: ayar çıktısında kendi kaynağı (rf.ripe: eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı); ASN verisi nesnesi onu taşımaz" \
-    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\"}}' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
+    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\"},\"net\":{' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
 # sorulamayınca: önceki kayıt kullanılır (eklenen adres listede kalır), ilk an fill.fail0'da; bildirim süresi (3 gün) dolmadan olay yok
 kok_on && : > "$R/ripe.log"
 RIPE_FAIL=1 RIPE_LOG="$R/ripe.log" quiet --refresh ripe
@@ -899,7 +900,41 @@ DIG_LOG="$R/dig.log" run --lookup 151.80.7.9 --json > "$W/out/osr6b.json" 2>/dev
 mcheck "sahip kaynakları · süre dolunca kaynak yeniden ilk sırada sorulur" "grep -q 'origin.asn.cymru.com' '$R/dig.log' && grep -q '\"psrc\":\"cymru\"' '$W/out/osr6b.json' && grep -q '\"serr\":\"\"' '$W/out/osr6b.json'"
 mk osr7; kok_on && sed -i '/^OWNER_SOURCES=/d' "$R/app/config.env"
 DIG_LOG="$R/dig.log" RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr7.json" 2>/dev/null
-mcheck "sahip kaynakları · ayar yazılmamışken önce RIPEstat sorulur, cevap verince Team Cymru'ya gidilmez" "grep -q network-info '$R/ripe.log' && ! grep -q cymru '$R/dig.log' 2>/dev/null && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr7.json' && grep -q '\"serr\":\"\"' '$W/out/osr7.json'"
+mcheck "sahip kaynakları · ayar yazılmamışken önce yerel ağ verisi: veri yokken atlanır (kart sebebi yazar), RIPEstat sorulur, cevap verince Team Cymru'ya gidilmez" "grep -q network-info '$R/ripe.log' && ! grep -q cymru '$R/dig.log' 2>/dev/null && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr7.json' && grep -q '\"serr\":\"Yerel ağ verisi: ' '$W/out/osr7.json'"
+# YEREL AĞ VERİSİ (1.18.0): sahip kaynağı "local" — dizinleri tools/net-data.sh kurar (örnekler tests/senaryo/ornek; indirmenin doğrulama
+# kuralları birim testinde). Dizin hazırken ilk sıradaki yerel veri cevap verir, ağa çıkılmaz; kayıt kurumu ve tahsis tarihi kaynak
+# kapalıyken de ondan. Tur dizini yenileme saatinde (dizin yoksa hemen) indirir; inemeyen dosya saatte bir, bildirim süresi ilk hatadan
+NO="$REPO/tests/senaryo/ornek"
+netenv() { NET_MIN_RIS=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_URL="${NRU:-file://$R/ris.gz}" NET_NRO_URL="file://$NO/nro-ornek.txt" NET_NAMES_URL="file://$NO/asn-ornek.txt" "$@"; }
+netkur() {  # şu anki köke araçlar ve sıkıştırılmış ris örneği; "dizin" verilirse ağ verisi dizini de kurulur
+    kok_on || return 0
+    mkdir -p "$R/app/tools"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"; gzip -c "$NO/ris-ornek.txt" > "$R/ris.gz"
+    [ "${1:-}" = dizin ] && DIR="$R/var/lib/csf_autogroup/net" LOG_FILE="$R/autogroup.log" SIM_ROOT=1 netenv bash "$R/app/tools/net-data.sh" --fetch >/dev/null 2>&1
+    return 0
+}
+mk osr8; kok_on && sed -i '/^OWNER_SOURCES=/d' "$R/app/config.env"; netkur dizin
+DIG_LOG="$R/dig.log" RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr8.json" 2>/dev/null
+mcheck "yerel ağ verisi · dizin hazırken ilk sırada cevap verir: duyurulan aralık (en dar önek), kayıt kurumu ve tahsis tarihi ondan; RIPEstat ve Team Cymru sorulmaz" "grep -q '\"psrc\":\"local\"' '$W/out/osr8.json' && grep -q '\"pfx\":\"151.80.7.0/24\"' '$W/out/osr8.json' && grep -q '\"reg\":\"ripencc\"' '$W/out/osr8.json' && grep -q '\"alloc\":\"2011-10-19\"' '$W/out/osr8.json' && grep -q '\"serr\":\"\"' '$W/out/osr8.json' && [ ! -s '$R/ripe.log' ] && ! grep -q cymru '$R/dig.log' 2>/dev/null"
+kok_on && { echo "OWNER_SOURCES=ripestat" >> "$R/app/config.env"; : > "$R/ripe.log"; }
+RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr8b.json" 2>/dev/null
+mcheck "yerel ağ verisi · kaynak kapalıyken de kayıt kurumu ve tahsis tarihi yerel veriden (aralık RIPEstat'tan)" "grep -q network-info '$R/ripe.log' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr8b.json' && grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr8b.json' && grep -q '\"reg\":\"ripencc\"' '$W/out/osr8b.json' && grep -q '\"alloc\":\"2011-10-19\"' '$W/out/osr8b.json'"
+mk osr9; netkur; NDIR="$R/var/lib/csf_autogroup/net"; NEV="$R/var/lib/csf_autogroup/events.jsonl"
+netenv quiet
+mcheck "ağ verisi · tur dizin yokken hemen indirir (üç dizin kurulur), tur kaydının işi 'net' (ölçülen sonuç)" "[ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ] && [ -s '$NDIR/names.idx' ] && [ -s '$NDIR/.refreshed' ] && [ ! -e '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*net[,\"]'"
+NRU="file://$R/yok.gz" netenv quiet --refresh net
+mcheck "ağ verisi · Şimdi yenile (--refresh net): inemeyen dosyada önceki dizin yerinde, sebep durum satırında, saatlik yeniden deneme işareti, tur kaydı net:2/3; bildirim süresi dolmadan olay yok" "[ -s '$NDIR/ris.idx' ] && grep -q '^ris|9|[0-9]*|curl:37|[1-9]' '$NDIR/status' && [ -s '$NDIR/ris.fail' ] && [ -s '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -q 'net:2/3' && ! grep -q '\"type\":\"net_fail\"' '$NEV'"
+kok_on && sed -i "s/^\\(ris|[^|]*|[^|]*|[^|]*|\\)[0-9]*|/\\1$(( $(date +%s) - 4 * 86400 ))|/" "$NDIR/status"
+NRU="file://$R/yok.gz" netenv quiet
+mcheck "ağ verisi · bildirim süresinden uzun indirilemeyen dosya bildirilir (olay net_fail: gün, dosya ve sebep), saatlik deneme dolmadan yeniden indirilmez, ayar çıktısı aynı ölçümü taşır" "grep -qE '\"type\":\"net_fail\",\"days\":4,\"names\":\"Duyurulan aralıklar \\(' '$NEV' && ! tail -n 1 '$NEV' | grep -q '\"jobs\":\"[^\"]*net' && run --config get --json 2>/dev/null | grep -qE '\"net\":\\{\"on\":true,\"n\":16,\"t\":[0-9]+,\"over\":4,\"e\":\"Duyurulan aralıklar \\('"
+netenv quiet --refresh net
+mcheck "ağ verisi · yeniden inince arıza kapanır (ilk hata anı silinir, düzeldi olayı), yeniden deneme işareti kalkar" "[ ! -e '$NDIR/ris.fail' ] && [ ! -e '$NDIR/.refreshed.retry' ] && grep -q '\"type\":\"health_ok\"' '$NEV' && grep -q '^ris|9|[0-9]*||0|' '$NDIR/status'"
+kok_on && echo "NET_FILES=ris,nro" >> "$R/app/config.env"; netenv quiet
+mcheck "ağ verisi · NET_FILES'tan çıkarılan dosyanın dizini ve durum satırı silinir (eski veri okunmaz), öteki dizinler kalır" "[ ! -e '$NDIR/names.idx' ] && ! grep -q '^names|' '$NDIR/status' && [ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ]"
+mcheck "ağ verisi · ayar doğrulaması: bilinmeyen dosya reddedilir, yinelenen atılır, boş değer kabul" "! run --config set NET_FILES=ris,whois >/dev/null 2>&1 && run --config set NET_FILES=nro,nro,ris >/dev/null 2>&1 && grep -q '^NET_FILES=nro,ris$' '$R/app/config.env' && run --config set NET_FILES= >/dev/null 2>&1"
+# araç HİÇ çalışamazsa (çıkış 3: curl / gzip yok, dizin açılamıyor) durum satırı ve ilk hata anı yine oluşur — yoksa bildirim hiç çıkmazdı
+mk osr10; netkur; NDIR="$R/var/lib/csf_autogroup/net"; kok_on && printf '#!/bin/bash\nexit 3\n' > "$R/app/tools/net-data.sh"
+netenv quiet
+mcheck "ağ verisi · indirme aracı çalışamayınca her dosyanın satırında sebep (noapp) ve ilk hata anı, tur kaydında net:0/3" "[ \"\$(grep -c '^[a-z]*|0|0|noapp|[1-9][0-9]*|' '$NDIR/status')\" = 3 ] && [ -s '$NDIR/ris.fail' ] && grep -q '\"jobs\":\"[^\"]*net:0/3' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q 'indirme aracı çalışamadı'"
 mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
 RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
 mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"
@@ -911,7 +946,7 @@ mcheck "sahip kaynakları · Team Cymru seçilen çözücüye sorulur, ters DNS 
 mk osr5; OF="$R/var/lib/csf_autogroup/owners"; RL="$R/ripe.log"; single 151.80.7.9 sshd
 DIG_FAIL=cymru RIPE_LOG="$RL" quiet
 mcheck "sahip kaynakları · tur Cymru sorulamayınca bloğun aralığını RIPEstat'tan yazar, kaynakların durumu kaydedilir" "grep -q '^151\.80\.7|16276|.*|151\.80\.0\.0/17' '$OF' && grep -q '^cymru|0|[1-9][0-9]*|SERVFAIL$' '$OF.src' && grep -q '^ripestat|[1-9][0-9]*|0|$' '$OF.src'"
-mcheck "sahip kaynakları · ayar ekranı kaynakları sırayla ve son durumlarıyla verir" "run --config get --json 2>/dev/null | grep -q '\"src\":\[{\"k\":\"cymru\",\"on\":true,\"ok\":0,\"f\":[1-9][0-9]*,\"e\":\"SERVFAIL\"},{\"k\":\"ripestat\",\"on\":true,\"ok\":[1-9][0-9]*,\"f\":0,\"e\":\"\"}\]'"
+mcheck "sahip kaynakları · ayar ekranı kaynakları sırayla ve son durumlarıyla verir" "run --config get --json 2>/dev/null | grep -q '\"src\":\[{\"k\":\"cymru\",\"on\":true,\"ok\":0,\"f\":[1-9][0-9]*,\"e\":\"SERVFAIL\"},{\"k\":\"ripestat\",\"on\":true,\"ok\":[1-9][0-9]*,\"f\":0,\"e\":\"\"},{\"k\":\"local\",\"on\":false,\"ok\":0,\"f\":0,\"e\":\"\"}\]'"
 mcheck "sahip kaynakları · ayar doğrulaması: bilinmeyen kaynak ve geçersiz çözücü reddedilir, sıra ve boş değer kabul" "! run --config set OWNER_SOURCES=cymru,whois >/dev/null 2>&1 && ! run --config set CYMRU_DNS=1.1.1.300 >/dev/null 2>&1 && run --config set OWNER_SOURCES=ripestat,cymru >/dev/null 2>&1 && run --config set CYMRU_DNS=2606:4700:4700::1111 >/dev/null 2>&1 && run --config set CYMRU_DNS= >/dev/null 2>&1 && grep -q '^OWNER_SOURCES=ripestat,cymru' '$R/app/config.env'"
 # TEK DURUM (obj_state, 1.15.136): bir nesnenin şu anki durumu tek kayıttan; her kenar durumu ve her yol (IP kartı) aynı kaydı verir.
 # Imunify kuralları sunucunun gerçek çıktısından (imunify-kurallar.txt, lin 2026-11-26); kümeler kök başına taklit ipset'ten

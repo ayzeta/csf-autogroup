@@ -1,0 +1,26 @@
+% 
+% This file was generated at Wed Dec 16 17:01:00 UTC 2026.
+% A more recent copy may be available
+% from http://www.ris.ripe.net/dumps/riswhoisdump.IPv4.gz
+% 
+% This is RIPE NCC's Routing Information Service
+% whois gateway to collected BGP Routing Tables, version v0.2.0
+% IPv4 or IPv6 address to origin prefix match
+% 
+% For more information visit https://ris.ripe.net/docs/ris-whois/
+% 
+% Connected to backend ris-whois26.ripe.net
+
+% 
+% Full dump of combined RIS IPv4 routing tables
+% Format:  <origin> <tab> <prefix> <tab> <seen by #rispeers>
+15169	8.8.8.0/24	363
+16509	18.220.0.0/14	328
+15169	35.208.0.0/15	152
+43515	35.208.0.0/15	175
+9121	78.165.128.0/17	330
+47331	78.165.184.0/21	8
+17676	126.40.0.0/16	328
+17676	126.149.0.0/16	327
+16276	151.80.0.0/16	353
+34984	176.88.120.0/21	327

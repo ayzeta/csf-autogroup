@@ -10,6 +10,7 @@
 # Sunucuda ÇALIŞTIRMAYIN: Yoksay akışı gerçek yoksayma dosyasına yazar (sonra geri alınır) ve eklentinin durum dizinini
 # kullanır. Test makinesi ya da kapsayıcı içindir. Playwright: npm i playwright && npx playwright install chromium.
 set -u
+export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "arayüz testi: root gerekir (api.php motoru root ister)"; exit 2; }
 for b in php node; do command -v "$b" >/dev/null 2>&1 || { echo "arayüz testi: $b yok"; exit 2; }; done
@@ -36,6 +37,11 @@ IGF=/var/lib/csf_autogroup/ignored
 # kalır): sonraki koşuda o satırlar enjekte edilmez, onlara bağlı kurallar zincirleme düşüyordu (2026-11-24, 198.51.100.200). Yalnız
 # testin belgeleme adresleri (198.51.100.0/24, 198.18.0.0/15, 192.0.2.0/24) silinir
 [ -f "$IGF" ] && sed -i -E '/^(198\.51\.100\.|198\.1[89]\.|192\.0\.2\.)/d' "$IGF"
+# aynı sebeple yarıda kalan koşunun geçici izni / geçici banı (izin akışı 1 saatlik izin verir, kaldırma adımına gelmeden düşerse kalır:
+# sonraki koşularda o adresin kartında "IP'yi banla" ve "İzin ver…" çizilmez — 2026-12-16, 198.51.100.77, üç koşu zincirleme düştü) ve
+# önceki koşuların aynı adresli elle eylem olayları (Geçmiş'te birikip satırları uzatıyordu). Yalnız testin belgeleme adresleri
+for KIP in $(grep -o -h -E '\|(198\.51\.100|192\.0\.2)\.[0-9]+(/[0-9]+)?\|' /var/lib/csf/csf.tempallow /var/lib/csf/csf.tempban 2>/dev/null | tr -d '|' | sort -u); do csf -tr "$KIP" >/dev/null 2>&1; done
+[ -f "$EVF" ] && sed -i -E '/"arayuz_testi":1/!{/"type":"manual_[a-z]+","cidr":"(198\.51\.100|192\.0\.2)\./d}' "$EVF"     # bu koşunun yukarıda eklediği satırlar kalır
 printf '192.0.2.77 9999-12-31 root %s\n' "$((NOWT - 86400))" >> "$IGF"
 # karar dosyası (1.16.55): olay kaydına ve susturma dosyasına motoru çağırmadan yazıldı; önceki bir turun karar.json'u bunları görmez
 # (gerçekte bu dosyalara yalnız motor yazar ve dosyayı başta siler). Silinince ilk durum isteği kararı yeniden hesaplar

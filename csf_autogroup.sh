@@ -23,7 +23,7 @@
 # Usage:
 #   csf_autogroup.sh                      normal run (what cron does)
 #   csf_autogroup.sh --dry-run            show what a run WOULD do; changes nothing
-#   csf_autogroup.sh --refresh SOURCE     normal run that refreshes SOURCE now (cloud svc geo ripe own imu cdn bkl)
+#   csf_autogroup.sh --refresh SOURCE     normal run that refreshes SOURCE now (cloud svc geo ripe net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    groups, watched blocks, items to review
 #   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
@@ -94,7 +94,7 @@
 # Kullanım:
 #   csf_autogroup.sh                      normal tur (cron'un yaptığı)
 #   csf_autogroup.sh --dry-run            turun NE YAPACAĞINI gösterir; hiçbir şeyi değiştirmez
-#   csf_autogroup.sh --refresh KAYNAK     KAYNAK'ı hemen yenileyen normal tur (cloud svc geo ripe own imu cdn bkl)
+#   csf_autogroup.sh --refresh KAYNAK     KAYNAK'ı hemen yenileyen normal tur (cloud svc geo ripe net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    gruplar, izlenen bloklar, kontrol edilecekler
 #   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   olay kaydından bir sayfa JSON (Geçmiş sekmesi; Q: arama)
@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.18" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.0" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -399,7 +399,7 @@ CFG_SCHEMA=(
     'LOOKUP_TIMEOUT|1-10|2|t'                                                              # seconds per DNS query
     'BACKFILL_MAX|10-500|50|'                                                              # her turda en çok bu kadar /24'ün sahibi sorulur (listelerdekiler önce)
     'IMUNIFY_BACKFILL|0-1000|200|'                                                         # Imunify360 listesindeki adreslerin blokları için turda ayrıca bu kadar
-    'OWNER_SOURCES|f|ripestat,cymru|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): ripestat cymru. Varsayılan sıra ölçümle
+    'OWNER_SOURCES|f|local,ripestat,cymru|kt'                                                    # sahip kaynakları, denenme sırasıyla (virgüllü; yazılmayan kapalı): local ripestat cymru. local = yerel ağ verisi (1.18.0; ağa çıkmaz). Varsayılan sıra ölçümle
     # (2026-12-16, aynı 20 adres, 5 sn sınır): RIPEstat 20/20 cevap, en uzun 748 ms; Team Cymru 18/20, 8 sorgu 2 sn'yi aştı (lin'de her IP kartı 2 sn bekliyordu)
     'CYMRU_DNS|f||t'                                                                       # Team Cymru sorgularının çözücüsü (boş = sunucunun /etc/resolv.conf'u; IPv4 / IPv6 adres)
     'REPEAT16_MIN|2-30|3|t'                                                                # şüpheli ağ kontrol süresi içinde bu kadar ayrı günde işaretlenirse "tekrar ediyor"
@@ -453,6 +453,11 @@ CFG_SCHEMA=(
     'ASN_RIPE|o:0,1|1|'                                                                    # 1 = banlı sağlayıcının listesi RIPEstat'ın duyurulan önekleriyle tamamlanır (yalnız ASN verisinin kimseye yazmadığı adresler)
     'ASN_RIPE_DAYS|1-30|1|'                                                                # tamamlama için RIPEstat bu kadar günde bir sorulur (sağlayıcı başına bir istek)
     'ASN_RIPE_FAIL_DAYS|1-30|3|'                                                           # RIPEstat bu kadar gündür sorulamıyorsa bildirilir
+    # Yerel ağ verisi (1.18.0; tools/net-data.sh): sahip sorgusunun "local" kaynağı ve kartın kayıt kurumu / tahsis tarihi bu dosyalardan
+    'NET_REFRESH_DAYS|1-30|1|'                                                             # ağ verisinin dosyaları bu kadar günde bir yeniden indirilir (yenileme saatinde)
+    'NET_FAIL_DAYS|1-30|3|'                                                                # bir dosya bu kadar gündür indirilemiyorsa bildirilir
+    'NET_RIS_PEERS|1-100|10|'                                                              # bir önek en az bu kadar gözlem noktasında (RIS eşi) görülüyorsa duyurulmuş sayılır
+    'NET_FILES|f|ris,nro,names|k'                                                          # indirilen dosyalar (virgüllü; boş = hiçbiri): ris duyurulan aralıklar, nro tahsis kayıtları, names AS adları
     'OWNER_FAIL_DAYS|1-30|3|'                                                             # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'CDN_REFRESH_DAYS|1-30|1|'                                                             # CDN arkasındaki siteler bu kadar günde bir taranır
     'CDN_FAIL_DAYS|1-30|3|'                                                                # CDN arkasındaki siteler bu kadar gündür taranamıyorsa bildirilir
@@ -580,6 +585,7 @@ IGNORE_FILE="${IGNORE_FILE:-$(dirname "$SAYAC_FILE")/ignored}"       # "yoksay" 
 BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
+NET_DIR="${NET_DIR:-$(dirname "$SAYAC_FILE")/net}"                  # yerel ağ verisi dizinleri (tools/net-data.sh; 1.18.0)
 OWNERS_FILE="${OWNERS_FILE:-$(dirname "$SAYAC_FILE")/owners}"      # /24 → ASN önbelleği (30 gün)
 IMUNIFY_BIN="${IMUNIFY_BIN:-$(command -v imunify360-agent 2>/dev/null)}"   # yoksa Imunify kısmı atlanır
 RESTORE_DIR="${RESTORE_DIR:-$(dirname "$SAYAC_FILE")/restore}"   # elle banın kaldırdığı kalıcı satırlar (ban kaldırılırken geri yüklenebilir)
@@ -631,7 +637,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) MODE=run; DRY=1 ;;
         --refresh) RF_FORCE="${2:-}"; shift   # panelin "Şimdi yenile"si: normal tur, bu kaynağın yenileme zamanı gelmiş sayılır
-                   [[ "$RF_FORCE" =~ ^(cloud|svc|geo|ripe|own|imu|cdn|bkl)$ ]] || { txf "%s için bilinmeyen kaynak: %s\n" "unknown source for %s: %s\n" --refresh "$RF_FORCE" >&2; usage_list >&2; exit 2; } ;;
+                   [[ "$RF_FORCE" =~ ^(cloud|svc|geo|ripe|net|own|imu|cdn|bkl)$ ]] || { txf "%s için bilinmeyen kaynak: %s\n" "unknown source for %s: %s\n" --refresh "$RF_FORCE" >&2; usage_list >&2; exit 2; } ;;
         --status)  MODE=status ;;
         --lookup)  MODE=lookup ;;
         --events)  MODE=events ;;
@@ -836,7 +842,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_CC_NOLOOKUP="UYARI: csf.rignore tanımlı ama DNS sorgusu yapılamıyor (LOOKUP=0 ya da dig/host yok); ters DNS denetimi atlandı"
   M_LOOKUP_OFF="UYARI: DNS sorguları art arda başarısız oldu (%s), bu turda devre dışı bırakıldı"
   M_OSRC_OFF="UYARI: %s sorguları art arda başarısız oldu (%s); bu turda sorulmuyor, sıradaki sahip kaynağı deneniyor; sahip ve ülke CSF verisinden, önbellekteki aralıklar korunuyor"
-  M_OS_OK="çalışıyor"; M_OS_FAIL="hata: %s"; M_OS_NEVER="henüz sorulmadı"; M_OS_NONE="hiçbir sahip kaynağı açık değil"; M_OS_NODNS="dig / host yok ya da DNS sorguları kapandı"; M_OS_NOCURL="curl yok"
+  M_OS_OK="çalışıyor"; M_OS_FAIL="hata: %s"; M_OS_NEVER="henüz sorulmadı"; M_OS_NONE="hiçbir sahip kaynağı açık değil"; M_OS_NODNS="dig / host yok ya da DNS sorguları kapandı"; M_OS_NOCURL="curl yok"; M_OS_LOCAL="Yerel ağ verisi"; M_OS_NONET="ağ verisi henüz indirilmedi ya da perl yok"
   M_CFG_IPADDR="boş ya da bir IPv4 / IPv6 adres"
   M_CLEANCNT="Sayaç temizliği yapıldı (%s günden eski kayıtlar silindi)"
   M_LOGTRIM="Günlükten %s günden eski satırlar silindi (%s satır)"
@@ -943,6 +949,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_FE_EMPTY="indi ama içinde kullanılabilir IPv4 aralığı yok"; M_FE_NOFLT="indi ama süzgeç hiçbir aralık seçmedi"
   M_FE_SHRINK="yalnız %s IP / aralık geldi, öncekinin (%s) yarısından az"; M_FE_TOOLTO="indirme aracı süresinde bitmedi"
   M_FE_OLD="sebebi kaydedilmemiş (eski sürüm; sonraki denemede yazılır)"
+  M_FE_NOAPP="indirme aracı çalışamadı (curl, gzip, awk ya da sort eksik, ya da dizin açılamıyor)"; M_FE_BADGZ="sıkıştırılmış dosya yarım ya da bozuk"; M_FE_BADFMT="dosya beklenen biçimde değil ya da eksik"; M_FE_SHORT="dosya beklenenden kısa (%s kayıt)"
   M_OWN_SYNC="sahip önbelleği: %s bloğun sağlayıcı / ülke bilgisi CSF verisinden yeniden yazıldı"
   M_SVCX_BAD_SUBJ="birleşik servis dosyası Apache denetiminden geçmedi"
   M_SVCX_BAD_BODY="Yeni izinli servis listesi Apache'nin yapılandırma denetiminden geçmediği için yazılmadı; önceki dosya korunuyor (%s). Apache'nin hatası: %s"
@@ -973,6 +980,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_RIPE_FAIL_SUBJ="Sağlayıcı listesi tamamlaması yapılamıyor (%s gündür)"
   M_RIPE_FAIL_BODY="Banlı sağlayıcıların duyurulan önekleri RIPEstat'tan %s gündür alınamıyor: %s. Bu sağlayıcıların listesi önceki kayıtla (kayıt yoksa yalnız ASN verisiyle) çalışıyor; yeni duyurulan adresler listede olmayabilir. Sunucunun RIPEstat'a erişebildiği denetlenmeli; sebep günlükteki asn-data satırlarında."
   M_RIPE_FAIL_OK="Sağlayıcı listesi tamamlaması yeniden yapılabiliyor"
+  M_NET_FAIL_SUBJ="Ağ verisi indirilemiyor (%s gündür)"
+  M_NET_FAIL_BODY="Yerel sahip verisinin dosyaları %s gündür indirilemiyor: %s. Sahip sorgusu eldeki veriyle çalışıyor (veri hiç yoksa sıradaki sahip kaynağına sorulur); yeni duyurulan aralıklar ve tahsisler görünmeyebilir. Sunucunun ris.ripe.net ve ftp.ripe.net adreslerine erişebildiği denetlenmeli; sebep günlükteki net-data satırlarında."
+  M_NET_FAIL_OK="Ağ verisi yeniden indirilebiliyor"
+  M_NET_F_RIS="Duyurulan aralıklar"; M_NET_F_NRO="Tahsis kayıtları"; M_NET_F_NAMES="AS adları"
   M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
   M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sahip kaynaklarının durumu: %s (Ayarlar → Kaynaklar ve yenileme → Sahip sorgusu). Örnek bloklar: %s"
   M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
@@ -1191,7 +1202,7 @@ else
   M_CC_NOLOOKUP="WARNING: csf.rignore is set but DNS lookups are unavailable (LOOKUP=0 or no dig/host); the reverse DNS check was skipped"
   M_LOOKUP_OFF="WARNING: DNS lookups failed repeatedly (%s), disabled for this run"
   M_OSRC_OFF="WARNING: %s lookups failed repeatedly (%s); not asked this run, the next owner source is tried; provider and country come from CSF data, cached ranges are kept"
-  M_OS_OK="working"; M_OS_FAIL="error: %s"; M_OS_NEVER="not asked yet"; M_OS_NONE="no owner source is enabled"; M_OS_NODNS="no dig / host, or DNS lookups were turned off"; M_OS_NOCURL="no curl"
+  M_OS_OK="working"; M_OS_FAIL="error: %s"; M_OS_NEVER="not asked yet"; M_OS_NONE="no owner source is enabled"; M_OS_NODNS="no dig / host, or DNS lookups were turned off"; M_OS_NOCURL="no curl"; M_OS_LOCAL="Local network data"; M_OS_NONET="the network data has not been downloaded yet, or perl is missing"
   M_CFG_IPADDR="empty or one IPv4 / IPv6 address"
   M_CLEANCNT="Counter cleaned (records older than %s days removed)"
   M_LOGTRIM="Log lines older than %s days removed (%s lines)"
@@ -1296,6 +1307,7 @@ else
   M_FE_EMPTY="downloaded, but it holds no usable IPv4 range"; M_FE_NOFLT="downloaded, but the filter picked no range"
   M_FE_SHRINK="only %s IPs / ranges came, less than half of the previous %s"; M_FE_TOOLTO="the download tool did not finish in time"
   M_FE_OLD="reason not recorded (older version; written on the next try)"
+  M_FE_NOAPP="the download tool could not run (curl, gzip, awk or sort is missing, or the directory cannot be created)"; M_FE_BADGZ="the compressed file is incomplete or damaged"; M_FE_BADFMT="the file is not in the expected format or is incomplete"; M_FE_SHORT="the file is shorter than expected (%s records)"
   M_OWN_SYNC="owner cache: provider / country of %s blocks rewritten from CSF's data"
   M_SVCX_BAD_SUBJ="combined services file failed the Apache test"
   M_SVCX_BAD_BODY="The new allowed services list was not written because it failed Apache's configuration test; the previous file is kept (%s). Apache's error: %s"
@@ -1326,6 +1338,10 @@ else
   M_RIPE_FAIL_SUBJ="Provider lists can't be completed (%s days)"
   M_RIPE_FAIL_BODY="The announced prefixes of the banned providers have not been received from RIPEstat for %s days: %s. The lists of these providers work with the previous record (with the ASN data only when there is none); newly announced addresses may be missing. Check that the server can reach RIPEstat; the reason is in the asn-data lines of the log."
   M_RIPE_FAIL_OK="Provider lists are completed again"
+  M_NET_FAIL_SUBJ="Network data not downloading (%s days)"
+  M_NET_FAIL_BODY="The files of the local owner data have not been downloaded for %s days: %s. The owner lookup works with the data at hand (with no data at all, the next owner source is asked); newly announced ranges and allocations may be missing. Check that the server can reach ris.ripe.net and ftp.ripe.net; the reason is in the net-data lines of the log."
+  M_NET_FAIL_OK="Network data downloads again"
+  M_NET_F_RIS="Announced ranges"; M_NET_F_NRO="Allocation records"; M_NET_F_NAMES="AS names"
   M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
   M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the notification period; the old data is used. Owner sources: %s (Settings → Sources and refresh → Owner lookups). Example blocks: %s"
   M_OWN_FAIL_OK="Owner data refreshes again"
@@ -1453,7 +1469,9 @@ fe_text() {      # KOD → REPLY = liste indirilemedi sebebi (tools/cloud-ban.sh
         http) REPLY=$(m "$M_FE_HTTP" "$a") ;; timeout) if [ -n "$a" ]; then REPLY=$(m "$M_FE_TIMEOUT" "$a"); else REPLY="$M_FE_TOOLTO"; fi ;;
         partial) REPLY="$M_FE_PARTIAL" ;; dns) REPLY="$M_FE_DNS" ;; conn) REPLY="$M_FE_CONN" ;; tls) REPLY=$(m "$M_FE_TLS" "$a") ;;
         curl) REPLY=$(m "$M_FE_CURL" "$a") ;; badjson) REPLY="$M_FE_BADJSON" ;; nolink) REPLY="$M_FE_NOLINK" ;; empty) REPLY="$M_FE_EMPTY" ;;
-        noflt) REPLY="$M_FE_NOFLT" ;; shrink) REPLY=$(m "$M_FE_SHRINK" "$a" "$b") ;; *) REPLY="$M_FE_OLD" ;;
+        noflt) REPLY="$M_FE_NOFLT" ;; shrink) REPLY=$(m "$M_FE_SHRINK" "$a" "$b") ;;
+        badgz) REPLY="$M_FE_BADGZ" ;; badfmt) REPLY="$M_FE_BADFMT" ;; noapp) REPLY="$M_FE_NOAPP" ;; short) REPLY=$(m "$M_FE_SHORT" "$a") ;;     # ağ verisi / ASN verisi (net-data.sh, asn-data.sh)
+        *) REPLY="$M_FE_OLD" ;;
     esac
 }
 
@@ -1500,7 +1518,8 @@ mail() {
 
 # ── Settings: validation (panel + --config set + --dry-run --set) ──────────
 # Paneldeki her alanın tek kuralı burada; eklenti ayrıca kontrol etse de karar burada verilir.
-OWN_SRC_CATALOG="cymru ripestat"     # sahip kaynakları (own_q_<ad>, own_n_<ad>; panelde src_<ad>)
+OWN_SRC_CATALOG="local ripestat cymru"     # sahip kaynakları (own_q_<ad>, own_n_<ad>; panelde src_<ad>). local = yerel ağ verisi (tools/net-data.sh)
+NET_CATALOG="ris nro names"                # ağ verisinin dosyaları (tools/net-data.sh; panelde net_f_<ad>, motorda net_fname)
 SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake monitoring360 shortpixel microsoft365 quiccloud"
 CLOUD_CATALOG="gcp aws azure oracle digitalocean linode vultr"
 logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici dosya + mv)
@@ -1539,6 +1558,13 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
             local x; CFG_VAL=""
             for x in ${v//,/ }; do
                 case " $OWN_SRC_CATALOG " in *" $x "*) ;; *) CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "$(m "$M_CFG_ONEOF" "${OWN_SRC_CATALOG// /, }")"); return 1 ;; esac
+                case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
+            done
+            return 0 ;;
+        NET_FILES)                # ağ verisinin dosyaları (tools/net-data.sh); yinelenen atılır, boş = hiçbiri
+            local x; CFG_VAL=""
+            for x in ${v//,/ }; do
+                case " $NET_CATALOG " in *" $x "*) ;; *) CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "$(m "$M_CFG_ONEOF" "${NET_CATALOG// /, }")"); return 1 ;; esac
                 case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
             done
             return 0 ;;
@@ -1874,7 +1900,7 @@ EV_IPS_TYPES="$EV_BAN_TYPES|manual_unban|expire|limit_gone"
 EV_WARN_TYPES="warnpfx|warn16|warn16t|skip_wl"
 #   EV_FAIL_TYPES  arıza başladı (health_fail ya da kaynağın kendi türü); 1.16.27'den beri "yeni" sayılır (önce Geçmiş'te dikkat işaretli
 #                  olduğu hâlde ne yeni noktası ne son ziyaret şeridinde sayısı vardı)
-EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|ripe_fail|own_fail|imu_fail|cdn_fail|bkl_fail|svcx_fail"
+EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|ripe_fail|net_fail|own_fail|imu_fail|cdn_fail|bkl_fail|svcx_fail"
 EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock|$EV_FAIL_TYPES"
 #   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (EV_FAIL_TYPES), düzeldi (health_ok)
 EV_HEALTH_TYPES="$EV_FAIL_TYPES|health_ok"
@@ -2273,6 +2299,7 @@ declare -A HR_DEF=(
     [SvcFail]="SOURCE svc_fail 1 0 SVC_FAIL ms d warn"
     [GeoFail]="SOURCE geo_fail 1 0 GEO_FAIL ms d warn"
     [RipeFail]="SOURCE ripe_fail 1 0 RIPE_FAIL ms d warn"
+    [NetFail]="SOURCE net_fail 1 0 NET_FAIL ms d warn"
     [OwnFail]="SOURCE own_fail 1 0 OWN_FAIL ms d warn"
     [ImuFail]="SOURCE imu_fail 1 0 IMU_FAIL ms d warn"
     [CdnFail]="SOURCE cdn_fail 1 0 CDN_FAIL ms d warn"
@@ -2666,7 +2693,7 @@ cymru_line() {   # Cymru origin cevabı (çok satır olabilir) → REPLY = en da
 # kartı, durum kaydı (os_save / os_json / os_text) ve IP kartının "Veri kaynağı" satırı kendiliğinden kapsar.
 # Ölçüldü (2026-12-02): RIPEstat network-info {"status":"ok",…,"data":{"asns":["24940"],"prefix":"195.201.0.0/16"}}, özel adreste
 # {"asns":[],"prefix":""}; as-overview data.holder "HETZNER-AS Hetzner Online GmbH" (name_short "Hetzner Online GmbH" yapar).
-own_src_name() { case "$1" in cymru) REPLY="Team Cymru" ;; ripestat) REPLY="RIPEstat" ;; *) REPLY="$1" ;; esac; }
+own_src_name() { case "$1" in local) REPLY="$M_OS_LOCAL" ;; cymru) REPLY="Team Cymru" ;; ripestat) REPLY="RIPEstat" ;; *) REPLY="$1" ;; esac; }
 os_fail() {      # KAYNAK HATA → art arda üçüncü hatada kaynak bu tur kapanır (günlükte sebebiyle)
     local n; printf -v n '%(%s)T' -1
     OS_FAILS[$1]=$(( ${OS_FAILS[$1]:-0} + 1 )); OS_ERR[$1]="$2"; OS_LE[$1]="$2"; OS_TF[$1]=$n
@@ -2680,11 +2707,43 @@ os_usable() {    # KAYNAK → 0 bu turda sorulabilir (REPLY = sorulamıyorsa seb
     case "$1" in
         cymru) [ "$LOOK_OK" = 1 ] || { REPLY="${LOOK_ERR:-$M_OS_NODNS}"; return 1; } ;;
         ripestat) [ -n "$CURL_BIN" ] || { REPLY="$M_OS_NOCURL"; return 1; } ;;
+        local) [ -s "$NET_DIR/ris.idx" ] && net_can || { REPLY="$M_OS_NONET"; return 1; } ;;
         *) return 1 ;;
     esac
     [ "${OS_OK[$1]:-1}" = 1 ] || { REPLY="${OS_ERR[$1]:-?}"; return 1; }
 }
 own_can() { local s IFS=$' \t\n'; for s in ${OWNER_SOURCES//,/ }; do os_usable "$s" && return 0; done; return 1; }   # sahip sorulabilir mi
+# YEREL AĞ VERİSİ (1.18.0). tools/net-data.sh üç dizin kurar (ris.idx: adres → AS + duyurulan aralık; nro.idx: adres → kayıt kurumu,
+# ülke, tahsis tarihi; names.idx: AS → ad); tools/net-lookup.pl dizinde ikili arama yapar. TEK ARAMA YARDIMCISI: süreç başına bir kez
+# açılır (adlı boru çifti; CSF verisinin yardımcısı coproc — bash aynı anda tek coproc tutar), satır satır sorulur. Ölçüldü 2026-12-16:
+# tek adres süreç açılışıyla ~40 ms, aynı süreçte adres başına ~6 ms; canlı kaynaklarla 20/20 aynı cevap.
+NLK_ST=""
+net_can() { [ -r "$SELF_DIR/tools/net-lookup.pl" ] && command -v perl >/dev/null 2>&1; }
+net_q() {        # SORU (a.b.c.d | ASnnn) → REPLY = yardımcının cevap satırı ("AS[,AS]|ÖNEK|EŞ|KURUM|ÜLKE|TARİH|DURUM|AD" ya da ad); sorulamazsa 1
+    REPLY=""
+    if [ -z "$NLK_ST" ]; then
+        NLK_ST=0; net_can || return 1
+        { [ -s "$NET_DIR/ris.idx" ] || [ -s "$NET_DIR/nro.idx" ] || [ -s "$NET_DIR/names.idx" ]; } || return 1
+        local d; d=$(tmp_dir 2>/dev/null) || return 1
+        mkfifo "$d/i" "$d/o" 2>/dev/null || return 1
+        perl "$SELF_DIR/tools/net-lookup.pl" "$NET_DIR" < "$d/i" > "$d/o" 2>/dev/null &
+        { exec {NLK_W}> "$d/i" {NLK_R}< "$d/o"; } 2>/dev/null || return 1
+        NLK_ST=1
+    fi
+    [ "$NLK_ST" = 1 ] || return 1
+    { printf '%s\n' "$1" >&"$NLK_W"; } 2>/dev/null || { NLK_ST=0; return 1; }
+    IFS= read -r -t 10 REPLY <&"$NLK_R" || { NLK_ST=0; REPLY=""; return 1; }
+}
+own_q_local() {  # Cymru biçiminde satır: "AS | ÖNEK | ÜLKE | KURUM | TARİH" (çok kaynaklı önekte en çok görülen AS); duyurusu olmayan adreste
+    # AS ve önek boş, kurum bilgisi yine gelir. Dizin okunamazsa 1 (sıradaki kaynak denenir)
+    local as pfx c reg cc d x
+    net_q "$1" || { os_fail local NODATA; return 1; }
+    IFS='|' read -r as pfx c reg cc d x <<< "$REPLY"
+    os_good local; as="${as%%,*}"
+    REPLY=""; [ -n "$as$pfx$reg" ] && REPLY="$as | $pfx | $cc | $reg | $d"
+    return 0
+}
+own_n_local() { net_q "AS$1" || return 1; [ -n "$REPLY" ]; }       # "GOOGLE - Google LLC, US"
 own_q_cymru() {  # "60729 | 185.220.101.0/24 | DE | ripencc | 2017-09-12" (çok satırda en dar önek: cymru_line)
     local a b c d; IFS=. read -r a b c d <<< "$1"
     dns_q TXT "$d.$c.$b.$a.origin.asn.cymru.com" || return 1
@@ -2856,6 +2915,13 @@ owner_resolve() { # IP → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLO
         ccc=$(printf '%s' "$txt" | cut -d'|' -f3 | tr -d ' ')
         RES_REG=$(printf '%s' "$txt" | cut -d'|' -f4 | tr -d ' ')
         RES_ALLOC=$(printf '%s' "$txt" | cut -d'|' -f5 | tr -d ' ')
+    fi
+    # KAYIT KURUMU ve TAHSİS TARİHİ yerel veriden: aralığı hangi kaynak verirse versin (RIPEstat vermez) kartın satırı çizilir; yerel
+    # kaynak kapalı olsa da nro dizini varsa okunur
+    local nreg="" ncc="" nd="" nx
+    if [ -z "$RES_REG" ] && [ -s "$NET_DIR/nro.idx" ] && net_q "$1"; then
+        IFS='|' read -r nx nx nx nreg ncc nd nx <<< "$REPLY"
+        RES_REG="$nreg"; [ -n "$RES_ALLOC" ] || RES_ALLOC="$nd"; [ -n "$ccc" ] || { ccc="$ncc"; [ -n "$RES_PSRC" ] || RES_PSRC=local; }
     fi
     if [ -n "$CSO_A" ]; then RES_ASN="$CSO_A"; RES_NAME="$CSO_N"; RES_ASRC=csf; [[ "$GEO_FILE" == "$ASN_DIR/"* ]] && RES_ASRC=asn   # asn: eklentinin indirdiği ASN verisi
     elif [[ "$casn" =~ ^[0-9]+$ ]]; then
@@ -7740,6 +7806,19 @@ state_prune() {  # tur sonunda: süresi dolmuş susturmalar, AbuseIPDB önbelle�
     # yarıda kalmış yazımlar: "dosya.tmp.PID" ve araçların "ad.dl.PID" indirmeleri, AbuseIPDB başlık dosyaları (h.XXXXXX). Süreç zaman
     # aşımıyla öldürülünce kalıyordu. Yalnız 1 saatten eskiler: o an yazmakta olan başka bir sürecin dosyasına dokunulmaz
     find "$sd" -maxdepth 3 -type f -regex '.*\.\(tmp\|dl\)\.[0-9]+' -mmin +60 -delete 2>/dev/null
+    # ağ verisi (tools/net-data.sh) geçici dosyalarını adla açar ("dl.PID", "new.PID", "new.PID.s", "hdr.PID"; üst desene uymaz).
+    # NET_FILES'tan çıkarılan dosyanın dizini, ilk hata işareti ve durum satırı silinir (list_prune'un ağ verisindeki karşılığı: eski
+    # dizin okunmaya devam etmesin)
+    if [ -d "$NET_DIR" ]; then
+        find "$NET_DIR" -maxdepth 1 -type f -regex '.*/\(dl\|new\|hdr\)\.[0-9]+\(\.s\)?' -mmin +60 -delete 2>/dev/null
+        for x in $NET_CATALOG; do
+            [[ ",$NET_FILES," == *",$x,"* ]] && continue
+            rm -f "$NET_DIR/$x.idx" "$NET_DIR/$x.fail" "$NET_DIR/$x.shrink"
+        done
+        [ -s "$NET_DIR/status" ] && awk -F'|' -v w=",$NET_FILES," 'index(w, "," $1 ",")' "$NET_DIR/status" > "$NET_DIR/status.tmp.$$" 2>/dev/null &&
+            { if cmp -s "$NET_DIR/status.tmp.$$" "$NET_DIR/status"; then rm -f "$NET_DIR/status.tmp.$$"; else mv -f "$NET_DIR/status.tmp.$$" "$NET_DIR/status"; fi; }
+        [ -n "$NET_FILES" ] || rm -f "$NET_DIR/.refreshed" "$NET_DIR/.refreshed.retry"
+    fi
     [ -d "$ABUSE_DIR" ] && find "$ABUSE_DIR" -maxdepth 1 -type f -name 'h.*' -mmin +60 -delete 2>/dev/null
     return 0
 }
@@ -8686,6 +8765,41 @@ ripe_health() {
     ripe_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( ASN_RIPE_FAIL_DAYS * 86400 )) ] && bad=1; }
     jstr "$RIPE_BAD"
     health_rec RipeFail "$bad" "$(m "$M_RIPE_FAIL_SUBJ" "$d")" "$(m "$M_RIPE_FAIL_BODY" "$d" "${RIPE_BAD:-?}")" "$M_RIPE_FAIL_OK" "days=$d" "names=$REPLY"
+}
+# Yerel ağ verisi (1.18.0; tools/net-data.sh): aracın durum dosyası net/status, satır "ad|kayıt|son başarılı|hata kodu|ilk hata anı|
+# kaynak tarihi" (hata yokken 4. alan boş, 5. alan 0). Yalnız NET_FILES'taki dosyalar sayılır (kaldırılan dosyanın satırı state_prune'da
+# silinir). net_over → REPLY = indirilemeyen dosyaların en eski İLK başarısız denemesinden beri geçen saniye, NET_BAD = "Duyurulan aralıklar
+# (sebep), …" (sebep fe_text ile; ripe_over'ın kalıbı)
+net_fname() { case "$1" in ris) REPLY="$M_NET_F_RIS" ;; nro) REPLY="$M_NET_F_NRO" ;; names) REPLY="$M_NET_F_NAMES" ;; *) REPLY="$1" ;; esac; }
+net_st() { [ -n "$NET_FILES" ] && [ -r "$NET_DIR/status" ] && awk -F'|' -v w=",$NET_FILES," 'NF >= 4 && index(w, "," $1 ",")' "$NET_DIR/status" 2>/dev/null; return 0; }
+net_over() { REPLY=""; NET_BAD=""; [ -n "$NET_FILES" ] || return 1
+    local k e f0 x mn=0
+    while IFS='|' read -r k x x e f0 x; do
+        [ -n "$e" ] && [[ "$f0" =~ ^[0-9]+$ ]] && [ "$f0" -gt 0 ] || continue
+        { [ "$mn" = 0 ] || [ "$f0" -lt "$mn" ]; } && mn=$f0
+        net_fname "$k"; x="$REPLY"; fe_text "$e"; NET_BAD+="${NET_BAD:+, }$x ($REPLY)"
+    done < <(net_st)
+    [ "$mn" -gt 0 ] || { REPLY=""; return 1; }
+    REPLY=$(( $(date +%s) - mn )); }
+net_health() {
+    local o=0 d=0 bad=0
+    net_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( NET_FAIL_DAYS * 86400 )) ] && bad=1; }
+    jstr "$NET_BAD"
+    health_rec NetFail "$bad" "$(m "$M_NET_FAIL_SUBJ" "$d")" "$(m "$M_NET_FAIL_BODY" "$d" "${NET_BAD:-?}")" "$M_NET_FAIL_OK" "days=$d" "names=$REPLY"
+}
+net_json() {     # → stdout: config get rf.net {"on","n","t","over","e","files":[{"k","n","t","e","src"}]} (Ayarlar → Yenileme tablosunun satırı)
+    local k n t e f0 src x o="" tot=0 mt=0 any=0 ov=0 bd="" IFS=$' \t\n'; local -A L=()
+    while IFS='|' read -r k n t e f0 src; do [ -n "$k" ] && L[$k]="$(num "$n")|$(num "$t")|$e|$(num "$src")"; done < <(net_st)
+    for k in ${NET_FILES//,/ }; do
+        IFS='|' read -r n t e src <<< "${L[$k]:-0|0||0}"
+        tot=$(( tot + n )); if [ "$t" -gt 0 ]; then { [ "$mt" = 0 ] || [ "$t" -lt "$mt" ]; } && mt=$t; else any=1; fi
+        x=""; [ -n "$e" ] && { fe_text "$e"; x="$REPLY"; }
+        jstr "$x"; o+="${o:+,}{\"k\":\"$k\",\"n\":$n,\"t\":$t,\"e\":$REPLY,\"src\":$src}"
+    done
+    [ "$any" = 1 ] && mt=0       # hiç inmemiş dosya varsa "en eski son başarılı" yok
+    net_over && { [ "$REPLY" -gt $(( NET_FAIL_DAYS * 86400 )) ] && ov=$(( REPLY / 86400 )); bd="$NET_BAD"; }
+    jstr "$bd"
+    printf '{"on":%s,"n":%s,"t":%s,"over":%s,"e":%s,"files":[%s]}' "$([ -n "$NET_FILES" ] && echo true || echo false)" "$tot" "$mt" "$ov" "$REPLY" "$o"
 }
 # Imunify360 listesi: turun sonunda alınır (imunify_refresh); alınamadığı İLK an imunify.fail0'da, alınınca silinir. Önce yalnız günlüğe
 # yazılıyordu — oysa izin listesi ban kararında okunur
@@ -9810,6 +9924,33 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
         rf_forced bkl || refresh_due "$bref" 1 || bref=""
         [ -n "$bref" ] && { bkl_probe "" zorla && { mkdir -p "$BKL_PROBE_DIR"; date +%s > "$BKL_PROBE_DIR/.refreshed"; RF_JOBS+="${RF_JOBS:+,}bkl"; }; }
     fi
+    net_refresh
+    return 0
+}
+net_refresh() {  # yerel ağ verisi (1.18.0; tools/net-data.sh): NET_FILES boş değilse, NET_REFRESH_DAYS dolunca yenileme saatinde (due_at),
+    # dizin hiç yoksa hemen, "Şimdi yenile" (--refresh net) istendiyse; bir dosya inemediyse (araç önceki dizini korur, durum satırında hata)
+    # saatte bir yeniden denenir (.retry; kiralık listelerin kalıbı), hepsi inince kalkar. Tur kaydının işi ÖLÇÜLEN sonuçtan (aracın durum
+    # dosyası, bu turda başarılı olan / istenen): hepsi indiyse "net", değilse "net:k/n". Araç zaman aşımında öldürülürse durum dosyası
+    # yazılmaz: st_fail_mark her satıra "timeout" ve ilk hata anını yazar (bildirim ve panel eski başarılı satırı okumasın)
+    local nref="$NET_DIR/.refreshed" tool="$SELF_DIR/tools/net-data.sh" t0 k
+    [ -n "$NET_FILES" ] && [ "$DRY" != 1 ] && [ -r "$tool" ] || return 0
+    rf_forced net || refresh_due "$nref" "$NET_REFRESH_DAYS" || rf_retry_due "$nref" || return 0
+    mkdir -p "$NET_DIR" || return 0
+    t0=$(date +%s)
+    # her istenen dosyanın durum satırı araçtan ÖNCE vardır: araç hiç yazamadan düşerse (zaman aşımı; çıkış 3 = curl / gzip / awk / sort
+    # yok ya da dizin açılamıyor) hata o satırlara işlenir — yoksa ilk kurulumda eksik araçla hiçbir kayıt, hiçbir bildirim oluşmuyordu
+    local rc x
+    for x in ${NET_FILES//,/ }; do grep -q "^$x|" "$NET_DIR/status" 2>/dev/null || printf '%s|0|0||0|0\n' "$x" >> "$NET_DIR/status"; done
+    touch -d "@$(( t0 - 1 ))" "$NET_DIR/status" 2>/dev/null
+    DIR="$NET_DIR" LOG_FILE="$LOG_FILE" NET_FILES="$NET_FILES" NET_RIS_PEERS="$NET_RIS_PEERS" timeout 600 bash "$tool" --fetch >/dev/null 2>&1 9>&-; rc=$?
+    st_fail_mark "$NET_DIR/status" "$t0"
+    [ "$rc" = 3 ] && sed -i 's/^\([a-z]*|[0-9]*|[0-9]*|\)timeout|/\1noapp|/' "$NET_DIR/status" 2>/dev/null     # sebep zaman aşımı değil: araç çalışamadı
+    date +%s > "$nref"
+    k=$(net_st | awk -F'|' -v t0="$RUN_T0" '{ n++; if ($4 == "" && $3 + 0 >= t0) k++ } END { if (n) printf "%d/%d", k, n }')
+    case "$k" in "") ;; */*) [ "${k%/*}" = "${k#*/}" ] && RF_JOBS+="${RF_JOBS:+,}net" || RF_JOBS+="${RF_JOBS:+,}net:$k" ;; esac
+    rf_retry_set "$nref" <(net_st)
+    # yeni dizinle sorulsun: açık arama yardımcısı (net_q) kapatılır, sonraki soruda yeniden açılır
+    [ "$NLK_ST" = 1 ] && { exec {NLK_W}>&- {NLK_R}<&-; } 2>/dev/null; NLK_ST=""
     return 0
 }
 geo_asns() {      # → REPLY = ASN verisine ihtiyacı olan sağlayıcı banı ("AS1,AS2"; kapalı / duraklatılmış / liste boşsa boş)
@@ -11479,7 +11620,7 @@ do_config() {
                     END { printf "%.0f %.0f %d %d %d", n, c, t, b, k }' "$ASN_DIR/lists/fill.status" 2>/dev/null)
                 local rfn rfcn rft rfb rfk; read -r rfn rfcn rft rfb rfk <<< "${rff:-0 0 0 0 0}"
                 bkl_over      # CSF blok listeleri: ölçüm turunkiyle aynı işlev (işaret yazmaz)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over <(cl_st) "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"st\":$(num "$rfst")},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")},\"ripe\":{\"on\":$([ "$ASN_RIPE" = 1 ] && echo true || echo false),\"geo\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"n\":$(num "$rfn"),\"c\":$(num "$rfcn"),\"t\":$(num "$rft"),\"bad\":$(num "$rfb"),\"k\":$(num "$rfk"),\"over\":$(ripe_over && [ "$REPLY" -gt $(( ASN_RIPE_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(ripe_over; jstr "$RIPE_BAD"; printf '%s' "$REPLY")}}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over <(cl_st) "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"st\":$(num "$rfst")},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")},\"ripe\":{\"on\":$([ "$ASN_RIPE" = 1 ] && echo true || echo false),\"geo\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"n\":$(num "$rfn"),\"c\":$(num "$rfcn"),\"t\":$(num "$rft"),\"bad\":$(num "$rfb"),\"k\":$(num "$rfk"),\"over\":$(ripe_over && [ "$REPLY" -gt $(( ASN_RIPE_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(ripe_over; jstr "$RIPE_BAD"; printf '%s' "$REPLY")},\"net\":$(net_json)}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do
@@ -11884,7 +12025,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || deny_rd limit_watch # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; asn_release; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || { refresh_tasks; geo_refresh; }; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; ripe_health; own_health; imu_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
+pa "turn günlük işler"; svc_health; cloud_health; svcx_health; geo_health; ripe_health; net_health; own_health; imu_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 

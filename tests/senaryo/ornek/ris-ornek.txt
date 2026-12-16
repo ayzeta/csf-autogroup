@@ -1,0 +1,16 @@
+% This file is made available by the RIPE NCC (riswhoisdump, short test sample; same layout as the real dump)
+% Format: origin AS <TAB> prefix <TAB> number of RIS peers that see it
+% Sample written for tests/senaryo/birim.sh
+
+16276	151.80.0.0/16	300
+16276	151.80.7.0/24	120
+64511	151.80.9.0/24	3
+64500	192.0.2.0/24	250
+64501	192.0.2.0/24	40
+{64502,64503}	198.51.100.0/24	200
+2497	126.40.0.0/16	300
+2497	126.149.0.0/16	280
+15169	8.8.8.0/24	350
+13335	1.1.1.0/24	340
+3333	193.0.0.0/21	330
+16509	3.5.140.0/22	310

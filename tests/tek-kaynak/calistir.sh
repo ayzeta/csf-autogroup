@@ -674,5 +674,23 @@ gf=$(grep -hE 'find -L "\$(dir|DIR)" -type f -mmin' "$SHF" "$TD"/*.sh | grep -c 
 if [ "$za" != 0 ] || [ "$zl" != 2 ] || [ "$gf" -lt 3 ] || [ "$gf" != "$gu" ]; then
     echo "DÜŞTÜ: zincir tek işlemde / günlük listesi tekil (tek tek eklenen kural $za, ag_chain_load kullanan araç $zl/2, günlük taraması $gf, tekil olan $gu)"; F=$((F + 1))
 else echo "GEÇTİ: mangle zinciri tek işlemde yüklenir (2 araç), web günlüğü listesi aygıt:inode ile tekil ($gf yer)"; fi
+# YEREL AĞ VERİSİ (1.18.0): (1) arama yardımcısı tools/net-lookup.pl yalnız net_q'da açılır (süreç başına tek yardımcı; ikinci bir okuyucu
+# dizinin biçimini ayrıca bilmek zorunda kalırdı). (2) OWN_SRC_CATALOG'daki her sahip kaynağının motorda own_q_<ad> / own_n_<ad> işlevi,
+# panelde iki dilde src_<ad>, os_<ad>_d ve stb_how_<ad> metni var (Sahip sorgusu tablosu satırı bunlardan çizer). (3) ağ verisinin dosya
+# listesi motorda (NET_CATALOG) ve panelde (NET_CAT) aynı
+nlk=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /perl[^#]*net-lookup\.pl/ && fn != "net_q" { print NR ": " fn }' "$ME")
+nlq=$(awk '/^net_q\(\) *\{/ { f = 1 } f && /perl[^#]*net-lookup\.pl/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$ME")
+if [ -z "$nlk" ] && [ "$nlq" = 1 ]; then echo "GEÇTİ: ağ verisinin arama yardımcısı yalnız net_q'da açılır"
+else echo "DÜŞTÜ: net-lookup.pl net_q dışında çağrılıyor ya da net_q'da yok (net_q'da $nlq)"; [ -n "$nlk" ] && printf '%s\n' "$nlk"; F=$((F + 1)); fi
+osc=$(sed -n 's/^OWN_SRC_CATALOG="\([^"]*\)".*/\1/p' "$ME" | head -n 1); oeks=""
+for s in $osc; do
+    grep -q "^own_q_$s() " "$ME" || oeks+=" own_q_$s"; grep -q "^own_n_$s() " "$ME" || oeks+=" own_n_$s"
+    for k in "src_$s" "os_${s}_d" "stb_how_$s"; do [ "$(grep -o "[ {]$k: '" "$J" | grep -c .)" -ge 2 ] || oeks+=" $k"; done
+done
+if [ -n "$osc" ] && [ -z "$oeks" ]; then echo "GEÇTİ: her sahip kaynağının sorgu işlevleri ve panel metinleri var ($osc)"
+else echo "DÜŞTÜ: sahip kaynağı eksik:${oeks:- katalog okunamadı}"; F=$((F + 1)); fi
+nce=$(sed -n 's/^NET_CATALOG="\([^"]*\)".*/\1/p' "$ME" | head -n 1); ncp=$(grep -o "var NET_CAT = \[[^]]*\]" "$J" | grep -o "'[a-z]*'" | tr -d "'" | paste -sd' ' -)
+if [ -n "$nce" ] && [ "$nce" = "$ncp" ]; then echo "GEÇTİ: ağ verisinin dosya listesi motorda ve panelde aynı ($nce)"
+else echo "DÜŞTÜ: ağ verisinin dosya listesi motor «$nce» ↔ panel «$ncp»"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

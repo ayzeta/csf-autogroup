@@ -41,6 +41,9 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     printf 'SVC_EXCEPT\t%s\n' '74.7.241.35' '74.7.241.35 74.7.243.0/24' '203.0.113.0/8 198.51.100.7/32' ''
     OSC=$(cat_of OWN_SRC_CATALOG); printf 'OWNER_SOURCES\t%s\n' "${OSC// /,}" '' 'ripestat,cymru'; for x in $OSC; do printf 'OWNER_SOURCES\t%s\n' "$x"; done
     printf 'CYMRU_DNS\t%s\n' '' 1.1.1.1 '2606:4700:4700::1111'
+    # yerel ağ verisi (1.18.0): dosyalar (katalog, tek tek, boş = hiçbiri), yenileme / bildirim süresi, duyuru eşiği
+    NC=$(cat_of NET_CATALOG); printf 'NET_FILES\t%s\n' "${NC// /,}" '' 'names,ris'; for x in $NC; do printf 'NET_FILES\t%s\n' "$x"; done
+    printf 'NET_REFRESH_DAYS\t%s\n' 1 7 30; printf 'NET_FAIL_DAYS\t%s\n' 1 3 30; printf 'NET_RIS_PEERS\t%s\n' 1 10 100
     printf 'ASN_LIST\t%s\n' 'AS396982,AS14061,AS8075'
     for k in CLOUD_TCP; do printf '%s\t%s\n' "$k" '80,443' "$k" '22,80,443,465,587' "$k" '30000:35000,8080' "$k" ''; done
     for k in CLOUD_UDP; do printf '%s\t%s\n' "$k" '443' "$k" ''; done

@@ -984,9 +984,21 @@ tab. Key options:
   and old-ban removal (`BLOCK_EXPIRE_*`) removes old unmarked ones.
   `WATCH_DAYS` is the watch period for watches outside the rules.
 - `LOOKUP`, `LOOKUP_TIMEOUT` — owner/hostname lookups. `OWNER_SOURCES` — owner
-  sources in the order they are asked (`ripestat`, `cymru`; leave one out to
-  disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty: the
-  server's own).
+  sources in the order they are asked (`local`, `ripestat`, `cymru`; leave one
+  out to disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty:
+  the server's own).
+- Local network data (the `local` owner source): `NET_FILES` — the files
+  downloaded (`ris` announced ranges from RIPE RIS, `nro` allocation records:
+  registry, country and allocation date, `names` AS names; leave one out to stop
+  downloading it, its index is deleted). The files are downloaded at the refresh
+  hour every `NET_REFRESH_DAYS` days (default 1) and turned into indexes in the
+  state directory; a lookup then reads the index, with no network request. A
+  file that could not be downloaded is tried again every hour while the data at
+  hand is used; not downloading for `NET_FAIL_DAYS` days (default 3) is reported
+  like any other source that does not refresh. `NET_RIS_PEERS` (default 10): a
+  range counts as announced when at least this many RIS peers see it. The data
+  has its own row in Settings → Sources → Refresh. The registry and allocation
+  date on the IP card come from this data whichever source gave the range.
 
 ## Files and backup
 
@@ -1014,7 +1026,8 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists), `services/`, `bkl/`, `cdn_sites`,
+`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists), `net/` (local network data: announced
+ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
 `temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `karar.json`

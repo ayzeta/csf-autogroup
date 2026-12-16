@@ -13,6 +13,7 @@
 #   bash tests/olcek/calistir.sh          # iki ölçek, karşılaştırma; ihlal varsa çıkış 1
 #   KAT=4 bash tests/olcek/calistir.sh    # büyük ölçeğin katı (varsayılan 3)
 set -u
+export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 KAT=${KAT:-3}; SINIR_TOP=${SINIR_TOP:-$(( KAT * 3 / 2 ))}; SINIR_ADIM=${SINIR_ADIM:-$(( KAT * 2 ))}
 B="$(mktemp -d)"; trap 'rm -rf "$B"' EXIT

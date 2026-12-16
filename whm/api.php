@@ -363,7 +363,7 @@ switch ($a) {
         // CLOUD_URLS 3000 idi; motor 50 kendi listesini / bütün kataloğu kabul ederken burada "bad_value" dönüyordu)
         $re = ['SVC_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SVC_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'SVC_SKIP' => '/^[a-z0-9,-]{0,400}$/', 'SVC_EXCEPT' => '/^[0-9.\/, ]{0,4000}$/', 'SVC_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'ASN_LIST' => '/^[A-Za-z0-9, ]{0,800}$/', 
                'CLOUD_TCP' => '/^[0-9,:]{0,600}$/', 'CLOUD_UDP' => '/^[0-9,:]{0,600}$/', 'CLOUD_MODES' => '/^[a-z0-9=:,\/ -]{0,30000}$/',
-               'CLOUD_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'OWNER_SOURCES' => '/^[a-z0-9,]{0,200}$/', 'CYMRU_DNS' => '/^[0-9A-Fa-f.:]{0,39}$/', 'CLOUD_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'CLOUD_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SRC_LABELS' => '/^[A-Za-z0-9._~%:= -]*$/'];
+               'CLOUD_SOURCES' => '/^[a-z0-9,]{0,300}$/', 'OWNER_SOURCES' => '/^[a-z0-9,]{0,200}$/', 'NET_FILES' => '/^[a-z,]{0,40}$/', 'CYMRU_DNS' => '/^[0-9A-Fa-f.:]{0,39}$/', 'CLOUD_URLS' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'CLOUD_EXTRA' => '/^[A-Za-z0-9._~:\/?#@=%+&|*, -]{0,65000}$/', 'SRC_LABELS' => '/^[A-Za-z0-9._~%:= -]*$/'];
         $args = ['--config', 'set'];
         foreach ((array) ($_POST['v'] ?? []) as $k => $v) {
             $v = trim((string) $v);
@@ -416,7 +416,7 @@ switch ($a) {
         }
         // refresh: Ayarlar → Yenileme tablosunun "Şimdi yenile"si — aynı tur, bu kaynağın zamanı gelmiş sayılır (motor --refresh)
         $rf = (string) ($_POST['refresh'] ?? '');
-        if ($rf !== '' && !preg_match('/^(cloud|svc|geo|ripe|own|imu|cdn|bkl)$/', $rf)) {
+        if ($rf !== '' && !preg_match('/^(cloud|svc|geo|ripe|net|own|imu|cdn|bkl)$/', $rf)) {
             ag_json(['ok' => false, 'error' => 'bad_value']);
         }
         @file_put_contents(AG_RUN_LOG, sprintf("[%s] %s: run now%s\n", date('Y-m-d H:i:s'), ag_user(), $rf !== '' ? " (refresh $rf)" : ''));
