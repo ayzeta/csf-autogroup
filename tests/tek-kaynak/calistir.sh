@@ -645,5 +645,13 @@ kt=$(grep -oE "$kh saat sonra" "$J" | wc -l); ke=$(grep -oE "$kh hours later" "$
 if [ "$kd" != 2 ] || [ "$kb" != 0 ] || [ "$kt" -lt 2 ] || [ "$ke" -lt 2 ]; then
     echo "DÜŞTÜ: karar sabitleri (tanım $kd/2, çıplak 43200 $kb satır, panel metni «$kh saat sonra» $kt, «$kh hours later» $ke)"; F=$((F + 1))
 else echo "GEÇTİ: karar sabitleri adıyla ve tek yerde (TEMP_BLOCK_DEF, GEO_RETRY_SEC; panel metni aynı saati söyler)"; fi
+# OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
+# JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
+oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")
+oi=$(grep -cF "grep -oE '\"ip\":\"[0-9.]+\"'" "$SHF")
+ou=$(grep -c 'json_ips <<< ' "$SHF")
+if [ "$oe" != 1 ] || [ "$oi" != 1 ] || [ "$ou" -lt 6 ]; then
+    echo "DÜŞTÜ: olay kaydı kopyaları (son karar kümesi $oe yerde, IP deseni $oi yerde, json_ips çağrısı $ou)"; F=$((F + 1))
+else echo "GEÇTİ: olay kaydında son karar kümesi ve IP deseni tek tanımda (EV_DECIDE_TYPES, json_ips)"; fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

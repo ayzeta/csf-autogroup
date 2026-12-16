@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.15
+
+- Internal: two pieces of the event-log reading that were written out in several places (which events count as a unit's
+  last decision; pulling the addresses out of a record) each have one definition now. No change in behaviour.
+
 ## 1.17.14
 
 - Internal: the 12-hour retry gap for the ASN data download is one named value instead of a number written in two places,

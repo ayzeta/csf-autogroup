@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.17.14" # sürüm — başlangıç log satırında görünür
+VERSION="1.17.15" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -1876,6 +1876,12 @@ EV_FAIL_TYPES="health_fail|cloud_fail|svc_fail|geo_fail|ripe_fail|own_fail|imu_f
 EV_NEW_TYPES="add24|promote|temp24|$EV_WARN_TYPES|manual_ban|limit_gone|allow_viol|part_open|under_ban|lfd_netblock|$EV_FAIL_TYPES"
 #   EV_HEALTH_TYPES sağlık kaydının olayları (1.16.18, health_rec): arıza başladı (EV_FAIL_TYPES), düzeldi (health_ok)
 EV_HEALTH_TYPES="$EV_FAIL_TYPES|health_ok"
+# Birimin SON KARARI sayılan olaylar (ban, kaldırma, bitiş): "son karardan beri yeni tekil" denetimi ve dağınık yolun sayımı aynı
+# kümeyi kullanır (önce iki yerde elle yazılıydı; S10, 1.17.15)
+EV_DECIDE_TYPES="temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone"
+json_ips() {     # stdin: JSON parçası (olay satırı, IP nesneleri dizisi) → stdout: "ip" alanlarının değerleri, satır satır (TEK desen)
+    grep -oE '"ip":"[0-9.]+"' | cut -d'"' -f4
+}
 ev_ips_of() {    # CIDR → REPLY = olay kaydında o aralığın banını koyduran son kaydın IP listesi (JSON dizisi "[…]", yoksa boş). Ban kaldırılırken
     # kaldırma olayına kopyalanır: asıl ban kaydı, ban artık durmadığı için saklama süresinde silinir; "neden banlanmıştı"
     # sorusunun cevabı kaldırma kaydında kalsın. JSON dizgileri içindeki köşeli parantez ve kaçışlar sayılmaz.
@@ -4193,7 +4199,7 @@ temp_elig() {    # T0 NOW → TEL_IPS (sayılan tekiller: önce şu an duranlar 
         if [ "${#sc[@]}" -gt 0 ]; then while read -r ip; do [ -n "$ip" ] && SOK[$ip]=0; done < <(printf '%s\n' "${sc[@]}" | wl_ff_ips); fi
         pa "· te · dağınık pencere"
         [ -r "$EVENTS_FILE" ] && while read -r x ts2; do [ -n "$x" ] && LB[$x]=$ts2; done < <(
-            grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk '
+            grep -E "\"type\":\"($EV_DECIDE_TYPES)\"" "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk '
                 match($0, /"cidr":"[0-9]+\.[0-9]+\.[0-9]+\.0\/24"/) { c = substr($0, RSTART + 8, RLENGTH - 9); sub(/\.0\/24$/, "", c)
                     if (match($0, /"t":[0-9]+/)) T[c] = substr($0, RSTART + 4, RLENGTH - 4) }
                 END { for (c in T) print c, T[c] }')
@@ -5546,10 +5552,10 @@ do_status() {
             # aynı tekiller bir kez, en dar basamakta: tekillerinin hepsi daha yeni bir şüpheli aralık satırında olan ağ satırı gösterilmez
             # (1.15.75 öncesi /16 uyarıları; artık tek aralıktaki tekiller /16 bildirmez)
             if [ "$ty" = warnpfx ]; then
-                for x in $(grep -oE '"ip":"[0-9.]+"' <<< "$line" | cut -d'"' -f4); do RVPX[$x]=1; done
+                for x in $(json_ips <<< "$line"); do RVPX[$x]=1; done
             elif [[ "$ty" == warn16* ]] && [ "${#RVPX[@]}" -gt 0 ]; then
                 lx=0; [[ "$line" == *'"ip":"'* ]] || lx=1
-                for x in $(grep -oE '"ip":"[0-9.]+"' <<< "$line" | cut -d'"' -f4); do [ -n "${RVPX[$x]}" ] || { lx=1; break; }; done
+                for x in $(json_ips <<< "$line"); do [ -n "${RVPX[$x]}" ] || { lx=1; break; }; done
                 [ "$lx" = 0 ] && continue
             fi
             review+=("${line%\}},\"drop\":$(( t + REVIEW_DAYS * 86400 ))}")   # düşme tarihi (P15): satır zamanı + kontrol süresi
@@ -5640,7 +5646,7 @@ do_status() {
     # bir saldırgan tek satırda: önceki uyarı satırlarının (olay kaydındaki Atlandı / Şüpheli ağ) IP listesinde olan izinli
     # saldırgan yeni gruplara girmez
     local -A RVIP=()
-    for aaj in "${review[@]}"; do while read -r aaq; do RVIP[$aaq]=1; done < <(grep -oE '"ip":"[0-9.]+"' <<< "$aaj" | cut -d'"' -f4); done
+    for aaj in "${review[@]}"; do while read -r aaq; do RVIP[$aaq]=1; done < <(json_ips <<< "$aaj"); done
     for aai in "${!AA_IP[@]}"; do [ -n "${RVIP[${AA_IP[aai]}]}" ] && AAU[$aai]=1; done
     pa "aa · önceki satırlar"
     sgl_elig
@@ -6404,7 +6410,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         # aralıktaki IP'lerin denediği hesaplar (posta, SSH, FTP, cPanel, web; IP kartıyla aynı kaynak): ban kararından önce, hatalı
         # girişler bir müşterinin kendi hesabına mı görülsün
         local aip aj="" al=()
-        while IFS= read -r aip; do [ -n "$aip" ] && al+=("$aip"); done < <({ printf '%s\n' "${IN_SGL[@]}" "${IN_SGLD[@]}"; grep -oE '"ip":"[0-9.]+"' <<< "$IN_ATKIPS" | cut -d'"' -f4; } | awk 'NF && !S[$0]++' | head -n 256)
+        while IFS= read -r aip; do [ -n "$aip" ] && al+=("$aip"); done < <({ printf '%s\n' "${IN_SGL[@]}" "${IN_SGLD[@]}"; json_ips <<< "$IN_ATKIPS"; } | awk 'NF && !S[$0]++' | head -n 256)
         if [ "${#al[@]}" -gt 0 ]; then ACCT_RO=1; acct_need "${al[@]}"; for aip in "${al[@]}"; do [ -n "${ACCTM[$aip]}" ] && aj+="${aj:+,}\"$aip\":${ACCTM[$aip]}"; done; fi
         o+=",\"accts\":{$aj},\"accts_t\":${ACCT_T:-0}"
         # kısmi kapatan kod ve port listesi: ülkede CSF'in ortak listesi, sağlayıcıda kendi kuralı ("exc:" önekli = açık kalan portlar)
@@ -6457,7 +6463,7 @@ do_inside() {    # CIDR → JSON (onay penceresi) ya da metin
         # geçici aralık banını ve kiralık listenin her şey kipini görmüyordu)
         st_prep; local stl sto="" sx2 sk2 sv2
         stl=$({ printf '%s\n' "$c" "${IN_SGL[@]}" "${IN_SGLD[@]}"; for sx2 in "${IN_TMP[@]}"; do [[ "$sx2" == */* ]] || printf '%s\n' "$sx2"; done
-                grep -oE '"ip":"[0-9.]+"' <<< "$IN_ATKIPS" | cut -d'"' -f4; [ -n "$IMP_STATES" ] && printf '%s\n' ${IMP_STATES//,/ }; } |
+                json_ips <<< "$IN_ATKIPS"; [ -n "$IMP_STATES" ] && printf '%s\n' ${IMP_STATES//,/ }; } |
               awk 'NF && !S[$0]++' | head -n 400 | obj_state)
         while IFS=$'\t' read -r sk2 _ sv2; do
             [ -n "$sk2" ] || continue
@@ -11883,7 +11889,7 @@ level_warn() {
     lwl=$(grep -F "\"type\":\"$ty\",\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | tail -n 1)
     [ "${pe:-0}" -gt 0 ] && [[ "$lwl" != *"\"after\":$pe"* ]] && lwl=""
     if [ -n "$lwl" ]; then
-        lips=" $(grep -oE '"ip":"[0-9.]+"' <<< "$lwl" | cut -d'"' -f4 | tr '\n' ' ')"
+        lips=" $(json_ips <<< "$lwl" | tr '\n' ' ')"
         lcnt=$(grep -oE '"ip":"' <<< "$lwl" | grep -c .); ltot=$(grep -oE '"total":[0-9]+' <<< "$lwl" | head -n 1 | cut -d: -f2)
         ln=$(grep -oE '"n":[0-9]+' <<< "$lwl" | head -n 1 | cut -d: -f2)
         fresh=0
@@ -11949,7 +11955,7 @@ range_auto() {
     # 1.16.51: blokta son karar OTOMATİK KALDIRMA (expire: eski blok banı) ise her yolda bu denetim yapılır — kaldırılan eski blok, içindeki
     # tarihsiz ya da dönem içi tekillerle sonraki turda yeniden konuyordu (kaldırmanın amacını boşa çıkarıyordu). Elle kaldırmada 1.15.27
     # kararı aynen: duran tekiller eşiği dolduruyorsa yeniden banlanır
-    local le; le=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E '"type":"(temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone)"' | tail -n 1)
+    local le; le=$(grep -F "\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | grep -E "\"type\":\"($EV_DECIDE_TYPES)\"" | tail -n 1)
     # 1.16.51: blokta aynı anda yolu da (geçici ban): o yolun sayımı (temp_peak) şu an hâlâ geçici banlı eski tekilleri de sayar; blok banı
     # tekillerin kendi banından önce biterse aynı tekiller bloğu hemen yeniden banlatıyor, izlemede ikinci sayılıp kalıcıya alıyordu
     if [ "$L" != B24 ] || { [ "$kind" = temp ] && [ "$P" != SLOW ]; } || [[ "$le" == *'"type":"expire"'* ]]; then
