@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.2
+
+- IP card opens in two steps. The verdict — who the address belongs to, what closes it, whether it is allowed or muted,
+  the state of its block, range and network, and the action buttons — is drawn as soon as it is known; the ban history,
+  tried accounts, rule counts and AbuseIPDB follow a moment later, with a "loading" note in their place until then.
+  Before, nothing was drawn until everything had been computed.
+
 ## 1.18.1
 
 - Faster IP card, range card and status rows: three pieces of work that every panel request repeated are now done once.

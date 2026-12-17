@@ -181,7 +181,8 @@ switch ($a) {
         if (!ag_valid(AG_RE_IP, $ip)) {
             ag_json(['ok' => false, 'error' => 'bad_ip']);
         }
-        ag_json(ag_run_json(['--lookup', $ip, '--json'], 45));
+        // fast=1: kartın ilk aşaması (yalnız karar alanları; panel ardından tam sorguyu ister)
+        ag_json(ag_run_json(array_merge(['--lookup', $ip, '--json'], !empty($_POST['fast']) ? ['--fast'] : []), 45));
 
     case 'abuse_block':                             // aralık kartı düğmesi: AbuseIPDB blok sorgusu (ağ adresiyle /16–/31; motor da denetler)
         $cidr = trim((string) ($_POST['cidr'] ?? ''));

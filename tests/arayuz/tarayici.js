@@ -453,6 +453,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
   page.on('pageerror', e => errs.push(e.message));
   // API isteklerinin zaman çizelgesi (tanı): kararsız düşüşte son istekler süreleriyle yazılır (apiSon)
   await page.addInitScript(() => {   // tanı: bildirimler kaybolur; metinleri zamanıyla biriktirilir (window.__agToasts)
+    window.AG_NOFAST = 1;            // kart denetimleri TAM kartı bekler (hızlı aşama kendi kuralında açılır: "IP kartı iki aşamada")
     window.__agToasts = [];
     new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.classList && n.classList.contains('ag-toast'))
       setTimeout(() => window.__agToasts.push(new Date().toTimeString().slice(0, 8) + ' ' + n.innerText.replace(/\s+/g, ' ').slice(0, 90)), 0); })))
@@ -1461,6 +1462,26 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.unroute('**/api.php', abr);
   }
+  // KART İKİ AŞAMADA (1.18.2): hızlı sorgu (yalnız karar alanları) gelince kart hemen çizilir — karar kutusu ve işlem düğmesi var, ban
+  // geçmişi ve kural sayımları "yükleniyor" der ("yok" demez); tam sorgu gelince kart yeniden çizilir, "yükleniyor" kalmaz. Tam sorgu
+  // burada 4 sn geciktirilir (yerelde ikisi neredeyse aynı anda döner). Öteki kart denetimleri tam kartı bekler: AG_NOFAST
+  if (await page.$('#ag-lk-ip')) {
+    const fsr = async (route) => { const pd = route.request().postData() || '';
+      if (/^a=lookup/.test(pd) && !/fast=1/.test(pd)) await new Promise(r => setTimeout(r, 4000));
+      return route.fallback(); };
+    await page.route('**/api.php', fsr);
+    await page.evaluate(() => { window.AG_NOFAST = 0; });
+    await page.fill('#ag-lk-ip', '198.51.100.99'); await page.press('#ag-lk-ip', 'Enter');
+    await page.waitForSelector('.ag-drawer[data-part="fast"] .ag-verdict', { timeout: 20000 }).catch(() => {});
+    const f1 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); return d ? { part: d.getAttribute('data-part'), verdict: !!d.querySelector('.ag-verdict'), ban: !!d.querySelector('[data-dr="ban1"]'), wait: d.querySelectorAll('.ag-dr-wait').length, yok: /ban geçmişi yok/i.test(d.innerText) } : null; });
+    await page.waitForSelector('.ag-drawer[data-part="full"] .ag-verdict', { timeout: 30000 }).catch(() => {});
+    const f2 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer'); return d ? { part: d.getAttribute('data-part'), verdict: !!d.querySelector('.ag-verdict'), ban: !!d.querySelector('[data-dr="ban1"]'), wait: d.querySelectorAll('.ag-dr-wait').length } : null; });
+    check('IP kartı iki aşamada: hızlı cevapla karar ve işlem düğmesi hemen çizilir, geçmiş ve sayımlar "yükleniyor" der; tam cevapla kart tamamlanır',
+      !!f1 && f1.part === 'fast' && f1.verdict && f1.ban && f1.wait >= 2 && !f1.yok && !!f2 && f2.part === 'full' && f2.verdict && f2.ban && f2.wait === 0, JSON.stringify({ f1, f2 }));
+    await page.evaluate(() => { window.AG_NOFAST = 1; });
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+    await page.unroute('**/api.php', fsr);
+  }
   // BAN PENCERESİNİN ÖNERİSİ KARTIN DENEMELERİNDEN DE (1.16.61; canlıda 129.121.74.149: hiç banlanmamış IP'nin kartı "denenen posta hesapları"
   // gösterirken pencere "kayıtlı ihlal sebebi yok" diyordu). Ban geçmişi boş, günlükte dovecot (okuma) denemesi olan IP: "Seçilen
   // servisler"de Posta okuma işaretli, Posta gönderme ve SSH değil
@@ -1749,6 +1770,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         const acts = await page.evaluate(c => Array.from(document.querySelectorAll(`.ag-item[data-row="${c}"] .ag-menu [data-act]`)).map(b => b.getAttribute('data-act')), gr);
         check('aralık banı: süreli elle banın menüsünde Banı değiştir yok, Banı kaldır var', !acts.includes('chg') && acts.includes('unban'), acts.join(','));
         await page.click(`.ag-item[data-row="${gr}"] .ag-menu [data-act="unban"]`); await page.waitForSelector('.ag-modal [data-m="ok"]', { timeout: 8000 }).catch(() => {});
+        // pencere kaldırma planını arkadan yükler: plan gelene kadar onay düğmesi kapalıdır, yazarak onay kutusu (varsa) plandan SONRA
+        // çizilir. Kutu plan gelmeden aranırsa bulunmaz, doldurulmaz, düğme kapalı kalır ve tıklama 30 sn bekleyip düşer (yüklü makinede
+        // iki tam koşuda aynı yerde düştü, 2026-12-17) → önce "düğme açıldı ya da kutu çizildi" beklenir
+        await page.waitForFunction(() => { const m = document.querySelector('.ag-modal'); if (!m) return false; const ok = m.querySelector('[data-m="ok"]'); return !!m.querySelector('#ag-typed') || (ok && !ok.disabled); }, null, { timeout: 30000 }).catch(() => {});
         const ty = await page.$('.ag-modal #ag-typed'); if (ty) await ty.fill(gr);
         await page.click('.ag-modal [data-m="ok"]');
         await page.waitForFunction(c => !document.querySelector(`.ag-item[data-row="${c}"]`), gr, { timeout: 60000 }).catch(() => {});

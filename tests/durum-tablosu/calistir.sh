@@ -944,6 +944,11 @@ AG_PROF=1 run --lookup 151.80.7.9 --json > "$W/out/stsak2.json" 2> "$W/out/stsak
 kok_on && touch -d "@$(( $(date +%s) + 120 ))" "$R/etc/csf/csf.conf"
 run --lookup 151.80.7.9 --json > "$W/out/stsak3.json" 2>/dev/null; SS3=$(cat "$SSG" 2>/dev/null)
 mcheck "durum kaydı · aralık ve kural dosyası saklanır: ikinci istekte imza aynı ve saklanan kopya kullanılır, cevap aynı; girdi değişince yeniden kurulur" "[ -n '$SS1' ] && [ '$SS1' = '$SS2' ] && grep -q 'blok listesi (saklanan)' '$W/out/stsak2.prof' && [ -s '$R/var/lib/csf_autogroup/st.geo' -o -e '$R/var/lib/csf_autogroup/st.geo' ] && cmp -s <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak1.json') <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak2.json') && [ '$SS3' != '$SS1' ] && grep -q '\"st\":{' '$W/out/stsak3.json'"
+# KARTIN HIZLI AŞAMASI (1.18.2): --lookup --fast yalnız karar alanlarını verir; verdiği HER alan tam cevaptakiyle aynı değerdir (kalan süre
+# alanları dışında), pahalı bölümler (ban geçmişi, sayımlar, denemeler) cevapta yoktur
+mk lkfast; single 151.80.7.9 sshd; single 151.80.7.10 sshd
+run --lookup 151.80.7.9 --json > "$W/out/lkfast-t.json" 2>/dev/null; run --lookup 151.80.7.9 --json --fast > "$W/out/lkfast-f.json" 2>/dev/null
+mcheck "IP sorgusu · hızlı aşama: yalnız karar alanları (durum kaydı, üst seviyeler, kapsamalar var; ban geçmişi ve sayımlar yok), her alan tam cevapla aynı" "node -e 'const fs=require(\"fs\"),t=JSON.parse(fs.readFileSync(process.argv[1])),f=JSON.parse(fs.readFileSync(process.argv[2]));const n=x=>JSON.stringify(x,(k,v)=>/^(left|tleft|ttl|age|end)\$/.test(k)&&typeof v===\"number\"?0:v);const bad=Object.keys(f).filter(k=>k!==\"part\"&&n(f[k])!==n(t[k]));process.exit(f.part===\"fast\"&&f.st&&f.lvs&&f.covers&&!(\"bl\" in f)&&!(\"blk\" in f)&&!(\"net\" in f)&&(\"bl\" in t)&&bad.length===0?0:1)' '$W/out/lkfast-t.json' '$W/out/lkfast-f.json'"
 mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
 RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
 mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"

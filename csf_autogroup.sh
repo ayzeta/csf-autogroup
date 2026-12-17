@@ -25,7 +25,7 @@
 #   csf_autogroup.sh --dry-run            show what a run WOULD do; changes nothing
 #   csf_autogroup.sh --refresh SOURCE     normal run that refreshes SOURCE now (cloud svc geo ripe net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    groups, watched blocks, items to review
-#   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists)
+#   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists); with --json --fast only the verdict fields
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  what a manual ban would cover
 #   csf_autogroup.sh --action ban16|ban24 TARGET           manual ban; bans and watches inside stay as they are
@@ -96,7 +96,7 @@
 #   csf_autogroup.sh --dry-run            turun NE YAPACAĞINI gösterir; hiçbir şeyi değiştirmez
 #   csf_autogroup.sh --refresh KAYNAK     KAYNAK'ı hemen yenileyen normal tur (cloud svc geo ripe net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    gruplar, izlenen bloklar, kontrol edilecekler
-#   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler)
+#   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler); --json --fast ile yalnız karar alanları
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   olay kaydından bir sayfa JSON (Geçmiş sekmesi; Q: arama)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  elle banın neyi kapsayacağı
 #   csf_autogroup.sh --action ban16|ban24 HEDEF            elle ban; içindeki banlar ve izlemeler olduğu gibi kalır
@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.18.1" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.2" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -630,7 +630,7 @@ usage_list() {
     if [ "$MSG_TR" = 1 ]; then sed -n '/^# Kullanım:/,/^# =====/p' "$0"; else sed -n '/^# Usage:/,/^# =====/p' "$0"; fi | sed '$d; s/^# \{0,1\}//'
 }
 # ── Command line ────────────────────────────────────────────────────────────
-MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""; RF_FORCE=""
+MODE=run; JSON=0; FORCE=0; DRY=0; ACT=""; ARGS=(); SETS=(); SEND=0; RESTORE=0; SINGLES=0; BMODE=all; BSVC=""; BPORTS=""; REPLACE=0; BTTL=0; BNOTE=""; IMP_STATES=""; BLAYER=""; RF_FORCE=""; LK_FAST=0
 _mo=""   # başka bir kipin yardımcı seçeneği (tek başına verilirse tur çalışmaz; aşağıda)
 while [ $# -gt 0 ]; do
     case "$1" in --states|--mode|--svc|--ports|--replace|--layer|--ttl|--note|--set|--send|--restore|--singles) _mo="${_mo:-$1}" ;; esac
@@ -669,6 +669,7 @@ while [ $# -gt 0 ]; do
         --logrotate) MODE=logrotate ;;
         --send)    SEND=1 ;;
         --json)    JSON=1 ;;
+        --fast)    LK_FAST=1 ;;              # --lookup --json: kartın ilk aşaması (yalnız karar alanları; cevapta "part":"fast")
         --force)   FORCE=1 ;;
         --version) echo "$VERSION"; exit 0 ;;
         -h|--help) help_text; exit 0 ;;
@@ -7005,7 +7006,9 @@ do_lookup() {
         ptr_lookup "$ip"; host="$REPLY"
         if [ -n "$host" ] && resolve_a "$host" && printf '%s\n' "$REPLY" | grep -qxF "$ip"; then fwd=true; fi; pa "lk · ters DNS"
     fi
-    parse_deny "$DENY_FILE" 1; pa "lk · csf.deny okuma"
+    # hızlı aşamada ban geçmişi (bl_load) ve etkisiz ban hesabı (ineff_load) kurulmaz: ikisi de yalnız atlanan bölümlerde kullanılır
+    [ "$LK_FAST" = 1 ] && [ "$JSON" = 1 ] && PD_HAM=1
+    parse_deny "$DENY_FILE" 1; PD_HAM=0; pa "lk · csf.deny okuma"
     IFS=. read -r a b c d <<< "$ip"
     # sahip: listelerin önbelleğiyle aynı çözücü (ASN, ad, ülke CSF verisinden; duyurulan aralık Team Cymru'dan)
     local serr psrc pfxc=0 asrc csrc rdns
@@ -7159,7 +7162,16 @@ do_lookup() {
         al_t=$(awk -F'|' -v ip="$ip" -v now="$now" '$2 == ip && $1 + $5 > now { print $1 + $5 - now; exit }' "$CSF_VAR/csf.tempallow" 2>/dev/null)
         if [ -n "$al_l" ]; then jstr "$al_l"; o+=",\"alw\":{\"k\":\"perm\",\"line\":$REPLY}"
         elif [[ "$al_t" =~ ^[0-9]+$ ]]; then o+=",\"alw\":{\"k\":\"temp\",\"left\":$al_t}"; fi
-        pa "lk · izin kaydı"; ACCT_RO=1; acct_need "$ip"; pa "lk · denemeler"; [ -n "${ACCTM[$ip]}" ] && o+=",\"acct\":${ACCTM[$ip]}"   # günlüklerde bu IP'nin denedikleri (posta, SSH, FTP, cPanel, web)
+        pa "lk · izin kaydı"
+        # KARTIN İKİ AŞAMASI (1.18.2): --fast yalnız buraya kadar olan KARAR alanlarını verir (kim, ne kapatıyor, izin, susturma, durum
+        # kaydı, üst seviyelerin durumu) — panel kartı bununla hemen çizer; ban geçmişi, denemeler, kural sayımları, izlenen birimler ve
+        # AbuseIPDB tam sorgudan (ikinci istek) gelir. Hızlı cevabın her alanı tam cevaptakiyle AYNI değerdir (bekçi: durum tablosu)
+        if [ "$LK_FAST" = 1 ]; then
+            [ -n "$lig" ] && { jstr "$lig"; o+=",\"lig\":$REPLY"; }
+            o+=",\"part\":\"fast\",\"covers\":[$cvj],\"asn\":\"$asn\",\"fwd\":$fwd,\"lookup\":$([ "$LOOK_INIT" = 1 ] && echo true || echo false)}"
+            echo "$o"; return 0
+        fi
+        ACCT_RO=1; acct_need "$ip"; pa "lk · denemeler"; [ -n "${ACCTM[$ip]}" ] && o+=",\"acct\":${ACCTM[$ip]}"   # günlüklerde bu IP'nin denedikleri (posta, SSH, FTP, cPanel, web)
         local bp="${ip%.*}" btc=0
         tpk_load; pa "lk · geçici eşik sayımı"; btc=${TPK_N[$bp]:-0}     # turun geçici eşik sayımıyla aynı (son turdan bu yana aynı anda geçici banlı en çok tekil)
         # ban geçmişi: bu IP'nin tekil banları, yeniden eskiye en çok 20 ([tür, başlangıç, bitiş, sebep]; bitiş 0 = kalıcı ve sürüyor)
