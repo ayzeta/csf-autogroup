@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.4
+
+- Faster state record for requests that need nothing else (the WHMCS endpoint `--ip-info`, `--obj-state`): the allow entries were read
+  from `csf.allow`, its included files and the other allow sources and rebuilt for every question. They are now kept and
+  reused until one of those files changes, a temporary allow is added or ends, or an hour passes. The answers are
+  unchanged.
+
 ## 1.18.3
 
 - Faster state record on servers with Imunify360: the members of Imunify's sets were all loaded for every request and

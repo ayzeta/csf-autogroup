@@ -944,6 +944,18 @@ AG_PROF=1 run --lookup 151.80.7.9 --json > "$W/out/stsak2.json" 2> "$W/out/stsak
 kok_on && touch -d "@$(( $(date +%s) + 120 ))" "$R/etc/csf/csf.conf"
 run --lookup 151.80.7.9 --json > "$W/out/stsak3.json" 2>/dev/null; SS3=$(cat "$SSG" 2>/dev/null)
 mcheck "durum kaydı · aralık ve kural dosyası saklanır: ikinci istekte imza aynı ve saklanan kopya kullanılır, cevap aynı; girdi değişince yeniden kurulur" "[ -n '$SS1' ] && [ '$SS1' = '$SS2' ] && grep -q 'blok listesi (saklanan)' '$W/out/stsak2.prof' && [ -s '$R/var/lib/csf_autogroup/st.geo' -o -e '$R/var/lib/csf_autogroup/st.geo' ] && cmp -s <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak1.json') <(sed -E 's/\"(left|ttl|tleft|age)\":[0-9]+/x/g' '$W/out/stsak2.json') && [ '$SS3' != '$SS1' ] && grep -q '\"st\":{' '$W/out/stsak3.json'"
+# İZİN SATIRLARI SAKLANIR (1.18.4): durum kaydı izin listesini her soruda baştan yüklemez. İkinci soruda saklanan kopya kullanılır ve
+# cevap aynıdır; csf.allow değişince kopya yeniden kurulur (yeni izin hemen görünür); geçici izin varken kopyanın geçerliliği o iznin
+# bitişini aşmaz (süresi dolan izin saklanan kopyada yaşamaz)
+mk alwsak; AMT="$R/var/lib/csf_autogroup/st.alw.meta"; TA="$R/var/lib/csf/csf.tempallow"
+single 151.80.7.60 sshd; single 151.80.7.61 sshd; kok_on && printf '151.80.7.60 # ofis\n' >> "$A"
+run --obj-state 151.80.7.60 151.80.7.61 > "$W/out/alwsak1.txt" 2>/dev/null; AM1=$(sed -n 1p "$AMT" 2>/dev/null)
+run --obj-state 151.80.7.60 151.80.7.61 > "$W/out/alwsak2.txt" 2>/dev/null; AG_PROF=1 run --ip-info 151.80.7.60 > /dev/null 2> "$W/out/alwsak2.prof"
+kok_on && printf '151.80.7.61 # ev\n' >> "$A"
+AG_PROF=1 run --ip-info 151.80.7.60 > /dev/null 2> "$W/out/alwsak3.prof"; run --obj-state 151.80.7.60 151.80.7.61 > "$W/out/alwsak3.txt" 2>/dev/null
+AWN=$(date +%s); kok_on && printf '%s|151.80.7.62||inout|40|deneme\n' "$AWN" >> "$TA"
+run --obj-state 151.80.7.62 > "$W/out/alwsak4.txt" 2>/dev/null; AM4=$(sed -n 2p "$AMT" 2>/dev/null)
+mcheck "durum kaydı · izin satırları saklanır: ikinci soruda saklanan kopya kullanılır, cevap aynı; csf.allow değişince yeniden kurulur ve yeni izin görünür; geçerlilik en yakın geçici izin bitişini aşmaz" "[ -n '$AM1' ] && [ -s '$R/var/lib/csf_autogroup/st.alw' ] && grep -q 'izin satırları (saklanan)' '$W/out/alwsak2.prof' && [ -s '$W/out/alwsak1.txt' ] && cmp -s '$W/out/alwsak1.txt' '$W/out/alwsak2.txt' && [ -s '$W/out/alwsak3.prof' ] && ! grep -q 'izin satırları (saklanan)' '$W/out/alwsak3.prof' && ! cmp -s '$W/out/alwsak1.txt' '$W/out/alwsak3.txt' && [ '${AM4:-0}' -gt 0 ] && [ '${AM4:-0}' -le $(( AWN + 40 )) ]"
 # KARTIN HIZLI AŞAMASI (1.18.2): --lookup --fast yalnız karar alanlarını verir; verdiği HER alan tam cevaptakiyle aynı değerdir (kalan süre
 # alanları dışında), pahalı bölümler (ban geçmişi, sayımlar, denemeler) cevapta yoktur
 mk lkfast; single 151.80.7.9 sshd; single 151.80.7.10 sshd

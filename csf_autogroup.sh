@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.18.3" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.4" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -3412,6 +3412,7 @@ wl_load() {      # FILE LABEL [DEPTH] — IP, CIDR, gelişmiş satır (tcp|in|d=
     # yenilemesinde). Kurallar wl_line ile aynı: yorum (80 karakter, eklentinin / CSF'in işaretleri değil), servis adı, aralık
     # hizalama, geçersiz IP / maske atlanır. Değerler kaçışlı ("\ $ `).
     local file="$1" label="$2" depth="${3:-0}" wls
+    WL_FILES+=("$file")          # okunan (ve Include ile gelen) her dosya: saklanan izin satırlarının imzası bunlardan (st_alw_*)
     [ -r "$file" ] || return
     pa "wl_önce"
     wls="$(awk -v lab="$label" -v dep="$depth" "$AWK_DEP"'
@@ -3531,6 +3532,7 @@ rignore_load() { # FILE [DEPTH]
 load_whitelist() {
     local ip
     WL_LOADED=1; WL_GEN=$(( ${WL_GEN:-0} + 1 ))     # WL_GEN: izin listesi kovaları (wl_cands) yeniden kurulsun
+    WL_FILES=()
     wl_load "$CSF_DIR/csf.allow"      "csf.allow"
     wl_load "$CSF_DIR/csf.ignore"     "csf.ignore"
     wl_load "$CSF_VAR/csf.gallow"     "GLOBAL_ALLOW"
@@ -6688,6 +6690,43 @@ geo_ips_load() {
 # 2026-11-26 (lin, Imunify Firewall 8.16): beyaz liste kümeleri RETURN, kara liste imunify360_log_bl → NFLOG + DROP, gri liste
 # WebShield portlarına ACCEPT sonra imunify360_log_gl → DROP.
 ST_D=""
+# İZİN SATIRLARI HAZIR VERİDEN (okuma yolu standardı, 1.18.4). Durum kaydının izin dosyası ("lo hi ff metin"; csf.allow ve Include'ları,
+# csf.ignore, GLOBAL_*, DYNDNS, geçici izinler, Imunify'ın beyaz listesi, sunucunun kendi adresleri — lin'de 3.000'den çok kayıt) her
+# istekte baştan kuruluyordu: dosyalar awk ile atamaya çevrilip bash dizilerine eval ediliyor, sonra satırlar yeniden üretiliyordu.
+# Saklanan kopya (st.alw) girdileri değişmedikçe kullanılır ve izin listesi HİÇ yüklenmez. st.alw.meta: 1. satır imza, 2. satır
+# geçerlilik sonu (en yakın geçici izin / Imunify kaydı bitişi; en çok 1 saat), sonra okunan dosyalar (CSF_DIR / CSF_VAR altındakiler
+# "D:" / "V:" önekiyle: bu dizinler her istekte başka bir geçici kopyadır). İmza: sürüm, dil, dosya adları, dosyaların zamanı ve boyutu
+# (bağın hedefinden), sunucunun adresleri. İzin dizilerine ihtiyacı olan kipler (IP kartının ayrıntısı, tur) listeyi eskisi gibi yükler
+WL_FILES=()
+st_alw_sig() {   # DOSYA… → REPLY = imza
+    local f; local -a n=()
+    for f in "$@"; do case "$f" in "$CSF_DIR"/*) n+=("D:${f#"$CSF_DIR"/}") ;; "$CSF_VAR"/*) n+=("V:${f#"$CSF_VAR"/}") ;; *) n+=("$f") ;; esac; done
+    REPLY=$( { printf '%s\n' "$VERSION|$MSG_LANG" "${n[@]}"; stat -L -c '%Y %s' "$@" "$CSF_VAR/csf.tempallow" "$IMUNIFY_WL_FILE" "$SELF_DIR/config.env" 2>/dev/null
+               { ip -4 -o addr show 2>/dev/null | awk '{ print $4 }'; hostname -I 2>/dev/null; } | tr ' ' '\n' | sort -u; } | cksum | tr -d ' ')
+}
+st_alw_ok() {    # DİZİN → 0 = saklanan izin satırları geçerli (imza tutuyor, süresi dolmadı)
+    local m="$1/st.alw.meta" sg="" vu="" f now; local -a fl=()
+    [ -r "$m" ] && [ -r "$1/st.alw" ] || return 1
+    { IFS= read -r sg; IFS= read -r vu
+      while IFS= read -r f; do case "$f" in D:*) fl+=("$CSF_DIR/${f#D:}") ;; V:*) fl+=("$CSF_VAR/${f#V:}") ;; ?*) fl+=("$f") ;; esac; done; } 2>/dev/null < "$m"
+    printf -v now '%(%s)T' -1
+    [[ "$vu" =~ ^[0-9]+$ ]] && [ "$now" -lt "$vu" ] && [ "${#fl[@]}" -gt 0 ] || return 1
+    st_alw_sig "${fl[@]}"; [ -n "$sg" ] && [ "$REPLY" = "$sg" ]
+}
+st_alw_save() {  # DİZİN → kurulan izin satırları ($ST_D/alw) ve imzası saklanır (deneme turu ve yazılamayan dizinde atlanır)
+    [ -w "$1" ] && [ "${#WL_FILES[@]}" -gt 0 ] && [ -s "$ST_D/alw" ] || return 0
+    local now vu f; printf -v now '%(%s)T' -1
+    vu=$( { [ -r "$CSF_VAR/csf.tempallow" ] && awk -F'|' -v now="$now" '$1 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $1 + $5 > now { print $1 + $5 }' "$CSF_VAR/csf.tempallow"
+            [ -r "$IMUNIFY_WL_FILE" ] && awk -F'|' -v now="$now" '$2 ~ /^[0-9]+$/ && $2 + 0 > now { print $2 }' "$IMUNIFY_WL_FILE"
+            echo $(( now + 3600 )); } 2>/dev/null | sort -n | head -n 1)
+    st_alw_sig "${WL_FILES[@]}"
+    { printf '%s\n%s\n' "$REPLY" "$vu"
+      for f in "${WL_FILES[@]}"; do case "$f" in "$CSF_DIR"/*) printf 'D:%s\n' "${f#"$CSF_DIR"/}" ;; "$CSF_VAR"/*) printf 'V:%s\n' "${f#"$CSF_VAR"/}" ;; *) printf '%s\n' "$f" ;; esac; done
+    } > "$1/st.alw.meta.tmp.$$" 2>/dev/null && cp "$ST_D/alw" "$1/st.alw.tmp.$$" 2>/dev/null &&
+        mv -f "$1/st.alw.tmp.$$" "$1/st.alw" && mv -f "$1/st.alw.meta.tmp.$$" "$1/st.alw.meta"
+    rm -f "$1/st.alw.tmp.$$" "$1/st.alw.meta.tmp.$$" 2>/dev/null
+    return 0
+}
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
     ST_D=$(tmp_dir) || return 1
@@ -6697,11 +6736,17 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     # aynı adrese "kısmi banlı" diyordu; 1.16.75, çapraz bekçi buldu)
     local k c z x an="" geo="$GEO_FILE" i IFS=$' \t\n'
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
+    local sdir0; sdir0="$(dirname "$SAYAC_FILE")"
+    if [ "$WL_LOADED" != 1 ] && st_alw_ok "$sdir0" && ln -s "$sdir0/st.alw" "$ST_D/alw" 2>/dev/null; then pa "st · izin satırları (saklanan)"
+    else
+    rm -f "$ST_D/alw"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
     wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
+    [ "$DRY" = 1 ] || st_alw_save "$sdir0"
+    fi
     # ülke / sağlayıcı (CSF verisi: bölge dosyası, sağlayıcı için ip2asn): "lo hi tür:KOD:all|ports"
-    geo_codes
+    geo_codes; pa "st · kod listeleri"
     # ARALIK ve KURAL dosyaları SAKLANIR (1.18.1): girdileri (kodlar, bölge dosyaları, kiralık / sağlayıcı listeleri, blok listeleri,
     # kural ayarları) değişmedikçe yeniden kurulmaz. Önce her salt okur istek (IP kartı, aralık kartı, durum, WHMCS ucu) on binlerce
     # aralığı baştan okuyup sıralıyor, her listenin kuralını yeniden çözüyordu (lin'de ölçüldü: 480–540 + 300–600 ms / istek).
@@ -6709,6 +6754,7 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     # (st.geo, st.clp, st.sig; tmp + mv); yazılamıyorsa eski yol (geçici dizinde kurulur)
     local sg="" sgf=() sdir stc=0; sdir="$(dirname "$SAYAC_FILE")"
     for c in $GC_D $GC_P; do geo_zone "$c"; if [ -r "$REPLY" ]; then sgf+=("$REPLY"); elif [[ "$c" == AS* ]]; then sgf+=("$geo"); fi; done
+    pa "st · bölge dosyası adları"
     if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do sgf+=("$CLOUD_DIR/$x.txt"); done; fi
     sgf+=("$CSF_DIR/csf.blocklists" "$CLOUD_DIR/ports" "$CLOUD_DIR/active" "$CSF_CONF")
     for x in "$CSF_VAR"/csf.block.*; do [ -e "$x" ] && sgf+=("$x"); done
@@ -6989,8 +7035,8 @@ do_ip_info() {
     pa "ii · satırlar ve yorumlar"; local gaps=""
     grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
-    health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""
-    [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir; pa "ii · tamlık"     # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown)
+    pa "ii · tamlık (dosyalar)"; health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık (güvenlik duvarı durumu)"   # tek işlevden (missing | off | testing | norules | unknown)
+    [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir
     echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps],\"locked_read\":$([ "$SNAP_LOCKED" = 1 ] && echo true || echo false)}"
 }
 do_lookup() {
@@ -11913,9 +11959,13 @@ trap tmp_exit EXIT
 snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yoksa hedef yok)
     [ -e "$1" ] || return 0
     rm -f "$2"
+    # kopya kaynağın değişme zamanını taşır (saklanan kopyaların imzası dosya zamanı ve boyutundan: st_alw_sig). Zaman kopyadan ÖNCE
+    # okunur: arada dosya değişirse kopya yeni içerik + eski zaman taşır, sonraki soru yeni zamanı görüp yeniden kurar (tersi eskiyi yaşatırdı)
+    local t; t=$(stat -c '%Y' "$1" 2>/dev/null)
     if command -v flock >/dev/null 2>&1; then
         flock -s -w 5 "$1" cat "$1" > "$2" 2>/dev/null || { cat "$1" > "$2" 2>/dev/null; SNAP_BUSY+="${SNAP_BUSY:+ }${1##*/}"; }
     else cat "$1" > "$2" 2>/dev/null; fi
+    [ -n "$t" ] && touch -d "@$t" "$2" 2>/dev/null
 }
 # TUR: csf.deny'nin yokluğuna göre karar veren adımlar (ana okuma + ban geçmişi, sınır izleme, artık temizliği, görüntü) dosyanın CSF
 # kilidiyle alınmış kopyasını okur (1.16.52). CSF / lfd dosyayı kilit altında boşaltıp yeniden yazıyor (1.16.49'da ölçüldü); tur o anda
