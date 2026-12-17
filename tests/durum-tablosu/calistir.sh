@@ -967,7 +967,7 @@ mcheck "sahip kaynakları · ayar doğrulaması: bilinmeyen kaynak ve geçersiz 
 mk st1; mkdir -p "$R/bin" "$R/var/lib/csf_autogroup/cloud"
 cp "$REPO/tests/durum-tablosu/imunify-kurallar.txt" "$R/imr"
 printf '#!/bin/bash\n[ "$1" = -S ] && [ -z "$2" ] && { cat "%s"; exit 0; }\n[ "$1" = -S ] && [ "$2" = LOCALINPUT ] && { echo "-N LOCALINPUT"; exit 0; }\nexit 1\n' "$R/imr" > "$R/bin/iptables"
-printf '#!/bin/bash\ncase "$1 $2" in\n "list -n") [ "$3" = ag_cloud ] && exit 0; exit 1;;\n "test ag_cloud") exit 0;;\n "list -o") case "$4" in\n  i360.ipv4.whitelist) echo "add $4 151.80.20.5";;\n  i360.ipv4.blacklist) echo "add $4 151.80.21.5"; echo "add $4 151.80.20.5";;\n  i360.ipv4.graylist) echo "add $4 151.80.22.5";;\n esac; exit 0;;\nesac\nexit 1\n' > "$R/bin/ipset"; chmod +x "$R/bin/iptables" "$R/bin/ipset"
+printf '#!/bin/bash\ncase "$1 $2" in\n "list -n") [ "$3" = ag_cloud ] && exit 0; exit 1;;\n "test ag_cloud") exit 0;;\n "list -o") case "$4" in\n  i360.ipv4.whitelist) echo "add $4 151.80.20.5";;\n  i360.ipv4.blacklist) echo "add $4 151.80.21.5"; echo "add $4 151.80.20.5"; echo "add $4 200.0.0.0/7"; echo "add $4 9.9.9.9";;\n  i360.ipv4.graylist) echo "add $4 151.80.22.5";;\n esac; exit 0;;\nesac\nexit 1\n' > "$R/bin/ipset"; chmod +x "$R/bin/iptables" "$R/bin/ipset"
 single 151.80.7.9 sshd; single 151.80.7.10 sshd; printf '151.80.7.10 # ofis\n' >> "$A"
 printf 'tcp|in|d=80,443|s=151.80.8.0/24 # csf_autogroup: kısmi ban [svc=web]\nudp|in|d=443|s=151.80.8.0/24 # csf_autogroup: kısmi ban [svc=web]\n' >> "$D"
 printf '%s\n' "$NOW|151.80.9.5||in|3600|lfd: (sshd) Failed SSH login" "$NOW|151.80.9.6|22|in|3600|lfd: (sshd) Failed SSH login" "$NOW|151.80.10.0/24||inout|7200|csf_autogroup: elle süreli" >> "$T"
@@ -989,6 +989,11 @@ LK=$(run --lookup 151.80.21.5 --json 2>/dev/null | grep -o '"st":{.*}' | head -c
 mcheck "tek durum: IP kartı (--lookup) aynı kaydı taşır" "[ -n \"\$(printf '%s' '$LK')\" ] && printf '%s' '$LK' | grep -qF \"\$(sto 151.80.21.5 | cut -f2)\""
 # panelin "states" ucu (Geçmiş "şu an" notu, 1.15.140): aynı kayıt JSON nesnesinde; geçersiz anahtar reddedilir
 mcheck "tek durum: --obj-state --json (Geçmiş notunun kaynağı) aynı kaydı verir, geçersiz anahtar reddedilir" "run --obj-state 151.80.9.5 151.80.10.0/24 --json 2>/dev/null | grep -qF \"{\\\"ok\\\":true,\\\"st\\\":{\\\"151.80.9.5\\\":\$(sto 151.80.9.5 | cut -f2)\" && run --obj-state 'x;y' --json 2>/dev/null | grep -q bad_input"
+# KÜME ÜYELERİ KOVAYLA (1.18.3): durum kaydı Imunify kümelerinden yalnız sorulan anahtarların ilk sekizlisindeki üyeleri yükler; /8'den
+# geniş üye (200.0.0.0/7) başka sekizlide yazılı olsa da kapsadığı anahtarı (201.x) kapatır, ilgisiz sekizlideki üye (9.9.9.9) etkilemez.
+# (Süzgeçsiz eski motorda da geçer: kural süzgecin yanlış yazılmasına karşı — geniş üye istisnası silinirse düşer)
+run --obj-state 201.5.5.5 8.8.4.4 > "$W/out/st1w.txt" 2>/dev/null
+mcheck "tek durum: küme üyeleri kovayla — /8'den geniş üye başka sekizlideki anahtarı da kapatır, ilgisiz sekizlideki üye etkilemez" "awk -F'\t' '\$1 == \"201.5.5.5\" && \$2 == \"ban\" && /\"t\":\"imu\"/ { a = 1 } \$1 == \"8.8.4.4\" && \$2 == \"none\" { b = 1 } END { exit !(a && b) }' '$W/out/st1w.txt'"
 IN1=$(run --inside 151.80.10.0/24 --states 151.80.10.5 --json 2>/dev/null)
 mcheck "tek durum: aralık kartı (--inside) süreli aralık banını görür (kartın hükmü engelli) ve IP satırının kaydı tek durum kaydıyla aynı" "printf '%s' '$IN1' | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"151.80.10.0/24\"' && printf '%s' '$IN1' | grep -qF \"\\\"151.80.10.5\\\":\$(sto 151.80.10.5 | cut -f2)\" && run --inside 151.80.10.0/24 --states 'x;y' --json 2>/dev/null | grep -q bad_states"
 mk st2; printf 'CC_DENY = "AS16276"\nCC_DENY_PORTS = "FR"\nCC_DENY_PORTS_TCP = "22"\n' >> "$R/etc/csf/csf.conf"

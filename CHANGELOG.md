@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.3
+
+- Faster state record on servers with Imunify360: the members of Imunify's sets were all loaded for every request and
+  walked for every address asked about. Only the members that can cover the addresses in question are loaded now. The
+  answers are unchanged.
+- Diagnostics: `AG_PROF=1` splits the "allow, ignore" step of the IP lookup into its parts.
+
 ## 1.18.2
 
 - IP card opens in two steps. The verdict — who the address belongs to, what closes it, whether it is allowed or muted,

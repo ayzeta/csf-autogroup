@@ -157,7 +157,7 @@ grep() { command grep -a "$@"; }
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
 
-VERSION="1.18.2" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.3" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -6828,7 +6828,9 @@ BEGIN { now = now + 0; AP2[1] = 4; AP2[2] = 3; AP2[3] = 2; AP2[0] = 1
     while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+\/[0-9]+)? [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) { WT[x[1]] = x[2]; if (x[1] ~ /\//) { wn++; rng(x[1]); WRL[wn] = RL; WRH[wn] = RH; WRK[wn] = x[1] } } }   # anahtar: blok a.b.c ya da aralığın CIDR adresi
     while ((getline l < igf) > 0) { split(l, x, " "); if (x[2] >= today) { ign++; IGC[ign] = x[1]; IGU[ign] = x[2] } }
     while ((getline l < imrf) > 0) { split(l, x, " "); ch = x[2]; CN[ch]++; CR[ch, CN[ch]] = l " " }
-    while ((getline l < imsf) > 0) { split(l, x, " "); s = x[2]; SN[s]++; rng(x[3]); SL[s, SN[s]] = RL; SH[s, SN[s]] = RH; SX[s, SN[s]] = (l ~ / nomatch/) }
+    while ((getline l < imsf) > 0) { split(l, x, " ")
+        if (ko != "") { s = x[3]; sub(/[.].*/, "", s); if (!index(ko, " " s " ")) { s = x[3]; if (s !~ /\//) continue; sub(/.*\//, "", s); if (s + 0 >= 8) continue } }
+        s = x[2]; SN[s]++; rng(x[3]); SL[s, SN[s]] = RL; SH[s, SN[s]] = RH; SX[s, SN[s]] = (l ~ / nomatch/) }
     for (i = 1; i <= tn; i++) { rng(TA[i]); TL[i] = RL; TH[i] = RH }
     # izin ve csf.deny aralıkları başa göre sıralı dizinle (ülke aralıklarındaki gibi ikili arama + o noktaya kadarki en büyük son):
     # öğe başına bütün satırları taramak 584 öğe × binlerce izin kaydında durum çıktısının en büyük bölümüydü (2026-11-27 ölçümü)
@@ -6892,7 +6894,13 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
   print key "\t" e "\t" o "}" }'
 obj_state() {    # stdin: anahtarlar (IP / CIDR, satır başına) → stdout "anahtar<TAB>e<TAB>json"
     st_prep || return 1
-    awk_wv; LC_ALL=C awk -v now="$(date +%s)" -v today="$TODAY" "${AWK_WV[@]}" \
+    # KÜME ÜYELERİ KOVAYLA (1.18.3): Imunify kümelerinin üyeleri (lin'de ölçüldü: 40.700 satır) her çağrıda tek tek belleğe alınıyor, her
+    # anahtar için baştan sona dolaşılıyordu. Bir anahtarı (IP ya da /8 ve daha dar aralık) yalnız kendi ilk sekizlisindeki üyeler ve
+    # /8'den geniş üyeler kapsayabilir: anahtarların ilk sekizlileri awk'a verilir (ko), öteki üyeler yüklenmez. /8'den geniş bir anahtar
+    # varsa ya da anahtar 64'ten çok farklı sekizliye yayılıyorsa (durum çıktısının toplu çağrısı) süzgeç kurulmaz: eski davranış
+    local stk ko=""; stk=$(cat)
+    ko=$(printf '%s\n' "$stk" | LC_ALL=C awk -F'[./]' 'NF >= 4 { if (NF >= 5 && $5 + 0 < 8) w = 1; if (!($1 in S)) { S[$1] = 1; n++; o = o $1 " " } } END { if (!w && n > 0 && n <= 64) printf " %s", o }')
+    awk_wv; printf '%s\n' "$stk" | LC_ALL=C awk -v ko="$ko" -v now="$(date +%s)" -v today="$TODAY" "${AWK_WV[@]}" \
         -v tbf="$ST_D/tb" -v dnf="$DENY_FILE" -v gf="$ST_D/geo" -v cpf="$ST_D/clp" -v af="$ST_D/alw" -v wf="$SAYAC_FILE" -v igf="$IGNORE_FILE" \
         -v imrf="$ST_D/imr" -v imsf="$ST_D/ims" -v lfbio="$(conf_val LF_BLOCKINONLY)" -v ccpt="$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:')" -v ccpu="$(conf_val CC_DENY_PORTS_UDP | tr -cd '0-9,:')" "$AWK_WF$AWK_ST"
 }
@@ -7100,7 +7108,7 @@ do_lookup() {
         if [ "$tleft" -gt 0 ]; then tleft=$(m "$M_TMIN_LEFT" "$(dur_text "$tleft")"); else tleft="$M_TMIN_GONE"; fi
         temp="${TB_A[tbi]} · $tleft · ${TB_C[tbi]}"; tdir="${TB_D[tbi]}"
     fi
-    pa "lk · kapsamalar"; local wff=0; wl_best "$n" "$n" && { wl="$WL_HIT"; wff=$WL_BEST_FF; }   # satır yorumuyla: "csf.allow: IP (ofis)"; tam izin tek portluk satırdan önce
+    pa "lk · kapsamalar"; local wff=0; wl_best "$n" "$n" && { wl="$WL_HIT"; wff=$WL_BEST_FF; }; pa "lk · iy · en güçlü izin (wl_best)"   # satır yorumuyla: "csf.allow: IP (ofis)"; tam izin tek portluk satırdan önce
     # gelişmiş izin satırı banla birlikte ne yapar (ölçüldü, CSF 16.33): ban gelen yönü, iki yönlüyse giden yönü de keser ve
     # kurulmuş bağlantıların kabulü ondan sonra gelir; tek yönlü satırın açtığı bağlantının cevabı öbür yönde düşer.
     # wle: pair = karşı yön satırı da var (aynı protokol, aralık ve port; port alanı karşı türde: gelen d=P ↔ giden s=P, gelen
@@ -7120,7 +7128,7 @@ do_lookup() {
     if [ -n "$host" ] && [ "${#RIGNORE[@]}" -gt 0 ]; then
         rig_match "$(printf '%s' "$host" | LC_ALL=C tr '[:upper:]' '[:lower:]')" "$ip" && rig="$REPLY"   # motorun beyaz liste kuralıyla aynı
     fi
-    local lig=""; lfd_ign_list "$ip" && lig="$REPLY"
+    pa "lk · iy · izin çifti, ters DNS izni"; local lig=""; lfd_ign_list "$ip" && lig="$REPLY"; pa "lk · iy · lfd yoksayma listesi"
     local p24="${ip%.*}"
     line=$(grep -m1 -E "^${p24//./\\.} [0-9]{4}-[0-9]{2}-[0-9]{2}$" "$SAYAC_FILE" 2>/dev/null)
     [ -n "$line" ] && [[ ! "${line#* }" < "$(watch_cut "${line%% *}")" ]] && pend="${line#* }"   # turun ölçütü: süresi içinde
@@ -7130,6 +7138,7 @@ do_lookup() {
         ign="$IGN_HIT → $IGN_UNTIL_TXT"; ign_since "$IGN_HIT"; ign_by="$IGN_BY"; ign_t="$IGN_T"
     fi
 
+    pa "lk · iy · izleme, susturma"
     if [ "$JSON" = 1 ]; then
         local o="{\"ok\":true,\"ip\":\"$ip\"" k v
         if self_overlap "$n" "$n"; then o+=",\"self\":true"; else o+=",\"self\":false"; fi   # sunucunun kendi adresi: ban konamaz
