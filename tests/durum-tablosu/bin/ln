@@ -1,0 +1,5 @@
+#!/bin/bash
+# ln sayacı: salt okur kiplerin kilitli kopyası bağları dizin başına TEK çağrıyla kurar (1.18.6; önce dosya başına bir program).
+# LN_LOG verilirse her çağrı oraya bir satır yazılır (bekçi: soru başına en çok iki çağrı); iş asıl programdan.
+[ -n "$LN_LOG" ] && echo "$#" >> "$LN_LOG"
+exec /usr/bin/ln "$@"

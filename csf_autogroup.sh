@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.5" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.6" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -547,13 +547,19 @@ watch_tab() {    # → REPLY = "b24:same=180 b24:slow=180 pfx:all=180 …" (hüc
     for L in $RULE_LV; do for P in $RULE_PT; do k="RULE_${L}_${P}_WATCH"; [ -n "${!k:-}" ] && o+="${L,,}:${P,,}=${!k} "; done; done
     REPLY="$o"
 }
+# N gün önceki TAKVİM GÜNÜ, date programı çalıştırmadan (1.18.6): bugünün öğlesinden N×86400 sn geri — yaz saati kayması (en çok 1 sa)
+# günü değiştirmez; "date -d 'N days ago'" ile aynı gün (o, hedef günde saat yoksa — yaz saatine geçiş boşluğu — hata verirdi)
+days_ago() {     # GÜN → REPLY = YYYY-AA-GG
+    local t h m s IFS=$' \t\n'; printf -v t '%(%s %H %M %S)T' -1; read -r t h m s <<< "$t"
+    printf -v REPLY '%(%Y-%m-%d)T' "$(( t - (10#$h * 3600 + 10#$m * 60 + 10#$s) + 12 * 3600 - ${1:-0} * 86400 ))"
+}
 watch_init() {   # ayarlar yüklenince ve deneme turu (--set) ayarları değiştirince
     local IFS=$' \t\n'      # seviye / yol listesi kelimelere bölünür: çağıranın IFS'inden bağımsız
     local L P k d need=0 tab
-    WMAP=" "; WCD=(); WCD[$WATCH_DAYS]=$(date -d "$WATCH_DAYS days ago" +%Y-%m-%d)
+    WMAP=" "; WCD=(); days_ago "$WATCH_DAYS"; WCD[$WATCH_DAYS]=$REPLY
     for L in $RULE_LV; do for P in $RULE_PT; do
         k="RULE_${L}_${P}_WATCH"; d="${!k:-}"; [[ "$d" =~ ^[0-9]+$ ]] || continue
-        [ -n "${WCD[$d]+x}" ] || WCD[$d]=$(date -d "$d days ago" +%Y-%m-%d)
+        [ -n "${WCD[$d]+x}" ] || { days_ago "$d"; WCD[$d]=$REPLY; }
         [ "$d" != "$WATCH_DAYS" ] && need=1
     done; done
     if [ "$need" = 1 ] && [ -r "$EVENTS_FILE" ]; then
@@ -578,12 +584,12 @@ watch_days() {   # [ANAHTAR] → REPLY = o birimin izleme süresi (gün)
     if [ -n "${1:-}" ] && [ "$x" != "$WMAP" ]; then REPLY="${x%% *}"; else REPLY="$WATCH_DAYS"; fi
 }
 watch_cut() {    # [ANAHTAR] → izleme sınırı (tarih): satırın tarihi bundan eski değilse birim izleniyor
-    watch_days "${1:-}"; [ -n "${WCD[$REPLY]+x}" ] || WCD[$REPLY]=$(date -d "$REPLY days ago" +%Y-%m-%d); echo "${WCD[$REPLY]}"
+    local d; watch_days "${1:-}"; d=$REPLY; [ -n "${WCD[$d]+x}" ] || { days_ago "$d"; WCD[$d]=$REPLY; }; echo "${WCD[$d]}"
 }
 watch_mark() {   # ANAHTAR GÜN: bu turda geçici banlanan birimin izleme süresi (son ban kazanır)
     local pre post
     if [[ "$WMAP" == *" $1="* ]]; then pre="${WMAP%% $1=*}"; post="${WMAP#* $1=}"; WMAP="$pre ${post#* }"; fi
-    WMAP+="$1=$2 "; [ -n "${WCD[$2]+x}" ] || WCD[$2]=$(date -d "$2 days ago" +%Y-%m-%d)
+    WMAP+="$1=$2 "; [ -n "${WCD[$2]+x}" ] || { days_ago "$2"; WCD[$2]=$REPLY; }
 }
 cnt_watched() {  # ANAHTAR → 0 = birim şu an izleniyor (sayaç satırı süresi içinde)
     awk -v p="$1" -v d="$(watch_cut "$1")" '$1 == p && $2 >= d { f = 1 } END { exit !f }' "$SAYAC_FILE" 2>/dev/null
@@ -625,11 +631,20 @@ cloud_on_calc() {
     CLOUD_ON=0
     if [ "$CLOUD_BAN" = 1 ] && [ "$ENABLED" != 0 ]; then
         CLOUD_ON=1
-        command -v ipset >/dev/null 2>&1 && ! ipset list -n ag_cloud >/dev/null 2>&1 && CLOUD_ON=0
+        command -v ipset >/dev/null 2>&1 && ! ag_cloud_set && CLOUD_ON=0
     fi
 }
+# ag_cloud kümesi yüklü mü: salt okur kiplerde süreç başına BİR KEZ sorulur (1.18.6; önce aynı soruda iki ipset çağrısı). Kümeyi
+# değiştirebilen kiplerde (tur, eylemler, ayar kaydı) her seferinde yeniden sorulur
+AGC_SET=""
+ag_cloud_set() {
+    case "${AGC_SET:-}:${MODE:-}" in 1:ipinfo|1:objstate|1:status|1:lookup|1:inside|1:srcips|1:events|1:rplan) return 0 ;;
+        0:ipinfo|0:objstate|0:status|0:lookup|0:inside|0:srcips|0:events|0:rplan) return 1 ;; esac
+    if ipset list -n ag_cloud >/dev/null 2>&1; then AGC_SET=1; return 0; fi
+    AGC_SET=0; return 1
+}
 cloud_on_calc   # tur, liste uygulandıktan sonra yeniden hesaplar (ilk açılışta küme turun içinde kurulur)
-TODAY=$(date '+%Y-%m-%d')
+printf -v TODAY '%(%Y-%m-%d)T' -1
 NL=$'\n'
 
 # dosya başındaki yardım: İngilizce blok (satır 2'den ilk "# =====" satırına) ve Türkçe blok ("# ===== TR" … "# ===== TR SON"); MSG_LANG seçer.
@@ -710,7 +725,7 @@ if [ "$MODE" = run ] && [ "$DRY" != 1 ] && [ -n "$_mo" ]; then
 fi
 # Root denetimi (1.16.39): root olmayan kullanıcıda ilk hata dosya izni olarak ortalarda çıkıyor, araçların iptables / ipset hataları
 # 2>/dev/null ile yutuluyordu. install.sh / update.sh'taki tek satırın aynısı; --help ve --version yukarıda çıktı. Taklit kökte (SIM_ROOT) atlanır
-if [ -z "${SIM_ROOT:-}" ] && [ "$(id -u)" != 0 ]; then tx "HATA: root olarak çalıştırın (CSF ve iptables gerekir)." "ERROR: run as root (needs CSF and iptables)." >&2; echo >&2; exit 1; fi
+if [ -z "${SIM_ROOT:-}" ] && [ "$EUID" != 0 ]; then tx "HATA: root olarak çalıştırın (CSF ve iptables gerekir)." "ERROR: run as root (needs CSF and iptables)." >&2; echo >&2; exit 1; fi
 # İşlemi kimin yaptığı: WHM eklentisi AG_BY ile WHM kullanıcısını geçirir.
 AG_BY_ENV="${AG_BY:+1}"     # 1: işlemi bir kişi başlattı (panel AG_BY verdi); boş: zamanlanmış tur — turun kendi yazdığı olay "kim" taşımaz
 AG_BY="${AG_BY:-root}"; [[ "$AG_BY" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || AG_BY="root"
@@ -2611,11 +2626,13 @@ health_check() {
         fi
     fi
     [ -r /var/run/lfd.pid ] && read -r pid 2>/dev/null < /var/run/lfd.pid
-    if [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] && tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q '^lfd'; then H_LFD=ok
+    # komut satırının başı (ilk NUL'a kadar) kabuğun kendi okumasıyla: "lfd" ile başlıyor mu
+    local cl=""; [[ "$pid" =~ ^[0-9]+$ ]] && [ -r "/proc/$pid/cmdline" ] && { IFS= read -r -d '' cl || true; } 2>/dev/null < "/proc/$pid/cmdline"
+    if [[ "$cl" == lfd* ]]; then H_LFD=ok
     elif command -v pgrep >/dev/null 2>&1 && pgrep -f '^lfd' >/dev/null 2>&1; then H_LFD=ok; pid=$(pgrep -of '^lfd' 2>/dev/null)
     fi
     if [ "$H_LFD" = ok ] && [[ "$pid" =~ ^[0-9]+$ ]]; then
-        H_LFDAGE=$(ps -o etimes= -p "$pid" 2>/dev/null | tr -d ' ')
+        H_LFDAGE=$(ps -o etimes= -p "$pid" 2>/dev/null); H_LFDAGE=${H_LFDAGE//[ $'\n']/}
         [[ "$H_LFDAGE" =~ ^[0-9]+$ ]] || H_LFDAGE=-1
     fi
 }
@@ -5191,7 +5208,8 @@ tb_load() {      # → TB_T başlangıç, TB_E bitiş, TB_A adres, TB_P portlar,
     local t a p d s c i=0 tf="$CSF_VAR/csf.tempban" tc=""
     # CSF'in kilidiyle alınmış kopyadan (1.16.52; deny_rd ile aynı sebep): lfd'nin ipunblock'ı dosyayı kilit altında boşaltıp yeniden yazar —
     # tur o anda okursa geçici banlar bitmiş görünür (ban geçmişinde erken kapanır, sayım düşer)
-    if command -v flock >/dev/null 2>&1 && tc=$(mktemp 2>/dev/null); then snap_copy "$tf" "$tc"; tf="$tc"; fi
+    # salt okur kipte CSF_VAR zaten kilitle alınmış kopya (csf_snapshot): kopyanın kopyası alınmaz (1.18.6)
+    if [ "${SNAP_ON:-0}" != 1 ] && command -v flock >/dev/null 2>&1 && tc=$(mktemp 2>/dev/null); then snap_copy "$tf" "$tc"; tf="$tc"; fi
     while IFS='|' read -r t a p d s c || [ -n "$t$a" ]; do
         TB_NL=$((TB_NL + 1))
         # yalnız IPv4 (tek adres ya da aralık): lfd IPV6=1 iken IPv6 adresini de geçici banlar; satır ip2int'e girince bash
@@ -6712,10 +6730,15 @@ ST_D=""
 # (bağın hedefinden), sunucunun adresleri. İzin dizilerine ihtiyacı olan kipler (IP kartının ayrıntısı, tur) listeyi eskisi gibi yükler
 WL_FILES=()
 st_alw_sig() {   # DOSYA… → REPLY = imza
-    local f; local -a n=()
+    local f IFS=$' \t\n'; local -a n=()
     for f in "$@"; do case "$f" in "$CSF_DIR"/*) n+=("D:${f#"$CSF_DIR"/}") ;; "$CSF_VAR"/*) n+=("V:${f#"$CSF_VAR"/}") ;; *) n+=("$f") ;; esac; done
+    # sunucunun adresleri kabuğun kendi okumasıyla ayıklanır (1.18.6; önce awk + tr + sort + tr): ip çıktısının 4. alanı (ömür sayaçları
+    # imzaya girmez) + hostname -I; sıra iki programın kendi sırası (değişirse imza değişir, kopya yeniden kurulur: zararsız)
+    local io hn a _x ad=""
+    io=$(ip -4 -o addr show 2>/dev/null); hn=$(hostname -I 2>/dev/null)
+    while read -r _x _x _x a _x; do [ -n "$a" ] && ad+="$a "; done <<< "$io"
     REPLY=$( { printf '%s\n' "$VERSION|$MSG_LANG" "${n[@]}"; stat -L -c '%Y %s' "$@" "$CSF_VAR/csf.tempallow" "$IMUNIFY_WL_FILE" "$SELF_DIR/config.env" 2>/dev/null
-               { ip -4 -o addr show 2>/dev/null | awk '{ print $4 }'; hostname -I 2>/dev/null; } | tr ' ' '\n' | sort -u; } | cksum | tr -d ' ')
+               printf '%s\n' "$ad|$hn"; } | cksum); REPLY=${REPLY// /}
 }
 st_alw_ok() {    # DİZİN → 0 = saklanan izin satırları geçerli (imza tutuyor, süresi dolmadı)
     local m="$1/st.alw.meta" sg="" vu="" f now; local -a fl=()
@@ -6750,9 +6773,10 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     local k c z x an="" geo="$GEO_FILE" i IFS=$' \t\n'
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     local sdir0; sdir0="$(dirname "$SAYAC_FILE")"
-    if [ "$WL_LOADED" != 1 ] && st_alw_ok "$sdir0" && ln -s "$sdir0/st.alw" "$ST_D/alw" 2>/dev/null; then pa "st · izin satırları (saklanan)"
+    # saklanan dosyalar yerinden okunur (ST_ALW / ST_GEO / ST_CLP; 1.18.6: önce geçici dizine bağ kuruluyordu — dosya başına bir ln)
+    ST_ALW="$ST_D/alw"; ST_GEO="$ST_D/geo"; ST_CLP="$ST_D/clp"
+    if [ "$WL_LOADED" != 1 ] && st_alw_ok "$sdir0"; then ST_ALW="$sdir0/st.alw"; pa "st · izin satırları (saklanan)"
     else
-    rm -f "$ST_D/alw"
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
     wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
@@ -6773,14 +6797,14 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     for x in "$CSF_VAR"/csf.block.*; do [ -e "$x" ] && sgf+=("$x"); done
     # kuralın servis → port çözümü sunucunun dinlediği portlara da bağlı (posta portları önbelleği mailports; SSH portu): içerik ve
     # saat dilimi imzada — bilinmeyen bir girdi değişse de saklanan kopya en çok bir saat yaşar; sürüm de (biçim değişirse)
-    sg=$( { printf '%s\n' "$VERSION|$(date +%Y%m%d%H)|$(cat "$sdir/mailports" 2>/dev/null | tr '\n' ' ')|$GC_D|$GC_P|$CLOUD_ON|$CLOUD_ACTIVE|${ASB_A[*]}|$CLOUD_MODES|${CLOUD_TCP:-}|${CLOUD_UDP:-}|$CLOUD_BAN|$ASN_BAN|$ASN_LIST"
+    local sgh sgm=""; printf -v sgh '%(%Y%m%d%H)T' -1; [ -r "$sdir/mailports" ] && sgm=$(< "$sdir/mailports")
+    sg=$( { printf '%s\n' "$VERSION|$sgh|${sgm//$'\n'/ }|$GC_D|$GC_P|$CLOUD_ON|$CLOUD_ACTIVE|${ASB_A[*]}|$CLOUD_MODES|${CLOUD_TCP:-}|${CLOUD_UDP:-}|$CLOUD_BAN|$ASN_BAN|$ASN_LIST"
             # dosya ADI yoldan bağımsız (CSF dosyaları her istekte başka bir geçici dizindeki kilitli kopyadan / bağdan okunur: tam yol
             # imzaya girince imza her istekte değişiyor, saklanan kopya hiç kullanılmıyordu — ölçüldü); zaman ve boyut bağın hedefinden (-L)
-            printf '%s\n' "${sgf[@]##*/}"; stat -L -c '%Y %s' "${sgf[@]}" 2>/dev/null; } | cksum | tr -d ' ')
-    if [ -n "$sg" ] && [ "$(cat "$sdir/st.sig" 2>/dev/null)" = "$sg" ] && [ -r "$sdir/st.geo" ] && [ -r "$sdir/st.clp" ] &&
-       ln -s "$sdir/st.geo" "$ST_D/geo" 2>/dev/null && ln -s "$sdir/st.clp" "$ST_D/clp" 2>/dev/null; then stc=1; pa "st · ülke / sağlayıcı / kiralık / blok listesi (saklanan)"; fi
+            printf '%s\n' "${sgf[@]##*/}"; stat -L -c '%Y %s' "${sgf[@]}" 2>/dev/null; } | cksum); sg=${sg// /}
+    local sgo=""; [ -r "$sdir/st.sig" ] && sgo=$(< "$sdir/st.sig")
+    if [ -n "$sg" ] && [ "$sgo" = "$sg" ] && [ -r "$sdir/st.geo" ] && [ -r "$sdir/st.clp" ]; then stc=1; ST_GEO="$sdir/st.geo"; ST_CLP="$sdir/st.clp"; pa "st · ülke / sağlayıcı / kiralık / blok listesi (saklanan)"; fi
     if [ "$stc" != 1 ]; then
-    rm -f "$ST_D/geo" "$ST_D/clp"
     { for k in all ports; do
           for c in $([ "$k" = all ] && echo "$GC_D" || echo "$GC_P"); do
               geo_zone "$c"; z="$REPLY"; x="$k"
@@ -6957,11 +6981,15 @@ obj_state() {    # stdin: anahtarlar (IP / CIDR, satır başına) → stdout "an
     # anahtar için baştan sona dolaşılıyordu. Bir anahtarı (IP ya da /8 ve daha dar aralık) yalnız kendi ilk sekizlisindeki üyeler ve
     # /8'den geniş üyeler kapsayabilir: anahtarların ilk sekizlileri awk'a verilir (ko), öteki üyeler yüklenmez. /8'den geniş bir anahtar
     # varsa ya da anahtar 64'ten çok farklı sekizliye yayılıyorsa (durum çıktısının toplu çağrısı) süzgeç kurulmaz: eski davranış
-    local stk ko=""; stk=$(cat)
+    local stk="" ko="" now lfb cpt cpu; IFS= read -r -d '' stk || true   # stdin'in tamamı, cat çalıştırmadan
+    while [[ "$stk" == *$'\n' ]]; do stk=${stk%$'\n'}; done
+    printf -v now '%(%s)T' -1
+    lfb="${CONFV[LF_BLOCKINONLY]-}"; cpt="${CONFV[CC_DENY_PORTS_TCP]-}"; cpu="${CONFV[CC_DENY_PORTS_UDP]-}"
+    if [ "$CONF_OK" != 1 ]; then lfb=$(conf_val LF_BLOCKINONLY); cpt=$(conf_val CC_DENY_PORTS_TCP); cpu=$(conf_val CC_DENY_PORTS_UDP); fi
     ko=$(printf '%s\n' "$stk" | LC_ALL=C awk -F'[./]' 'NF >= 4 { if (NF >= 5 && $5 + 0 < 8) w = 1; if (!($1 in S)) { S[$1] = 1; n++; o = o $1 " " } } END { if (!w && n > 0 && n <= 64) printf " %s", o }')
-    awk_wv; printf '%s\n' "$stk" | LC_ALL=C awk -v ko="$ko" -v now="$(date +%s)" -v today="$TODAY" "${AWK_WV[@]}" \
-        -v tbf="$ST_D/tb" -v dnf="$DENY_FILE" -v gf="$ST_D/geo" -v cpf="$ST_D/clp" -v af="$ST_D/alw" -v wf="$SAYAC_FILE" -v igf="$IGNORE_FILE" \
-        -v imrf="$ST_D/imr" -v imsf="$ST_D/ims" -v lfbio="$(conf_val LF_BLOCKINONLY)" -v ccpt="$(conf_val CC_DENY_PORTS_TCP | tr -cd '0-9,:')" -v ccpu="$(conf_val CC_DENY_PORTS_UDP | tr -cd '0-9,:')" "$AWK_WF$AWK_ST"
+    awk_wv; printf '%s\n' "$stk" | LC_ALL=C awk -v ko="$ko" -v now="$now" -v today="$TODAY" "${AWK_WV[@]}" \
+        -v tbf="$ST_D/tb" -v dnf="$DENY_FILE" -v gf="$ST_GEO" -v cpf="$ST_CLP" -v af="$ST_ALW" -v wf="$SAYAC_FILE" -v igf="$IGNORE_FILE" \
+        -v imrf="$ST_D/imr" -v imsf="$ST_D/ims" -v lfbio="$lfb" -v ccpt="${cpt//[^0-9,:]/}" -v ccpu="${cpu//[^0-9,:]/}" "$AWK_WF$AWK_ST"
 }
 st_fill() {      # stdin: JSON satırı, şu anki durum yerine yer tutucu "\001IP" → yer tutucular tek durum kaydıyla doldurulur
     local L ips sf
@@ -6973,7 +7001,8 @@ st_fill() {      # stdin: JSON satırı, şu anki durum yerine yer tutucu "\001I
 }
 obj_state1() {   # ANAHTAR → REPLY = json (tek nesne). st_prep ana kabukta: alt kabukta kurulsa her çağrıda yeniden hazırlanırdı
     st_prep || { REPLY='{"e":"none","k":[]}'; return 1; }
-    REPLY=$(printf '%s\n' "$1" | obj_state | cut -f3)
+    REPLY=$(printf '%s\n' "$1" | obj_state); REPLY=${REPLY%%$'\n'*}
+    if [[ "$REPLY" == *$'\t'*$'\t'* ]]; then REPLY=${REPLY#*$'\t'}; REPLY=${REPLY#*$'\t'}; REPLY=${REPLY%%$'\t'*}; else REPLY=""; fi
     [ -n "$REPLY" ] || REPLY='{"e":"none","k":[]}'
 }
 # ── WHMCS ORTAK UCU (1.16.47; csf-selfunblock oturumuyla birlikte tasarlandı, kullanıcı onayı 2026-12-05) ─────────────────────────
@@ -10470,8 +10499,8 @@ asn_banned() {   # → ASB[ASN numarası] = all | ports | exc · ASB_ORD, ASB_A:
     declare -gA ASB=() ASBC=(); ASB_ORD=""; ASB_A=()
     local k n pk pt pu act a x IFS=$' \t\n'                    # durum çıktısı IFS=, ile çağırır
     if [ "$ENABLED" != 0 ] && [ -r "$CLOUD_DIR/ports" ] && [ -r "$CLOUD_DIR/active" ] &&
-       { ! command -v ipset >/dev/null 2>&1 || ipset list -n ag_cloud >/dev/null 2>&1; }; then
-        act=" $(tr '\n' ' ' < "$CLOUD_DIR/active") "
+       { ! command -v ipset >/dev/null 2>&1 || ag_cloud_set; }; then
+        act=$(< "$CLOUD_DIR/active"); act=" ${act//$'\n'/ } "
         while read -r k n pk pt pu; do
             [ "$k" = p ] && [[ "$n" =~ ^as([0-9]+)$ ]] || continue
             a="${BASH_REMATCH[1]}"
@@ -11947,7 +11976,7 @@ for _mf in "$DENY_FILE" "$CSF_CONF"; do
     [ "$RUN_MARK_OWN" = 1 ] && rm -f "$RUN_MARK" 2>/dev/null
     exit 1
 done
-mkdir -p "$(dirname "$SAYAC_FILE")"; touch "$SAYAC_FILE"
+[ -d "${SAYAC_FILE%/*}" ] || mkdir -p "$(dirname "$SAYAC_FILE")"; [ -e "$SAYAC_FILE" ] || touch "$SAYAC_FILE"
 conf_load        # csf.conf bir kez okunur (conf_val hafızadan; conf_set yazınca tazelenir)
 
 prov_resolve     # "auto" ayarlar: CSF'te elle kurulmuş sağlayıcı banı / izin listesi devralınır
@@ -11966,7 +11995,7 @@ fi
 # kilidiyle aynı) kopyalanır ve o çalışma tutarlı kopyayı okur; CSF_VAR ve CSF_DIR'in öteki girdileri kopyaya bağlantıdır. Kilit 5 sn'de
 # alınamazsa dosya yine kopyalanır, SNAP_BUSY o dosyaları sayar (ip_info: complete false, "csf_busy"). Tur ve eylemler (csf'e yazan
 # yollar) bu kopyayı kullanmaz: yazarken zaten csf'in kilidini tutarlar
-TMP_DIRS=(); TMP_PIDS=(); SNAP_BUSY=""; SNAP_LOCKED=0
+TMP_DIRS=(); TMP_PIDS=(); SNAP_BUSY=""; SNAP_LOCKED=0; SNAP_ON=0
 # Geçici dizinler TEK KAYITTAN (tmp_reg; 1.16.59). Her dizin onu açan süreçle (BASHPID) kaydedilir, o süreç çıkarken silinir. Önce yalnız
 # ana kabuğun EXIT tuzağı siliyordu: st_prep boru hattının alt kabuğunda (st_fill: --src-ips, --asn-impact ve panelin durum yenilemesi
 # --asn-impact --states) çağrılınca dizin alt kabuğun dizi kopyasına giriyor, alt kabuk ana kabuğun tuzağını çalıştırmıyordu
@@ -11986,7 +12015,17 @@ TMP_ORIG="${TMPDIR:-/tmp}"
 TMP_ROOT=$(mktemp -d "$TMP_ORIG/csf_autogroup.XXXXXXXX" 2>/dev/null) || TMP_ROOT=""
 [ -n "$TMP_ROOT" ] && export TMPDIR="$TMP_ROOT"
 tmp_dir() { if [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ]; then mktemp -d -p "$TMP_ROOT"; else mktemp -d; fi; }
-tmp_exit() { tmp_clean; [ -n "$TMP_ROOT" ] && rm -rf "$TMP_ROOT"; return 0; }
+tmp_exit() {     # ana süreç çıkarken: kökün ALTINDAKİ dizinler kökle birlikte gider (tek rm); kök dışında kalanlar ayrıca
+    local i; local -a o=()
+    for i in "${!TMP_DIRS[@]}"; do
+        [ "${TMP_PIDS[i]}" = "$BASHPID" ] || continue
+        if [ -n "$TMP_ROOT" ] && [[ "${TMP_DIRS[i]}" == "$TMP_ROOT"/* ]]; then continue; fi
+        o+=("${TMP_DIRS[i]}")
+    done
+    [ -n "$TMP_ROOT" ] && o+=("$TMP_ROOT")
+    [ "${#o[@]}" -gt 0 ] && rm -rf "${o[@]}"
+    return 0
+}
 tmp_sweep() {    # tur sonunda (state_prune): yarıda ölen sürecin kökleri + 1.16.61 öncesinin sızdırdığı durum dizinleri (tmp.* içinde tb, alw
     # ve ims üçü birden: st_prep'in dosyaları; başka programın dizini bu üçünü birlikte taşımaz). Yalnız root'un, 2 saatten eski olanlar
     local d
@@ -11997,14 +12036,14 @@ tmp_sweep() {    # tur sonunda (state_prune): yarıda ölen sürecin kökleri + 
 trap tmp_exit EXIT
 snap_copy() {    # KAYNAK HEDEF → kaynak paylaşımlı kilitle kopyalanır (yoksa hedef yok)
     [ -e "$1" ] || return 0
-    rm -f "$2"
-    # kopya kaynağın değişme zamanını taşır (saklanan kopyaların imzası dosya zamanı ve boyutundan: st_alw_sig). Zaman kopyadan ÖNCE
-    # okunur: arada dosya değişirse kopya yeni içerik + eski zaman taşır, sonraki soru yeni zamanı görüp yeniden kurar (tersi eskiyi yaşatırdı)
-    local t; t=$(stat -c '%Y' "$1" 2>/dev/null)
+    [ -L "$2" ] && rm -f "$2"      # hedef bağ ise üstüne yazmak kaynağı ezerdi (csf_snapshot kopyalanacak dosyaya bağ kurmaz)
+    # kopya kaynağın değişme zamanını taşır (saklanan kopyaların imzası dosya zamanı ve boyutundan: st_alw_sig). cp -p zamanı dosyayı
+    # açarken okur (kopyadan ÖNCE): arada dosya değişirse kopya yeni içerik + eski zaman taşır, sonraki soru yeni zamanı görüp yeniden
+    # kurar (tersi eskiyi yaşatırdı). Tek program (1.18.6; önce rm + stat + cat + touch)
     if command -v flock >/dev/null 2>&1; then
-        flock -s -w 5 "$1" cat "$1" > "$2" 2>/dev/null || { cat "$1" > "$2" 2>/dev/null; SNAP_BUSY+="${SNAP_BUSY:+ }${1##*/}"; }
-    else cat "$1" > "$2" 2>/dev/null; fi
-    [ -n "$t" ] && touch -d "@$t" "$2" 2>/dev/null
+        flock -s -w 5 "$1" cp -p "$1" "$2" 2>/dev/null || { cp -p "$1" "$2" 2>/dev/null; SNAP_BUSY+="${SNAP_BUSY:+ }${1##*/}"; }
+    else cp -p "$1" "$2" 2>/dev/null; fi
+    return 0
 }
 # TUR: csf.deny'nin yokluğuna göre karar veren adımlar (ana okuma + ban geçmişi, sınır izleme, artık temizliği, görüntü) dosyanın CSF
 # kilidiyle alınmış kopyasını okur (1.16.52). CSF / lfd dosyayı kilit altında boşaltıp yeniden yazıyor (1.16.49'da ölçüldü); tur o anda
@@ -12018,17 +12057,24 @@ deny_rd() {      # KOMUT… (eval) → komut DENY_FILE kilitle alınmış kopyay
     [ -n "$c" ] && rm -f "$c"; return $rc
 }
 csf_snapshot() { # salt okur kipler: CSF_VAR, CSF_DIR, DENY_FILE kilitle alınmış tutarlı kopyaya
-    local d x
-    d=$(tmp_dir) || return 0; tmp_reg "$d"; mkdir -p "$d/var" "$d/etc" || return 0
-    for x in "$CSF_VAR"/* "$CSF_VAR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/var/" 2>/dev/null; done
-    for x in "$CSF_DIR"/* "$CSF_DIR"/.[!.]*; do [ -e "$x" ] && ln -s "$x" "$d/etc/" 2>/dev/null; done
+    local d x; local -a lv=() le=()
+    # dizin ana sürecin geçici kökünde sabit adla (mktemp çalıştırılmaz); kök yoksa eski yol
+    if [ -n "$TMP_ROOT" ] && [ -d "$TMP_ROOT" ] && [ ! -e "$TMP_ROOT/snap" ]; then d="$TMP_ROOT/snap"; else d=$(tmp_dir) || return 0; fi
+    tmp_reg "$d"; mkdir -p "$d/var" "$d/etc" || return 0
+    # bağlar dizin başına TEK ln çağrısıyla (1.18.6; önce dosya başına bir program: CSF dizinlerinde onlarca dosya). Kilitle kopyalanacak
+    # dosyalara bağ kurulmaz (kopya doğrudan yerine yazılır)
+    for x in "$CSF_VAR"/* "$CSF_VAR"/.[!.]*; do [ -e "$x" ] || continue; case "${x##*/}" in csf.tempban|csf.tempallow) ;; *) lv+=("$x") ;; esac; done
+    for x in "$CSF_DIR"/* "$CSF_DIR"/.[!.]*; do [ -e "$x" ] || continue
+        case "$x" in "$CSF_DIR/csf.allow") ;; "$DENY_FILE") ;; *) le+=("$x") ;; esac; done
+    [ "${#lv[@]}" -gt 0 ] && ln -s -t "$d/var" -- "${lv[@]}" 2>/dev/null
+    [ "${#le[@]}" -gt 0 ] && ln -s -t "$d/etc" -- "${le[@]}" 2>/dev/null
     snap_copy "$CSF_VAR/csf.tempban" "$d/var/csf.tempban"
     snap_copy "$CSF_VAR/csf.tempallow" "$d/var/csf.tempallow"
     snap_copy "$CSF_DIR/csf.allow" "$d/etc/csf.allow"
     # csf.deny CSF_DIR'deyse kopyası da orada (o yolla okuyan da kopyayı görsün), değilse ayrı
     if [ "$DENY_FILE" = "$CSF_DIR/csf.deny" ]; then snap_copy "$DENY_FILE" "$d/etc/csf.deny"; DENY_FILE="$d/etc/csf.deny"
     else snap_copy "$DENY_FILE" "$d/deny"; DENY_FILE="$d/deny"; fi
-    CSF_VAR="$d/var"; CSF_DIR="$d/etc"
+    CSF_VAR="$d/var"; CSF_DIR="$d/etc"; SNAP_ON=1
     command -v flock >/dev/null 2>&1 && SNAP_LOCKED=1     # okuma CSF'in kilidine uydu (ip_info "locked_read")
 }
 case "$MODE" in ipinfo|objstate|status|lookup|inside|srcips|events|rplan) csf_snapshot ;; esac

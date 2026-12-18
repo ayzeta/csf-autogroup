@@ -959,6 +959,10 @@ mcheck "durum kaydı · izin satırları saklanır: ikinci soruda saklanan kopya
 # AÇILIŞ (1.18.5): yol tanımları kabukta çözülür — soru başına dirname programı çalıştırılmaz (önce 38 kez); taklit dirname sayar
 DIRNAME_LOG="$W/out/alwsak.dn" run --ip-info 151.80.7.60 > "$W/out/alwsak5.json" 2>/dev/null
 mcheck "açılış · soru başına dirname programı çalıştırılmaz, cevap tam" "[ ! -s '$W/out/alwsak.dn' ] && grep -q '\"ok\":true' '$W/out/alwsak5.json'"
+# KİLİTLİ KOPYA (1.18.6): CSF dizinlerinin bağları dizin başına tek ln çağrısıyla kurulur (önce dosya başına bir program), saklanan
+# dosyalar yerinden okunur (bağ kurulmaz); cevap bir önceki soruyla aynı. Taklit ln sayar
+LN_LOG="$W/out/alwsak.ln" run --ip-info 151.80.7.60 > "$W/out/alwsak6.json" 2>/dev/null
+mcheck "kilitli kopya · soru başına en çok iki ln çağrısı (dizin başına bir), cevap aynı" "[ -s '$W/out/alwsak.ln' ] && [ \"\$(wc -l < '$W/out/alwsak.ln')\" -le 2 ] && grep -q '\"ok\":true' '$W/out/alwsak6.json' && cmp -s '$W/out/alwsak5.json' '$W/out/alwsak6.json'"
 # KARTIN HIZLI AŞAMASI (1.18.2): --lookup --fast yalnız karar alanlarını verir; verdiği HER alan tam cevaptakiyle aynı değerdir (kalan süre
 # alanları dışında), pahalı bölümler (ban geçmişi, sayımlar, denemeler) cevapta yoktur
 mk lkfast; single 151.80.7.9 sshd; single 151.80.7.10 sshd

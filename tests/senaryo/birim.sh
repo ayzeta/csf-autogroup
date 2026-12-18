@@ -519,4 +519,18 @@ for k in $(printf '%s\n' "${!CONFV[@]}" | LC_ALL=C sort); do g+="$k=${CONFV[$k]}
 if [ "$g" = "$b" ] && [ "${CONFV[LF_SSHD]}" = 7 ] && [ "${CONFV[LAST]}" = son ] && [ "$CONF_OK" = 1 ]; then echo "  ✓ conf_load: eski okuyucuyla aynı (${#CONFV[@]} ayar; son satır geçerli, CR, sekme, satır sonu olmayan son satır)"
 else F=$((F + 1)); echo "  ✗ conf_load «$g»"; echo "      eski «$b»"; fi
 rm -f "$CSF_CONF"
+# 1.18.6: N gün önceki takvim günü date programı çalıştırmadan — "date -d 'N days ago'" ile aynı gün
+eval "$(awk '/^days_ago\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"
+for c in 0 1 7 30 31 90 180 365 730; do N=$((N + 1)); days_ago "$c"; g="$REPLY"; b=$(date -d "$c days ago" +%Y-%m-%d)
+    if [ "$g" = "$b" ]; then echo "  ✓ days_ago $c → $g"; else F=$((F + 1)); echo "  ✗ days_ago $c → «$g» (date: «$b»)"; fi; done
+N=$((N + 1)); g=$(IFS=,; days_ago 30; echo "$REPLY"); b=$(date -d "30 days ago" +%Y-%m-%d)
+if [ "$g" = "$b" ]; then echo "  ✓ days_ago çağıranın IFS'inden bağımsız"; else F=$((F + 1)); echo "  ✗ days_ago IFS=, altında «$g» (date: «$b»)"; fi
+# 1.18.6: kilitli kopya tek programla — içerik ve değişme zamanı kaynağınki; hedef bağ ise kaynağın üstüne yazılmaz; kaynak yoksa hedef yok
+eval "$(awk '/^snap_copy\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"
+SD=$(mktemp -d); SNAP_BUSY=""; printf 'bir\niki\n' > "$SD/k"; touch -d '2026-01-02 03:04:05' "$SD/k"; printf 'baska\n' > "$SD/o"; ln -s "$SD/o" "$SD/h"
+snap_copy "$SD/k" "$SD/h"; snap_copy "$SD/yok" "$SD/h2"; : > "$SD/h3"; snap_copy "$SD/k" "$SD/h3"; N=$((N + 1))
+if cmp -s "$SD/k" "$SD/h" && [ ! -L "$SD/h" ] && [ "$(cat "$SD/o")" = baska ] && [ "$(stat -c %Y "$SD/h")" = "$(stat -c %Y "$SD/k")" ] && [ ! -e "$SD/h2" ] &&
+   cmp -s "$SD/k" "$SD/h3" && [ "$(stat -c %Y "$SD/h3")" = "$(stat -c %Y "$SD/k")" ] && [ -z "$SNAP_BUSY" ]; then echo "  ✓ snap_copy: içerik + zaman kaynağınki, bağın hedefi ezilmez, olmayan kaynak hedef açmaz"
+else F=$((F + 1)); echo "  ✗ snap_copy: $(ls -l "$SD" | tr '\n' ';') busy=«$SNAP_BUSY»"; fi
+rm -rf "$SD"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

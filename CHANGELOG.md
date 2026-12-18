@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.6
+
+- Faster read-only requests (panel cards, status, the WHMCS endpoint): the consistent copy of the CSF files that these requests
+  read from started one helper program per file in the CSF directories, and several more per copied file. The links are now
+  made with one call per directory and each file is copied with a single program; kept data is read in place, and dates,
+  signatures and the lfd check are worked out inside the shell. The answers are unchanged.
+
 ## 1.18.5
 
 - Faster start for every command (panel requests, the WHMCS endpoint, the run itself): the engine started dozens of small

@@ -221,7 +221,8 @@ if [ "$sp" != 0 ] || [ "$sl" != 0 ] || [ "$sm" -lt 1 ]; then echo "DÜŞTÜ: pan
 else echo "GEÇTİ: panelin port metni ve UDP kuralı motordan (svcPorts / svcLiveUdp sabit port taşımaz; svclu = svc_uports)"; fi
 # İZLEME SINIRI (M-K, 1.15.143): "blok izleniyor mu" tek ölçüt (watch_cut). Sınırı kendisi hesaplayan yer (WATCH_DAYS days ago)
 # ya da İzlenenler listesinin eski gün hesabı (ret - age >= 0; yaz saati geçişinde IP kartından bir gün ayrışıyordu) geri gelmez
-wc=$(grep -c 'WATCH_DAYS days ago' "$SHF"); wa=$(grep -c 'ret - age >= 0' "$SHF")
+# 1.18.6: sınır date programı olmadan hesaplanır (days_ago "$WATCH_DAYS"); eski yazım (date -d "… days ago") da geri gelmez
+wc=$(grep -c 'days_ago "\$WATCH_DAYS"' "$SHF"); wa=$(( $(grep -c 'ret - age >= 0' "$SHF") + $(grep -c 'WATCH_DAYS days ago' "$SHF") ))
 if [ "$wc" != 1 ] || [ "$wa" != 0 ]; then echo "DÜŞTÜ: izleme sınırı tek yerde değil (sınırı hesaplayan $wc yer, eski gün hesabı $wa)"; F=$((F + 1))
 else echo "GEÇTİ: izleme sınırı tek ölçüt (watch_cut)"; fi
 # SÜRÜM ŞERİDİ (1.15.152): sayfa eski dosyalarla açıkken (yüklenen sürüm BOOT.version ≠ sunucunun S.version) başlığın üstünde "yenile"
