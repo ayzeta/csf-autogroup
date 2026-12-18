@@ -156,8 +156,20 @@ grep() { command grep -a "$@"; }
 # aynı satırları ~13 kat yavaş sıralıyor (ölçüldü: 200.000 satır -k1,1 -k2,2n 3,2 sn ↔ 0,23 sn, çıktı aynı). Sıralanan her şey IP,
 # sayı, anahtar; Türkçe modda sıralama kuralı zaten C idi (LC_COLLATE=C)
 sort() { LC_ALL=C command sort "$@"; }
+# dirname kabuğun içinde (1.18.5): durum dizini her yerde $(dirname "$SAYAC_FILE") diye yazılır; dış program olarak her soruda 38 kez
+# çalışıyordu (ölçüldü: yalnız açılıştaki yol tanımları 74 ms). Tek argümanlı çağrı burada çözülür (GNU dirname ile aynı sonuç:
+# sondaki bölüler atılır, bölü yoksa ".", kök "/"); seçenekli ya da çok argümanlı çağrı asıl programa gider
+dirname() {
+    if [ $# -ne 1 ] || [[ "$1" == -* ]]; then command dirname "$@"; return; fi
+    local p="$1"
+    while [[ "$p" == ?*/ ]]; do p="${p%/}"; done
+    if [[ "$p" != */* ]]; then echo .; return; fi
+    p="${p%/*}"
+    while [[ "$p" == ?*/ ]]; do p="${p%/}"; done
+    printf '%s\n' "${p:-/}"
+}
 
-VERSION="1.18.4" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.5" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -3370,10 +3382,11 @@ conf_load() {    # csf.conf → CONFV (aynı kural: son satır geçerli, değerd
     local line v
     CONFV=(); CONF_OK=0
     [ -r "$CSF_CONF" ] || return 0
-    while IFS= read -r line || [ -n "$line" ]; do
-        [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*=(.*)$ ]] || continue
-        v="${BASH_REMATCH[2]}"; v="${v//[[:space:]\"]/}"; v="${v//$'\r'/}"; CONFV[${BASH_REMATCH[1]}]="$v"
-    done < "$CSF_CONF"
+    # atama satırlarını tek awk ayıklar (1.18.5): dosyanın çoğu açıklama; bütün satırları kabukta düzenli ifadeyle dolaşmak her soruda
+    # ~140 ms tutuyordu (ölçüldü). Çıktı "AD<TAB>değer" (değerde boşluk, sekme, tırnak, CR yok); kural aynı
+    while IFS=$'\t' read -r line v; do
+        [ -n "$line" ] && CONFV[$line]="$v"
+    done < <(LC_ALL=C awk '{ sub(/\r$/, "") } match($0, /^[ \t\r\f\v]*[A-Za-z0-9_]+[ \t\r\f\v]*=/) { k = substr($0, 1, RLENGTH - 1); gsub(/[ \t\r\f\v]/, "", k); v = substr($0, RLENGTH + 1); gsub(/[ \t\r\f\v"]/, "", v); print k "\t" v }' "$CSF_CONF" 2>/dev/null)
     CONF_OK=1
 }
 conf_val() {
@@ -7546,8 +7559,27 @@ svc_uports() {   # SERVİS → REPLY = "servis kapalı mı" denetiminin istediğ
     case "$1" in web|wout) REPLY=""; web_quic && REPLY="443" ;; dns) REPLY="53" ;; *) REPLY="" ;; esac
 }
 uniq_ports() {   # "443,80,80,30000_35000" → "80,443,30000_35000" (tekil portlar ve CSF aralıkları, tekrarsız)
-    tr ',' '\n' <<< "$1" | awk '($1 ~ /^[0-9]+$/ && $1 >= 1 && $1 <= 65535) || $1 ~ /^[0-9]+_[0-9]+$/' | sort -t_ -k1,1n -k2,2n -u | paste -sd, -
+    uniq_ports_r "$1"; printf '%s\n' "$REPLY"
 }
+uniq_ports_r() { # aynısı → REPLY, dış program çalıştırmadan (1.18.5): önce her çağrı dört programlık boruydu (tr, awk, sort, paste) ve kural
+    # çözümünde liste başına üç kez çağrılıyordu (ölçüldü: tek soruda ~27 çağrı). Sıra: ilk sayı, sonra aralığın ikinci sayısı (tekil port
+    # aynı başlangıçlı aralıktan önce); aynı anahtarlı ikinci giriş atılır. Hatıra süreç boyunca
+    local IFS=$' \t\n' x a b k i j n=0 K=() V=()
+    if [ -n "${UPQ_M[_$1]+x}" ]; then REPLY="${UPQ_M[_$1]}"; return 0; fi
+    for x in ${1//,/ }; do
+        if [[ "$x" =~ ^[0-9]{1,9}$ ]]; then a=$((10#$x)); b=0; [ "$a" -ge 1 ] && [ "$a" -le 65535 ] || continue
+        elif [[ "$x" =~ ^([0-9]{1,9})_([0-9]{1,9})$ ]]; then a=$((10#${BASH_REMATCH[1]})); b=$((10#${BASH_REMATCH[2]}))
+        else continue; fi
+        k=$(( a * 1000000000 + b ))
+        for (( i = 0; i < n; i++ )); do [ "${K[i]}" -ge "$k" ] && break; done
+        [ "$i" -lt "$n" ] && [ "${K[i]}" -eq "$k" ] && continue
+        for (( j = n; j > i; j-- )); do K[j]="${K[j-1]}"; V[j]="${V[j-1]}"; done
+        K[i]="$k"; V[i]="$x"; n=$(( n + 1 ))
+    done
+    REPLY=""; for (( i = 0; i < n; i++ )); do REPLY+="${REPLY:+,}${V[i]}"; done
+    UPQ_M[_$1]="$REPLY"
+}
+declare -A UPQ_M=()
 split_ports() {  # "8080, 30000-35000, 443/udp" → PS_ONE (TCP tekil portlar, virgüllü) · PS_RNG (TCP CSF aralıkları "A_B", boşluklu) ·
     # PS_UONE / PS_URNG (aynısı UDP: "/udp" son ekli olanlar; son eksiz ya da "/tcp" TCP); 1 = geçersiz
     local x a b u
@@ -7594,7 +7626,7 @@ part_ports() {   # BSVC + BPORTS → REPLY = kapatılacak TCP portları; PART_UD
     split_ports "$BPORTS" || return 1
     all+="${all:+,}$PS_ONE"; PART_RNG="$PS_RNG"
     PART_UDPP+="${PART_UDPP:+${PS_UONE:+,}}$PS_UONE"; PART_URNG="$PS_URNG"   # "Başka portlar"daki /udp olanlar
-    REPLY=$(uniq_ports "$all")
+    uniq_ports_r "$all"
     [ -n "$REPLY$PART_RNG$PART_UDPP$PART_URNG" ]
 }
 exc_lines() {    # CIDR → EXC_LINES: tam banın yanına csf.allow'a girecek izin satırları; 1 = boş ya da geçersiz seçim
@@ -8462,7 +8494,7 @@ cl_pol() {       # AD → CP_K (svc | all | exc | none) · CP_T, CP_U = svc'de K
                  u+="${u:+${PS_UONE:+,}}$PS_UONE"; for r in $PS_URNG; do u+="${u:+,}$r"; done; fi ;;
         *)   CP_K=svc; t="${CLOUD_TCP// /}"; u="${CLOUD_UDP// /}"; t="${t//:/_}"; u="${u//:/_}" ;;
     esac
-    t=$(uniq_ports "$t"); u=$(uniq_ports "$u"); CP_T="${t//_/:}"; CP_U="${u//_/:}"
+    uniq_ports_r "$t"; t="$REPLY"; uniq_ports_r "$u"; u="$REPLY"; CP_T="${t//_/:}"; CP_U="${u//_/:}"
     [ "$CP_K" = all ] && { CP_T=""; CP_U=""; }
     [ "$CP_K" = svc ] && [ -z "$CP_T$CP_U" ] && CP_K=none
     CLP_C[$n]="$CP_K|$CP_T|$CP_U"
@@ -8980,11 +9012,16 @@ prov_resolve() { # "auto" ayarları CSF'teki duruma göre çöz (bir kez, ayarla
     return 0
 }
 csf_asns() {     # → REPLY = CSF'in ayarına yazılmış sağlayıcı kodları ("AS1,AS2") · CA_D = CC_DENY'dekiler, CA_P = CC_DENY_PORTS'takiler
-    local IFS=$' \t\n' x d p; CA_D=""; CA_P=""
-    d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS)
-    for x in ${d//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && CA_D=$(list_plus "$CA_D" "${x^^}"); done
-    for x in ${p//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] && CA_P=$(list_plus "$CA_P" "${x^^}"); done
-    REPLY=$(list_plus "$CA_D" "$CA_P")
+    # süreç başına bir kez (ayar değişmedikçe): açılışta, kod listelerinde ve sağlayıcı sorularında art arda çağrılır; önce her çağrı kod
+    # başına bir alt kabuk açıyordu (1.18.5)
+    local IFS=$' \t\n' x d p
+    if [ "$CONF_OK" = 1 ]; then d="${CONFV[CC_DENY]}"; p="${CONFV[CC_DENY_PORTS]}"; else d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS); fi
+    if [ -n "${CA_KEY+x}" ] && [ "$CA_KEY" = "$d|$p" ]; then REPLY="$CA_R"; return 0; fi
+    CA_D=""; CA_P=""; CA_R=""
+    for x in ${d//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] || continue; x="AS${x:2}"; case ",$CA_D," in *",$x,"*) ;; *) CA_D+="${CA_D:+,}$x" ;; esac; done
+    for x in ${p//,/ }; do [[ "$x" =~ ^[Aa][Ss][0-9]+$ ]] || continue; x="AS${x:2}"; case ",$CA_P," in *",$x,"*) ;; *) CA_P+="${CA_P:+,}$x" ;; esac; done
+    CA_R="$CA_D"; for x in ${CA_P//,/ }; do case ",$CA_R," in *",$x,"*) ;; *) CA_R+="${CA_R:+,}$x" ;; esac; done
+    CA_KEY="$d|$p"; REPLY="$CA_R"
 }
 asn_take() {     # CSF'in ayarındaki sağlayıcı kodları: eşdeğer kuralları belleğe alınır; sağlayıcı banı açıksa eklentinin listesine katılır
     # (bellekte; kalıcı yazımı asn_enforce yapar) → ASN_TAKE. Kural her durumda belleğe alınır: kod CSF'te durdukça CSF onu uyguluyordur ve
@@ -10451,11 +10488,13 @@ asn_banned() {   # → ASB[ASN numarası] = all | ports | exc · ASB_ORD, ASB_A:
     done
     return 0
 }
+up_c() { local LC_ALL=C; REPLY="${1^^}"; }   # büyük harf, bayt kuralıyla (Türkçe harf ayarında i → İ olmasın); dış program yok
 geo_codes() {    # → GC_D / GC_P = şu an banlı kodlar (boşlukla, büyük harf): her şeyi kapatanlar / yalnız bazı portları kapatanlar.
     # Ülke kodu CSF'in ayarından (CC_DENY / CC_DENY_PORTS), sağlayıcı (AS…) eklentinin uygulanmış kuralından (asn_banned)
-    local c a IFS=$' \t\n'; GC_D=""; GC_P=""
-    for c in $(conf_val CC_DENY | LC_ALL=C tr '[:lower:],' '[:upper:] '); do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_D+="${GC_D:+ }$c"; done
-    for c in $(conf_val CC_DENY_PORTS | LC_ALL=C tr '[:lower:],' '[:upper:] '); do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_P+="${GC_P:+ }$c"; done
+    local c a d p IFS=$' \t\n'; GC_D=""; GC_P=""
+    if [ "$CONF_OK" = 1 ]; then d="${CONFV[CC_DENY]}"; p="${CONFV[CC_DENY_PORTS]}"; else d=$(conf_val CC_DENY); p=$(conf_val CC_DENY_PORTS); fi
+    up_c "$d"; for c in ${REPLY//,/ }; do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_D+="${GC_D:+ }$c"; done
+    up_c "$p"; for c in ${REPLY//,/ }; do [[ "$c" =~ ^AS[0-9]+$ ]] || GC_P+="${GC_P:+ }$c"; done
     asn_banned
     for a in "${ASB_A[@]}"; do if [ "${ASB[$a]}" = all ]; then GC_D+="${GC_D:+ }AS$a"; else GC_P+="${GC_P:+ }AS$a"; fi; done
     return 0

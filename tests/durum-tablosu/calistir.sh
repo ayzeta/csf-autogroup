@@ -956,6 +956,9 @@ AG_PROF=1 run --ip-info 151.80.7.60 > /dev/null 2> "$W/out/alwsak3.prof"; run --
 AWN=$(date +%s); kok_on && printf '%s|151.80.7.62||inout|40|deneme\n' "$AWN" >> "$TA"
 run --obj-state 151.80.7.62 > "$W/out/alwsak4.txt" 2>/dev/null; AM4=$(sed -n 2p "$AMT" 2>/dev/null)
 mcheck "durum kaydı · izin satırları saklanır: ikinci soruda saklanan kopya kullanılır, cevap aynı; csf.allow değişince yeniden kurulur ve yeni izin görünür; geçerlilik en yakın geçici izin bitişini aşmaz" "[ -n '$AM1' ] && [ -s '$R/var/lib/csf_autogroup/st.alw' ] && grep -q 'izin satırları (saklanan)' '$W/out/alwsak2.prof' && [ -s '$W/out/alwsak1.txt' ] && cmp -s '$W/out/alwsak1.txt' '$W/out/alwsak2.txt' && [ -s '$W/out/alwsak3.prof' ] && ! grep -q 'izin satırları (saklanan)' '$W/out/alwsak3.prof' && ! cmp -s '$W/out/alwsak1.txt' '$W/out/alwsak3.txt' && [ '${AM4:-0}' -gt 0 ] && [ '${AM4:-0}' -le $(( AWN + 40 )) ]"
+# AÇILIŞ (1.18.5): yol tanımları kabukta çözülür — soru başına dirname programı çalıştırılmaz (önce 38 kez); taklit dirname sayar
+DIRNAME_LOG="$W/out/alwsak.dn" run --ip-info 151.80.7.60 > "$W/out/alwsak5.json" 2>/dev/null
+mcheck "açılış · soru başına dirname programı çalıştırılmaz, cevap tam" "[ ! -s '$W/out/alwsak.dn' ] && grep -q '\"ok\":true' '$W/out/alwsak5.json'"
 # KARTIN HIZLI AŞAMASI (1.18.2): --lookup --fast yalnız karar alanlarını verir; verdiği HER alan tam cevaptakiyle aynı değerdir (kalan süre
 # alanları dışında), pahalı bölümler (ban geçmişi, sayımlar, denemeler) cevapta yoktur
 mk lkfast; single 151.80.7.9 sshd; single 151.80.7.10 sshd

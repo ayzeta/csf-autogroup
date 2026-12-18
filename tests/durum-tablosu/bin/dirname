@@ -1,0 +1,5 @@
+#!/bin/bash
+# dirname sayacı: motor yol tanımlarını kabukta çözer (1.18.5), dış program olarak çalıştırmaz. DIRNAME_LOG verilirse her çağrı oraya
+# yazılır (bekçi: soru başına çağrı yok); sonuç asıl programdan.
+[ -n "$DIRNAME_LOG" ] && echo "$*" >> "$DIRNAME_LOG"
+exec /usr/bin/dirname "$@"

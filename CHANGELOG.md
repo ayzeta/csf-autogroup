@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.5
+
+- Faster start for every command (panel requests, the WHMCS endpoint, the run itself): the engine started dozens of small
+  helper programs before doing any work. Paths of its state files, the settings read from `csf.conf` and the port lists of
+  rules are now worked out inside the shell. The answers are unchanged.
+
 ## 1.18.4
 
 - Faster state record for requests that need nothing else (the WHMCS endpoint `--ip-info`, `--obj-state`): the allow entries were read

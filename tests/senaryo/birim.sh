@@ -497,4 +497,26 @@ NB+='#TELLCOM-AS Superonline Iletisim Hizmetleri A.S., TR'
 if [ "$r" = 0 ] && [ "$NQ" = "$NB" ]; then echo "  ✓ net-data + net-lookup: gerçek dosya kesitinde cevaplar canlı kaynaklarla ölçülenle aynı (çok kaynaklı önek, az görülen dar önek, tahsis, ad)"
 else F=$((F + 1)); echo "  ✗ gerçek kesit → rc $r «$NQ»"; echo "      beklenen «$NB»"; fi
 rm -rf "$ND" "$NS"
+# AÇILIŞ (1.18.5): dış programın işini kabukta gören üç işlev eski yolla AYNI sonucu verir (dirname programı, port listesinin dört
+# programlık borusu, csf.conf'un satır satır okunması)
+eval "$(awk '/^dirname\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"
+for c in /var/lib/x/counter /counter counter a/b a//b /a/b/ / "" ./x ../x/y /a/b// "a b/c d" //a a/; do N=$((N + 1)); g=$(dirname "$c"); b=$(command dirname -- "$c")
+    if [ "$g" = "$b" ]; then echo "  ✓ dirname «$c» → $g"; else F=$((F + 1)); echo "  ✗ dirname «$c» → «$g» (program: «$b»)"; fi; done
+eval "$(awk '/^uniq_ports_r\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"; declare -A UPQ_M=()
+upo() { tr ',' '\n' <<< "$1" | awk '($1 ~ /^[0-9]+$/ && $1 >= 1 && $1 <= 65535) || $1 ~ /^[0-9]+_[0-9]+$/' | LC_ALL=C sort -t_ -k1,1n -k2,2n -u | paste -sd, -; }
+for c in "443,80,80,30000_35000" "" "80" "0,65536,70000,22" "30000_35000,30000,30000_31000,21" "8080,x,443/udp,53" "5,3_9,3,3_4,3" "443,443,443" "2083,2082,80,443,21,22,25,465,587,110,143,993,995"; do
+    N=$((N + 1)); uniq_ports_r "$c"; g="$REPLY"; b=$(upo "$c"); uniq_ports_r "$c"
+    if [ "$g" = "$b" ] && [ "$REPLY" = "$b" ]; then echo "  ✓ uniq_ports «$c» → $g"; else F=$((F + 1)); echo "  ✗ uniq_ports «$c» → «$g» / hatıradan «$REPLY» (boru: «$b»)"; fi; done
+eval "$(awk '/^conf_load\(\) \{/{f=1} f{print} f && /^}$/{exit}' "$REPO/csf_autogroup.sh")"
+CSF_CONF=$(mktemp); declare -A CONFV=() CONFO=()
+printf '%s\n' '# TESTING = "9"' 'TESTING = "0"' '  LF_SSHD="5"  # not' $'CC_DENY = "CN, RU"\r' 'EMPTY = ""' 'X=a=b' $'\tTAB_KEY\t=\t"t 1"' 'LF_SSHD = "7"' 'no assignment here' 'BAD-KEY = "1"' '=novalue' > "$CSF_CONF"; printf 'LAST = "son"' >> "$CSF_CONF"
+while IFS= read -r line || [ -n "$line" ]; do     # 1.18.4'e kadarki okuyucu
+    [[ "$line" =~ ^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*=(.*)$ ]] || continue
+    v="${BASH_REMATCH[2]}"; v="${v//[[:space:]\"]/}"; v="${v//$'\r'/}"; CONFO[${BASH_REMATCH[1]}]="$v"
+done < "$CSF_CONF"
+conf_load; N=$((N + 1)); g=""; b=""
+for k in $(printf '%s\n' "${!CONFV[@]}" | LC_ALL=C sort); do g+="$k=${CONFV[$k]};"; done; for k in $(printf '%s\n' "${!CONFO[@]}" | LC_ALL=C sort); do b+="$k=${CONFO[$k]};"; done
+if [ "$g" = "$b" ] && [ "${CONFV[LF_SSHD]}" = 7 ] && [ "${CONFV[LAST]}" = son ] && [ "$CONF_OK" = 1 ]; then echo "  ✓ conf_load: eski okuyucuyla aynı (${#CONFV[@]} ayar; son satır geçerli, CR, sekme, satır sonu olmayan son satır)"
+else F=$((F + 1)); echo "  ✗ conf_load «$g»"; echo "      eski «$b»"; fi
+rm -f "$CSF_CONF"
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]
