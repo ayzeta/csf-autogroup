@@ -162,16 +162,14 @@ for (const lang of ['tr', 'en']) {
   const fdEks = fdK.filter(k => stbB.indexOf("'" + k + "'") < 0 || !new RegExp('\\b' + k + '\\b').test(mot.replace(/^    '[A-Z_]+_FAIL_DAYS\|.*$/gm, '')));
   const hrN = (mot.match(/^\s+\[[A-Za-z]+\]="SOURCE /gm) || []).length;
   chk('her …_FAIL_DAYS ayarı Yenileme tablosunda ve motorda okunuyor; her kaynak arızası sağlık kaydında', fdK.length >= 7 && !fdEks.length && hrN >= fdK.length - 1, 'eksik: ' + fdEks.join(', ') + ' · ' + fdK.length + ' ayar, ' + hrN + ' SOURCE');
-  // 1.17.5: Yenileme tablosunda SATIR = TEK KAYNAK. 1.17.4 RIPEstat tamamlamasını ASN verisi satırına yazmıştı (sorgu zamanı yok, sıklığı
-  // sabit, bildirimi yok). ASN verisi satırının çizicisi tamamlamadan söz etmez; tamamlamanın kendi satırı (STB_RF.ripe: sıklık + bildirim
-  // ayarı), sağlık kaydı ve "Şimdi yenile"si (--refresh ripe) var. Düğmesi olan her satırın kaynağı motorun --refresh listesinde
-  const geoB = (/function geoNow\(g\) \{[\s\S]*?\n        \}/.exec(src) || [''])[0];
+  // 1.17.5: Yenileme tablosunda SATIR = TEK KAYNAK (bir satır başka bir kaynağın durumunu taşımaz; 1.18.12'de ASN verisi ve RIPEstat
+  // tamamlaması satırları kaynaklarıyla birlikte kalktı). Düğmesi olan her satırın kaynağı motorun --refresh listesinde
   const rfM = ((/\[\[ "\$RF_FORCE" =~ \^\(([a-z|]+)\)\$ \]\]/.exec(mot) || [])[1] || '').split('|');
   const rfP = (src.match(/\{ rf: [^,]*'([a-z]+)'/g) || []).map(x => /'([a-z]+)'$/.exec(x)[1]).concat((src.match(/rows\.push\(\{ rf: '([a-z]+)'/g) || []).map(x => /'([a-z]+)'$/.exec(x)[1]));
   const rfEks = rfP.filter(k => rfM.indexOf(k) < 0);
-  chk('Yenileme tablosunda satır = tek kaynak (ASN verisi satırı tamamlamayı söylemez; tamamlamanın satırı, ayarları, sağlık kaydı var)',
-    geoB.length > 40 && !/fill|ripe/i.test(geoB) && /ripe: \['ASN_RIPE_DAYS', 'ASN_RIPE_FAIL_DAYS'\]/.test(stbB) && /\[RipeFail\]="SOURCE /.test(mot) && rfP.length >= 6 && rfP.indexOf('ripe') >= 0 && !rfEks.length,
-    'geoNow ' + geoB.length + ' · satır kaynakları ' + rfP.join(',') + ' · --refresh ' + rfM.join(',') + ' · eksik ' + rfEks.join(','));
+  chk('Yenileme tablosunda satır = tek kaynak: düğmesi olan her satırın kaynağı motorun --refresh listesinde; kalkan kaynakların satırı / çizicisi yok',
+    rfP.length >= 5 && rfP.indexOf('net') >= 0 && !rfEks.length && !/geoNow|ripeNow|STB_RF\.(geo|ripe)/.test(src) && !/\[(GeoFail|RipeFail)\]=/.test(mot),
+    'satır kaynakları ' + rfP.join(',') + ' · --refresh ' + rfM.join(',') + ' · eksik ' + rfEks.join(','));
   // 1.16.30 (bulgu 98): olay satırı tek işlevde (evRowHtml; grup satırı grpRow) — Sağlayıcılar olay kartı elle kuruyordu (menü, IP listesi,
   // yeni noktası yoktu). Olay simgesi (ag-ev-ic) yalnız bu iki yerde çizilir
   const evIc = (src.match(/class="ag-ev-ic /g) || []).length, evFn = /function evRowHtml\(e, i, o\)/.test(src);
@@ -267,7 +265,7 @@ for (const lang of ['tr', 'en']) {
       asn_top: [{ asn: '64513', name: 'TOP-NET - Top Net, FR', cc: 'FR', singles: 3, groups: 1, last: 1, w: 7 }, { asn: '64511', name: 'PORT-NET - Port Net, NL', singles: 2, groups: 0, last: 1, w: 2 }],
       blocks_top: [{ asn: '64514', name: 'BLK-NET - Blk Net, GB', blocks: 2 }], imunify: { present: 1, total: 5, known: 5, top: [{ asn: '64515', name: 'IM-NET - Im Net, SE', count: 5, reasons: [] }] },
       events: [ev(10, 'AS64511', ''), { type: 'provider', t: 15, asn: 'AS64511', op: 'take', by: 'root' }, ev(20, 'AS64511', 'AS64510'), ev(30, 'AS64511,AS64516', 'AS64510'), ev(40, 'AS64511', 'AS64510')],
-      prov: { asn: { on: 1, list: 'AS64511,AS64510', sets: [{ n: 4 }, { n: 2 }] } }, hrec: [{ k: 'GeoFail', a: 1, t0: 1, m: '' }] };
+      prov: { asn: { on: 1, list: 'AS64511,AS64510', sets: [{ n: 4 }, { n: 2 }] } }, hrec: [{ k: 'NetFail', a: 1, t0: 1, m: '' }] };
     AG.set(S, lang); const T = AG.t;
     if (!AG.asnItems || !AG.asnEvs) { chk(`${lang}: asnItems / asnEvs tanımlı`, false, ''); continue; }
     const ia = a => AG.asnItems(a).map(x => x.act + (/data-op="(\w+)"/.exec(x.attrs || '') || [, ''])[1]).join(',');
@@ -299,9 +297,9 @@ for (const lang of ['tr', 'en']) {
     const e10 = AG.asnEvs('AS64511').map(e => e.t).join(','), e16 = AG.asnEvs('64516').map(e => e.t).join(',');
     chk(`${lang}: AS64511 kaydı eklendi + devralındı (10, 15)`, e10 === '15,10', e10);
     chk(`${lang}: AS64516 kaydı eklendi + çıkarıldı (30, 40)`, e16 === '40,30', e16);
-    // katman kutusu: ASN verisi yenilenemiyorsa sağlayıcı banı kutusu uyarı
+    // katman kutusu: ağ verisi (sağlayıcı listelerinin kaynağı) indirilemiyorsa sağlayıcı banı kutusu uyarı
     let hl = ''; try { hl = AG.provLayers(); } catch (e) { hl = 'HATA ' + e.message; }
-    chk(`${lang}: Sağlayıcı banı katmanı ASN verisinin yenilenemediğini söyler`, hl.includes(T('pv_lay_geo')) && /ag-st warn/.test(hl.split('ag-prov-card')[1] || ''), hl.slice(0, 200));
+    chk(`${lang}: Sağlayıcı banı katmanı ağ verisinin indirilemediğini söyler`, hl.includes(T('pv_lay_geo')) && /ag-st warn/.test(hl.split('ag-prov-card')[1] || ''), hl.slice(0, 200));
   }
 }
 console.log(F ? `DÜŞTÜ: kardeş tutarlılığı — ${F}/${N} denetim` : `GEÇTİ: kardeş tutarlılığı (${N} denetim: Banı değiştir genişliği, susturma eylemleri, Ayarlar bölümleri, uyarı süresi ölçütü, kart başlığı)`);

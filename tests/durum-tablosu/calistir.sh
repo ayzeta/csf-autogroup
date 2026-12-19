@@ -15,7 +15,6 @@
 # (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
 export AG_KARAR=0
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
-export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi (tools/asn-data.sh): testte internetten indirilmez; indiren kök kendi yerel kaynağını verir
 export NET_RIS_URL="file:///yok/ris" NET_RIS6_URL="file:///yok/ris6" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 W="$(mktemp -d)"; trap '[ -n "${AG_KEEP:-}" ] && echo "kökler duruyor: $W" || rm -rf "$W"' EXIT   # AG_KEEP=1: inceleme için kökler silinmez
 mkdir -p "$W/out" "$W/bin"; cp "$H"/bin/* "$W/bin/"; chmod +x "$W"/bin/*
@@ -117,7 +116,23 @@ mcheck "eski kısmi web banına UDP 443 bir kez eklenir" "[ \$(grep -c '^udp|in|
 # (eski sürümün yazdığı ya da elle yazılmış) devralınır; kural kurulu ölçülünce kod CSF'in ayarından silinir — ülke kodu ve kullanıcının
 # port listesi kalır. ipset yoksa devralma yapılmaz: kod CSF'te kalır, okuyucular onu banlı gösterir. Sağlayıcı banı kapalıyken elle
 # yazılmış koda dokunulmaz.
-provkur() {  # ad → kök + araçlar + taklit ipset (her komutu kabul eder) + eklentinin ASN verisi
+# AĞ VERİSİ FİKSTÜRÜ (1.18.12): şu anki kökte duyurulan aralık dizini (net/ris.idx; tools/net-data.sh'ın biçimi: "adres+uzunluk onaltılık,
+# eş, AS", 47 karakter, sıralı) + onu okuyan iki araç. Durum satırı ve .refreshed taze yazılır: tur indirmeyi denemez. RISN="AS=ad;AS=ad"
+# verilirse ad dizini de (names.idx, 95 karakter). Sağlayıcı verisinin tek kaynağı bu dizin (eski ASN tablosu fikstürlerinin yerine)
+riskur() {   # [ASN a.b.c.d/uzunluk]…
+    kok_on || return 0
+    local d="$R/var/lib/csf_autogroup/net" a p o1 o2 o3 o4 x nf=ris
+    mkdir -p "$d" "$R/app/tools"; cp "$REPO/tools/asn-cidr.pl" "$REPO/tools/net-lookup.pl" "$R/app/tools/"
+    while [ $# -ge 2 ]; do a="$1"; p="$2"; shift 2; IFS=. read -r o1 o2 o3 o4 <<< "${p%/*}"
+        printf '%-47s\n' "$(printf '%02x%02x%02x%02x%02x' "$o1" "$o2" "$o3" "$o4" "${p#*/}") 300 $a"; done | LC_ALL=C sort > "$d/ris.idx"
+    printf 'ris|%s|%s||0|0\n' "$(grep -c . "$d/ris.idx")" "$(date +%s)" > "$d/status"
+    if [ -n "${RISN:-}" ]; then nf=ris,names
+        while IFS= read -r -d ';' x; do [ -n "$x" ] && printf '%-95s\n' "$(printf '%010d %s' "${x%%=*}" "${x#*=}")"; done <<< "$RISN;" | LC_ALL=C sort > "$d/names.idx"
+        printf 'names|%s|%s||0|0\n' "$(grep -c . "$d/names.idx")" "$(date +%s)" >> "$d/status"; fi
+    date +%s > "$d/.refreshed"
+    grep -q '^NET_FILES=' "$R/app/config.env" || echo "NET_FILES=$nf" >> "$R/app/config.env"
+}
+provkur() {  # ad → kök + araçlar + taklit ipset (her komutu kabul eder) + ağ verisinin duyurulan aralık dizini
     mk "$1"; kok_on || return 0
     mkdir -p "$R/app/tools" "$R/bin" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
     printf '#!/bin/bash\ncase "$1" in restore) cat > /dev/null ;; esac\nexit 0\n' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
@@ -125,7 +140,7 @@ provkur() {  # ad → kök + araçlar + taklit ipset (her komutu kabul eder) + e
     # mangle PREROUTING'te kiralık liste atlaması başta görünür (aracın sıra denetimi)
     printf '%s\n' '#!/bin/bash' 'case " $* " in *" -D "*) exit 1 ;; esac' \
         'case "$*" in *"-S PREROUTING"*) printf -- "-P PREROUTING ACCEPT\n-A PREROUTING ! -i lo -j AG_CLOUD\n" ;; *"-S LOCALINPUT"*) echo "-N LOCALINPUT" ;; esac' 'exit 0' > "$R/bin/iptables"; chmod +x "$R/bin/iptables"
-    printf '34.64.0.0\t34.64.255.255\t396982\tUS\tGOOGLE-CLOUD\n45.55.0.0\t45.55.255.255\t14061\tUS\tDIGITALOCEAN\n' > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+    riskur 396982 34.64.0.0/16 14061 45.55.0.0/16
 }
 # zamanlanmış tur (AG_BY yok: cron) sağlayıcı olaylarına kim alanı yazmaz; panelin başlattığı işlem (AG_BY dolu) yazar. Önce her
 # zaman "root" yazılıyordu (ölü "${AG_BY:-cron}" yedeği): canlıda turun taşıma olayı "root tarafından" göründü
@@ -164,47 +179,6 @@ mcheck "sağlayıcı banı: ikinci turda değişiklik yok (olay yok, csf.conf ay
 quiet --config set ASN_BAN=0; quiet --prov-apply
 mcheck "sağlayıcı banı kapatılınca kural kalkar, CSF'in ayarına geri yazılmaz" \
     "! [ -s '$R/var/lib/csf_autogroup/cloud/active' ] && ! [ -e '$R/var/lib/csf_autogroup/provider' ] && grep -q '^CC_DENY_PORTS = \"\"' '$R/etc/csf/csf.conf' && grep -q '^CC_DENY = \"VN\"' '$R/etc/csf/csf.conf'"
-# TAMAMLAMA (1.17.4, ASN_RIPE): sağlayıcının RIPEstat'ta duyurulan öneklerinden yalnız ASN verisinin kimseye yazmadığı adres listeye girer
-# (34.65.0.0/24); verinin başka sağlayıcıya yazdığı (45.55.1.0/24 → AS14061) girmez, sayılır. Eklenen adres kuralın kümesinde olduğu için
-# okuyucular (WHMCS ucu, IP kartı: geo_zone uygulanan listeyi okur) onu sağlayıcı banı altında gösterir. Ayar kapatılınca liste yalnız veriden
-provkur provfill; kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"
-RIPE_PFX=1 quiet
-mcheck "sağlayıcı banı tamamlama: sahipsiz adres listeye girer, başka sağlayıcıya yazılı olan girmez; durum satırı eklenen / çekişmeli adresi taşır" \
-    "grep -qx '34.65.0.0/24' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && ! grep -q '^45\\.55\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|\\|[0-9]{9,}\$' '$R/var/lib/csf_autogroup/asn/lists/fill.status'"
-mcheck "sağlayıcı banı tamamlama: eklenen adres sağlayıcı banı altında görünür (WHMCS ucu), tur kaydı işi ölçülen sonuçla yazar (ripe:1/1)" \
-    "run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"kind\":\"asn_ports\",\"entry\":\"AS396982\"' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'ripe:1/1'"
-# 1.17.5: tamamlama KENDİ kaynağı (rf.ripe; ASN verisinin nesnesinde değil) — kendi sıklığı, bildirimi, "Şimdi yenile"si
-mcheck "sağlayıcı banı tamamlama: ayar çıktısında kendi kaynağı (rf.ripe: eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı); ASN verisi nesnesi onu taşımaz" \
-    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\",\"ris\":false},\"net\":{' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
-# sorulamayınca: önceki kayıt kullanılır (eklenen adres listede kalır), ilk an fill.fail0'da; bildirim süresi (3 gün) dolmadan olay yok
-kok_on && : > "$R/ripe.log"
-RIPE_FAIL=1 RIPE_LOG="$R/ripe.log" quiet --refresh ripe
-mcheck "tamamlama Şimdi yenile (--refresh ripe): süre dolmadan sorulur; cevap yoksa önceki kayıt kullanılır, ilk başarısızlık anı yazılır, olay henüz yok" \
-    "grep -q 'announced-prefixes.*AS396982' '$R/ripe.log' && grep -qx '34.65.0.0/24' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|[^|]+\\|[0-9]{9,}\$' '$R/var/lib/csf_autogroup/asn/lists/fill.status' && [ -s '$R/var/lib/csf_autogroup/asn/lists/fill.fail0' ] && ! grep -q '\"type\":\"ripe_fail\"' '$R/var/lib/csf_autogroup/events.jsonl'"
-kok_on && echo $(( $(date +%s) - 4 * 86400 )) > "$R/var/lib/csf_autogroup/asn/lists/fill.fail0"
-RIPE_FAIL=1 quiet
-mcheck "tamamlama bildirim süresinden uzun süredir yapılamıyorsa bildirilir (olay ripe_fail: gün ve sorulamayan sağlayıcı), ayar çıktısı aynı ölçümü taşır" \
-    "grep -qE '\"type\":\"ripe_fail\",\"days\":4,\"names\":\"AS396982 \\(30 sn içinde inmedi' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -qE '\"bad\":1,\"k\":1,\"over\":4,\"e\":\"AS396982 \\(30 sn içinde inmedi'"
-RIPE_PFX=1 quiet --refresh ripe
-mcheck "tamamlama yeniden yapılınca arıza kapanır (fill.fail0 silinir, düzeldi olayı)" \
-    "[ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.fail0' ] && grep -q '\"type\":\"health_ok\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -qE '^as396982\\|256\\|256\\|[0-9]{9,}\\|\\|' '$R/var/lib/csf_autogroup/asn/lists/fill.status'"
-# sıklık ayarı (ASN_RIPE_DAYS): son başarılı sorgu 2 gün önceyse 7 günlük ayarda sorulmaz, 1 günlükte sorulur
-kok_on && { sed -i "s/^\\(as396982|[0-9]*|[0-9]*|\\)[0-9]*|/\\1$(( $(date +%s) - 2 * 86400 ))|/" "$R/var/lib/csf_autogroup/asn/lists/fill.status"; : > "$R/ripe.log"; }
-quiet --config set ASN_RIPE_DAYS=7 REFRESH_HOUR=off; RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
-kok_on && cp "$R/ripe.log" "$R/ripe.7"
-quiet --config set ASN_RIPE_DAYS=1; RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
-mcheck "tamamlama sıklığı ayardan (ASN_RIPE_DAYS): 2 günlük kayıt 7 günlük ayarda sorulmaz, 1 günlükte sorulur" \
-    "! grep -q announced-prefixes '$R/ripe.7' && grep -q 'announced-prefixes.*AS396982' '$R/ripe.log'"
-# 1.17.6: sorgu yalnız turda — panel eylemi (izin verme kuralı yeniden bakar) süresi dolmuş kaydı SORMAZ (eylem ağ beklemez), sonraki tur sorar
-kok_on && { sed -i "s/^\\(as396982|[0-9]*|[0-9]*|\\)[0-9]*|/\\1$(( $(date +%s) - 2 * 86400 ))|/" "$R/var/lib/csf_autogroup/asn/lists/fill.status"; : > "$R/ripe.log"; }
-RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet --action allow1 203.0.113.77 --ttl 3600
-kok_on && cp "$R/ripe.log" "$R/ripe.act"
-RIPE_PFX=1 RIPE_LOG="$R/ripe.log" quiet
-mcheck "tamamlama sorgusu yalnız turda: panel eylemi süresi dolmuş kaydı sormaz (ağ beklemez), sonraki tur sorar" \
-    "! grep -q announced-prefixes '$R/ripe.act' && grep -q 'announced-prefixes.*AS396982' '$R/ripe.log'"
-quiet --config set ASN_RIPE=0; RIPE_PFX=1 quiet
-mcheck "sağlayıcı banı tamamlama kapatılınca liste yalnız veriden, durum dosyası kalmaz, eklenen adres artık ban altında görünmez" \
-    "! grep -q '^34\\.65\\.' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && grep -qx '34.64.0.0/16' '$R/var/lib/csf_autogroup/cloud/as396982.txt' && [ ! -e '$R/var/lib/csf_autogroup/asn/lists/fill.status' ] && ! run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"entry\":\"AS396982\"'"
 # eski sürüm ortak port listesini kendisi yazdıysa (ports=1) ve CC_DENY_PORTS boşaldıysa kullanıcının önceki değeri geri gelir
 provkur prov2; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 kok_on && { printf 'asn=AS396982\nports=1\nprev_tcp=22\nprev_udp=\nself=\n' > "$R/var/lib/csf_autogroup/provider"; printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 >> "$R/app/config.env"; }
@@ -736,7 +710,7 @@ mcheck "izlenen blok kalıcı tekillerle yeniden eşiğe gelince silinmez işare
 
 # Etkisini ölç: CDN arkasındaki sitenin istekleri kendi kovasında (güvenlik duvarı ziyaretçiyi görmez), öteki kovalara girmez
 mk impcdn; mkdir -p "$R/var/lib/csf/Geo" "$R/domlogs"
-printf '151.80.0.0\t151.80.255.255\t16276\tFR\tOVH\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+riskur 16276 151.80.0.0/16
 echo "DOMLOGS=$R/domlogs" >> "$R/app/config.env"
 TL=$(LC_ALL=C date -d '-1 hour' '+%d/%b/%Y:%H:%M:%S %z')
 printf '151.80.7.9 - - [%s] "GET / HTTP/1.1" 200 10 "-" "Mozilla/5.0"\n' "$TL" > "$R/domlogs/dogrudan.test"
@@ -746,7 +720,7 @@ mcheck "Etkisini ölç: CDN arkasındaki sitenin 2 isteği kendi kovasında, aç
 
 # Etkisini ölç: izinli servisin (Googlebot) 2xx/3xx dışı cevap aldığı istekler örnek olarak listelenir (kod · site · istek, sayı, servis, örnek IP)
 mk impaf; mkdir -p "$R/var/lib/csf/Geo" "$R/domlogs"
-printf '66.249.64.0\t66.249.95.255\t15169\tUS\tGOOGLE\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+riskur 15169 66.249.64.0/19
 echo "DOMLOGS=$R/domlogs" >> "$R/app/config.env"
 printf '66.249.64.0/19 # csf_autogroup: service googlebot\n' > "$R/etc/csf/csf_autogroup.services.allow"
 TL=$(LC_ALL=C date -d '-1 hour' '+%d/%b/%Y:%H:%M:%S %z')
@@ -934,24 +908,23 @@ RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr8b.json" 2>/d
 mcheck "yerel ağ verisi · kaynak kapalıyken de kayıt kurumu ve tahsis tarihi yerel veriden (aralık RIPEstat'tan)" "grep -q network-info '$R/ripe.log' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr8b.json' && grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr8b.json' && grep -q '\"reg\":\"ripencc\"' '$W/out/osr8b.json' && grep -q '\"alloc\":\"2011-10-19\"' '$W/out/osr8b.json'"
 # SAĞLAYICI LİSTESİ YEREL AĞ VERİSİNDEN (1.18.9): duyurulan aralık dizini yerindeyse liste ondan kurulur (ASN verisinde o sağlayıcı hiç
 # olmasa da), RIPEstat tamamlaması sorulmaz, ayar ekranı kaynağı söyler; dizin seçimden çıkınca liste yeniden ASN verisinden
-provkur provris; netkur dizin; PRL="$R/var/lib/csf_autogroup/asn/lists"
+provkur provris; kok_on && sed -i '/^NET_FILES=/d' "$R/app/config.env"; netkur dizin; PRL="$R/var/lib/csf_autogroup/asn/lists"
 kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS16276 >> "$R/app/config.env"
 RIPE_LOG="$R/ripe.log" quiet
-mcheck "sağlayıcı listesi ağ verisinden: dizindeki duyurulan aralık listede (ASN verisinde yok), kaynak kaydı 'ris', tamamlama sorulmaz" \
-    "grep -qx '151.80.0.0/16' '$PRL/as16276.txt' && [ \"\$(cat '$PRL/source')\" = ris ] && [ ! -e '$PRL/fill.status' ] && ! grep -q announced-prefixes '$R/ripe.log' 2>/dev/null"
+mcheck "sağlayıcı listesi ağ verisinden: dizindeki duyurulan aralık listede (ASN verisinde yok), RIPEstat sorulmaz" \
+    "grep -qx '151.80.0.0/16' '$PRL/as16276.txt' && ! grep -q announced-prefixes '$R/ripe.log' 2>/dev/null"
 mcheck "sağlayıcı listesi ağ verisinden: IPv6 ikizi de IPv6 dizininden (ris6; ASN verisinde bu sağlayıcının IPv6 satırı yok)" \
     "grep -qx '2001:41d0::/32' '$PRL/as16276.txt6' && run --config get --json 2>/dev/null | grep -q '\"k\":\"ris6\",\"n\":[1-9]'"
-mcheck "sağlayıcı listesi ağ verisinden: ayar ekranı tamamlama satırına ve sağlayıcı notuna kaynağı verir" \
-    "run --config get --json 2>/dev/null | grep -q '\"ris\":true}' && run --status --json 2>/dev/null | grep -q '\"geo_ris\":[1-9]'"
-# 1.18.10: "hangi sağlayıcı" sorusu da ağ verisinden — eski veri (ip2asn) aynı adresi başka sağlayıcıya yazsa da okunmaz
-kok_on && printf '151.80.0.0\t151.80.255.255\t64999\tFR\tESKI-SAHIP\n' >> "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+mcheck "sağlayıcı listesi ağ verisinden: ayar çıktısında tamamlama kaynağı yok, durum çıktısı verinin anını taşır" \
+    "! run --config get --json 2>/dev/null | grep -q '\"ripe\":' && run --status --json 2>/dev/null | grep -q '\"geo_t\":[1-9][0-9]*,\"ipset\":[a-z]*,\"ris\":true}'"
+# 1.18.10: "hangi sağlayıcı" sorusu da ağ verisinden
 mcheck "ağ verisi varken IP kartının sağlayıcısı ondan (en dar duyurulan aralık; kaynak 'local'), eski ASN verisinin yazdığı sağlayıcı görünmez" \
     "run --lookup 151.80.7.9 --json 2>/dev/null > '$W/out/provris.lk'; grep -q '\"asrc\":\"local\"' '$W/out/provris.lk' && grep -qE '\"asn\":\"?16276' '$W/out/provris.lk' && ! grep -q 64999 '$W/out/provris.lk'"
 mcheck "ağ verisi varken banlı olmayan sağlayıcının kaynak ayrıntısı da ondan: liste dizinden kurulup saklanır (asn/probe)" \
     "run --src-ips AS2497 --json >/dev/null 2>&1; grep -qx '126.40.0.0/16' '$R/var/lib/csf_autogroup/asn/probe/as2497.txt'"
 kok_on && echo "NET_FILES=nro,names" >> "$R/app/config.env"; RIPE_LOG="$R/ripe.log" quiet
-mcheck "sağlayıcı listesi: dizin seçimden çıkınca liste yeniden ASN verisinden kurulur (kaynak kaydı 'ip2asn', ayar ekranı 'ris' demez)" \
-    "[ \"\$(cat '$PRL/source')\" = ip2asn ] && ! grep -q '151.80' '$PRL/as16276.txt' && run --config get --json 2>/dev/null | grep -q '\"ris\":false}'"
+mcheck "sağlayıcı listesi: dizin seçimden çıkınca liste kurulamaz — önceki liste kuralda kalır, durum bunu söyler (nodata), günlüğe yazılır" \
+    "grep -qx '151.80.0.0/16' '$R/var/lib/csf_autogroup/cloud/as16276.txt' && run --status --json 2>/dev/null | grep -q '\"state\":\"nodata\"' && run --status --json 2>/dev/null | grep -q '\"ris\":false}' && grep -q 'Sağlayıcı listeleri kurulamıyor' '$R/autogroup.log'"
 mk osr9; netkur; NDIR="$R/var/lib/csf_autogroup/net"; NEV="$R/var/lib/csf_autogroup/events.jsonl"
 netenv quiet
 mcheck "ağ verisi · tur dizin yokken hemen indirir (üç dizin kurulur), tur kaydının işi 'net' (ölçülen sonuç)" "[ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ] && [ -s '$NDIR/names.idx' ] && [ -s '$NDIR/.refreshed' ] && [ ! -e '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*net[,\"]'"
@@ -965,6 +938,9 @@ mcheck "ağ verisi · yeniden inince arıza kapanır (ilk hata anı silinir, dü
 kok_on && echo "NET_FILES=ris,nro" >> "$R/app/config.env"; netenv quiet
 mcheck "ağ verisi · NET_FILES'tan çıkarılan dosyanın dizini ve durum satırı silinir (eski veri okunmaz), öteki dizinler kalır" "[ ! -e '$NDIR/names.idx' ] && ! grep -q '^names|' '$NDIR/status' && [ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ]"
 mcheck "ağ verisi · ayar doğrulaması: bilinmeyen dosya reddedilir, yinelenen atılır, boş değer kabul" "! run --config set NET_FILES=ris,whois >/dev/null 2>&1 && run --config set NET_FILES=nro,nro,ris >/dev/null 2>&1 && grep -q '^NET_FILES=nro,ris$' '$R/app/config.env' && run --config set NET_FILES= >/dev/null 2>&1"
+# 1.18.12: dizini olmayan seçili dosya yenileme saatini beklemez (lin: güncellemeyle gelen yeni dosya ertesi sabahı bekliyordu)
+kok_on && sed -i 's/^NET_FILES=.*/NET_FILES=nro,ris,names/' "$R/app/config.env"; netenv quiet
+mcheck "ağ verisi · dizini olmayan seçili dosya yenileme saatini beklemez: seçime geri eklenen dosya aynı turda iner" "[ -s '$NDIR/names.idx' ] && grep -q '^names|[1-9]' '$NDIR/status'"
 # araç HİÇ çalışamazsa (çıkış 3: curl / gzip yok, dizin açılamıyor) durum satırı ve ilk hata anı yine oluşur — yoksa bildirim hiç çıkmazdı
 mk osr10; netkur; NDIR="$R/var/lib/csf_autogroup/net"; kok_on && printf '#!/bin/bash\nexit 3\n' > "$R/app/tools/net-data.sh"
 netenv quiet
@@ -1063,7 +1039,7 @@ mcheck "tek durum: durum çıktısının sts kaydı sağlayıcı / ülke kapsama
 # olarak ekler (sunucuda ölçüldü). Günlük pencerenin başından sonra başlıyorsa eksik kısım arşivden; başlık imzası ilk parçadan, sahte
 # başlıklar (sıkıştırılmış verideki rastgele 1f 8b 08) elenir; bozuk arşiv kullanılmaz ve kapsam kısa bildirilir (sessiz bozulma yok)
 mk arc; mkdir -p "$R/domlogs/root" "$R/home/root/logs" "$R/var/lib/csf/Geo"; printf 'root:x:0:0:root:%s:/bin/bash\n' "$R/home/root" > "$R/etc/passwd"
-printf '151.80.0.0\t151.80.255.255\t16276\tFR\tOVH\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+riskur 16276 151.80.0.0/16
 printf 'DOMLOGS=%s\n' "$R/domlogs" >> "$R/app/config.env"
 agl() { printf '%s - - [%s] "GET /%s HTTP/1.1" 200 10 "-" "curl"\n' "$1" "$(LC_ALL=C date -d "@$2" '+%d/%b/%Y:%H:%M:%S %z')" "$3"; }
 AN=$(date +%s); AMO=$(LC_ALL=C date +%b-%Y); AGZ="$R/home/root/logs/site.test-$AMO.gz"
@@ -1202,7 +1178,7 @@ done
 
 # Etkisini ölç: olay kaydında olmayan blok banı — yorumunda sebep yoksa "sebebi kayıtlı değil", sebep yazıyorsa o servis (diğer değil)
 mk impnr; mkdir -p "$R/var/lib/csf/Geo" "$R/domlogs"
-printf '151.80.0.0\t151.80.255.255\t16276\tFR\tOVH\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+riskur 16276 151.80.0.0/16
 echo "DOMLOGS=$R/domlogs" >> "$R/app/config.env"
 printf '151.80.7.9 - - [%s] "GET / HTTP/1.1" 200 10 "-" "Mozilla/5.0"\n' "$(LC_ALL=C date -d '-1 hour' '+%d/%b/%Y:%H:%M:%S %z')" > "$R/domlogs/site.test"
 printf '151.80.7.0/24      # 3 IP\n151.80.8.0/24 # 4 IP do not delete\n151.80.9.0/24 # (sshd) elle, 5 IP\n' >> "$D"
@@ -1308,30 +1284,6 @@ mcheck "Geçmiş araması: aralık içindeki tekil olayı, AS numarası ve sahip
 mcheck "Geçmiş araması: sayfa (n=1 → more, before ile önceki eşleşme); tırnaklı girdi reddedilir" "evq latest 0 1 151.80.7.0/24 | grep -q '\"more\":true.*manual_unban' && evq before $(( NOW - 101 )) 1 151.80.7.0/24 | grep -q add24 && evq latest 0 300 'a\"b' | grep -q bad_input"
 mk daily; printf '%s\n' "CLOUD_BAN=1" "CLOUD_SOURCES=aws" >> "$R/app/config.env"; quiet
 mcheck "yenileme: kiralık sunucu yenilemesi çalışamazsa .refreshed yazılmaz (sonraki tur yeniden dener)" "[ ! -e '$R/var/lib/csf_autogroup/cloud/.refreshed' ]"
-# ASN verisi (1.17: eklentinin kendi kopyası, tools/asn-data.sh indirir; lfd yeniden başlatılmaz): ayardaki gün kadar eskiyse yenilenir
-# (önce find -mtime +25 kullanılıyordu: 25 gün ayarında 26. günde). Kaynak adresi testte yerel dosya (ASN_URL); sağlayıcı banı açık ve
-# listede sağlayıcı varken. Tur kaydının işi ölçülen sonuçtan: indirildi "geo", indirilemedi "geo:0/1" (12 saat yeniden denenmez)
-geo() {   # ad yaş-dakika [kaynak: var | yok]
-    mk "$1"; kok_on || return 0
-    mkdir -p "$R/app/tools" "$R/bin" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
-    printf '%s\n' ASN_BAN=1 ASN_LIST=AS64500 >> "$R/app/config.env"
-    G="$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; printf '1.0.0.0\t1.0.0.255\t64500\tUS\tESKI\n' > "$G"; touch -d "-$2 min" "$G"
-    printf '1.0.0.0\t1.0.1.255\t64500\tUS\tYENI\n' > "$R/yeni.tsv"
-    printf '%s\n' '#!/bin/bash' "echo \"\$@\" >> '$R/systemctl.log'" > "$R/bin/systemctl"; chmod +x "$R/bin/systemctl"
-    GU="file://$R/yeni.tsv"; [ "${3:-var}" = yok ] && GU="file://$R/yok.tsv"
-    ASN_URL="$GU" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
-}
-geo geo25 $((25 * 1440 + 30))
-mcheck "ASN verisi: ayar 25 gün, veri 25 günlük → eklenti indirir (yeni veri yerinde), lfd yeniden başlatılmaz" "grep -q YENI '$G' && [ ! -e '$R/systemctl.log' ]"
-mcheck "tur kaydı: ASN verisi indirilen turda 'geo' işi (ölçülen sonuç), lfd yeniden başlatması yok" "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -qE '\"jobs\":\"[a-z0-9,:/]*geo[,\"].*\"lfdr\":0'"
-mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"([a-z0-9:/]+,)*geo(,[a-z0-9:/]+)*\",[0-9]+,[0-9]+,0,0,\"[a-z0-9,:]*\"\]\]'"
-geo geonodl $((25 * 1440 + 30)) yok
-mcheck "tur kaydı: ASN verisi indirilemeyince 'geo:0/1' (alınamadı), önceki veri yerinde, ilk başarısız denemenin anı yazılı" \
-    "tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*geo:0/1' && grep -q ESKI '$G' && [ -s '$R/var/lib/csf_autogroup/asn/ip2asn.fail' ]"
-kok_on && ASN_URL="file://$R/yeni.tsv" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
-mcheck "ASN verisi: indirilemeyen veri 12 saat yeniden denenmez (kaynak düzelse de hemen sonraki turda iş yok)" "grep -q ESKI '$G' && ! tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"[a-z,:0-9/]*geo'"
-geo geo24 $((24 * 1440))
-mcheck "ASN verisi: ayar 25 gün, veri 24 günlük → yenilenmez" "grep -q ESKI '$G' && ! tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"[a-z,:0-9/]*geo'"
 # Imunify360 listesi IMUNIFY_REFRESH_MIN (60) dakikada bir: liste turun birkaç saniye içinde alınır, karşılaştırmada pay olmazsa
 # 60 dk sonraki tur birkaç saniye eksik kalıp yenileme bir tur kayıyordu (sunucuda 15 dk'lık turlarla 75 dk'da bir). Alındığı tur
 # run olayına "imu" işini yazar (Tur süresi ipucu uzun turun sebebini söyler)
@@ -1346,13 +1298,11 @@ imu() {   # ad önbellek-yaşı-saniye (boş: önbellek yok)
 }
 imu imu0
 mcheck "Imunify listesi: önbellek yokken alınır, tur kaydında 'imu' işi" "grep -q 'purpose drop' '$R/imu.log' && tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"imu\"' && grep -q '^203.0.113.5|' '$R/var/lib/csf_autogroup/imunify'"
+mcheck "tur kaydı: durum çıktısının son turu [zaman, süre, işler, csf -r, ms, lfd, izinli servis csf -r, uzun adımlar] (Tur süresi ipucu)" "run --status --json 2>/dev/null | grep -qE '\[[0-9]+,[0-9]+,\"([a-z0-9:/]+,)*imu(,[a-z0-9:/]+)*\",[0-9]+,[0-9]+,0,0,\"[a-z0-9,:]*\"\]\]'"
 imu imu59 3550
 mcheck "Imunify listesi: ayar 60 dk, önbellek 59 dk 10 sn → bu turda yenilenir (pay)" "grep -q 'purpose drop' '$R/imu.log' && tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"imu\"'"
 imu imu50 3000
 mcheck "Imunify listesi: önbellek 50 dk → alınmaz, tur kaydında iş yok" "[ ! -e '$R/imu.log' ] && tail -n 1 '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"jobs\":\"\"'"
-# ASN verisi her turda denetlenir: eski sürümün gün anahtarı dursa da süre dolunca bu turda yenilenir
-geo geodd0 0; kok_on && { printf 'DAILY_TASKS %s\n' "$(date +%F)" >> "$C"; touch -d "-$((25 * 1440 + 60)) min" "$G"; ASN_URL="file://$R/yeni.tsv" ASN_MIN_LINES=1 env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1; }
-mcheck "ASN verisi: günün işleri yapılmışken de süre dolunca bu turda yenilenir" "grep -q YENI '$G'"
 
 # geçici eşik: son turdan bu yana AYNI ANDA geçici banlı tekiller (lfd günlüğündeki "for N secs" + geçici liste); tur aralığından
 # bağımsız. tw AD [since-saniye-önce|-] "ip:başlangıç-saniye-önce:süre" … (lfd satırları; since yoksa ilk tur)
@@ -1472,20 +1422,21 @@ pcudp() {   # CC_DENY_PORTS_UDP değeri → sağlayıcı AS16276 port listesiyle
     mkdir -p "$R/bin"; printf '#!/bin/bash\n[ "$1" = list ] || exit 1\n[ "$2" = -n ] && { [ "$3" = cc_as16276 ] && echo cc_as16276 && exit 0; exit 1; }\n[ "$2" = cc_as16276 ] || exit 1\nprintf "Name: cc_as16276\\nMembers:\\n151.80.0.0/16\\n"\n' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
     local mk="csf_autogroup: kısmi ban [svc=;ports=8080,5000/udp] - do not delete - $DT"
     printf '%s\n' "tcp|in|d=8080|s=151.80.7.0/24 # $mk" "udp|in|d=5000|s=151.80.7.0/24 # $mk" >> "$D"; }
-# 1.15.134 (P0-7, sahip kaynağı): sağlayıcı (ASN, ad) CSF'in ip2asn'inden, ülke CSF'in iplookup'ından; duyurulan aralık Team Cymru'dan.
+# 1.15.134 (P0-7, sahip kaynağı; 1.18.12: sağlayıcı artık yerel ağ verisinden): sağlayıcı (ASN, ad) ağ verisinin dizinlerinden, ülke CSF'in
+# iplookup'ından; duyurulan aralık sahip kaynağından (taklit Cymru).
 # Taklit: Cymru (taklit DNS) 151.80 = AS16276 FR; CSF verisi 151.80.7 = AS3320 DE, 151.80.8 = AS16276 NL. Önce hepsi Cymru'dandı:
 # ekrandaki sağlayıcı / ülke CSF'in ban kararında kullandığından farklı olabiliyordu (ölçüldü: 1.104 blokta ASN 22, ülke 637 farklı)
 mk own1; printf 'CC_LOOKUPS = "1"\n' >> "$R/etc/csf/csf.conf"; mkdir -p "$R/var/lib/csf/Geo"
-printf '151.80.0.0\t151.80.6.255\t16276\tFR\tOVH\n151.80.7.0\t151.80.7.255\t3320\tDE\tDTAG Deutsche Telekom AG\n151.80.8.0\t151.80.255.255\t16276\tFR\tOVH\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"
+RISN="3320=DTAG Deutsche Telekom AG;16276=OVH;5000=Kayit Adi" riskur 16276 151.80.0.0/16 3320 151.80.7.0/24 5000 151.82.0.0/16
 printf '151.80.7. DE\n151.80.8. NL\n151.80. FR\n' > "$R/var/lib/csf/Geo/ccmap"
 printf '151.80.8|16276|FR|OVH - OVH SAS, FR|%s|151.80.0.0/16\n' "$(( NOW - 86400 ))" > "$R/var/lib/csf_autogroup/owners"   # 1.15.134 öncesi biçim (kaynaksız)
 for i in 1 2; do single 151.80.7.$i sshd; done; quiet
-mcheck "sahip kaynağı · tur yeni bloğun sağlayıcısını ve ülkesini CSF verisinden yazar (AS3320 DE), duyurulan aralık Cymru'dan" "grep -q '^151.80.7|3320|DE|DTAG Deutsche Telekom AG|[0-9]*|151.80.0.0/16|csf|csf\$' '$R/var/lib/csf_autogroup/owners'"
-mcheck "sahip kaynağı · eski biçimdeki kayıt turda CSF verisine geçer (NL), zamanı ve duyurulan aralığı korunur" "grep -q '^151.80.8|16276|NL|OVH|$(( NOW - 86400 ))|151.80.0.0/16|csf|csf\$' '$R/var/lib/csf_autogroup/owners'"
-mcheck "sahip kaynağı · IP kartı aynı çözücüden: AS3320, DE, kaynak csf, duyurulan aralık Cymru'dan" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"asname\":\"DTAG Deutsche Telekom AG\",\"pfx\":\"151.80.0.0/16\",\"cc\":\"DE\".*\"asrc\":\"csf\",\"csrc\":\"csf\"'"
+mcheck "sahip kaynağı · tur yeni bloğun sağlayıcısını ağ verisinden (AS3320, kaynak local), ülkesini CSF verisinden (DE) yazar; duyurulan aralık Cymru'dan" "grep -q '^151.80.7|3320|DE|DTAG Deutsche Telekom AG|[0-9]*|151.80.0.0/16|local|csf\$' '$R/var/lib/csf_autogroup/owners'"
+mcheck "sahip kaynağı · eski biçimdeki kaydın ülkesi turda CSF verisine geçer (NL); sağlayıcısı, zamanı ve duyurulan aralığı korunur" "grep -q '^151.80.8|16276|NL|OVH - OVH SAS, FR|$(( NOW - 86400 ))|151.80.0.0/16|cymru|csf\$' '$R/var/lib/csf_autogroup/owners'"
+mcheck "sahip kaynağı · IP kartı aynı çözücüden: AS3320 (kaynak local), DE (kaynak csf), duyurulan aralık Cymru'dan" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"asname\":\"DTAG Deutsche Telekom AG\",\"pfx\":\"151.80.0.0/16\",\"cc\":\"DE\".*\"asrc\":\"local\",\"csrc\":\"csf\"'"
 # 1.15.152: CSF verisinde bir alan boşken öteki alanlar kaymaz. Önce sekme ayraçlı okunuyordu (bash ardışık sekmeleri birleştirir):
-# ip2asn'de olmayan IP'de ülke ASN yerine geçiyordu (canlı kopyada IP kartı "Sağlayıcı ASUS"), ülkesi olmayan IP'de ad ülke yerine
-printf '151.82.0.0\t151.82.255.255\t5000\tXX\tKayit Adi\n' >> "$R/var/lib/csf/Geo/ip2asn-combined.tsv"; printf '151.81. US\n' >> "$R/var/lib/csf/Geo/ccmap"
+# sağlayıcısı bilinmeyen IP'de ülke ASN yerine geçiyordu (canlı kopyada IP kartı "Sağlayıcı ASUS"), ülkesi olmayan IP'de ad ülke yerine
+printf '151.81. US\n' >> "$R/var/lib/csf/Geo/ccmap"
 mcheck "sahip kaynağı · ASN'si bulunmayan IP'de ülke ASN yerine geçmez; ülkesi bulunmayan IP'de ad ülke yerine geçmez" "! run --lookup 151.81.1.5 --json 2>/dev/null | grep -q '\"asn\":\"US\"' && run --lookup 151.82.1.5 --json 2>/dev/null | grep -q '\"asname\":\"Kayit Adi\"' && ! run --lookup 151.82.1.5 --json 2>/dev/null | grep -q '\"cc\":\"Kayit'"
 pcg() { run --status --json 2>/dev/null | grep -oE '\{"cidr":"151\.80\.7\.0/24","since":\{[^}]*\},[^}]*\}'; }   # kısmi banın grup nesnesi
 mk pcudp; pcudp ""
@@ -1596,7 +1547,7 @@ cvback 172800; single 151.80.7.9 sshd "$(pdt now)"; quiet
 mcheck "blok listesi: listedeki IP'ye sonradan gelen lfd banı ban altında ihlal (eşiğe sayılmaz), adıyla" "grep -q '\"type\":\"under_ban\",\"ck\":\"bk\",\"cn\":\"SPAMDROP\",\"cm\":\"all\".*\"ips\":\[{\"ip\":\"151.80.7.9\"' \"\$(EVF)\""
 # kaynak ayrıntısı: olay kaydında IP'si duran (ban altında ihlal olayı) ama tekil banı kalkmış adres → şu anki durumu blok listesi
 sed -i '/^151\.80\.7\.9 /d' "$D"
-mkdir -p "$R/var/lib/csf/Geo"; printf '151.80.0.0\t151.80.255.255\t16276\tFR\tOVH\n' > "$R/var/lib/csf/Geo/ip2asn-combined.tsv"   # src_rng: CSF'in ASN verisi (başlangıç, bitiş, ASN)
+riskur 16276 151.80.0.0/16   # src_rng: ağ verisinin duyurulan aralık dizini
 mcheck "blok listesi: kaynak ayrıntısında (--src-ips) tekil banı kalkmış, listedeki IP'nin şu anki durumu blok listesi" "run --src-ips AS16276 --json 2>/dev/null | grep -q '\[\"151.80.7.9\",[^]]*{\"e\":\"ban\",\"k\":\[[^]]*\"t\":\"bk\",\"a\":\"SPAMDROP\"'"
 mkm cvbklm 1; bkl; quiet; cvback 172800; single 151.80.7.9 sshd "$(pdt now)"; quiet
 mcheck "blok listesi: ban altında ihlal maili kapsamanın adıyla (panelle aynı)" "mtext | grep -q 'blok listesi SPAMDROP · her şey kapalı'"
@@ -2188,19 +2139,6 @@ mcheck "tanınmayan seçenek: aynı liste (çıkış 2)" "[ \"\$(cat '$W/out/arg
 mcheck "kipsiz yardımcı seçenek (--states): tur çalışmaz (çıkış 2, tur olayı yok, hangi seçenek olduğu yazılır)" "[ \"\$(cat '$W/out/argbad.rc3')\" = 2 ] && grep -q -- '--states cannot be used on its own' '$W/out/argbad.e3' && grep -q '^Usage:' '$W/out/argbad.e3' && ! grep -q '\"type\":\"run\"' \"\$(EVF)\" 2>/dev/null"
 # 1.16.14: YENİLENEMEYEN KAYNAK — her kaynakta aynı kural (kullanıcı: "ASN verisini ne sıklıkta güncelleyeceğini ayarlıyoruz ama
 # güncellenemeyince uyaramıyor muyuz, ya da sahip bilgisi"). Önce ASN verisinin yenilenememesi yalnız günlüğe yazılıyordu, sahip bilgisi hiç
-gkur() { mkm "$1" 1; kok_on || return 0; printf '%s\n' ASN_BAN=1 ASN_LIST=AS64500 >> "$R/app/config.env"       # kaynak adresi yok (dosya başındaki ASN_URL): indirilemez
-    mkdir -p "$R/app/tools" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
-    echo x > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; touch -d "-$2 days" "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
-    [ -n "${3:-}" ] && echo $(( NOW - $3 * 86400 )) > "$R/var/lib/csf_autogroup/asn/ip2asn.fail"; return 0; }   # 3: ilk başarısız deneme kaç gün önce
-gkur geof 40 4; quiet; kok_on && run --config get --json > "$W/out/geof.cfg" 2>/dev/null
-mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ve 4 gündür deneniyor (uyarı süresi 3) → Geçmiş olayı ve bildirim (kaç günlük olduğuyla)" \
-    "grep -q '\"type\":\"geo_fail\",\"days\":40' \"\$(EVF)\" && mtext | grep -q 'ASN verisi (ip2asn) 40 günlük'"
-mcheck "yenilenemeyen kaynak: ASN verisi — panelin Yenileme tablosu aynı ölçümü alır (rf.geo.over 40)" "grep -q '\"geo\":{\"t\":[0-9]*,\"over\":40,' '$W/out/geof.cfg'"
-quiet
-mcheck "yenilenemeyen kaynak: ASN verisi — aynı gün ikinci turda yinelenmez" "[ \$(grep -c '\"type\":\"geo_fail\"' \"\$(EVF)\") = 1 ]"
-gkur geook 40; quiet; kok_on && run --config get --json > "$W/out/geook.cfg" 2>/dev/null
-mcheck "yenilenemeyen kaynak: ASN verisi eski (40 günlük) ama İLK KEZ deneniyor → bildirim yok, tabloda uyarı yok (süre ilk denemeden sayılır; ilk deneme anı yazılır)" \
-    "! grep -q '\"type\":\"geo_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,' '$W/out/geook.cfg' && [ -s '$R/var/lib/csf_autogroup/asn/ip2asn.fail' ]"
 # sahip bilgisi: DNS aracı cevap vermiyor (taklit dig / host hata döner); listede duran bloğun kaydı 40 günlük (süre 30 + uyarı 3)
 okur() { mkm "$1" 1; kok_on || return 0; single 151.80.7.1 sshd; printf '151.80.7|16276|FR|OVH|%s|151.80.0.0/20\n' "$(( NOW - $2 * 86400 ))" >> "$R/var/lib/csf_autogroup/owners"
     mkdir -p "$R/bin"; for x in dig host; do printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/$x"; chmod +x "$R/bin/$x"; done

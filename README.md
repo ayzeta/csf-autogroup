@@ -501,7 +501,7 @@ its own:
   old-block removal; source problems are lists and data that can't be refreshed (rented-server lists and
   allowed services with the reason: the HTTP status, a timeout, a DNS or TLS error, a cut-off transfer, a
   list with no usable range, or one that shrank to less than half — the same reason shows on the list's box
-  under Providers; ASN data, owner data, the Imunify360 list); the
+  under Providers; network data, owner data, the Imunify360 list); the
   allowed-IP violation and open-service records are the allowed / ignored /
   server-IP, open-service and violation-under-a-ban rows of *Needs review*,
   sent once per IP, range or ban per day (an ignored IP only once its failed
@@ -528,16 +528,15 @@ its own:
   days); the hour the lists are refreshed (default 04:00, server time: the
   first run after it downloads them, so that run takes longer); how often the
   rented-server and allowed-service lists are downloaded again and after how
-  many failed days it is reported; how old the ASN data
-  may get; how often Imunify360's lists (block list and whitelist) are read
+  many failed days it is reported; how often Imunify360's lists (block list and whitelist) are read
   (default 60 minutes); how often the sites behind a CDN are checked; how many
   blocks have their owner asked per run (`BACKFILL_MAX`, default 50, and
   `IMUNIFY_BACKFILL`, default 200, for the Imunify360 list). Each
   source is one row of the refresh table with its last refresh, and a **Refresh
   now** button starts a run that refreshes that source at once. Each row's
   **How it works** says when the source is tried, what happens when it cannot
-  be fetched (a list that fails is tried again every hour, the ASN data every
-  12 hours, the Imunify360 list and the CDN scan in the next run) and when the
+  be fetched (a list or a network data file that fails is tried again every
+  hour, the Imunify360 list and the CDN scan in the next run) and when the
   report starts: the notification period counts from the first failed
   attempt, not from the last refresh. The
   Providers cards link here.
@@ -628,10 +627,13 @@ The plain-text part looks like this:
    - 185.220.101.47   tor-exit-47.artikel10.org  (smtpauth) Failed SMTP AUTH login
 ```
 
-- **Owner** — ASN and organisation from the ASN data (`ip2asn`, the data the
-  provider ban builds its address lists from), country from CSF's own IP location data (what
-  `CC_DENY` and `CC_IGNORE` use), so the provider and country you see are the ones
-  the bans act on. The announced range (BGP prefix) comes from the **owner
+- **Owner** — ASN and organisation from the local network data (the announced
+  ranges the provider ban builds its address lists from: an address belongs to
+  the provider announcing the narrowest range that contains it), country from
+  CSF's own IP location data (what `CC_DENY` and `CC_IGNORE` use), so the
+  provider and country you see are the ones the bans act on. Without the network
+  data the provider comes from the owner sources below. The announced range (BGP
+  prefix) comes from the **owner
   sources**, asked in the order set in Settings → Sources and refresh → Owner
   lookups: [Team Cymru](https://www.team-cymru.com/ip-asn-mapping) (DNS) and
   [RIPEstat](https://stat.ripe.net/docs/data-api/) (HTTPS), both free and without
@@ -648,8 +650,8 @@ The plain-text part looks like this:
   `OWNER_TTL_DAYS` (default 30 days); after that a run looks it up again (a
   limited number of blocks per run) and the old info is used until then. When
   listed blocks are still not refreshed `OWNER_FAIL_DAYS` (default 3) days
-  after that, it is reported like a list that cannot be downloaded; CSF's ASN
-  data has the same warning (`GEO_FAIL_DAYS`).
+  after that, it is reported like a list that cannot be downloaded; the network
+  data has the same warning (`NET_FAIL_DAYS`).
 - **Hostname** — each IP's reverse DNS.
 - **Reason** — why LFD banned it, from the ban's own comment. ModSecurity bans
   show the rule's message (e.g. `ModSecurity 1302: WP LOGIN VIEW RATE LIMIT…`),
@@ -893,7 +895,7 @@ table.
 | `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
-| Rented-server list, allowed-service list, ASN data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
+| Rented-server list, allowed-service list, network data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
 
 ## Without cPanel
@@ -941,7 +943,7 @@ tab. Key options:
   `IC_SVCX`, `IC_DIGEST` — which go to Slack (1 = on, all on by default;
   `*_FIREWALL` = firewall and plugin problems, see [Problems](#problems);
   `*_SOURCE` = sources that cannot be refreshed: rented-server lists, allowed
-  services, ASN data, owner data, the Imunify360 list — when unset it takes the
+  services, network data, owner data, the Imunify360 list — when unset it takes the
   value of `*_RUN`, where these were reported before 1.16.18;
   `*_REVIEW` = allowed-IP violations and open services; `*_SVCX` = combined
   services file problems: Apache rejected the new list or the web server could
@@ -1033,7 +1035,7 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
+`denemeler` (tried accounts), `cloud/`, `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
@@ -1115,32 +1117,22 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   hits a service its rule leaves open, its row says so. The rule cuts only new
   connections coming from the provider: connections this server opens to the
   provider (backups, APIs, outgoing mail) keep working with every rule.
-- **Where the addresses come from:** when the network data is on the server
-  with its announced ranges (`NET_FILES` includes `ris`, the default), each
-  provider's IPv4 list is built from that index — the same data that answers
-  "whose address is this" on the IP card, and the same rule: an address belongs
-  to the provider that announces the narrowest range containing it, so a range
-  another provider announces inside a wider one stays out of the list. The
-  index holds what is announced today, so the completion below is not used
-  then, and its row in Settings says so. The IPv6 twin of a list is built the
-  same way from the IPv6 index (`ris6`). Without these indexes the source is
-  the ASN table of iptoasn.com
-  (`ip2asn-combined`, the file CSF uses too). The plugin downloads it itself
-  into its state directory and builds each provider's address list from it; the
-  screen shows how many ranges are loaded. That file can go weeks without an
-  update at its source, so Settings → Sources shows when the source last changed
-  it, not only when it was downloaded.
-- **Completion with RIPEstat (`ASN_RIPE`, on by default):** every
-  `ASN_RIPE_DAYS` days (default 1) the prefixes each banned provider announces
-  are asked from RIPEstat (`stat.ripe.net`, one request per provider), and the
-  addresses the ASN table assigns to no provider are added to that provider's
-  list — these are mostly prefixes announced after the table's last update. An
-  address the table assigns to another provider is never added; the count of
-  such addresses is shown. When RIPEstat does not answer, the previous answer is
-  used and it is asked again an hour later; not answering for
-  `ASN_RIPE_FAIL_DAYS` days (default 3) is reported like any other source that
-  does not refresh. It has its own row in Settings → Sources → Refresh, apart
-  from the ASN data. Only IPv4 lists are completed.
+- **Where the addresses come from:** the announced ranges of the local network
+  data (`NET_FILES` includes `ris`, the default; `ris6` for the IPv6 twin of a
+  list) — the same data that answers "whose address is this" on the IP card,
+  and the same rule: an address belongs to the provider that announces the
+  narrowest range containing it, so a range another provider announces inside a
+  wider one stays out of the list. The data is downloaded once a day by default
+  and holds what is announced today; the lists are rebuilt when it changes and
+  the screen shows how many ranges are loaded. Until 1.18.12 the lists came from
+  the ASN table of iptoasn.com, which can go weeks without an update and kept
+  assigning addresses to a provider that no longer announced them; that table,
+  its download and the RIPEstat completion that patched its gaps are gone, and
+  their files are deleted from the state directory on the first run.
+- **Needs the network data:** without the announced ranges on the server
+  (`ris` not selected, or not downloaded yet) the lists cannot be built. Lists
+  built earlier stay in use, the rule of a newly added provider is not set up,
+  and the Providers tab says so.
 - **Needs `ipset`:** the rule works with an address set. On a server without
   `ipset` the provider ban is not applied and the tab says so.
 - **Moving from CSF's own provider ban:** provider codes (`ASnnn`) found in
@@ -1255,11 +1247,6 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   the Providers tab lists them under *Bans no longer needed* and can remove them.
 - The weekly summary lists the banned providers, what is blocked and how many
   ranges are loaded.
-- **ASN data:** downloaded again when it is older than the period set in the
-  card (default 25 days), checked on every run while a provider is banned. A
-  download is accepted only when it is complete, has the table's format and has
-  not shrunk to less than half; otherwise the previous data stays and it is
-  tried again 12 hours later. lfd is not restarted for it.
 - This server's own provider is never banned.
 
 **Allowed services.** Banning a provider also cuts the legitimate services

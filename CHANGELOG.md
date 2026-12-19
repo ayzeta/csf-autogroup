@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.18.12
+
+- The old ASN table (`ip2asn`) is gone. Provider data has one source now, the announced ranges of the local network data:
+  the provider ban lists (IPv4 and IPv6), the provider shown on the IP card, the server's own provider and the provider
+  names all come from it. Removed with the table: its download, the settings `GEO_REFRESH_DAYS`, `GEO_FAIL_DAYS`,
+  `ASN_RIPE`, `ASN_RIPE_DAYS` and `ASN_RIPE_FAIL_DAYS`, the two rows in Settings → Sources → Refresh, the two "cannot be
+  refreshed" reports, and `tools/asn-data.sh` / `tools/asn-fill.pl`. The table file and the completion records are deleted
+  from the state directory on the first run; leftover lines in `config.env` are ignored.
+- The provider ban needs the network data. Without the announced ranges on the server (`ris` not selected in `NET_FILES`,
+  or not downloaded yet) lists built earlier stay in use, the rule of a new provider is not set up, and the Providers tab
+  and the log say why.
+- A network data file that is selected but has no index yet is downloaded in the next run and no longer waits for the
+  refresh hour (a file added by an update, or one selected again in Settings).
+
 ## 1.18.11
 
 - The network data has a fourth file, the announced IPv6 ranges (`ris6`, on by default). With it the IPv6 twin of the

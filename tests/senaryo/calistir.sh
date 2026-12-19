@@ -9,7 +9,16 @@
 # KARAR DOSYASI (1.16.55): bu takım durum dosyalarını motorun dışından yazıp durum ister — karar dosyası okunmaz, her istek hesaplar
 # (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
 export AG_KARAR=0
-export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi testte internetten indirilmez (tools/asn-data.sh)
+# AĞ VERİSİ FİKSTÜRÜ (1.18.12): kökte duyurulan aralık dizini (net/ris.idx; tools/net-data.sh'ın biçimi), durum satırı ve .refreshed taze
+# (tur indirmeyi denemez). Sağlayıcı verisinin tek kaynağı bu dizin
+risyaz() {   # [ASN a.b.c.d/uzunluk]…
+    local d="$R/var/lib/csf_autogroup/net" a p o1 o2 o3 o4
+    mkdir -p "$d"
+    while [ $# -ge 2 ]; do a="$1"; p="$2"; shift 2; IFS=. read -r o1 o2 o3 o4 <<< "${p%/*}"
+        printf '%-47s\n' "$(printf '%02x%02x%02x%02x%02x' "$o1" "$o2" "$o3" "$o4" "${p#*/}") 300 $a"; done | LC_ALL=C sort > "$d/ris.idx"
+    printf 'ris|%s|%s||0|0\n' "$(grep -c . "$d/ris.idx")" "$(date +%s)" > "$d/status"; date +%s > "$d/.refreshed"
+    grep -q '^NET_FILES=' "$R/app/config.env" || echo "NET_FILES=ris" >> "$R/app/config.env"
+}
 export NET_RIS_URL="file:///yok/ris" NET_RIS6_URL="file:///yok/ris6" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"; BIN="$REPO/tests/durum-tablosu/bin"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
@@ -544,14 +553,14 @@ if [ "${GERCEK:-0}" = 1 ] && command -v ip >/dev/null 2>&1 && command -v python3
     check "liste kipi · motor: web hariç her şey kapalı (öteki port kesilir)" - "$(tp $P1)"
     check "liste kipi · motor: IP kartı listenin kipini söyler" G "$(run --lookup $NC --json 2>/dev/null | grep -q '"kind":"cloud","what":"x-test","mode":"exc","tcp":"80,443","udp":"443"' && echo G || echo -)"
     cloud_off
-    # SAĞLAYICI BANI eklentinin kendi kuralıyla (1.17): liste eklentinin ASN verisinden üretilir (istemcinin aralığı → AS64999; sunucunun
+    # SAĞLAYICI BANI eklentinin kendi kuralıyla (1.17): liste yerel ağ verisinden üretilir (istemcinin aralığı → AS64999; sunucunun
     # adresi 10.99.0.1 aralığın dışında: kendi sağlayıcısı sayılmasın), kural sağlayıcı başına (CLOUD_MODES "as<N>=…"). Gerçek paketle:
     # seçilen port kesilir / öteki geçer; "her şey"de sunucunun o adrese açtığı bağlantı geçer; sağlayıcı banı kapatılınca açılır
-    kmk; mkdir -p "$R/var/lib/csf_autogroup/asn"
-    # sunucunun kendi adresleri de veride (AS64998): kendi sağlayıcısı öğrenilemezse motor yeni sağlayıcı eklemez (asn_active)
-    { printf '10.99.0.2\t10.99.0.255\t64999\tZZ\tTEST-PROV\n'
-      ip -4 -o addr show | awk '{ split($4, a, "/"); if (a[1] != "10.99.0.2") printf "%s\t%s\t64998\tZZ\tTEST-SELF\n", a[1], a[1] }'
-    } | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+    kmk
+    # sunucunun kendi adresleri de veride (AS64998; /32 en dar önek olduğu için /24'ün sağlayıcısına yazılmaz): kendi sağlayıcısı
+    # öğrenilemezse motor yeni sağlayıcı eklemez (asn_active)
+    # shellcheck disable=SC2046
+    risyaz 64999 10.99.0.0/24 $(ip -4 -o addr show | awk '{ split($4, a, "/"); if (a[1] != "10.99.0.2") printf "64998 %s/32 ", a[1] }')
     printf '%s\n' ASN_BAN=1 ASN_LIST=AS64999 "CLOUD_MODES=\"as64999=svc::$P1\"" >> "$R/app/config.env"
     run --prov-apply >/dev/null 2>&1
     check "sağlayıcı kuralı · motor sağlayıcının kuralını politika dosyasına yazar" G "$(grep -qx "p as64999 svc $P1 -" "$R/var/lib/csf_autogroup/cloud/ports" && echo G || echo "-:$(tr '\n' ' ' < "$R/var/lib/csf_autogroup/cloud/ports")")"
@@ -613,17 +622,17 @@ if [ "${GERCEK:-0}" != 1 ]; then     # taklit DNS gerekir (gerçek modda sunucu 
 # Sağlayıcı banı eklentinin kendi kuralıyla uygulanır (1.17): kuralı uygulanacak sağlayıcılar araca verilen etkin listede ("as<N>",
 # $CLOUD_DIR/active) görünür. Taklit kökte araçlar ve her komutu kabul eden bir ipset bulunur (kural kurulmaz, etkin liste yazılır).
 prov() { run --config set "$@" >/dev/null 2>&1; run --prov-apply >/dev/null 2>&1; }
-pkur() { mk; mkdir -p "$R/app/tools" "$R/xb" "$R/var/lib/csf_autogroup/asn"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
+pkur() { mk; mkdir -p "$R/app/tools" "$R/xb"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"
     printf '#!/bin/bash\ncase "$1" in restore) cat > /dev/null ;; esac\nexit 0\n' > "$R/xb/ipset"; chmod +x "$R/xb/ipset"; XB="$R/xb"
-    printf '203.0.113.0\t203.0.113.255\t64500\tUS\tEXAMPLE-HOSTING\n45.55.0.0\t45.55.255.255\t14061\tUS\tDIGITALOCEAN\n' > "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; }
+    risyaz 64500 203.0.113.0/24 14061 45.55.0.0/16; }
 inact() { grep -qw "as${1#AS}" "$R/var/lib/csf_autogroup/cloud/active" 2>/dev/null && echo G || echo -; }
 pkur; prov ASN_BAN=1 ASN_LIST=AS64500,AS14061
 check "kendi sağlayıcısı listeye eklense de kuralı uygulanmaz" - "$(inact AS64500)"
 check "öteki sağlayıcının kuralı uygulanır" G "$(inact AS14061)"
-pkur; rm -f "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"; export NO_DNS=1; prov ASN_BAN=1 ASN_LIST=AS14061; unset NO_DNS
-check "DNS sessiz, önceki bilgi ve ASN verisi yok: yeni sağlayıcı eklenmez (kendi sağlayıcısı bilinmiyor)" - "$(inact AS14061)"
+pkur; rm -f "$R/var/lib/csf_autogroup/net/ris.idx"; export NO_DNS=1; prov ASN_BAN=1 ASN_LIST=AS14061; unset NO_DNS
+check "DNS sessiz, önceki bilgi ve ağ verisi yok: yeni sağlayıcı eklenmez (kendi sağlayıcısı bilinmiyor)" - "$(inact AS14061)"
 pkur; export NO_DNS=1; prov ASN_BAN=1 ASN_LIST=AS64500,AS14061; unset NO_DNS
-check "DNS sessiz ama ASN verisi var: kendi sağlayıcısı oradan tanınır" - "$(inact AS64500)"
+check "DNS sessiz ama ağ verisi var: kendi sağlayıcısı oradan tanınır" - "$(inact AS64500)"
 check "DNS sessiz ama ASN verisi var: öteki sağlayıcının kuralı uygulanır" G "$(inact AS14061)"
 XB=""
 fi

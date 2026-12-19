@@ -390,96 +390,48 @@ printf '%s\n' '192.0.2.1 # csf_autogroup: elle izin (root) - ofis - Sat Nov  1 1
 wl_load "$WLF" "csf.allow"; rm -f "$WLF"
 N=$((N + 1)); b=$(IFS='|'; echo "${WL_CM[*]}")
 if [ "$b" = "ofis|iki ofis|iki ofis|depo|depo||" ]; then echo "  ✓ izin satırı yorumu iki okuma yolunda aynı (elle izin notu korunur)"; else F=$((F + 1)); echo "  ✗ izin satırı yorumu → «$b»"; fi
-# ASN verisinden sağlayıcı listesi (tools/asn-cidr.pl): örnek GERÇEK ip2asn-combined.tsv'den kesildi (2026-12-12; AS24940, AS209854 ve
-# istenmeyen AS13335'in altı satırı), beklenen listeler bağımsız bir üretimle (python ipaddress) çıkarıldı. Tam dosyada 16 sağlayıcının
-# IPv4 ve IPv6 listeleri aynı çıktı (Amazon 6013 / 1660 aralık), 1,7 sn.
-AC="$REPO/tools/asn-cidr.pl"; AD=$(mktemp -d)
-ao=$(perl "$AC" "$O/ip2asn-ornek.tsv" "$AD" 24940 209854 64500 2>&1); arc=$?
-N=$((N + 1)); if [ "$arc" = 0 ] && [ "$(printf '%s\n' "$ao" | cut -f1-3 | paste -sd' ' -)" = "24940	110	4 209854	70	21 64500	0	0" ] && printf '%s\n' "$ao" | grep -q "^24940	.*	HETZNER-AS"; then echo "  ✓ asn-cidr: sayılar ve sağlayıcı adı (24940 110 / 4, 209854 70 / 21, verisi olmayan 0 / 0)"; else F=$((F + 1)); echo "  ✗ asn-cidr çıktısı (rc $arc) → «$ao»"; fi
-for a in 24940 209854; do for x in txt txt6; do
-    N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$AD/as$a.$x") <(LC_ALL=C sort "$O/ip2asn-as$a.$x"); then echo "  ✓ asn-cidr: AS$a .$x bağımsız üretimle aynı ($(grep -c . "$AD/as$a.$x") aralık)"; else F=$((F + 1)); echo "  ✗ asn-cidr: AS$a .$x farklı"; fi
-done; done
-N=$((N + 1)); if [ -e "$AD/as64500.txt" ] && [ ! -s "$AD/as64500.txt" ] && [ ! -e "$AD/as13335.txt" ] && ! ls "$AD" | grep -q tmp; then echo "  ✓ asn-cidr: verisi olmayan sağlayıcı boş dosya, istenmeyen sağlayıcı yazılmaz, geçici dosya kalmaz"; else F=$((F + 1)); echo "  ✗ asn-cidr dosyaları → $(ls "$AD" | paste -sd' ' -)"; fi
-N=$((N + 1)); perl "$AC" >/dev/null 2>&1; r1=$?; perl "$AC" /yok/dosya "$AD" 1 >/dev/null 2>&1; r2=$?; perl "$AC" "$O/ip2asn-ornek.tsv" "$AD" AS1 >/dev/null 2>&1; r3=$?
-if [ "$r1 $r2 $r3" = "2 3 2" ]; then echo "  ✓ asn-cidr: kullanım hatası 2, okunamayan veri 3"; else F=$((F + 1)); echo "  ✗ asn-cidr çıkış kodları → $r1 $r2 $r3 (beklenen 2 3 2)"; fi
-rm -rf "$AD"
-# Sağlayıcı listesi yerel ağ verisinin dizininden (asn-cidr.pl --ris; 1.18.9): adres EN DAR önekin sağlayıcısına yazılır — geniş öneki
+AC="$REPO/tools/asn-cidr.pl"
+N=$((N + 1)); perl "$AC" >/dev/null 2>&1; r1=$?; perl "$AC" /yok/dizin /tmp AS1 >/dev/null 2>&1; r2=$?; perl "$AC" /yok/dizin /tmp 1 >/dev/null 2>&1; r3=$?
+if [ "$r1 $r2 $r3" = "2 2 3" ]; then echo "  ✓ asn-cidr: kullanım hatası 2 (argümansız, geçersiz ASN), okunamayan dizin 3"; else F=$((F + 1)); echo "  ✗ asn-cidr çıkış kodları → $r1 $r2 $r3 (beklenen 2 2 3)"; fi
+# Sağlayıcı listesi yerel ağ verisinin dizininden (asn-cidr.pl; 1.18.9): adres EN DAR önekin sağlayıcısına yazılır — geniş öneki
 # duyuranın listesine içindeki başka sağlayıcının dar öneki girmez; çok kaynaklı önek her kaynağının listesinde; ASN verisi yokken
 # IPv6 dosyası yazılmaz (eldeki kalır). Dizin satırı net-data.sh'ın biçimi: "adres+uzunluk (onaltılık) eş AS[,AS…]", 47 karakter
 RD=$(mktemp -d); mkdir -p "$RD/l"
 ridx() { printf '%-47s\n' "$(printf '%02x%02x%02x%02x%02x' $1 $2 $3 $4 $5) $(printf '%04d' "$6") $7"; }
 { ridx 198 18 0 0 15 300 64500; ridx 198 18 5 0 24 200 64501; ridx 198 19 0 0 24 150 64500,64502; ridx 203 0 113 0 24 90 64503; } | LC_ALL=C sort > "$RD/ris.idx"
 echo keep > "$RD/l/as64500.txt6"
-ro=$(perl "$AC" --ris "$RD/ris.idx" "" "$RD/l" 64500 64501 64502 64999 2>&1); rrc=$?
+ro=$(perl "$AC" "$RD/ris.idx" "$RD/l" 64500 64501 64502 64999 2>&1); rrc=$?
 rn() { awk -F/ '{ s += 2 ^ (32 - $2) } END { printf "%.0f", s }' "$1"; }
 N=$((N + 1)); if [ "$rrc" = 0 ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ] && ! grep -qx '198.18.5.0/24' "$RD/l/as64500.txt" && [ "$(cat "$RD/l/as64501.txt")" = 198.18.5.0/24 ]; then
-    echo "  ✓ asn-cidr --ris: adres en dar önekin sağlayıcısına (geniş önekten başka sağlayıcının dar öneki çıkar)"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris en dar önek → rc $rrc «$ro» $(rn "$RD/l/as64500.txt")"; fi
-N=$((N + 1)); if [ "$(cat "$RD/l/as64502.txt")" = 198.19.0.0/24 ] && grep -qx '198.19.0.0/24' <(perl "$AC" --ris "$RD/ris.idx" "" "$RD/l" 64500 >/dev/null 2>&1; awk '$0 == "198.19.0.0/24"' "$RD/l/as64502.txt") && [ -e "$RD/l/as64999.txt" ] && [ ! -s "$RD/l/as64999.txt" ]; then
-    echo "  ✓ asn-cidr --ris: çok kaynaklı önek her kaynağının listesinde; dizinde olmayan sağlayıcının listesi boş yazılır"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris çok kaynak"; fi
-N=$((N + 1)); if [ "$(cat "$RD/l/as64500.txt6")" = keep ] && [ ! -e "$RD/l/as64501.txt6" ] && [[ "$ro" == *$'64500\t'*$'\t-1\t'* ]]; then
-    echo "  ✓ asn-cidr --ris: ASN verisi yokken IPv6 dosyası yazılmaz (eldeki kalır)"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris IPv6 «$ro»"; fi
-N=$((N + 1)); : > "$RD/bos.idx"; perl "$AC" --ris "$RD/bos.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r1=$?; perl "$AC" --ris "$RD/yok.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r2=$?
-if [ "$r1 $r2" = "3 3" ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ]; then echo "  ✓ asn-cidr --ris: boş ya da okunamayan dizin 3 döner, eldeki liste değişmez"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris boş dizin → $r1 $r2"; fi
-# Sağlayıcı profili aracı (tools/asn-profile.sh; 1.18.10) aralıkları panelin Etkisini ölç'üyle aynı sırada alır: uygulanan liste → ağ
-# verisi (en dar önek) → ASN verisi. Eski veri aynı adresi başka sağlayıcıya yazsa da ağ verisi varken okunmaz
+    echo "  ✓ asn-cidr: adres en dar önekin sağlayıcısına (geniş önekten başka sağlayıcının dar öneki çıkar)"; else F=$((F + 1)); echo "  ✗ asn-cidr en dar önek → rc $rrc «$ro» $(rn "$RD/l/as64500.txt")"; fi
+N=$((N + 1)); if [ "$(cat "$RD/l/as64502.txt")" = 198.19.0.0/24 ] && grep -qx '198.19.0.0/24' <(perl "$AC" "$RD/ris.idx" "$RD/l" 64500 >/dev/null 2>&1; awk '$0 == "198.19.0.0/24"' "$RD/l/as64502.txt") && [ -e "$RD/l/as64999.txt" ] && [ ! -s "$RD/l/as64999.txt" ]; then
+    echo "  ✓ asn-cidr: çok kaynaklı önek her kaynağının listesinde; dizinde olmayan sağlayıcının listesi boş yazılır"; else F=$((F + 1)); echo "  ✗ asn-cidr çok kaynak"; fi
+N=$((N + 1)); if [ ! -e "$RD/l/as64500.txt6" ] && [ ! -e "$RD/l/as64501.txt6" ] && [[ "$ro" == *$'64500\t'*$'\t-1\t'* ]]; then
+    echo "  ✓ asn-cidr: IPv6 dizini yokken IPv6 dosyası yazılmaz, eldeki silinir (eski veriden kalma liste yaşamaz)"; else F=$((F + 1)); echo "  ✗ asn-cidr IPv6 «$ro»"; fi
+N=$((N + 1)); : > "$RD/bos.idx"; perl "$AC" "$RD/bos.idx" "$RD/l" 64500 >/dev/null 2>&1; r1=$?; perl "$AC" "$RD/yok.idx" "$RD/l" 64500 >/dev/null 2>&1; r2=$?
+if [ "$r1 $r2" = "3 3" ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ]; then echo "  ✓ asn-cidr: boş ya da okunamayan dizin 3 döner, eldeki liste değişmez"; else F=$((F + 1)); echo "  ✗ asn-cidr boş dizin → $r1 $r2"; fi
+# Sağlayıcı profili aracı (tools/asn-profile.sh) aralıkları panelin Etkisini ölç'üyle aynı sırada alır: uygulanan liste → ağ verisi
+# (en dar önek; 1.18.12: eski ASN tablosu kalktı). İkisi de yoksa veri olmadığını söyler
 mkdir -p "$RD/st/net" "$RD/st/asn" "$RD/st/cloud" "$RD/dl"; cp "$RD/ris.idx" "$RD/st/net/ris.idx"
-printf '198.18.5.0\t198.18.5.255\t64999\tZZ\tESKI\n' > "$RD/st/asn/ip2asn-combined.tsv"
 pd=$(LC_ALL=C date -d '1 hour ago' '+%d/%b/%Y:%H:%M:%S %z')
 printf '%s - - [%s] "GET /a HTTP/1.1" 200 10 "-" "ua"\n' 198.18.5.9 "$pd" 198.18.1.1 "$pd" > "$RD/dl/site.test"
 pa=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64501 2>&1 | head -n 1)
 pb=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64999 2>&1 | head -n 1)
-N=$((N + 1)); if [[ "$pa" == "AS64501 "*": 1 requests, 1 IPs"* ]] && [[ "$pb" == "AS64999 "*": 0 requests, 0 IPs"* ]]; then echo "  ✓ asn-profile: aralıklar ağ verisinden (en dar önek), eski ASN verisinin yazdığı sağlayıcı sayılmaz"; else F=$((F + 1)); echo "  ✗ asn-profile ağ verisi → «$pa» «$pb»"; fi
+N=$((N + 1)); if [[ "$pa" == "AS64501 "*": 1 requests, 1 IPs"* ]] && [[ "$pb" == "AS64999 "*": 0 requests, 0 IPs"* ]]; then echo "  ✓ asn-profile: aralıklar ağ verisinden (en dar önek); dizinde olmayan sağlayıcının isteği yok"; else F=$((F + 1)); echo "  ✗ asn-profile ağ verisi → «$pa» «$pb»"; fi
 echo 198.18.1.0/24 > "$RD/st/cloud/as64501.txt"
 pa=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64501 2>&1 | grep -c '198\.18\.1\.1')
 rm -f "$RD/st/net/ris.idx" "$RD/st/cloud/as64501.txt"
 pb=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64999 2>&1 | head -n 1)
-N=$((N + 1)); if [ "$pa" -ge 1 ] && [[ "$pb" == "AS64999 "*": 1 requests, 1 IPs"* ]]; then echo "  ✓ asn-profile: banlı sağlayıcıda uygulanan liste önce; ağ verisi yokken ASN verisi"; else F=$((F + 1)); echo "  ✗ asn-profile sıra → $pa «$pb»"; fi
+N=$((N + 1)); if [ "$pa" -ge 1 ] && [[ "$pb" == "no data for the provider"* ]]; then echo "  ✓ asn-profile: banlı sağlayıcıda uygulanan liste önce; ikisi de yokken veri olmadığını söyler"; else F=$((F + 1)); echo "  ✗ asn-profile sıra → $pa «$pb»"; fi
 rm -rf "$RD"
-# ASN verisini indirme (tools/asn-data.sh): tam indirme kabul; yarım sıkıştırılmış dosya, başka biçimde dosya ve yarıdan küçük dosya
-# kabul edilmez, önceki veri yerinde kalır, sebep durum dosyasında; --lists veriden listeleri üretir. Gerçek kaynakta (iptoasn.com,
-# 2026-12-12) 4 sn'de 719.149 satır indi ve CSF'in indirdiği dosyayla aynıydı.
-AT="$REPO/tools/asn-data.sh"; AD=$(mktemp -d); AS=$(mktemp -d)
-ad() { DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr ASN_MIN_LINES=50 SIM_ROOT=1 ASN_URL="file://$1" bash "$AT" --fetch >/dev/null 2>&1; echo $?; }
-adst() { cut -d'|' -f2,4 "$AD/status" 2>/dev/null; }
-gzip -c "$O/ip2asn-ornek.tsv" > "$AS/tam.gz"; head -c 600 "$AS/tam.gz" > "$AS/yarim.gz"; printf '<html>503</html>\n' > "$AS/html"; head -n 60 "$O/ip2asn-ornek.tsv" > "$AS/kucuk.tsv"
-touch -d '2026-11-01 09:38:50 UTC' "$AS/tam.gz"; ADSRC=$(date -d '2026-11-01 09:38:50 UTC' +%s)      # kaynağın dosyayı son değiştirdiği an (Last-Modified)
-N=$((N + 1)); r=$(ad "$AS/tam.gz"); if [ "$r" = 0 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|" ]; then echo "  ✓ asn-data: sıkıştırılmış tam dosya indi, açıldı, durum 159 satır"; else F=$((F + 1)); echo "  ✗ asn-data tam indirme → rc $r durum «$(adst)»"; fi
-N=$((N + 1)); r=$(cut -d'|' -f6 "$AD/status"); if [ "$r" = "$ADSRC" ] && ! ls "$AD" | grep -q 'hdr\.'; then echo "  ✓ asn-data: durum satırı kaynağın dosyayı son değiştirdiği anı taşır (indirme anı değil)"; else F=$((F + 1)); echo "  ✗ asn-data kaynak tarihi → «$r» (beklenen $ADSRC), $(ls "$AD" | paste -sd' ' -)"; fi
-for c in "yarim.gz|badgz|yarım sıkıştırılmış dosya" "html|badfmt|ASN tablosu olmayan dosya" "kucuk.tsv|shrink:60:159|yarıdan küçük dosya" "yok|curl:37|olmayan kaynak"; do
-    IFS='|' read -r cf ck cl <<< "$c"
-    N=$((N + 1)); r=$(ad "$AS/$cf"); if [ "$r" = 1 ] && cmp -s "$AD/ip2asn-combined.tsv" "$O/ip2asn-ornek.tsv" && [ "$(adst)" = "159|$ck" ] && [ -s "$AD/ip2asn.fail" ]; then echo "  ✓ asn-data: $cl kabul edilmez ($ck), önceki veri yerinde"; else F=$((F + 1)); echo "  ✗ asn-data $cl → rc $r durum «$(adst)»"; fi
-done
-N=$((N + 1)); r=$(cut -d'|' -f6 "$AD/status"); if [ "$r" = "$ADSRC" ]; then echo "  ✓ asn-data: alınamayan denemede eldeki verinin kaynak tarihi aynen kalır"; else F=$((F + 1)); echo "  ✗ asn-data alınamayınca kaynak tarihi → «$r» (beklenen $ADSRC)"; fi
-N=$((N + 1)); r=$(ad "$O/ip2asn-ornek.tsv"); if [ "$r" = 0 ] && [ ! -e "$AD/ip2asn.fail" ] && ! ls "$AD" | grep -qE 'dl\.|new\.|tmp'; then echo "  ✓ asn-data: düz dosya da kabul; başarıda ilk hata anı silinir, geçici dosya kalmaz"; else F=$((F + 1)); echo "  ✗ asn-data düz dosya → rc $r, $(ls "$AD" | paste -sd' ' -)"; fi
-N=$((N + 1)); r=$(DIR="$AD" SIM_ROOT=1 bash "$AT" --lists 24940 209854 2>&1 | cut -f1-3 | paste -sd' ' -)
-if [ "$r" = "24940	110	4 209854	70	21" ] && cmp -s <(LC_ALL=C sort "$AD/lists/as24940.txt") <(LC_ALL=C sort "$O/ip2asn-as24940.txt"); then echo "  ✓ asn-data --lists: listeler veriden üretilir"; else F=$((F + 1)); echo "  ✗ asn-data --lists → «$r»"; fi
-# TAMAMLAMA (ASN_RIPE=1; tools/asn-fill.pl): sağlayıcının duyurduğu öneklerden yalnız verinin KİMSEYE yazmadığı adresler eklenir; verinin
-# başka sağlayıcıya yazdığı adres eklenmez, sayılır. Cevap biçimi RIPEstat announced-prefixes'in (gerçek cevaptan: status, data.prefixes[].prefix).
-# Örnekte: 31.169.123.0/24 kendi (değişmez) · 31.169.124.0/23 sahipsiz (+512) · 45.144.226.0/23'ün yarısı sahipsiz (+256), yarısı kendi ·
-# 45.145.227.0/24 veride AS24940 (çekişmeli 256, eklenmez) · IPv6 önek atlanır
-mkdir -p "$AS/ripe"
-printf '%s' '{"status":"ok","data":{"prefixes":[{"prefix":"31.169.123.0/24","timelines":[]},{"prefix":"31.169.124.0/23"},{"prefix":"45.144.226.0/23"},{"prefix":"45.145.227.0/24"},{"prefix":"2a01:4f8::/32"}],"resource":"209854"}}' > "$AS/ripe/209854.json"
-printf '%s' '{"status":"ok","data":{"prefixes":[' > "$AS/ripe/24940.json"       # yarım cevap: kabul edilmez
-adl() { DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr SIM_ROOT=1 ASN_RIPE="$1" ASN_RIPE_AGE="${2:-72000}" ASN_RIPE_URL="file://$AS/ripe/%s.json" bash "$AT" --lists 24940 209854 >/dev/null 2>&1; echo $?; }
-cp "$AD/lists/as209854.txt" "$AS/taban209854"; cp "$AD/lists/as24940.txt" "$AS/taban24940"
-N=$((N + 1)); r=$(adl 1); fs=$(cut -d'|' -f1-3,5 "$AD/lists/fill.status" 2>/dev/null | paste -sd' ' -)
-if [ "$r" = 0 ] && [ "$fs" = "as24940|0|0|badjson as209854|768|256|" ] && grep -qx '31.169.124.0/23' "$AD/lists/as209854.txt" && grep -qx '45.144.226.0/23' "$AD/lists/as209854.txt" && ! grep -q '^45\.145\.227\.' "$AD/lists/as209854.txt" && cmp -s "$AD/lists/as24940.txt" "$AS/taban24940"; then
-    echo "  ✓ asn-data tamamlama: sahipsiz adres eklenir, başka sağlayıcıya yazılı olan eklenmez (sayılır); yarım cevap kabul edilmez, liste veriden kalır"
-else F=$((F + 1)); echo "  ✗ asn-data tamamlama → rc $r durum «$fs» $(grep -c . "$AD/lists/as209854.txt") satır"; fi
-N=$((N + 1)); rm -f "$AS/ripe/209854.json"; r=$(adl 1 0); fs=$(cut -d'|' -f1-3,5 "$AD/lists/fill.status" 2>/dev/null | paste -sd' ' -)
-if [ "$r" = 0 ] && [[ "$fs" == "as24940|0|0|badjson as209854|768|256|curl:"* ]] && grep -qx '31.169.124.0/23' "$AD/lists/as209854.txt"; then echo "  ✓ asn-data tamamlama: kaynak sorulamayınca önceki kayıt kullanılır, hata durum satırında"
-else F=$((F + 1)); echo "  ✗ asn-data tamamlama (kaynak yok) → rc $r durum «$fs»"; fi
-N=$((N + 1)); r=$(adl 0)
-if [ "$r" = 0 ] && [ ! -e "$AD/lists/fill.status" ] && cmp -s "$AD/lists/as209854.txt" "$AS/taban209854" && ! ls "$AD/lists" | grep -qE 'tmp|dl\.|new\.'; then echo "  ✓ asn-data tamamlama kapalıyken liste yalnız veriden, durum dosyası yok, geçici dosya kalmaz"
-else F=$((F + 1)); echo "  ✗ asn-data tamamlama kapalı → rc $r $(ls "$AD/lists" | paste -sd' ' -)"; fi
-N=$((N + 1)); DIR="$AS/bos" SIM_ROOT=1 bash "$AT" --lists 1 >/dev/null 2>&1; r1=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" --lists AS1 >/dev/null 2>&1; r2=$?; DIR="$AD" SIM_ROOT=1 bash "$AT" >/dev/null 2>&1; r3=$?
-if [ "$r1 $r2 $r3" = "3 2 2" ]; then echo "  ✓ asn-data: veri yokken 3, geçersiz ASN 2, argümansız 2"; else F=$((F + 1)); echo "  ✗ asn-data çıkış kodları → $r1 $r2 $r3 (beklenen 3 2 2)"; fi
-# kiralık liste aracında sağlayıcı kaynağı ("ad|asn:NNN"): liste indirilmez, ASN verisinden üretilmiş dosyadan alınır; verisi olmayan
+# sağlayıcı listeleri (kiralık liste aracının "ad|asn:NNN" kaynağı için): hazır iki liste (gerçek veriden kesilmiş 110 ve 70 aralık)
+AD=$(mktemp -d); AS=$(mktemp -d); mkdir -p "$AD/lists"; cp "$O/ip2asn-as24940.txt" "$AD/lists/as24940.txt"; cp "$O/ip2asn-as209854.txt" "$AD/lists/as209854.txt"
+# kiralık liste aracında sağlayıcı kaynağı ("ad|asn:NNN"): liste indirilmez, ağ verisinden üretilmiş dosyadan alınır; verisi olmayan
 # sağlayıcıda "nodata" ve önceki liste korunur (NOAPPLY=1: yalnız liste adımı, güvenlik duvarına dokunulmaz)
 CB="$REPO/tools/cloud-ban.sh"; CC=$(mktemp -d)
 cb() { SRC="$1" NOAPPLY=1 CACHE="$CC" ASN_DIR="$AD" LOG_FILE="$AS/log" MSG_LANG=tr SIM_ROOT=1 bash "$CB" >/dev/null 2>&1; }
 cb "as24940|asn:24940"$'\n'"as209854|asn:209854"
-N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$CC/as24940.txt") <(LC_ALL=C sort -u "$O/ip2asn-as24940.txt") && [ "$(cut -d'|' -f1,2,4 "$CC/status" | paste -sd' ' -)" = "as24940|110| as209854|70|" ]; then echo "  ✓ cloud-ban: sağlayıcı kaynağı (asn:NNN) listeyi ASN verisinden alır (110 ve 70 aralık)"; else F=$((F + 1)); echo "  ✗ cloud-ban asn kaynağı → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
+N=$((N + 1)); if cmp -s <(LC_ALL=C sort "$CC/as24940.txt") <(LC_ALL=C sort -u "$O/ip2asn-as24940.txt") && [ "$(cut -d'|' -f1,2,4 "$CC/status" | paste -sd' ' -)" = "as24940|110| as209854|70|" ]; then echo "  ✓ cloud-ban: sağlayıcı kaynağı (asn:NNN) listeyi üretilmiş dosyadan alır (110 ve 70 aralık)"; else F=$((F + 1)); echo "  ✗ cloud-ban asn kaynağı → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
 cb "as24940|asn:24940"$'\n'"as64500|asn:64500"; rm -f "$AD/lists/as24940.txt"; cb "as24940|asn:24940"
 N=$((N + 1)); if [ "$(grep -c . "$CC/as24940.txt")" = 110 ] && [ "$(cut -d'|' -f1,2,4 "$CC/status")" = "as24940|110|nodata" ] && [ ! -s "$CC/as64500.txt" ]; then echo "  ✓ cloud-ban: verisi olmayan sağlayıcı nodata, önceki liste korunur"; else F=$((F + 1)); echo "  ✗ cloud-ban asn nodata → «$(cat "$CC/status" 2>/dev/null | paste -sd' ' -)»"; fi
 rm -rf "$AD" "$AS" "$CC"
@@ -499,7 +451,7 @@ if [ "$r" = 0 ] && [ "$(nst ris)|$(nst nro)|$(nst names)" = "9||3||4|" ] && [ ! 
 else F=$((F + 1)); echo "  ✗ net-data --fetch → rc $r durum «$(cat "$ND/status" 2>/dev/null | paste -sd' ' -)» $(ls "$ND" | paste -sd' ' -)"; fi
 # IPv6 dizini (1.18.11): ris6 — varsayılan yol (::/0), eşiğin altında görülen ve AS kümesi satırı alınmaz; çok kaynaklı önek tek satır.
 # Sağlayıcı listesinin IPv6 ikizi ondan, en dar önek kuralıyla: geniş öneki duyuranın listesine içindeki başka sağlayıcının dar öneki girmez
-N=$((N + 1)); R6L=$(mktemp -d); perl "$REPO/tools/asn-cidr.pl" --ris "$ND/ris.idx" "" "$R6L" 64500 64501 64502 16276 > "$R6L/out" 2>&1; r=$?
+N=$((N + 1)); R6L=$(mktemp -d); perl "$REPO/tools/asn-cidr.pl" "$ND/ris.idx" "$R6L" 64500 64501 64502 16276 > "$R6L/out" 2>&1; r=$?
 if [ "$(nst ris6)" = "10|" ] && grep -q '^20010db8000a0\{20\}30 150 64500,64502 *$' "$ND/ris6.idx" && ! grep -q '^0\{32\}' "$ND/ris6.idx" && [ "$r" = 0 ] \
     && [ "$(cat "$R6L/as64501.txt6")" = "2001:db8:5::/48" ] && ! grep -qx '2001:db8:5::/48' "$R6L/as64500.txt6" && ! grep -qx '2001:db8::/32' "$R6L/as64500.txt6" \
     && grep -qx '2001:db8:8::/45' "$R6L/as64500.txt6" && [ "$(cat "$R6L/as64502.txt6")" = "2001:db8:a::/48" ] && [ "$(cat "$R6L/as16276.txt6")" = "2001:41d0::/32" ]; then

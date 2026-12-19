@@ -598,9 +598,9 @@ else echo "DÜŞTÜ: turun sağlayıcı olayı her zaman 'root' yazıyor (ölü 
 # 2) kiralık listelerin aralık sayısı sağlayıcıların adreslerini içermez (ag_cloud birleşim kümesi: sağlayıcı varken liste dosyalarından)
 if grep -q 'if \[ "\$cn" -gt 0 \] && \[ -n "\${ASN_ACTIVE:-}" \]; then' "$ME"; then echo "GEÇTİ: kiralık liste sayısı sağlayıcı adreslerini saymaz"
 else echo "DÜŞTÜ: kiralık liste sayısı birleşim kümesinden (sağlayıcı adresleri de sayılıyor)"; F=$((F + 1)); fi
-# 3) sağlayıcının kaynağı eklentinin ASN verisiyse kart öyle söyler (asrc=asn, iki dilde src_asn)
-if grep -q 'RES_ASRC=asn' "$ME" && [ "$(grep -o "src_asn: '" "$J" | wc -l)" = 2 ]; then echo "GEÇTİ: veri kaynağı eklentinin ASN verisini adıyla söyler"
-else echo "DÜŞTÜ: sağlayıcının kaynağı eklentinin verisiyken kart 'CSF verisi' diyor"; F=$((F + 1)); fi
+# 3) sağlayıcının kaynağı yerel ağ verisiyse kart öyle söyler (asrc=local, iki dilde src_local); eski kaynak adları (asn, csf) sağlayıcıya yazılmaz
+if grep -q 'RES_ASRC=local' "$ME" && ! grep -q 'RES_ASRC=\(asn\|csf\)' "$ME" && [ "$(grep -o "src_local: '" "$J" | wc -l)" = 2 ]; then echo "GEÇTİ: veri kaynağı yerel ağ verisini adıyla söyler"
+else echo "DÜŞTÜ: sağlayıcının kaynağı yerel ağ verisi değil ya da kart adını söylemiyor"; F=$((F + 1)); fi
 # 4) aracın durum dosyasını (cloud/status) kiralık liste diye okuyan her yer cl_st üzerinden (sağlayıcı satırı ayıklanır). Dosyaya doğrudan
 #    dokunabilenler: cl_st, varlık denetimi ([ -r … ]) ve st_fail_mark (zaman aşımında bütün satırları işaretler)
 cs=$(grep -n 'CLOUD_DIR/status' "$ME" | grep -v '^[0-9]*:cl_st() \|st_fail_mark "\$CLOUD_DIR/status"\|\[ -r "\$CLOUD_DIR/status" \]; then$\|local st="\$CLOUD_DIR/status"' | cut -c1-150)
@@ -636,16 +636,14 @@ yd=$(CONFIG_ENV="$yt" bash -c ". '$TLD/args-lib.sh'; printf '%s|%s|%s|%s' \"\$(a
 if [ "$ya" != 0 ] || [ "$yb" != 0 ] || [ "$yc" != 0 ] || [ "$yd" != "/srv/ag/counter|/var/lib/csf|/srv/ag/log|/var/log/lfd.log" ]; then
     echo "DÜŞTÜ: yol varsayılanları tek tanımda değil (araçta sabit yol $ya satır; motor ↔ ag_path farkı $yb; api.php $yc; ag_path okuması «$yd»)"; F=$((F + 1))
 else echo "GEÇTİ: yollar tek tanım (araçlar ve api.php motorun config.env'inden; varsayılanlar motorla aynı)"; fi
-# KARAR SABİTLERİ (S7, 1.17.14): ayar olmayan ama kararı belirleyen süre motorda adıyla ve tek yerde. 12 saat (43200 sn) iki ayrı
-# kararın değeri (TEMP_BLOCK_DEF, GEO_RETRY_SEC); ASN verisinin yeniden deneme arası iki işlevde çıplak sayıydı. Çıplak 43200 yalnız
-# iki tanımda ve gün yuvarlamasında ("+ 43200 ) / 86400") kalır; panelin metni sabitin saatini söyler.
-kd=$(grep -cE "^(TEMP_BLOCK_DEF|GEO_RETRY_SEC)=43200 " "$SHF")
-kb=$(grep -E "[^0-9]43200([^0-9]|$)" "$SHF" | grep -vE "^(TEMP_BLOCK_DEF|GEO_RETRY_SEC)=43200 |\+ 43200 \) / 86400" | wc -l)
-kh=$(sed -n 's/^GEO_RETRY_SEC=\([0-9]*\).*/\1/p' "$SHF" | head -n 1); kh=$(( ${kh:-0} / 3600 ))
-kt=$(grep -oE "$kh saat sonra" "$J" | wc -l); ke=$(grep -oE "$kh hours later" "$J" | wc -l)
-if [ "$kd" != 2 ] || [ "$kb" != 0 ] || [ "$kt" -lt 2 ] || [ "$ke" -lt 2 ]; then
-    echo "DÜŞTÜ: karar sabitleri (tanım $kd/2, çıplak 43200 $kb satır, panel metni «$kh saat sonra» $kt, «$kh hours later» $ke)"; F=$((F + 1))
-else echo "GEÇTİ: karar sabitleri adıyla ve tek yerde (TEMP_BLOCK_DEF, GEO_RETRY_SEC; panel metni aynı saati söyler)"; fi
+# KARAR SABİTLERİ (S7, 1.17.14): ayar olmayan ama kararı belirleyen süre motorda adıyla ve tek yerde. 12 saat (43200 sn) TEMP_BLOCK_DEF'in
+# değeri; çıplak 43200 yalnız o tanımda ve gün yuvarlamasında ("+ 43200 ) / 86400") kalır. (1.18.12'ye kadar ikinci sabit GEO_RETRY_SEC idi:
+# eski ASN verisinin yeniden deneme arası; o veriyle birlikte kalktı.)
+kd=$(grep -cE "^TEMP_BLOCK_DEF=43200 " "$SHF")
+kb=$(grep -E "[^0-9]43200([^0-9]|$)" "$SHF" | grep -vE "^TEMP_BLOCK_DEF=43200 |\+ 43200 \) / 86400" | wc -l)
+if [ "$kd" != 1 ] || [ "$kb" != 0 ]; then
+    echo "DÜŞTÜ: karar sabitleri (tanım $kd/1, çıplak 43200 $kb satır)"; F=$((F + 1))
+else echo "GEÇTİ: karar sabitleri adıyla ve tek yerde (TEMP_BLOCK_DEF)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

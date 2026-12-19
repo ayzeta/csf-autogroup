@@ -1,33 +1,26 @@
 #!/usr/bin/perl
-# CSF Auto-Group — ASN verisinden (iptoasn "ip2asn-combined.tsv": başlangıç<TAB>bitiş<TAB>ASN<TAB>ülke<TAB>ad, IPv4 ve IPv6 satırları
-# aynı dosyada) istenen sağlayıcıların adres aralıklarını CIDR listesi olarak çıkarır. Dosya tek geçişte okunur.
-#   asn-cidr.pl VERİ ÇIKIŞ_DİZİNİ ASN [ASN …]
+# CSF Auto-Group — sağlayıcıların adres listeleri yerel ağ verisinin duyurulan aralık dizininden (tools/net-data.sh'ın ris.idx'i:
+# "adres+uzunluk(onaltılık) eş AS[,AS…]", sabit genişlik, sıralı; IPv6 yanındaki ris6.idx: anahtar 32 + 2 onaltılık basamak).
+#   asn-cidr.pl RIS_DİZİNİ ÇIKIŞ_DİZİNİ ASN [ASN …]
 # Her ASN için ÇIKIŞ_DİZİNİ/asNNN.txt (IPv4) ve asNNN.txt6 (IPv6) yazılır (önce geçici dosya, sonra yer değiştirme: okuyan yarım dosya
-# görmez; aralığı olmayan ailede dosya boş yazılır). Bitişik / çakışan aralıklar birleştirilir; her aralık onu tam örten en az sayıda
-# CIDR'a bölünür. stdout: "ASN<TAB>IPv4 sayısı<TAB>IPv6 sayısı<TAB>ad" (istenen sırayla). Çıkış: 0 tamam, 2 kullanım, 3 veri okunamadı.
-#   asn-cidr.pl --ris RIS_DİZİNİ VERİ ÇIKIŞ_DİZİNİ ASN [ASN …]     (1.18.9)
-# IPv4 listesi yerel ağ verisinin duyurulan aralık dizininden (tools/net-data.sh'ın ris.idx'i: "adres+uzunluk(onaltılık) eş AS[,AS…]",
-# sabit genişlik, sıralı), IPv6 listesi aynı dizinin yanındaki ris6.idx'ten (1.18.11; anahtar 32 + 2 onaltılık basamak, kural aynı); o yoksa
-# VERİ okunabiliyorsa ondan (o da okunamıyorsa .txt6 yazılmaz, eldeki kalır). Kural IP kartının cevabıyla
-# AYNI: bir adres, onu içeren EN DAR önekin sağlayıcısına (o öneki duyuran AS'lerden biri) yazılır — geniş öneki duyuran sağlayıcının
-# listesine, içinde başka bir sağlayıcının duyurduğu dar önek GİRMEZ (ölçüldü 2026-12-19: AS16509 ham önek birleşimi 174,7 milyon adres,
-# en dar önek kuralıyla 157,6 milyon). ip2asn'e göre fark (aynı ölçüm): ip2asn'in yazıp bugün o sağlayıcının duyurmadığı adreslerin çoğunu
-# BAŞKA bir sağlayıcı duyuruyor (kaynak dosya haftalarca güncellenmiyor).
+# görmez; aralığı olmayan ailede dosya boş yazılır). IPv6 dizini yoksa .txt6 yazılmaz, eldeki SİLİNİR (eski veriden kalma liste yaşamasın).
+# Kural IP kartının cevabıyla AYNI: bir adres, onu içeren EN DAR önekin sağlayıcısına (o öneki duyuran AS'lerden her birine) yazılır —
+# geniş öneki duyuran sağlayıcının listesine, içinde başka bir sağlayıcının duyurduğu dar önek GİRMEZ (ölçüldü 2026-12-19: AS16509 ham
+# önek birleşimi 174,7 milyon adres, en dar önek kuralıyla 157,6 milyon). Bitişik / çakışan aralıklar birleştirilir; her aralık onu tam
+# örten en az sayıda CIDR'a bölünür. stdout: "ASN<TAB>IPv4 sayısı<TAB>IPv6 sayısı (dizin yoksa -1)<TAB>" (istenen sırayla).
+# Çıkış: 0 tamam, 2 kullanım, 3 dizin okunamadı / boş. (1.18.12'ye kadar eski ASN tablosunu — ip2asn — da okuyordu.)
 use strict;
 use warnings;
-use Socket qw(inet_aton inet_pton inet_ntop AF_INET6);
+use Socket qw(inet_ntop AF_INET6);
 
-my $ris = '';
-if (@ARGV && $ARGV[0] eq '--ris') { shift @ARGV; $ris = shift(@ARGV) // ''; }
-my ($src, $out, @want) = @ARGV;
+my ($ris, $out, @want) = @ARGV;
 if (!defined $out || !@want || grep { !/^[0-9]{1,10}$/ } @want) {
-    print STDERR "usage: $0 DATA OUT_DIR ASN [ASN ...]\n";
+    print STDERR "usage: $0 RIS_INDEX OUT_DIR ASN [ASN ...]\n";
     exit 2;
 }
 my %w = map { $_ => 1 } @want;
-my (%r4, %r6, %nm);
-my $fh;
-if ($ris ne '') {
+my (%r4, %r6);
+{
     # dizin (başlangıç, uzunluk) sıralı: iç içe önekler yığınla düzleştirilir; her parça en dar önekin AS'lerine yazılır
     open(my $rh, '<', $ris) or do { print STDERR "cannot read $ris\n"; exit 3; };
     my @st;      # [bitiş, istenen AS'ler (dizi; yoksa boş), sıradaki boş adres]
@@ -50,7 +43,7 @@ if ($ris ne '') {
 }
 my $v6 = 1;
 my $ris6 = '';
-if ($ris ne '') { ($ris6 = $ris) =~ s/ris\.idx$/ris6.idx/ or $ris6 = ''; $ris6 = '' unless $ris6 ne '' && -s $ris6; }
+($ris6 = $ris) =~ s/ris\.idx$/ris6.idx/ or $ris6 = ''; $ris6 = '' unless $ris6 ne '' && -s $ris6;
 if ($ris6 ne '') {
     # IPv6 dizini: aynı yığın, sınırlar 32 basamaklı onaltılık dizgi (eşit uzunlukta metin sırası = sayı sırası)
     my $h2b = sub { unpack('B128', pack('H32', $_[0])) };
@@ -74,26 +67,7 @@ if ($ris6 ne '') {
         close $rh;
     } else { $ris6 = ''; }
 }
-if ($ris6 ne '') { }
-elsif ($ris ne '' && !(defined $src && $src ne '' && -r $src)) { $v6 = 0; }
-elsif (!open($fh, '<', $src)) { print STDERR "cannot read $src\n"; exit 3; }
-while ($v6 && $ris6 eq '' && (my $l = <$fh>)) {
-    my ($s, $e, $a, undef, $n) = split /\t/, $l, 5;
-    next unless defined $a && $w{$a};
-    if (defined $n) { $n =~ s/[\r\n]+$//; $nm{$a} = $n unless exists $nm{$a}; }
-    if (index($s, ':') >= 0) {
-        my ($ps, $pe) = (inet_pton(AF_INET6, $s), inet_pton(AF_INET6, $e));
-        next unless defined $ps && defined $pe;
-        push @{ $r6{$a} }, [ unpack('H32', $ps), unpack('H32', $pe) ];      # 32 onaltılık basamak: metin sırası = sayı sırası
-    } else {
-        next if $ris ne '';                              # IPv4 dizinden geldi
-        my ($ps, $pe) = (inet_aton($s), inet_aton($e));
-        next unless defined $ps && defined $pe && $s =~ /^[0-9.]+$/ && $e =~ /^[0-9.]+$/;
-        my ($lo, $hi) = (unpack('N', $ps), unpack('N', $pe));
-        push @{ $r4{$a} }, [ $lo, $hi ] if $lo <= $hi;
-    }
-}
-close $fh if $v6 && $ris6 eq '';
+$v6 = 0 if $ris6 eq '';
 
 sub cidr4 {      # [lo, hi]… → birleşik, CIDR satırları
     my @o;
@@ -157,7 +131,7 @@ for my $a (@want) {
     my @c4 = cidr4(@{ $r4{$a} || [] });
     my @c6 = cidr6(@{ $r6{$a} || [] });
     put("$out/as$a.txt", @c4);
-    put("$out/as$a.txt6", @c6) if $v6;
-    printf "%s\t%d\t%d\t%s\n", $a, scalar @c4, ($v6 ? scalar @c6 : -1), $nm{$a} // '';
+    if ($v6) { put("$out/as$a.txt6", @c6); } else { unlink "$out/as$a.txt6"; }
+    printf "%s\t%d\t%d\t\n", $a, scalar @c4, ($v6 ? scalar @c6 : -1);
 }
 exit 0;

@@ -417,7 +417,7 @@ switch ($a) {
         }
         // refresh: Ayarlar → Yenileme tablosunun "Şimdi yenile"si — aynı tur, bu kaynağın zamanı gelmiş sayılır (motor --refresh)
         $rf = (string) ($_POST['refresh'] ?? '');
-        if ($rf !== '' && !preg_match('/^(cloud|svc|geo|ripe|net|own|imu|cdn|bkl)$/', $rf)) {
+        if ($rf !== '' && !preg_match('/^(cloud|svc|net|own|imu|cdn|bkl)$/', $rf)) {
             ag_json(['ok' => false, 'error' => 'bad_value']);
         }
         @file_put_contents(AG_RUN_LOG, sprintf("[%s] %s: run now%s\n", date('Y-m-d H:i:s'), ag_user(), $rf !== '' ? " (refresh $rf)" : ''));
