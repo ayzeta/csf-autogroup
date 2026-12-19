@@ -37,10 +37,21 @@ case "$1" in
         shift
         [ $# -gt 0 ] || { tx "ASN verilmedi" "no ASN given" >&2; echo >&2; exit 2; }
         for a in "$@"; do [[ "$a" =~ ^[0-9]{1,10}$ ]] || { txf "geçersiz ASN: %s\n" "invalid ASN: %s\n" "$a" >&2; exit 2; }; done
-        [ -s "$DATA" ] || { txf "ASN verisi yok: %s\n" "no ASN data: %s\n" "$DATA" >&2; exit 3; }
+        # KAYNAK (1.18.9): ASN_RIS dolu ve okunuyorsa (motor verir: yerel ağ verisinin duyurulan aralık dizini) IPv4 listesi ONDAN kurulur
+        # — IP kartının "bu adres hangi sağlayıcının" cevabıyla aynı veri ve aynı kural (en dar önek); IPv6 listesi ASN verisi varsa
+        # ondan. Tamamlama (RIPEstat) o zaman gereksizdir: dizin zaten bugün duyurulan önekler. Kaynağın adı lists/source'ta
+        RIS="${ASN_RIS:-}"; [ -n "$RIS" ] && [ -s "$RIS" ] || RIS=""
+        [ -s "$DATA" ] || [ -n "$RIS" ] || { txf "ASN verisi yok: %s\n" "no ASN data: %s\n" "$DATA" >&2; exit 3; }
         command -v perl >/dev/null 2>&1 || { tx "perl yok" "perl is missing" >&2; echo >&2; exit 3; }
         mkdir -p "$DIR/lists" 2>/dev/null
+        if [ -n "$RIS" ]; then
+            perl "$SELF_DIR/asn-cidr.pl" --ris "$RIS" "$DATA" "$DIR/lists" "$@" || exit $?
+            echo ris > "$DIR/lists/source.tmp.$$" && mv -f "$DIR/lists/source.tmp.$$" "$DIR/lists/source"
+            rm -f "$DIR/lists/fill.status"
+            exit 0
+        fi
         perl "$SELF_DIR/asn-cidr.pl" "$DATA" "$DIR/lists" "$@" || exit $?
+        echo ip2asn > "$DIR/lists/source.tmp.$$" && mv -f "$DIR/lists/source.tmp.$$" "$DIR/lists/source"
         # TAMAMLAMA (ASN_RIPE=1): sağlayıcının bugün duyurduğu önekler RIPEstat'tan (sağlayıcı başına bir istek; ASN_RIPE_AGE saniyeden
         # yeni kayıt yeniden sorulmaz), verinin kimseye yazmadığı adresler listeye eklenir (tools/asn-fill.pl). Sorulamayan sağlayıcıda
         # önceki kayıt kullanılır; hiç kaydı yoksa liste yalnız veriden kalır. Durum: lists/fill.status

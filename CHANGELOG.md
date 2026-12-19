@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.18.9
+
+- Provider ban lists are built from the network data when its announced ranges are on the server: the same data and the
+  same rule as the owner shown on the IP card (an address belongs to the provider announcing the narrowest range that
+  contains it). The ASN table used until now can go weeks without an update at its source; most of the addresses it still
+  assigns to a provider that no longer announces them are announced by another provider today, and those were being closed
+  too. The lists are rebuilt on the first run after the update, so their sizes change. The RIPEstat completion is not needed
+  with this source and its row in Settings says so; without the announced ranges (and for IPv6 lists) the ASN table is used
+  as before.
+
 ## 1.18.8
 
 - The IP card shows its verdict sooner: to find out whether one address is allowed, the first stage of the card loaded the

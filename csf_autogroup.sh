@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.8" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.9" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -8293,6 +8293,9 @@ ASN_DIR="$(dirname "$SAYAC_FILE")/asn"                # eklentinin ASN verisi (i
 # indirmiş olabilir: sahip bilgisi ve kapsama ondan okunur). Kopya geldiğinde (asn_lists) yeniden belirlenir.
 geo_file_set() { GEO_FILE="$ASN_DIR/ip2asn-combined.tsv"; [ -s "$GEO_FILE" ] || GEO_FILE="$CSF_VAR/Geo/ip2asn-combined.tsv"; }
 geo_file_set
+# SAĞLAYICI LİSTESİNİN KAYNAĞI (1.18.9): yerel ağ verisinin duyurulan aralık dizini seçili ve yerindeyse listeler ondan kurulur (IP
+# kartının sahip cevabıyla aynı veri); değilse ASN verisinden (ip2asn) + RIPEstat tamamlaması. asn_ris → 0 ve REPLY = dizin dosyası
+asn_ris() { REPLY=""; [[ ",$NET_FILES," == *,ris,* ]] && [ -s "$NET_DIR/ris.idx" ] || return 1; REPLY="$NET_DIR/ris.idx"; }
 asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tools/asn-data.sh --lists): liste yoksa ya da veri listeden yeniyse.
     # Veri eklentinin kendi kopyasıdır; kopya yokken CSF'inki varsa o kopyalanır (ağ gerekmez), o da yoksa indirilir (12 saatte bir denenir)
     local IFS=$' \t\n' tool="$SELF_DIR/tools/asn-data.sh" data="$ASN_DIR/ip2asn-combined.tsv" n need=0 nums="" lf
@@ -8305,18 +8308,21 @@ asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tool
             DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" timeout 300 bash "$tool" --fetch >/dev/null 2>&1 9>&- && rm -f "$ASN_DIR/.tried"
         fi
     fi
-    [ -s "$data" ] || return 1
+    local ris="" srcf="$data" srcn=ip2asn ripe="$ASN_RIPE"
+    asn_ris && { ris="$REPLY"; srcf="$ris"; srcn=ris; ripe=0; }      # dizinden kurulan liste tamamlanmaz (zaten bugün duyurulanlar)
+    [ -s "$data" ] || [ -n "$ris" ] || return 1
     geo_file_set
+    [ "$(cat "$ASN_DIR/lists/source" 2>/dev/null)" = "$srcn" ] || need=1      # kaynak değişti: hepsi yeniden
     # TAMAMLAMA (ASN_RIPE): liste ayrıca yeniden üretilir — sağlayıcının tamamlama kaydı yoksa (yeni sağlayıcı, ayar yeni açıldı), son
     # başarılı sorgunun üstünden ASN_RIPE_DAYS geçtiyse (öteki listelerle aynı saat kuralı: due_at), "Şimdi yenile" bu kaynak için
     # istendiyse (--refresh ripe: hepsi yeniden sorulur) ya da son deneme başarısızsa bir saat sonra. Ayar kapatıldıysa (durum dosyası duruyor) listeler tamamlamasız yeniden yazılır. Sorgu aracın işi; burada yalnız "zamanı mı"
     local fs="$ASN_DIR/lists/fill.status" fr ft fe fy now rp=0 age=3600; now=$(date +%s)
-    [ "$ASN_RIPE" = 1 ] || { [ -e "$fs" ] && need=1; rm -f "$ASN_DIR/lists/fill.fail0"; }
-    [ "$ASN_RIPE" = 1 ] && rf_forced ripe && { rp=1; age=0; }
+    [ "$ripe" = 1 ] || { [ -e "$fs" ] && need=1; rm -f "$ASN_DIR/lists/fill.fail0"; }
+    [ "$ripe" = 1 ] && rf_forced ripe && { rp=1; age=0; }
     for n in $ASN_ACTIVE; do
         nums+=" ${n#as}"
-        { [ -e "$ASN_DIR/lists/$n.txt" ] && ! [ "$data" -nt "$ASN_DIR/lists/$n.txt" ]; } || need=1
-        [ "$ASN_RIPE" = 1 ] || continue
+        { [ -e "$ASN_DIR/lists/$n.txt" ] && ! [ "$srcf" -nt "$ASN_DIR/lists/$n.txt" ]; } || need=1
+        [ "$ripe" = 1 ] || continue
         fr=$(grep -m1 "^$n|" "$fs" 2>/dev/null)
         if [ -z "$fr" ]; then rp=1; continue; fi
         IFS='|' read -r _ _ _ ft fe fy <<< "$fr"; [[ "$ft" =~ ^[0-9]+$ ]] || ft=0; [[ "$fy" =~ ^[0-9]+$ ]] || fy=0
@@ -8331,13 +8337,13 @@ asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tool
     # araç çalışamazsa (perl ya da asn-cidr.pl yok, zaman aşımı) sebep günlüğe: yoksa liste aracı satıra "ASN verisinde aralığı yok" yazar
     # (yanlış sebep; gerçek CSF sınamasında araç eksikken görüldü). Günde bir kez
     local rc=0
-    DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" ASN_RIPE="$ASN_RIPE" ASN_RIPE_AGE="$age" ASN_RIPE_ASK="$ask" timeout 300 bash "$tool" --lists $nums >/dev/null 2>&1 9>&- || rc=$?
+    DIR="$ASN_DIR" LOG_FILE="$LOG_FILE" ASN_RIS="$ris" ASN_RIPE="$ripe" ASN_RIPE_AGE="$age" ASN_RIPE_ASK="$ask" timeout 300 bash "$tool" --lists $nums >/dev/null 2>&1 9>&- || rc=$?
     if [ "$rc" != 0 ]; then
         grep -qF "ASN_LISTFAIL $TODAY" "$SAYAC_FILE" 2>/dev/null || { log "$(m "$M_ASN_LISTFAIL" "$rc")"; [ "$DRY" = 1 ] || cnt_add "ASN_LISTFAIL $TODAY"; }
         return 1
     fi
     # sorulamayan sağlayıcı varsa İLK an fill.fail0'da (bildirim süresi oradan sayılır: ripe_over); hepsi cevap verince silinir
-    if [ "$ASN_RIPE" = 1 ] && [ -r "$fs" ]; then
+    if [ "$ripe" = 1 ] && [ -r "$fs" ]; then
         if awk -F'|' '$5 != "" { f = 1 } END { exit !f }' "$fs"; then [ -s "$ASN_DIR/lists/fill.fail0" ] || echo "$now" > "$ASN_DIR/lists/fill.fail0"
         else rm -f "$ASN_DIR/lists/fill.fail0"; fi
     fi
@@ -8996,7 +9002,7 @@ geo_health() {
 # Sağlayıcı listesi tamamlaması (RIPEstat, 1.17.5: kendi kaynağı — önce ASN verisi satırının içindeydi, bildirimi yoktu): sorulamayan
 # sağlayıcı olduğu İLK an lists/fill.fail0 (asn_lists), hepsi cevap verince silinir. ripe_over → REPLY = geçen saniye, RIPE_BAD =
 # "AS9009 (30 sn içinde inmedi (süre aşımı)), AS24940 (sunucu HTTP 500 döndü)" (durum dosyasının hata kodlu satırları; sebep fe_text ile)
-ripe_over() { REPLY=""; RIPE_BAD=""; [ "$ASN_RIPE" = 1 ] || return 1
+ripe_over() { REPLY=""; RIPE_BAD=""; [ "$ASN_RIPE" = 1 ] && ! asn_ris || { REPLY=""; return 1; }
     local f0; f0=$(cat "$ASN_DIR/lists/fill.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1
     local k e _x
     while IFS='|' read -r k _x _x _x e _x; do [ -n "$e" ] || continue; fe_text "$e"; RIPE_BAD+="${RIPE_BAD:+, }${k^^} ($REPLY)"; done 2>/dev/null < "$ASN_DIR/lists/fill.status"
@@ -9472,7 +9478,7 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
         done
     done
     jstr "${ASN_MSG:-}"                     # yukarıdaki döngüler REPLY'yi ezdi: sağlayıcı banı iletisi burada hazırlanır
-    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true),\"geo_st\":$(num "$([ "$geo" = "$ASN_DIR/ip2asn-combined.tsv" ] && awk -F'|' 'NR == 1 { print $6 + 0 }' "$ASN_DIR/status" 2>/dev/null)")},\"cc\":[$ccj]}"
+    o+=",\"asn\":{\"on\":$([ "$ASN_BAN" = 1 ] && echo true || echo false),\"list\":\"$ASN_LIST\",\"state\":\"${ASN_STATE:-}\",\"msg\":$REPLY,\"sets\":[$sets],\"geo_t\":$(num "$gt"),\"ipset\":$([ "$(conf_val LF_IPSET)" = 0 ] && echo false || echo true),\"geo_st\":$(num "$([ "$geo" = "$ASN_DIR/ip2asn-combined.tsv" ] && awk -F'|' 'NR == 1 { print $6 + 0 }' "$ASN_DIR/status" 2>/dev/null)"),\"geo_ris\":$(asn_ris && num "$(stat -c %Y "$REPLY" 2>/dev/null)" || echo 0)},\"cc\":[$ccj]}"
     REPLY="$o"
 }
 asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aralıklarına düşen csf.deny banları ve şu anki kapsamları
@@ -11869,7 +11875,7 @@ do_config() {
                     END { printf "%.0f %.0f %d %d %d", n, c, t, b, k }' "$ASN_DIR/lists/fill.status" 2>/dev/null)
                 local rfn rfcn rft rfb rfk; read -r rfn rfcn rft rfb rfk <<< "${rff:-0 0 0 0 0}"
                 bkl_over      # CSF blok listeleri: ölçüm turunkiyle aynı işlev (işaret yazmaz)
-                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over <(cl_st) "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"st\":$(num "$rfst")},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")},\"ripe\":{\"on\":$([ "$ASN_RIPE" = 1 ] && echo true || echo false),\"geo\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"n\":$(num "$rfn"),\"c\":$(num "$rfcn"),\"t\":$(num "$rft"),\"bad\":$(num "$rfb"),\"k\":$(num "$rfk"),\"over\":$(ripe_over && [ "$REPLY" -gt $(( ASN_RIPE_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(ripe_over; jstr "$RIPE_BAD"; printf '%s' "$REPLY")},\"net\":$(net_json)}"
+                o+=",\"rf\":{\"cloud\":{\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"n\":$(num "${rfc%,*}"),\"t\":${rfc#*,},\"over\":$([ "$CLOUD_BAN" = 1 ] && lst_over <(cl_st) "$CLOUD_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"svc\":{\"on\":$([ "$SVC_ALLOW" = 1 ] && echo true || echo false),\"n\":$(num "${rfs%,*}"),\"t\":${rfs#*,},\"over\":$([ "$SVC_ALLOW" = 1 ] && lst_over "$rfd/services/status" "$SVC_FAIL_DAYS" && echo "$REPLY" || echo 0)},\"geo\":{\"t\":$(num "$rfg"),\"over\":$(geo_over && { read -r _gd _go <<< "$REPLY"; [ "$_go" -gt $(( GEO_FAIL_DAYS * 86400 )) ] && echo "$_gd" || echo 0; } || echo 0),\"on\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"st\":$(num "$rfst")},\"own\":{\"n\":$(num "$rfo"),\"over\":$(own_over && echo "${REPLY%% *}" || echo 0),\"src\":$(os_json)},\"cdn\":{\"n\":$(num "$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null)"),\"over\":$(cdn_over && [ "$REPLY" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(jstr "$(head -n 1 "$CDN_FILE.err" 2>/dev/null)"; printf '%s' "$REPLY")},\"imu\":{\"n\":$(num "$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)"),\"t\":$(num "$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | head -n 1)"),\"over\":$(imu_over && [ "$REPLY" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0)},\"bkl\":{\"n\":$BKL_N,\"t\":$BKL_T,\"over\":$BKL_D,\"bad\":$(jstr "$BKL_BAD"; printf '%s' "$REPLY")},\"ripe\":{\"on\":$([ "$ASN_RIPE" = 1 ] && echo true || echo false),\"geo\":$(geo_asns; [ -n "$REPLY" ] && echo true || echo false),\"n\":$(num "$rfn"),\"c\":$(num "$rfcn"),\"t\":$(num "$rft"),\"bad\":$(num "$rfb"),\"k\":$(num "$rfk"),\"over\":$(ripe_over && [ "$REPLY" -gt $(( ASN_RIPE_FAIL_DAYS * 86400 )) ] && echo $(( REPLY / 86400 )) || echo 0),\"e\":$(ripe_over; jstr "$RIPE_BAD"; printf '%s' "$REPLY"),\"ris\":$(asn_ris && echo true || echo false)},\"net\":$(net_json)}"
                 # Sunucu gereksinimleri (Ayarlar sekmesindeki kart): ok | missing | warn
                 local dp="" dk ds
                 for dk in csf crontab mail dns logrotate flock timeout git imunify modsec sqlite3; do

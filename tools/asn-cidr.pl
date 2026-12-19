@@ -5,10 +5,19 @@
 # Her ASN için ÇIKIŞ_DİZİNİ/asNNN.txt (IPv4) ve asNNN.txt6 (IPv6) yazılır (önce geçici dosya, sonra yer değiştirme: okuyan yarım dosya
 # görmez; aralığı olmayan ailede dosya boş yazılır). Bitişik / çakışan aralıklar birleştirilir; her aralık onu tam örten en az sayıda
 # CIDR'a bölünür. stdout: "ASN<TAB>IPv4 sayısı<TAB>IPv6 sayısı<TAB>ad" (istenen sırayla). Çıkış: 0 tamam, 2 kullanım, 3 veri okunamadı.
+#   asn-cidr.pl --ris RIS_DİZİNİ VERİ ÇIKIŞ_DİZİNİ ASN [ASN …]     (1.18.9)
+# IPv4 listesi yerel ağ verisinin duyurulan aralık dizininden (tools/net-data.sh'ın ris.idx'i: "adres+uzunluk(onaltılık) eş AS[,AS…]",
+# sabit genişlik, sıralı), IPv6 listesi VERİ okunabiliyorsa ondan (okunamıyorsa .txt6 yazılmaz, eldeki kalır). Kural IP kartının cevabıyla
+# AYNI: bir adres, onu içeren EN DAR önekin sağlayıcısına (o öneki duyuran AS'lerden biri) yazılır — geniş öneki duyuran sağlayıcının
+# listesine, içinde başka bir sağlayıcının duyurduğu dar önek GİRMEZ (ölçüldü 2026-12-19: AS16509 ham önek birleşimi 174,7 milyon adres,
+# en dar önek kuralıyla 157,6 milyon). ip2asn'e göre fark (aynı ölçüm): ip2asn'in yazıp bugün o sağlayıcının duyurmadığı adreslerin çoğunu
+# BAŞKA bir sağlayıcı duyuruyor (kaynak dosya haftalarca güncellenmiyor).
 use strict;
 use warnings;
 use Socket qw(inet_aton inet_pton inet_ntop AF_INET6);
 
+my $ris = '';
+if (@ARGV && $ARGV[0] eq '--ris') { shift @ARGV; $ris = shift(@ARGV) // ''; }
 my ($src, $out, @want) = @ARGV;
 if (!defined $out || !@want || grep { !/^[0-9]{1,10}$/ } @want) {
     print STDERR "usage: $0 DATA OUT_DIR ASN [ASN ...]\n";
@@ -16,8 +25,32 @@ if (!defined $out || !@want || grep { !/^[0-9]{1,10}$/ } @want) {
 }
 my %w = map { $_ => 1 } @want;
 my (%r4, %r6, %nm);
-open(my $fh, '<', $src) or do { print STDERR "cannot read $src\n"; exit 3; };
-while (my $l = <$fh>) {
+my $fh;
+if ($ris ne '') {
+    # dizin (başlangıç, uzunluk) sıralı: iç içe önekler yığınla düzleştirilir; her parça en dar önekin AS'lerine yazılır
+    open(my $rh, '<', $ris) or do { print STDERR "cannot read $ris\n"; exit 3; };
+    my @st;      # [bitiş, istenen AS'ler (dizi; yoksa boş), sıradaki boş adres]
+    my $emit = sub { my ($lo, $hi, $as) = @_; return if $lo > $hi; push @{ $r4{$_} }, [ $lo, $hi ] for @$as; };
+    my $n = 0;
+    while (my $l = <$rh>) {
+        next unless $l =~ /^([0-9a-f]{8})([0-9a-f]{2}) +[0-9]+ +([0-9,]+)/;
+        my ($lo, $len, @as) = (hex($1), hex($2), split(/,/, $3));
+        next if $len < 8 || $len > 32;
+        $n++;
+        my $hi = $lo + 2 ** (32 - $len) - 1;
+        my @w2 = grep { $w{$_} } @as;
+        while (@st && $st[-1][0] < $lo) { my $t = pop @st; $emit->($t->[2], $t->[0], $t->[1]); $st[-1][2] = $t->[0] + 1 if @st; }
+        if (@st) { $emit->($st[-1][2], $lo - 1, $st[-1][1]); $st[-1][2] = $lo; }
+        push @st, [ $hi, \@w2, $lo ];
+    }
+    while (@st) { my $t = pop @st; $emit->($t->[2], $t->[0], $t->[1]); $st[-1][2] = $t->[0] + 1 if @st; }
+    close $rh;
+    if (!$n) { print STDERR "no records in $ris\n"; exit 3; }
+}
+my $v6 = 1;
+if ($ris ne '' && !(defined $src && $src ne '' && -r $src)) { $v6 = 0; }
+elsif (!open($fh, '<', $src)) { print STDERR "cannot read $src\n"; exit 3; }
+while ($v6 && (my $l = <$fh>)) {
     my ($s, $e, $a, undef, $n) = split /\t/, $l, 5;
     next unless defined $a && $w{$a};
     if (defined $n) { $n =~ s/[\r\n]+$//; $nm{$a} = $n unless exists $nm{$a}; }
@@ -26,13 +59,14 @@ while (my $l = <$fh>) {
         next unless defined $ps && defined $pe;
         push @{ $r6{$a} }, [ unpack('H32', $ps), unpack('H32', $pe) ];      # 32 onaltılık basamak: metin sırası = sayı sırası
     } else {
+        next if $ris ne '';                              # IPv4 dizinden geldi
         my ($ps, $pe) = (inet_aton($s), inet_aton($e));
         next unless defined $ps && defined $pe && $s =~ /^[0-9.]+$/ && $e =~ /^[0-9.]+$/;
         my ($lo, $hi) = (unpack('N', $ps), unpack('N', $pe));
         push @{ $r4{$a} }, [ $lo, $hi ] if $lo <= $hi;
     }
 }
-close $fh;
+close $fh if $v6;
 
 sub cidr4 {      # [lo, hi]… → birleşik, CIDR satırları
     my @o;
@@ -96,7 +130,7 @@ for my $a (@want) {
     my @c4 = cidr4(@{ $r4{$a} || [] });
     my @c6 = cidr6(@{ $r6{$a} || [] });
     put("$out/as$a.txt", @c4);
-    put("$out/as$a.txt6", @c6);
-    printf "%s\t%d\t%d\t%s\n", $a, scalar @c4, scalar @c6, $nm{$a} // '';
+    put("$out/as$a.txt6", @c6) if $v6;
+    printf "%s\t%d\t%d\t%s\n", $a, scalar @c4, ($v6 ? scalar @c6 : -1), $nm{$a} // '';
 }
 exit 0;

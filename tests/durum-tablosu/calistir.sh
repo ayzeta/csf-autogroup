@@ -175,7 +175,7 @@ mcheck "sağlayıcı banı tamamlama: eklenen adres sağlayıcı banı altında 
     "run --ip-info 34.65.0.9 2>/dev/null | grep -q '\"kind\":\"asn_ports\",\"entry\":\"AS396982\"' && grep '\"type\":\"run\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q 'ripe:1/1'"
 # 1.17.5: tamamlama KENDİ kaynağı (rf.ripe; ASN verisinin nesnesinde değil) — kendi sıklığı, bildirimi, "Şimdi yenile"si
 mcheck "sağlayıcı banı tamamlama: ayar çıktısında kendi kaynağı (rf.ripe: eklenen 256, eklenmeyen 256, sorulamayan 0, 1 sağlayıcı); ASN verisi nesnesi onu taşımaz" \
-    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\"},\"net\":{' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
+    "run --config get --json 2>/dev/null > '$W/out/provfill.cfg'; grep -q '\"ripe\":{\"on\":true,\"geo\":true,\"n\":256,\"c\":256,\"t\":[0-9]\\{9,\\},\"bad\":0,\"k\":1,\"over\":0,\"e\":\"\",\"ris\":false},\"net\":{' '$W/out/provfill.cfg' && grep -q '\"geo\":{\"t\":[0-9]*,\"over\":0,\"on\":true,\"st\":[0-9]*}' '$W/out/provfill.cfg'"
 # sorulamayınca: önceki kayıt kullanılır (eklenen adres listede kalır), ilk an fill.fail0'da; bildirim süresi (3 gün) dolmadan olay yok
 kok_on && : > "$R/ripe.log"
 RIPE_FAIL=1 RIPE_LOG="$R/ripe.log" quiet --refresh ripe
@@ -932,6 +932,18 @@ mcheck "yerel ağ verisi · dizin hazırken ilk sırada cevap verir: duyurulan a
 kok_on && { echo "OWNER_SOURCES=ripestat" >> "$R/app/config.env"; : > "$R/ripe.log"; }
 RIPE_LOG="$R/ripe.log" run --lookup 151.80.7.9 --json > "$W/out/osr8b.json" 2>/dev/null
 mcheck "yerel ağ verisi · kaynak kapalıyken de kayıt kurumu ve tahsis tarihi yerel veriden (aralık RIPEstat'tan)" "grep -q network-info '$R/ripe.log' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr8b.json' && grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr8b.json' && grep -q '\"reg\":\"ripencc\"' '$W/out/osr8b.json' && grep -q '\"alloc\":\"2011-10-19\"' '$W/out/osr8b.json'"
+# SAĞLAYICI LİSTESİ YEREL AĞ VERİSİNDEN (1.18.9): duyurulan aralık dizini yerindeyse liste ondan kurulur (ASN verisinde o sağlayıcı hiç
+# olmasa da), RIPEstat tamamlaması sorulmaz, ayar ekranı kaynağı söyler; dizin seçimden çıkınca liste yeniden ASN verisinden
+provkur provris; netkur dizin; PRL="$R/var/lib/csf_autogroup/asn/lists"
+kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS16276 >> "$R/app/config.env"
+RIPE_LOG="$R/ripe.log" quiet
+mcheck "sağlayıcı listesi ağ verisinden: dizindeki duyurulan aralık listede (ASN verisinde yok), kaynak kaydı 'ris', tamamlama sorulmaz" \
+    "grep -qx '151.80.0.0/16' '$PRL/as16276.txt' && [ \"\$(cat '$PRL/source')\" = ris ] && [ ! -e '$PRL/fill.status' ] && ! grep -q announced-prefixes '$R/ripe.log' 2>/dev/null"
+mcheck "sağlayıcı listesi ağ verisinden: ayar ekranı tamamlama satırına ve sağlayıcı notuna kaynağı verir" \
+    "run --config get --json 2>/dev/null | grep -q '\"ris\":true}' && run --status --json 2>/dev/null | grep -q '\"geo_ris\":[1-9]'"
+kok_on && echo "NET_FILES=nro,names" >> "$R/app/config.env"; RIPE_LOG="$R/ripe.log" quiet
+mcheck "sağlayıcı listesi: dizin seçimden çıkınca liste yeniden ASN verisinden kurulur (kaynak kaydı 'ip2asn', ayar ekranı 'ris' demez)" \
+    "[ \"\$(cat '$PRL/source')\" = ip2asn ] && ! grep -q '151.80' '$PRL/as16276.txt' && run --config get --json 2>/dev/null | grep -q '\"ris\":false}'"
 mk osr9; netkur; NDIR="$R/var/lib/csf_autogroup/net"; NEV="$R/var/lib/csf_autogroup/events.jsonl"
 netenv quiet
 mcheck "ağ verisi · tur dizin yokken hemen indirir (üç dizin kurulur), tur kaydının işi 'net' (ölçülen sonuç)" "[ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ] && [ -s '$NDIR/names.idx' ] && [ -s '$NDIR/.refreshed' ] && [ ! -e '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*net[,\"]'"

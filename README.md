@@ -1114,7 +1114,15 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   hits a service its rule leaves open, its row says so. The rule cuts only new
   connections coming from the provider: connections this server opens to the
   provider (backups, APIs, outgoing mail) keep working with every rule.
-- **Where the addresses come from:** the ASN table of iptoasn.com
+- **Where the addresses come from:** when the network data is on the server
+  with its announced ranges (`NET_FILES` includes `ris`, the default), each
+  provider's IPv4 list is built from that index — the same data that answers
+  "whose address is this" on the IP card, and the same rule: an address belongs
+  to the provider that announces the narrowest range containing it, so a range
+  another provider announces inside a wider one stays out of the list. The
+  index holds what is announced today, so the completion below is not used
+  then, and its row in Settings says so. Without that index (and for IPv6
+  lists) the source is the ASN table of iptoasn.com
   (`ip2asn-combined`, the file CSF uses too). The plugin downloads it itself
   into its state directory and builds each provider's address list from it; the
   screen shows how many ranges are loaded. That file can go weeks without an

@@ -403,6 +403,24 @@ N=$((N + 1)); if [ -e "$AD/as64500.txt" ] && [ ! -s "$AD/as64500.txt" ] && [ ! -
 N=$((N + 1)); perl "$AC" >/dev/null 2>&1; r1=$?; perl "$AC" /yok/dosya "$AD" 1 >/dev/null 2>&1; r2=$?; perl "$AC" "$O/ip2asn-ornek.tsv" "$AD" AS1 >/dev/null 2>&1; r3=$?
 if [ "$r1 $r2 $r3" = "2 3 2" ]; then echo "  ✓ asn-cidr: kullanım hatası 2, okunamayan veri 3"; else F=$((F + 1)); echo "  ✗ asn-cidr çıkış kodları → $r1 $r2 $r3 (beklenen 2 3 2)"; fi
 rm -rf "$AD"
+# Sağlayıcı listesi yerel ağ verisinin dizininden (asn-cidr.pl --ris; 1.18.9): adres EN DAR önekin sağlayıcısına yazılır — geniş öneki
+# duyuranın listesine içindeki başka sağlayıcının dar öneki girmez; çok kaynaklı önek her kaynağının listesinde; ASN verisi yokken
+# IPv6 dosyası yazılmaz (eldeki kalır). Dizin satırı net-data.sh'ın biçimi: "adres+uzunluk (onaltılık) eş AS[,AS…]", 47 karakter
+RD=$(mktemp -d); mkdir -p "$RD/l"
+ridx() { printf '%-47s\n' "$(printf '%02x%02x%02x%02x%02x' $1 $2 $3 $4 $5) $(printf '%04d' "$6") $7"; }
+{ ridx 198 18 0 0 15 300 64500; ridx 198 18 5 0 24 200 64501; ridx 198 19 0 0 24 150 64500,64502; ridx 203 0 113 0 24 90 64503; } | LC_ALL=C sort > "$RD/ris.idx"
+echo keep > "$RD/l/as64500.txt6"
+ro=$(perl "$AC" --ris "$RD/ris.idx" "" "$RD/l" 64500 64501 64502 64999 2>&1); rrc=$?
+rn() { awk -F/ '{ s += 2 ^ (32 - $2) } END { printf "%.0f", s }' "$1"; }
+N=$((N + 1)); if [ "$rrc" = 0 ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ] && ! grep -qx '198.18.5.0/24' "$RD/l/as64500.txt" && [ "$(cat "$RD/l/as64501.txt")" = 198.18.5.0/24 ]; then
+    echo "  ✓ asn-cidr --ris: adres en dar önekin sağlayıcısına (geniş önekten başka sağlayıcının dar öneki çıkar)"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris en dar önek → rc $rrc «$ro» $(rn "$RD/l/as64500.txt")"; fi
+N=$((N + 1)); if [ "$(cat "$RD/l/as64502.txt")" = 198.19.0.0/24 ] && grep -qx '198.19.0.0/24' <(perl "$AC" --ris "$RD/ris.idx" "" "$RD/l" 64500 >/dev/null 2>&1; awk '$0 == "198.19.0.0/24"' "$RD/l/as64502.txt") && [ -e "$RD/l/as64999.txt" ] && [ ! -s "$RD/l/as64999.txt" ]; then
+    echo "  ✓ asn-cidr --ris: çok kaynaklı önek her kaynağının listesinde; dizinde olmayan sağlayıcının listesi boş yazılır"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris çok kaynak"; fi
+N=$((N + 1)); if [ "$(cat "$RD/l/as64500.txt6")" = keep ] && [ ! -e "$RD/l/as64501.txt6" ] && [[ "$ro" == *$'64500\t'*$'\t-1\t'* ]]; then
+    echo "  ✓ asn-cidr --ris: ASN verisi yokken IPv6 dosyası yazılmaz (eldeki kalır)"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris IPv6 «$ro»"; fi
+N=$((N + 1)); : > "$RD/bos.idx"; perl "$AC" --ris "$RD/bos.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r1=$?; perl "$AC" --ris "$RD/yok.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r2=$?
+if [ "$r1 $r2" = "3 3" ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ]; then echo "  ✓ asn-cidr --ris: boş ya da okunamayan dizin 3 döner, eldeki liste değişmez"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris boş dizin → $r1 $r2"; fi
+rm -rf "$RD"
 # ASN verisini indirme (tools/asn-data.sh): tam indirme kabul; yarım sıkıştırılmış dosya, başka biçimde dosya ve yarıdan küçük dosya
 # kabul edilmez, önceki veri yerinde kalır, sebep durum dosyasında; --lists veriden listeleri üretir. Gerçek kaynakta (iptoasn.com,
 # 2026-12-12) 4 sn'de 719.149 satır indi ve CSF'in indirdiği dosyayla aynıydı.
