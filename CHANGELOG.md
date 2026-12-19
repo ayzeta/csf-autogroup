@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.8
+
+- The IP card shows its verdict sooner: to find out whether one address is allowed, the first stage of the card loaded the
+  whole allow list (`csf.allow` with its includes and the allowed services, thousands of entries). It now reads the answer in
+  one pass from the allow entries the engine already keeps for the status record. The answer is unchanged; when the kept
+  entries are missing or out of date the list is loaded as before.
+
 ## 1.18.7
 
 - A few addresses whose reverse DNS can't be resolved no longer count as a DNS failure of the server. Three unanswered

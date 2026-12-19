@@ -536,16 +536,30 @@ mcheck "kalıcı tekil + tcp|in|d=1:65535 (LF_BLOCKINONLY=0): ban işler" "! rvr
 mkl aapio; printf 'LF_BLOCKINONLY = "1"\n' >> "$R/etc/csf/csf.conf"; printf 'tcp|in|d=1:65535|s=151.80.7.9 # ofis\n' >> "$A"; single 151.80.7.9 pop3d
 mcheck "kalıcı tekil + tcp|in|d=1:65535 (LF_BLOCKINONLY=1): 'Ban işlemiyor'" "rvrow 151.80.7.9 | grep -q '\"type\":\"allow_ban\".*\"full\":1'"
 # IP kartı: gelişmiş satırın banla birlikte ne yaptığı (wle)
+# fsame IP: kartın HIZLI aşaması izin kararını (wl, wle, wfull, self) saklanan izin satırlarından verir (1.18.8: bütün izin listesi
+# yüklenmez — AG_PROF çıktısında liste yükleme adımı yok) ve tam cevapla aynı değerleri verir. Önce tam sorgu koşar (satırları saklar)
+fsame() {
+    local t f k; t=$(run --lookup "$1" --json 2>/dev/null); f=$(AG_PROF=1 run --lookup "$1" --json --fast 2>"$W/out/fsame.prof")
+    grep -q 'wl_dosyalar' "$W/out/fsame.prof" && return 1
+    grep -q '"part":"fast"' <<< "$f" || return 1
+    for k in wl wle wfull self; do
+        [ -n "$(grep -o "\"$k\":[^,]*" <<< "$t" | head -n 1)" ] && [ "$(grep -o "\"$k\":[^,]*" <<< "$t" | head -n 1)" = "$(grep -o "\"$k\":[^,]*" <<< "$f" | head -n 1)" ] || return 1
+    done
+}
 mk wleo; printf 'tcp|out|d=443|d=151.80.7.9 # imunify\n' >> "$A"; single 151.80.7.9 sshd
 mcheck "IP kartı: yalnız dışarı satırı → wle out" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"out\"'"
+mcheck "yalnız dışarı satırı · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 151.80.7.9"
 mk wlei; printf 'tcp|in|d=22|s=151.80.7.9 # ofis\n' >> "$A"; single 151.80.7.9 sshd
 mcheck "IP kartı: gelen yön satırı + kalıcı ban (iki yönlü) → wle in_x" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"in_x\"'"
 mk wlep; printf '%s\n' 'tcp|in|d=22|s=151.80.7.9 # ofis' 'tcp|out|s=22|d=151.80.7.9 # ofis' >> "$A"; single 151.80.7.9 sshd
 mcheck "IP kartı: karşı yön satırıyla çift → wle pair" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"pair\"'"
+mcheck "çift satır · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 151.80.7.9"
 mk wlepx; printf '%s\n' 'tcp|in|d=22|s=151.80.7.9 # ofis' 'tcp|out|d=22|d=151.80.7.9 # ofis' >> "$A"; single 151.80.7.9 sshd
 mcheck "IP kartı: aynı türde port (in d=22 + out d=22) çift değil → wle in_x (gerçek CSF'te bağlantı kesiliyor)" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"in_x\"'"
+mcheck "aynı türde port · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 151.80.7.9"
 mk wlet;printf 'tcp|in|d=22|s=151.80.7.9 # ofis\n' >> "$A"; printf '%s|151.80.7.9||in|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$NOW" >> "$T"
 mcheck "IP kartı: gelen yön satırı + geçici 'in' ban → wle in_ok" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"in_ok\"'"
+mcheck "gelen yön + geçici ban · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 151.80.7.9"
 mk wletio; printf 'tcp|in|d=22|s=151.80.7.9 # ofis\n' >> "$A"; printf '%s|151.80.7.9||inout|3600|lfd: (sshd) Failed SSH login from 151.80.7.9\n' "$NOW" >> "$T"
 mcheck "IP kartı: gelen yön satırı + geçici 'inout' ban → wle in_x" "run --lookup 151.80.7.9 --json 2>/dev/null | grep -q '\"wle\":\"in_x\"'"
 # Hiçbir listede olmayan yoksayma: kaynak lfd'nin sırasıyla aranır — CC_IGNORE (lfd'nin iplookup'ı, CSF verisi; 1.15.134'e kadar sahip
@@ -968,6 +982,8 @@ mcheck "kilitli kopya · soru başına en çok iki ln çağrısı (dizin başın
 mk lkfast; single 151.80.7.9 sshd; single 151.80.7.10 sshd
 run --lookup 151.80.7.9 --json > "$W/out/lkfast-t.json" 2>/dev/null; run --lookup 151.80.7.9 --json --fast > "$W/out/lkfast-f.json" 2>/dev/null
 mcheck "IP sorgusu · hızlı aşama: yalnız karar alanları (durum kaydı, üst seviyeler, kapsamalar var; ban geçmişi ve sayımlar yok), her alan tam cevapla aynı" "node -e 'const fs=require(\"fs\"),t=JSON.parse(fs.readFileSync(process.argv[1])),f=JSON.parse(fs.readFileSync(process.argv[2]));const n=x=>JSON.stringify(x,(k,v)=>/^(left|tleft|ttl|age|end)\$/.test(k)&&typeof v===\"number\"?0:v);const bad=Object.keys(f).filter(k=>k!==\"part\"&&n(f[k])!==n(t[k]));process.exit(f.part===\"fast\"&&f.st&&f.lvs&&f.covers&&!(\"bl\" in f)&&!(\"blk\" in f)&&!(\"net\" in f)&&(\"bl\" in t)&&bad.length===0?0:1)' '$W/out/lkfast-t.json' '$W/out/lkfast-f.json'"
+mcheck "sunucunun kendi adresi · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 203.0.113.10"
+mcheck "izinsiz adres · hızlı aşama: izin kararı saklanan satırlardan (liste yüklenmez), tam cevapla aynı" "fsame 151.80.7.9"
 mk osr2; RL="$R/ripe.log"; kok_on && echo "OWNER_SOURCES=ripestat,cymru" >> "$R/app/config.env"
 RIPE_LOG="$RL" run --lookup 151.80.7.9 --json > "$W/out/osr2.json" 2>/dev/null
 mcheck "sahip kaynakları · sıra değişince önce RIPEstat sorulur (Cymru çalışsa da)" "grep -q '\"pfx\":\"151.80.0.0/17\"' '$W/out/osr2.json' && grep -q '\"psrc\":\"ripestat\"' '$W/out/osr2.json' && grep -q network-info '$RL'"

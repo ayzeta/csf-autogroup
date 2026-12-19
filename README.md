@@ -1038,7 +1038,7 @@ ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
 `temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
-`st.alw.meta` (the allow entries, kept until an allow file changes or a temporary allow ends), `karar.json`
+`st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,
 `slack_queue`, `slack_last`, `mail.err`, `slack.err`.
 

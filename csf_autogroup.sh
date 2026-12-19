@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.7" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.8" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -3590,6 +3590,49 @@ rignore_load() { # FILE [DEPTH]
         [ "$depth" -lt 5 ] && rignore_load "$line" $((depth + 1))
     done < <(sed -n 's/^Include[[:space:]]\+\([^[:space:]]*\).*/\1/p' "$1")
 }
+# İzin listesinin KÜÇÜK girdileri (csf.rignore adları, CC_IGNORE / CC_ALLOW kodları): büyük liste yüklenmeden de okunur (kartın hızlı
+# aşaması izin kararını saklanan satırlardan alır: wl_saved). Süreç başına bir kez; liste sıfırlanınca (WL_SMALL=0) yeniden
+WL_SMALL=0
+wl_small() {
+    [ "$WL_SMALL" = 1 ] && return 0
+    WL_SMALL=1; RIGNORE=()
+    rignore_load "$CSF_DIR/csf.rignore"
+    CC_LIST=$( { conf_val CC_IGNORE | sed 's/^/CC_IGNORE=/'; conf_val CC_ALLOW | sed 's/^/CC_ALLOW=/'; } | grep -v '=$' | LC_ALL=C tr '[:lower:]' '[:upper:]')
+}
+# SAKLANAN İZİN SATIRLARINDAN TEK ADRESİN KARARI (1.18.8): kartın hızlı aşaması bütün izin listesini (csf.allow ve Include'ları, izinli
+# servisler: binlerce kayıt, dosya başına awk + eval) yalnız TEK adresin iznini bulmak için yüklüyordu (ölçüldü: hızlı sorgunun dörtte
+# biri). Durum kaydının sakladığı satırlar (st.alw "lo hi ff metin", st.alc yorumlar; kayıt sırası izin listesinin sırası, imzalı)
+# aynı kararı tek geçişte verir: wl_best (ilk çakışan; bütün portlara izin veren önce), self_overlap, wl_pair_txt — üçünün kuralı.
+# Saklanan yoksa ya da liste zaten yüklüyse 1 döner, çağıran eski yoldan gider (çıktı aynı: asn/es-fast.sh)
+ST_ALW_OKV=""
+st_alw_ok1() { [ -n "$ST_ALW_OKV" ] || { if st_alw_ok "$1"; then ST_ALW_OKV=1; else ST_ALW_OKV=0; fi; }; [ "$ST_ALW_OKV" = 1 ]; }
+WS_OK=0
+wl_saved() {     # N → 0: WS_HIT (kayıt, yorumuyla; yoksa boş), WS_FF, WS_SELF (sunucunun kendi adresi), WS_PAIR (çift satır 1/0)
+    local d out; d="$(dirname "$SAYAC_FILE")"
+    WS_OK=0
+    [ "$LK_FAST" = 1 ] && [ "$WL_LOADED" != 1 ] && st_alw_ok1 "$d" && [ -r "$d/st.alc" ] || return 1
+    out=$(awk -v n="$1" -v cf="$d/st.alc" -v self="$M_WL_SELF: " '
+        { split($0, x, " "); lo = x[1] + 0; hi = x[2] + 0; t = $0; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", t); T[NR] = t
+          if ((getline c < cf) <= 0) c = ""
+          if (lo <= n + 0 && hi >= n + 0) {
+              if (!b) { b = NR; bf = x[3] + 0; bc = c }
+              if (!f1 && x[3] + 0 == 1) { f1 = NR; f1c = c }
+              if (sf == "" && index(t, self) == 1) sf = substr(t, length(self) + 1) } }
+        END {
+            if (f1) { b = f1; bf = 1; bc = f1c }
+            hit = b ? T[b] (bc != "" ? " (" bc ")" : "") : ""; pr = 0
+            if (b && match(hit, /\((tcp|udp) (in|out) ([sd])=([^)]*)\): ([0-9.\/]+)/, m)) {
+                od = (m[2] == "in" ? "out" : "in"); ot = (m[3] == "d" ? "s" : "d")
+                suf = "(" m[1] " " od " " ot "=" m[4] "): " m[5]; ls = length(suf)
+                all = (m[4] ~ /^[01][:_]65535$/)
+                for (i = 1; i <= NR && !pr; i++) {
+                    if (length(T[i]) >= ls && substr(T[i], length(T[i]) - ls + 1) == suf) pr = 1
+                    else if (all && match(T[i], "\\(" m[1] " " od " [sd]=[01][:_]65535\\): (.*)$", mm) && mm[1] == m[5]) pr = 1 } }
+            printf "ok\n%s\n%d\n%s\n%d\n", hit, bf + 0, sf, pr }' "$d/st.alw" 2>/dev/null) || return 1
+    local l1; { IFS= read -r l1; IFS= read -r WS_HIT; IFS= read -r WS_FF; IFS= read -r WS_SELF; IFS= read -r WS_PAIR; } <<< "$out"
+    [ "$l1" = ok ] || return 1
+    wl_small; WS_OK=1
+}
 load_whitelist() {
     local ip
     WL_LOADED=1; WL_GEN=$(( ${WL_GEN:-0} + 1 ))     # WL_GEN: izin listesi kovaları (wl_cands) yeniden kurulsun
@@ -3662,10 +3705,8 @@ load_whitelist() {
         wl_add "$ip" "$M_WL_SELF: $ip"
     done
     pa "wl_self"
-    rignore_load "$CSF_DIR/csf.rignore"
-    pa "wl_rignore"
-    CC_LIST=$( { conf_val CC_IGNORE | sed 's/^/CC_IGNORE=/'; conf_val CC_ALLOW | sed 's/^/CC_ALLOW=/'; } | grep -v '=$' | LC_ALL=C tr '[:lower:]' '[:upper:]')
-    pa "wl_cclist"; pc "wl_kayıt (toplam)" "${#WL_LO[@]}"
+    wl_small
+    pa "wl_rignore + cclist"; pc "wl_kayıt (toplam)" "${#WL_LO[@]}"
     [ -n "$WL_LOGGED" ] || logr "$(m "$M_WL_LOADED" "${#WL_LO[@]}" "${#RIGNORE[@]}")"; WL_LOGGED=1   # ineff_load ikinci kez yükletebilir
 }
 # wl_cands LO HI → WLCA = aralıkla çakışabilecek izin kayıtlarının indisleri, okuma sırasıyla (1.16.54). Kayıtlar ilk sekizliğe göre
@@ -4014,7 +4055,7 @@ ineff_load() {   # → INEFF[IP] = izin kaydı ("csf.allow: IP (yorum)"), INEFF_
                 if (h < 0 && !(ip in OUT)) h = h3
                 if (h >= 0) print ip "|" h } }')
     if [ "$rst" = 1 ]; then
-        WL_LOADED=0; WL_LO=(); WL_HI=(); WL_TXT=(); WL_CM=(); RIGNORE=(); CC_LIST=""
+        WL_LOADED=0; WL_LO=(); WL_HI=(); WL_TXT=(); WL_CM=(); RIGNORE=(); CC_LIST=""; WL_SMALL=0
     fi
 }
 # CSF'in DENY_IP_LIMIT için saydığı satırlar (csf.pl, csf -d): boş, yorum ve Include satırları ile içinde
@@ -6783,6 +6824,7 @@ st_alw_ok() {    # DİZİN → 0 = saklanan izin satırları geçerli (imza tutu
 st_alw_save() {  # DİZİN → kurulan izin satırları ($ST_D/alw) ve imzası saklanır (deneme turu ve yazılamayan dizinde atlanır)
     [ -w "$1" ] && [ "${#WL_FILES[@]}" -gt 0 ] && [ -s "$ST_D/alw" ] || return 0
     local now vu f; printf -v now '%(%s)T' -1
+    [ -e "$ST_D/alc" ] && cp "$ST_D/alc" "$1/st.alc.tmp.$$" 2>/dev/null && mv -f "$1/st.alc.tmp.$$" "$1/st.alc"     # yorumlar (wl_saved); önce bu
     vu=$( { [ -r "$CSF_VAR/csf.tempallow" ] && awk -F'|' -v now="$now" '$1 ~ /^[0-9]+$/ && $5 ~ /^[0-9]+$/ && $1 + $5 > now { print $1 + $5 }' "$CSF_VAR/csf.tempallow"
             [ -r "$IMUNIFY_WL_FILE" ] && awk -F'|' -v now="$now" '$2 ~ /^[0-9]+$/ && $2 + 0 > now { print $2 }' "$IMUNIFY_WL_FILE"
             echo $(( now + 3600 )); } 2>/dev/null | sort -n | head -n 1)
@@ -6791,7 +6833,7 @@ st_alw_save() {  # DİZİN → kurulan izin satırları ($ST_D/alw) ve imzası s
       for f in "${WL_FILES[@]}"; do case "$f" in "$CSF_DIR"/*) printf 'D:%s\n' "${f#"$CSF_DIR"/}" ;; "$CSF_VAR"/*) printf 'V:%s\n' "${f#"$CSF_VAR"/}" ;; *) printf '%s\n' "$f" ;; esac; done
     } > "$1/st.alw.meta.tmp.$$" 2>/dev/null && cp "$ST_D/alw" "$1/st.alw.tmp.$$" 2>/dev/null &&
         mv -f "$1/st.alw.tmp.$$" "$1/st.alw" && mv -f "$1/st.alw.meta.tmp.$$" "$1/st.alw.meta"
-    rm -f "$1/st.alw.tmp.$$" "$1/st.alw.meta.tmp.$$" 2>/dev/null
+    rm -f "$1/st.alw.tmp.$$" "$1/st.alw.meta.tmp.$$" "$1/st.alc.tmp.$$" 2>/dev/null
     return 0
 }
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
@@ -6806,11 +6848,12 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     local sdir0; sdir0="$(dirname "$SAYAC_FILE")"
     # saklanan dosyalar yerinden okunur (ST_ALW / ST_GEO / ST_CLP; 1.18.6: önce geçici dizine bağ kuruluyordu — dosya başına bir ln)
     ST_ALW="$ST_D/alw"; ST_GEO="$ST_D/geo"; ST_CLP="$ST_D/clp"
-    if [ "$WL_LOADED" != 1 ] && st_alw_ok "$sdir0"; then ST_ALW="$sdir0/st.alw"; pa "st · izin satırları (saklanan)"
+    if [ "$WL_LOADED" != 1 ] && st_alw_ok1 "$sdir0"; then ST_ALW="$sdir0/st.alw"; pa "st · izin satırları (saklanan)"
     else
     [ "$WL_LOADED" = 1 ] || load_whitelist; pa "st · izin listesi yükleme"
     # izin: "lo hi ff metin" (ff: 1 bütün portlar, 2 sunucunun kendi IP si, 3 yalnız gelen yönde bütün portlar, 0 tek portluk)
-    wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"; pa "st · izin satırları"
+    wl_ff_lines | paste -d'\t' - <(printf '%s\n' "${WL_TXT[@]//$'\t'/ }" | head -n "${#WL_LO[@]}") | awk -F'\t' '{ split($1, w, " "); print w[2], w[3], w[5], $2 }' > "$ST_D/alw"
+    printf '%s\n' "${WL_CM[@]//$'\n'/ }" | head -n "${#WL_LO[@]}" > "$ST_D/alc"; pa "st · izin satırları"
     [ "$DRY" = 1 ] || st_alw_save "$sdir0"
     fi
     # ülke / sağlayıcı (CSF verisi: bölge dosyası, sağlayıcı için ip2asn): "lo hi tür:KOD:all|ports"
@@ -7227,7 +7270,9 @@ do_lookup() {
         if [ "$tleft" -gt 0 ]; then tleft=$(m "$M_TMIN_LEFT" "$(dur_text "$tleft")"); else tleft="$M_TMIN_GONE"; fi
         temp="${TB_A[tbi]} · $tleft · ${TB_C[tbi]}"; tdir="${TB_D[tbi]}"
     fi
-    pa "lk · kapsamalar"; local wff=0; wl_best "$n" "$n" && { wl="$WL_HIT"; wff=$WL_BEST_FF; }; pa "lk · iy · en güçlü izin (wl_best)"   # satır yorumuyla: "csf.allow: IP (ofis)"; tam izin tek portluk satırdan önce
+    pa "lk · kapsamalar"; local wff=0
+    if wl_saved "$n"; then [ -n "$WS_HIT" ] && { wl="$WS_HIT"; wff=$WS_FF; }
+    else wl_best "$n" "$n" && { wl="$WL_HIT"; wff=$WL_BEST_FF; }; fi; pa "lk · iy · en güçlü izin (wl_best)"   # satır yorumuyla: "csf.allow: IP (ofis)"; tam izin tek portluk satırdan önce
     # gelişmiş izin satırı banla birlikte ne yapar (ölçüldü, CSF 16.33): ban gelen yönü, iki yönlüyse giden yönü de keser ve
     # kurulmuş bağlantıların kabulü ondan sonra gelir; tek yönlü satırın açtığı bağlantının cevabı öbür yönde düşer.
     # wle: pair = karşı yön satırı da var (aynı protokol, aralık ve port; port alanı karşı türde: gelen d=P ↔ giden s=P, gelen
@@ -7237,7 +7282,7 @@ do_lookup() {
     local wle=""
     if [[ "$wl" =~ \((tcp|udp)\ (in|out)\ ([sd])=([^\)]*)\):\ ([0-9./]+) ]]; then
         wle="${BASH_REMATCH[2]}"
-        wl_pair_txt "$wl" && wle=pair      # çift satır: aralık banı kararıyla aynı işlev (wl_cut)
+        if [ "$WS_OK" = 1 ]; then [ "$WS_PAIR" = 1 ] && wle=pair; else wl_pair_txt "$wl" && wle=pair; fi      # çift satır: aralık banı kararıyla aynı işlev (wl_cut)
         if [ "$wle" = in ]; then
             wle=in_ok
             { [ -n "$deny" ] || [[ "$cvj" == *'"kind":"cidr"'* ]]; } && [ "$(conf_val LF_BLOCKINONLY)" != 1 ] && wle=in_x
@@ -7260,7 +7305,7 @@ do_lookup() {
     pa "lk · iy · izleme, susturma"
     if [ "$JSON" = 1 ]; then
         local o="{\"ok\":true,\"ip\":\"$ip\"" k v
-        if self_overlap "$n" "$n"; then o+=",\"self\":true"; else o+=",\"self\":false"; fi   # sunucunun kendi adresi: ban konamaz
+        if { [ "$WS_OK" = 1 ] && [ -n "$WS_SELF" ]; } || { [ "$WS_OK" != 1 ] && self_overlap "$n" "$n"; }; then o+=",\"self\":true"; else o+=",\"self\":false"; fi   # sunucunun kendi adresi: ban konamaz
         for k in host asname pfx cc reg alloc asrc csrc serr psrc deny temp wl wle rig pend ign ign_by; do
             v="${!k}"; jstr "$v"; o+=",\"$k\":$REPLY"
         done
