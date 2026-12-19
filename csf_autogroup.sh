@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.9" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.10" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -2947,7 +2947,7 @@ CSO_PERL='$| = 1; my ($g, $lk) = @ARGV; my $F; my $sz = 0; if (open($F, "<", $g)
 csf_own_q() {    # IP → CSO_A (ASN), CSO_C (ülke), CSO_N (ad); bilinmeyen alan boş
     CSO_A=""; CSO_C=""; CSO_N=""
     if [ -z "$CSO_ST" ]; then
-        CSO_ST=0; local geo="$GEO_FILE" p lk
+        CSO_ST=0; local geo p lk; geo_rd; geo="$REPLY"
         lk=$(conf_val CC_LOOKUPS | tr -d ' '); [ "$lk" = 0 ] && lk=""
         { [ -r "$geo" ] || [ -n "$lk" ]; } || return 0
         p=$(sed -n '1s/^#![[:space:]]*\([^[:space:]]*\).*/\1/p' "$CSF_BIN" 2>/dev/null); [[ "$p" == *perl* ]] || p=perl
@@ -2984,7 +2984,17 @@ owner_resolve() { # IP → RES_ASN, RES_NAME, RES_CC, RES_PFX, RES_REG, RES_ALLO
         IFS='|' read -r nx nx nx nreg ncc nd nx <<< "$REPLY"
         RES_REG="$nreg"; [ -n "$RES_ALLOC" ] || RES_ALLOC="$nd"; [ -n "$ccc" ] || { ccc="$ncc"; [ -n "$RES_PSRC" ] || RES_PSRC=local; }
     fi
+    # listeler ağ verisinden kuruluyorsa sağlayıcı da ondan (banın listesiyle aynı kural: en dar duyurulan aralık); sahip kaynaklarının
+    # sırasından bağımsız, ağ gerekmez
+    local las=""
+    [ -z "$CSO_A" ] && asn_ris && ris_as "$1" && las="$REPLY"
     if [ -n "$CSO_A" ]; then RES_ASN="$CSO_A"; RES_NAME="$CSO_N"; RES_ASRC=csf; [[ "$GEO_FILE" == "$ASN_DIR/"* ]] && RES_ASRC=asn   # asn: eklentinin indirdiği ASN verisi
+    elif [ -n "$las" ]; then
+        RES_ASN="$las"; RES_ASRC=local
+        if [ -z "${ASNAME[$las]+x}" ]; then
+            if net_q "AS$las" && [ -n "$REPLY" ]; then ASNAME[$las]="$REPLY"; else own_name_q "$las" && ASNAME[$las]="$REPLY"; fi
+        fi
+        RES_NAME="${ASNAME[$las]:-}"
     elif [[ "$casn" =~ ^[0-9]+$ ]]; then
         RES_ASN="$casn"; RES_ASRC="$RES_PSRC"
         if [ -z "${ASNAME[$casn]+x}" ]; then
@@ -6734,7 +6744,8 @@ csf_cc_ignore() {
     { printf '%s\n' "$CCI_SIG"; for ip in "${!CCI_SEEN[@]}"; do printf '%s|%s\n' "$ip" "${CCI_HIT[$ip]:-}"; done; } > "$f.tmp.$$" 2>/dev/null && mv -f "$f.tmp.$$" "$f" || rm -f "$f.tmp.$$"
 }
 csf_geo_cover() {   # ALT ÜST KOD… → REPLY = aralığı kapsayan kodlar (boşlukla; verisi olmayan kodlar yok). GEO_ANY=1: aralığa değen kodlar
-    local lo="$1" hi="$2" c z an="" geo="$GEO_FILE"; local -a fz=(); shift 2
+    local lo="$1" hi="$2" c z an="" geo; local -a fz=(); shift 2
+    geo_rd; geo="$REPLY"
     for c in "$@"; do geo_zone "$c"; z="$REPLY"
         if [ -r "$z" ]; then fz+=("$z"); elif [[ "$c" =~ ^AS([0-9]+)$ ]]; then an+=" ${BASH_REMATCH[1]}"; fi
     done
@@ -6749,7 +6760,8 @@ csf_geo_cover() {   # ALT ÜST KOD… → REPLY = aralığı kapsayan kodlar (bo
 # kodlardan CSF verisinde IP'yi kapsayanlar), GEO_HAS = " verisi olan kodlar " (verisi olmayan kodda Cymru'ya bakılır)
 geo_ips_load() {
     declare -gA GEOI=(); GEO_HAS=" "
-    local c z an="" geo="$GEO_FILE" ip codes; local -a fz=()
+    local c z an="" geo ip codes; local -a fz=()
+    geo_rd; geo="$REPLY"
     local IFS=$' \t\n'; geo_codes; codes="$GC_D $GC_P"
     for c in $codes; do geo_zone "$c"; z="$REPLY"
         if [ -r "$z" ]; then fz+=("$z"); GEO_HAS+="$c "
@@ -6843,7 +6855,8 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     # kod listeleri (CC_DENY, CLOUD_ACTIVE) kelimelere bölünür: çağıranın IFS inden bağımsız. Durum çıktısı IFS=, ile çağırıyordu:
     # liste tek sözcük kalıyor, sayfanın "Şu an" kayıtlarına ülke / sağlayıcı / kiralık liste kapsaması hiç girmiyordu (kart ise
     # aynı adrese "kısmi banlı" diyordu; 1.16.75, çapraz bekçi buldu)
-    local k c z x an="" geo="$GEO_FILE" i IFS=$' \t\n'
+    local k c z x an="" geo i IFS=$' \t\n'
+    geo_rd; geo="$REPLY"
     pa "st · (önce)"; tb_lines > "$ST_D/tb"; pa "st · geçici liste"
     local sdir0; sdir0="$(dirname "$SAYAC_FILE")"
     # saklanan dosyalar yerinden okunur (ST_ALW / ST_GEO / ST_CLP; 1.18.6: önce geçici dizine bağ kuruluyordu — dosya başına bir ln)
@@ -6864,7 +6877,7 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     # İmza: kod ve ayar değerleri + girdi dosyalarının zamanı ve boyutu (tek stat çağrısı). Saklanan dosyalar durum dizininde
     # (st.geo, st.clp, st.sig; tmp + mv); yazılamıyorsa eski yol (geçici dizinde kurulur)
     local sg="" sgf=() sdir stc=0; sdir="$(dirname "$SAYAC_FILE")"
-    for c in $GC_D $GC_P; do geo_zone "$c"; if [ -r "$REPLY" ]; then sgf+=("$REPLY"); elif [[ "$c" == AS* ]]; then sgf+=("$geo"); fi; done
+    for c in $GC_D $GC_P; do geo_zone "$c"; if [ -r "$REPLY" ]; then sgf+=("$REPLY"); elif [[ "$c" == AS* ]] && [ -n "$geo" ]; then sgf+=("$geo"); fi; done
     pa "st · bölge dosyası adları"
     if [ "$CLOUD_ON" = 1 ]; then for x in $CLOUD_ACTIVE; do sgf+=("$CLOUD_DIR/$x.txt"); done; fi
     sgf+=("$CSF_DIR/csf.blocklists" "$CLOUD_DIR/ports" "$CLOUD_DIR/active" "$CSF_CONF")
@@ -8296,6 +8309,13 @@ geo_file_set
 # SAĞLAYICI LİSTESİNİN KAYNAĞI (1.18.9): yerel ağ verisinin duyurulan aralık dizini seçili ve yerindeyse listeler ondan kurulur (IP
 # kartının sahip cevabıyla aynı veri); değilse ASN verisinden (ip2asn) + RIPEstat tamamlaması. asn_ris → 0 ve REPLY = dizin dosyası
 asn_ris() { REPLY=""; [[ ",$NET_FILES," == *,ris,* ]] && [ -s "$NET_DIR/ris.idx" ] || return 1; REPLY="$NET_DIR/ris.idx"; }
+# ASN VERİSİNİN OKUYUCULARI (1.18.10): listeler ağ verisinden kuruluyorsa "hangi sağlayıcı" sorusu da ondan cevaplanır — eski veri (ip2asn)
+# okunmaz (banın baktığı liste ile ekranda görünen sağlayıcı aynı veriden). geo_rd → REPLY = okunacak ASN verisi dosyası (boş: okunmaz)
+geo_rd() { if asn_ris; then REPLY=""; else REPLY="$GEO_FILE"; fi; }
+ris_as() {       # IP → REPLY = adresi içeren en dar duyurulan aralığın sağlayıcısı (çok kaynaklıda en çok görülen); yoksa / sorulamazsa 1
+    net_q "$1" || return 1
+    REPLY="${REPLY%%|*}"; REPLY="${REPLY%%,*}"; [[ "$REPLY" =~ ^[1-9][0-9]*$ ]]
+}
 asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tools/asn-data.sh --lists): liste yoksa ya da veri listeden yeniyse.
     # Veri eklentinin kendi kopyasıdır; kopya yokken CSF'inki varsa o kopyalanır (ağ gerekmez), o da yoksa indirilir (12 saatte bir denenir)
     local IFS=$' \t\n' tool="$SELF_DIR/tools/asn-data.sh" data="$ASN_DIR/ip2asn-combined.tsv" n need=0 nums="" lf
@@ -9193,7 +9213,15 @@ self_asns() {    # → REPLY = sunucunun kendi IP'lerinin ASN'leri ("AS1,AS2"; s
     # DNS sorgulanamazsa son bilinen değer (yoksa kendi sağlayıcısı bir tur banlanıp sonraki turda kalkabilirdi)
     [ -z "$o" ] && [ -r "$PROV_STATE" ] && o=$(sed -n 's/^self=//p' "$PROV_STATE")
     # o da yoksa CSF'in kendi ASN verisi (ip2asn; ağ gerekmez): sağlayıcı banını CSF bu veriyle uyguluyor
-    local geo="$GEO_FILE" v a
+    local geo v a
+    geo_rd; geo="$REPLY"
+    if [ -z "$o" ] && [ -z "$geo" ]; then    # listeler ağ verisinden: kendi adresinin sağlayıcısı da ondan
+        for i in "${!WL_TXT[@]}"; do
+            [[ "${WL_TXT[i]}" == "$M_WL_SELF: "* ]] || continue
+            ip="${WL_TXT[i]#*: }"; ip="${ip%% *}"; [[ "$ip" =~ $IPV4_RE ]] || continue
+            ris_as "$ip" && o=$(list_plus "$o" "AS$REPLY")
+        done
+    fi
     if [ -z "$o" ] && [ -r "$geo" ]; then
         for i in "${!WL_TXT[@]}"; do
             [[ "${WL_TXT[i]}" == "$M_WL_SELF: "* ]] || continue
@@ -9525,13 +9553,23 @@ asn_bans_json() { # RNG ALW CLF CWEB COK → stdout JSON: sağlayıcının aral�
 src_rng() {      # ANAHTAR DOSYA → DOSYA'ya sıralı "lo hi" aralıkları: sağlayıcı (ASnnn; CSF'in ASN verisi) ya da kiralık liste (cl:ad;
     # indirilen liste, seçili olmayan liste probe/ altında — kutudaki ihlal sayısı cloud_pot da aynı dosyayı okur). Çıkış 3 = ASN
     # verisi yok, 4 = liste yok, 2 = anahtar hatalı. Ayrıntı penceresinin IP listesi ve ölçümü aynı aralıkları kullanır.
-    local k="$1" f geo="$GEO_FILE"
+    local k="$1" f geo pf
+    geo_rd; geo="$REPLY"
     case "$k" in
         AS[0-9]*)
             # banlı sağlayıcıda UYGULANAN liste (kuralın baktığı adresler; tamamlamayla eklenenler dahil): IP kartı ve kapsama da onu okur
             # (geo_zone). Banlı değilse ASN verisi
             if [ -s "$CLOUD_DIR/as${k#AS}.txt" ]; then
                 awk -F'[./]' 'NF >= 4 { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$CLOUD_DIR/as${k#AS}.txt" |
+                    sort -n -k1,1 > "$2"; return 0
+            fi
+            if asn_ris; then     # banlı olmayan sağlayıcı: liste ağ verisinden, banın kuracağı listeyle aynı kural; dizin değişene kadar saklanır
+                f="$REPLY"; pf="$ASN_DIR/probe/as${k#AS}.txt"
+                if [ ! -s "$pf" ] || [ "$f" -nt "$pf" ]; then
+                    mkdir -p "$ASN_DIR/probe" 2>/dev/null && perl "$SELF_DIR/tools/asn-cidr.pl" --ris "$f" "" "$ASN_DIR/probe" "${k#AS}" >/dev/null 2>&1 || return 3
+                fi
+                [ -s "$pf" ] || return 3
+                awk -F'[./]' 'NF >= 4 { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$pf" |
                     sort -n -k1,1 > "$2"; return 0
             fi
             [ -r "$geo" ] || return 3
@@ -10615,8 +10653,10 @@ geo_zone() {     # KOD → REPLY = kodun adres aralığı dosyası (satır baş�
     if [[ "$1" =~ ^AS([0-9]+)$ ]] && [ -r "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt" ]; then REPLY="$CLOUD_DIR/as${BASH_REMATCH[1]}.txt"; else REPLY="$CSF_VAR/zone/${1,,}.zone"; fi
 }
 asn_name() {     # ASNNN → REPLY = sağlayıcının adı (CSF'in ASN verisinden bir kez okunur, önbellekte tutulur)
-    local a="$1" cache geo="$GEO_FILE"
+    local a="$1" cache geo
+    geo_rd; geo="$REPLY"
     cache="$(dirname "$SAYAC_FILE")/services"
+    if [ -z "$geo" ] && net_q "$a" && [ -n "$REPLY" ]; then REPLY="${REPLY//[|\"\\]/}"; return 0; fi    # ad dizininden (ağ verisi)
     REPLY=$(grep -m1 "^$a|" "$cache/asn_names2" 2>/dev/null | cut -d'|' -f2-)
     if [ -z "$REPLY" ] && [ -r "$geo" ]; then
         REPLY=$(awk -F'\t' -v n="${a#AS}" '$3 == n { print $5; exit }' "$geo" | tr -d '|"\\')   # ad kesilmez (1.15.150; önce 80 karakter)

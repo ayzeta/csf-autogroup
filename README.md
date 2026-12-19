@@ -1032,7 +1032,7 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists), `net/` (local network data: announced
+`denemeler` (tried accounts), `cloud/`, `asn/` (ASN data and the providers' address lists; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,

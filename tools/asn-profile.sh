@@ -1,15 +1,25 @@
 #!/bin/bash
 # Bir sağlayıcının (ASN) son 24 saatteki web istekleri tarayıcı mı tarama mı: sayfa / dosya (css, js, resim, yazı tipi) oranı, IP
 # başına farklı adres, dakikadaki en çok istek, tarayıcı kimliği ve kaç IP paylaştığı, en çok istenen sayfalar, siteler. Salt okur:
-# Apache erişim günlükleri (domlogs) ve CSF'in ASN verisi (Etkisini ölç ile aynı kaynaklar).
-#   bash tools/asn-profile.sh 9009      (GEO, DIRS ortamdan değiştirilebilir)
+# Apache erişim günlükleri (domlogs) ve sağlayıcının adres aralıkları. Aralıkların kaynağı panelin Etkisini ölç'üyle aynı sırada:
+# banlı sağlayıcıda uygulanan liste (durum dizini cloud/asNNN.txt) → yerel ağ verisinin duyurulan aralıkları (net/ris.idx, en dar önek
+# kuralı) → ASN verisi (ip2asn; eklentinin kopyası, yoksa CSF'inki).
+#   bash tools/asn-profile.sh 9009      (GEO, DIRS, STATE_DIR ortamdan değiştirilebilir)
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
 USAGE="$(tx "kullanım: bash $0 ASN   (ör. 9009 ya da AS9009)" "usage: bash $0 ASN   (e.g. 9009 or AS9009)")"
 ag_args "$USAGE" '([Aa][Ss])?[0-9]+' "$@"
 A="${1#AS}"; A="${A#as}"; [[ "$A" =~ ^[0-9]+$ ]] || { echo "$USAGE" >&2; exit 2; }
-GEO="${GEO:-$(ag_path CSF_VAR)/Geo/ip2asn-combined.tsv}"
-[ -r "$GEO" ] || { echo "$(txf "CSF'in ASN verisi yok: %s" "CSF ASN data is missing: %s" "$GEO")" >&2; exit 1; }
-TMPF=$(mktemp) && TMPR=$(mktemp) || exit 1; trap 'rm -f "$TMPF" "$TMPR"' EXIT
+STATE_DIR="${STATE_DIR:-$(dirname "$(ag_path SAYAC_FILE)")}"
+TOOLS="$(cd "$(dirname "$0")" && pwd)"
+TMPF=$(mktemp) && TMPR=$(mktemp) && TMPD=$(mktemp -d) || exit 1; trap 'rm -rf "$TMPF" "$TMPR" "$TMPD"' EXIT
+LIST=""; KIND=""
+if [ -s "$STATE_DIR/cloud/as$A.txt" ]; then LIST="$STATE_DIR/cloud/as$A.txt"
+elif [ -z "${GEO:-}" ] && [ -s "$STATE_DIR/net/ris.idx" ] && perl "$TOOLS/asn-cidr.pl" --ris "$STATE_DIR/net/ris.idx" "" "$TMPD" "$A" >/dev/null 2>&1; then LIST="$TMPD/as$A.txt"
+else
+    [ -n "${GEO:-}" ] || { GEO="$STATE_DIR/asn/ip2asn-combined.tsv"; [ -s "$GEO" ] || GEO="$(ag_path CSF_VAR)/Geo/ip2asn-combined.tsv"; }
+    [ -r "$GEO" ] || { echo "$(txf "sağlayıcının adres aralıkları için veri yok (uygulanan liste, ağ verisi, ASN verisi: %s)" "no data for the provider's address ranges (applied list, network data, ASN data: %s)" "$GEO")" >&2; exit 1; }
+    KIND=geo
+fi
 DIRS="${DIRS:-/var/log/apache2/domlogs /usr/local/apache/domlogs /etc/apache2/logs/domlogs}"
 SINCE=$(LC_ALL=C date -d '24 hours ago' +%Y%m%d%H%M%S)
 # ilk bulunan dizin (Etkisini ölç gibi): cPanel'de üçü aynı yere bağlantı, hepsi okunursa her istek üç kez sayılıyordu
@@ -25,8 +35,12 @@ H_PG="$(tx "En çok başarılı sayfa istekleri (dosya değil):" "Most requested
 H_SITE="$(tx "Siteler:" "Sites:")"
 H_SPEC="$(tx "Özel adresler (robots, sitemap, wp-json, xmlrpc, wp-login, .env, .git):" "Special paths (robots, sitemap, wp-json, xmlrpc, wp-login, .env, .git):")"
 find -L "$DIR" -type f -mmin -1440 ! -name '*bytes_log*' ! -name '*.offset*' ! -name '*.gz' -printf '%D:%i\t%p\n' 2>/dev/null | LC_ALL=C sort -t "$(printf '\t')" -k1,1 -u | cut -f2- > "$TMPF"      # aygıt:inode ile tekil: aynı günlük iki yoldan bir kez
+if [ "$KIND" = geo ]; then
 LC_ALL=C awk -F'\t' -v a="$A" '$3 == a && $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { split($1, p, "."); split($2, q, ".")
     printf "%.0f %.0f\n", ((p[1]*256+p[2])*256+p[3])*256+p[4], ((q[1]*256+q[2])*256+q[3])*256+q[4] }' "$GEO" | sort -n > "$TMPR"
+else
+LC_ALL=C awk -F'[./]' 'NF >= 4 { b = (NF == 5 ? $5 : 32); lo = (($1 * 256 + $2) * 256 + $3) * 256 + $4; printf "%.0f %.0f\n", lo, lo + 2 ^ (32 - b) - 1 }' "$LIST" | sort -n -k1,1 > "$TMPR"
+fi
 LC_ALL=C awk -v rf="$TMPR" -v lf="$TMPF" -v since="$SINCE" -v F_HEAD="$F_HEAD" -v F_CLS="$F_CLS" -v H_TOP="$H_TOP" -v H_UA="$H_UA" -v F_UA="$F_UA" -v H_PG="$H_PG" -v H_SITE="$H_SITE" -v H_SPEC="$H_SPEC" '
 BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); n++; LO[n] = x[1] + 0; HI[n] = x[2] + 0 }
         while ((getline l < lf) > 0) if (l != "") ARGV[ARGC++] = l
@@ -63,4 +77,4 @@ END {
   print "\n" H_SITE; top(SITE, 8, "  %6d  %s\n")
   print "\n" H_SPEC; top(SPEC, 8, "  %6d  %s\n")
 }' /dev/null
-rm -f "$TMPF" "$TMPR"
+rm -rf "$TMPF" "$TMPR" "$TMPD"

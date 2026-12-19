@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.18.10
+
+- With the network data on the server, the provider of an address is read from it everywhere, not only for the ban lists:
+  the Provider line of the IP card, the server's own provider (which is never banned), the coverage check for a provider
+  whose list is not built yet, the provider names, and the address list behind "Details" / "Measure impact" for a provider
+  that is not banned. The panel and the ban now answer "which provider" from the same data; the old ASN table could name a
+  different provider for the same address. Without the network data nothing changes.
+- `tools/asn-profile.sh` takes a provider's address ranges in the same order as "Measure impact" in the panel: the applied
+  list of a banned provider, then the network data, then the ASN table. It used to read only CSF's copy of the ASN table.
+
 ## 1.18.9
 
 - Provider ban lists are built from the network data when its announced ranges are on the server: the same data and the

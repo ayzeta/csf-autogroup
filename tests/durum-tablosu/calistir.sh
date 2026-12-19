@@ -941,6 +941,12 @@ mcheck "sağlayıcı listesi ağ verisinden: dizindeki duyurulan aralık listede
     "grep -qx '151.80.0.0/16' '$PRL/as16276.txt' && [ \"\$(cat '$PRL/source')\" = ris ] && [ ! -e '$PRL/fill.status' ] && ! grep -q announced-prefixes '$R/ripe.log' 2>/dev/null"
 mcheck "sağlayıcı listesi ağ verisinden: ayar ekranı tamamlama satırına ve sağlayıcı notuna kaynağı verir" \
     "run --config get --json 2>/dev/null | grep -q '\"ris\":true}' && run --status --json 2>/dev/null | grep -q '\"geo_ris\":[1-9]'"
+# 1.18.10: "hangi sağlayıcı" sorusu da ağ verisinden — eski veri (ip2asn) aynı adresi başka sağlayıcıya yazsa da okunmaz
+kok_on && printf '151.80.0.0\t151.80.255.255\t64999\tFR\tESKI-SAHIP\n' >> "$R/var/lib/csf_autogroup/asn/ip2asn-combined.tsv"
+mcheck "ağ verisi varken IP kartının sağlayıcısı ondan (en dar duyurulan aralık; kaynak 'local'), eski ASN verisinin yazdığı sağlayıcı görünmez" \
+    "run --lookup 151.80.7.9 --json 2>/dev/null > '$W/out/provris.lk'; grep -q '\"asrc\":\"local\"' '$W/out/provris.lk' && grep -qE '\"asn\":\"?16276' '$W/out/provris.lk' && ! grep -q 64999 '$W/out/provris.lk'"
+mcheck "ağ verisi varken banlı olmayan sağlayıcının kaynak ayrıntısı da ondan: liste dizinden kurulup saklanır (asn/probe)" \
+    "run --src-ips AS2497 --json >/dev/null 2>&1; grep -qx '126.40.0.0/16' '$R/var/lib/csf_autogroup/asn/probe/as2497.txt'"
 kok_on && echo "NET_FILES=nro,names" >> "$R/app/config.env"; RIPE_LOG="$R/ripe.log" quiet
 mcheck "sağlayıcı listesi: dizin seçimden çıkınca liste yeniden ASN verisinden kurulur (kaynak kaydı 'ip2asn', ayar ekranı 'ris' demez)" \
     "[ \"\$(cat '$PRL/source')\" = ip2asn ] && ! grep -q '151.80' '$PRL/as16276.txt' && run --config get --json 2>/dev/null | grep -q '\"ris\":false}'"

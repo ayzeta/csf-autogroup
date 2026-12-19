@@ -420,6 +420,20 @@ N=$((N + 1)); if [ "$(cat "$RD/l/as64500.txt6")" = keep ] && [ ! -e "$RD/l/as645
     echo "  ✓ asn-cidr --ris: ASN verisi yokken IPv6 dosyası yazılmaz (eldeki kalır)"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris IPv6 «$ro»"; fi
 N=$((N + 1)); : > "$RD/bos.idx"; perl "$AC" --ris "$RD/bos.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r1=$?; perl "$AC" --ris "$RD/yok.idx" "" "$RD/l" 64500 >/dev/null 2>&1; r2=$?
 if [ "$r1 $r2" = "3 3" ] && [ "$(rn "$RD/l/as64500.txt")" = 130816 ]; then echo "  ✓ asn-cidr --ris: boş ya da okunamayan dizin 3 döner, eldeki liste değişmez"; else F=$((F + 1)); echo "  ✗ asn-cidr --ris boş dizin → $r1 $r2"; fi
+# Sağlayıcı profili aracı (tools/asn-profile.sh; 1.18.10) aralıkları panelin Etkisini ölç'üyle aynı sırada alır: uygulanan liste → ağ
+# verisi (en dar önek) → ASN verisi. Eski veri aynı adresi başka sağlayıcıya yazsa da ağ verisi varken okunmaz
+mkdir -p "$RD/st/net" "$RD/st/asn" "$RD/st/cloud" "$RD/dl"; cp "$RD/ris.idx" "$RD/st/net/ris.idx"
+printf '198.18.5.0\t198.18.5.255\t64999\tZZ\tESKI\n' > "$RD/st/asn/ip2asn-combined.tsv"
+pd=$(LC_ALL=C date -d '1 hour ago' '+%d/%b/%Y:%H:%M:%S %z')
+printf '%s - - [%s] "GET /a HTTP/1.1" 200 10 "-" "ua"\n' 198.18.5.9 "$pd" 198.18.1.1 "$pd" > "$RD/dl/site.test"
+pa=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64501 2>&1 | head -n 1)
+pb=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64999 2>&1 | head -n 1)
+N=$((N + 1)); if [[ "$pa" == "AS64501 "*": 1 requests, 1 IPs"* ]] && [[ "$pb" == "AS64999 "*": 0 requests, 0 IPs"* ]]; then echo "  ✓ asn-profile: aralıklar ağ verisinden (en dar önek), eski ASN verisinin yazdığı sağlayıcı sayılmaz"; else F=$((F + 1)); echo "  ✗ asn-profile ağ verisi → «$pa» «$pb»"; fi
+echo 198.18.1.0/24 > "$RD/st/cloud/as64501.txt"
+pa=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64501 2>&1 | grep -c '198\.18\.1\.1')
+rm -f "$RD/st/net/ris.idx" "$RD/st/cloud/as64501.txt"
+pb=$(STATE_DIR="$RD/st" DIRS="$RD/dl" MSG_LANG=en bash "$REPO/tools/asn-profile.sh" 64999 2>&1 | head -n 1)
+N=$((N + 1)); if [ "$pa" -ge 1 ] && [[ "$pb" == "AS64999 "*": 1 requests, 1 IPs"* ]]; then echo "  ✓ asn-profile: banlı sağlayıcıda uygulanan liste önce; ağ verisi yokken ASN verisi"; else F=$((F + 1)); echo "  ✗ asn-profile sıra → $pa «$pb»"; fi
 rm -rf "$RD"
 # ASN verisini indirme (tools/asn-data.sh): tam indirme kabul; yarım sıkıştırılmış dosya, başka biçimde dosya ve yarıdan küçük dosya
 # kabul edilmez, önceki veri yerinde kalır, sebep durum dosyasında; --lists veriden listeleri üretir. Gerçek kaynakta (iptoasn.com,
