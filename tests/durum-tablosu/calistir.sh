@@ -2392,6 +2392,17 @@ mcheck "sağlık kaydı: DNS sorguları art arda iki turda başarısız → Geç
     "[ \"\$(cat '$W/out/hrdns.1')\" = 0 ] && [ \$(hfe DnsFail) = 1 ] && hmt | grep -q 'DNS sorgularında art arda hata var'"
 kok_on && { rm -f "$R/bin/dig" "$R/bin/host"; quiet; quiet; }
 mcheck "sağlık kaydı: DNS düzelince health_ok ve 'DNS sorguları yeniden çalışıyor'" "[ \$(hok DnsFail) = 1 ] && hmt | grep -q 'DNS sorguları yeniden çalışıyor'"
+# ters DNS bölgesi bozuk blok (çözücü sağlam, yalnız o adlar SERVFAIL): DNS arızası sayılmaz, csf.rignore denetimi lfd gibi "ad yok" der, blok banlanır
+hrk hrdnsn
+if kok_on; then
+    printf 'googlebot.com\n' > "$R/etc/csf/csf.rignore"
+    for b in 1 2 3 4 5; do single 151.80.7.$b sshd; done; DIG_FAIL=ptr DIG_LOG="$R/dig.log" quiet; DIG_FAIL=ptr quiet
+fi
+mcheck "ters DNS bölgesi bozuk: blok ertelenmez, banlanır" "grep -q '^151\.80\.7\.0/24' '$D' && ! grep -q 'doğrulanamadı' '$R/autogroup.log'"
+mcheck "ters DNS bölgesi bozuk: DNS sorguları kapanmaz, iki turda da sağlık kaydı yok, günlük sebebi bir kez söyler" \
+    "[ \$(hfe DnsFail) = 0 ] && ! grep -q 'DNS sorguları art arda' '$R/autogroup.log' && grep -q 'in-addr.arpa cevapsız (SERVFAIL); çözücü çalışıyor' '$R/autogroup.log'"
+mcheck "ters DNS bölgesi bozuk: çözücü denetimi kök bölgeyle, üç cevapsız adda bir (her adda değil)" \
+    "[ \$(grep -c -- '-t NS \.\$' '$R/dig.log') -ge 1 ] && [ \$(grep -c -- '-t NS \.\$' '$R/dig.log') -le 2 ]"
 # kural uygulanamıyor: blok sayacının aracı (taklit) kümeyi kuramıyor; iki turda bildirim
 hrk hrrules
 if kok_on; then

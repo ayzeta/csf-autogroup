@@ -660,6 +660,12 @@ Lookups are plain DNS queries (`dig` or `host`) with a short timeout. Set
 `LOOKUP=0` to turn them off: cached owners are still used, new blocks get none
 (suspicious range and network counts go by owner and announced range), and
 `csf.rignore` can't be checked, so blocks it would protect are banned too.
+When a lookup gets no answer, the resolver itself is checked with a query for
+the root zone. If the resolver answers, the fault is in that one name's zone
+(a broken reverse-DNS delegation, for example): the name counts as having no
+record, exactly as lfd treats it, and the run goes on. Only when the resolver
+doesn't answer either are lookups paused for the run, bans that depend on a
+`csf.rignore` check put off to the next run, and a DNS problem reported.
 `CC_IGNORE` and `CC_ALLOW` don't need DNS: they are checked against CSF's own
 data (see the table below). Notification emails end with a link to the plugin
 (`https://server:2087/ → Plugins → CSF Auto-Group`).

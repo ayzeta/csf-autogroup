@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.18.7
+
+- A few addresses whose reverse DNS can't be resolved no longer count as a DNS failure of the server. Three unanswered
+  lookups in a row (for example the addresses of one block whose reverse zone is broken) paused all lookups for the run,
+  raised "DNS lookups failing", and put off the ban of that block and of every other block in the same run, on every run.
+  An unanswered lookup now makes the engine check the resolver with a query for the root zone. If the resolver answers,
+  only that name is at fault: it counts as having no record, as lfd treats it for `csf.rignore`, the block is banned and
+  the log says so once per run. Lookups are paused and the problem reported only when the resolver doesn't answer either.
+
 ## 1.18.6
 
 - Faster read-only requests (panel cards, status, the WHMCS endpoint): the consistent copy of the CSF files that these requests

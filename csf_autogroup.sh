@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.6" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.7" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -869,6 +869,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_MAILWL_SUBJ="%s birim atlandı (izin listesi)"
   M_CC_NOLOOKUP="UYARI: csf.rignore tanımlı ama DNS sorgusu yapılamıyor (LOOKUP=0 ya da dig/host yok); ters DNS denetimi atlandı"
   M_LOOKUP_OFF="UYARI: DNS sorguları art arda başarısız oldu (%s), bu turda devre dışı bırakıldı"
+  M_DNS_NAMEFAIL="DNS: %s cevapsız (%s); çözücü çalışıyor, sorun bu adın bölgesinde. Böyle adlar kayıtsız sayılır (lfd ile aynı), DNS arızası sayılmaz"
   M_OSRC_OFF="UYARI: %s sorguları art arda başarısız oldu (%s); bu turda sorulmuyor, sıradaki sahip kaynağı deneniyor; sahip ve ülke CSF verisinden, önbellekteki aralıklar korunuyor"
   M_OS_OK="çalışıyor"; M_OS_FAIL="hata: %s"; M_OS_NEVER="henüz sorulmadı"; M_OS_NONE="hiçbir sahip kaynağı açık değil"; M_OS_NODNS="dig / host yok ya da DNS sorguları kapandı"; M_OS_NOCURL="curl yok"; M_OS_LOCAL="Yerel ağ verisi"; M_OS_NONET="ağ verisi henüz indirilmedi ya da perl yok"
   M_CFG_IPADDR="boş ya da bir IPv4 / IPv6 adres"
@@ -1229,6 +1230,7 @@ else
   M_MAILWL_SUBJ="%s unit(s) skipped (allow list)"
   M_CC_NOLOOKUP="WARNING: csf.rignore is set but DNS lookups are unavailable (LOOKUP=0 or no dig/host); the reverse DNS check was skipped"
   M_LOOKUP_OFF="WARNING: DNS lookups failed repeatedly (%s), disabled for this run"
+  M_DNS_NAMEFAIL="DNS: no answer for %s (%s); the resolver works, the fault is in that name's zone. Such names count as having no record (as lfd does), not as a DNS failure"
   M_OSRC_OFF="WARNING: %s lookups failed repeatedly (%s); not asked this run, the next owner source is tried; provider and country come from CSF data, cached ranges are kept"
   M_OS_OK="working"; M_OS_FAIL="error: %s"; M_OS_NEVER="not asked yet"; M_OS_NONE="no owner source is enabled"; M_OS_NODNS="no dig / host, or DNS lookups were turned off"; M_OS_NOCURL="no curl"; M_OS_LOCAL="Local network data"; M_OS_NONET="the network data has not been downloaded yet, or perl is missing"
   M_CFG_IPADDR="empty or one IPv4 / IPv6 address"
@@ -2659,30 +2661,56 @@ declare -A PTR_OF OWN_L OWN_S OWN_A OWN_C ASNAME
 # DNS cevabının durum kodu okunur: "dig +short" SERVFAIL'de de 0 döner ve hiçbir şey yazmaz — "kayıt yok" sanılıyordu, sunucunun
 # DNS'i Team Cymru'ya SERVFAIL verdiğinde (ölçüldü 2026-11-26: çözücü SERVFAIL, 1.1.1.1 / 8.8.8.8 cevaplıyor) bilinen duyurulan
 # aralıklar boşla eziliyordu. Team Cymru arızası ayrı sayılır: kendi sorguları kapanır, ters DNS (PTR) ve öteki sorgular sürer.
+# ÇÖZÜCÜ ARIZASI ↔ ADIN ARIZASI (lin, ölçüldü 2026-12-19): 34.34.247.x ters DNS bölgesi HER çözücüde SERVFAIL (sunucunun çözücüsü,
+# 1.1.1.1, 8.8.8.8), aynı çözücüler başka her adı cevaplıyor. Bloğun üç IP'si aynı bozuk bölgeden sorulunca "DNS sorguları başarısız"
+# sayılıyor, sorgular o tur kapanıyor, o blok ve aynı turdaki öteki bloklar HİÇ banlanamıyordu. Cevapsız kalan sorguda çözücü kök
+# bölgeyle denetlenir (dns_alive: ". NS", her özyineli çözücü cevaplar): cevap veriyorsa arıza ADINDIR (DNS_NAME=1), DNS arızası sayılmaz.
+DNS_NAME=0; DNS_CTL=0; DNS_NAME_LOG=0
+dns_raw() {      # TYPE NAME [ÇÖZÜCÜ] → DNS_OUT (cevap verisi, satır satır), DNS_ST; çıkış 0 = cevap (NOERROR / NXDOMAIN)
+    local out
+    if [ -n "$DIG_BIN" ]; then
+        out=$("$DIG_BIN" +noall +comments +answer +time="$LOOKUP_TIMEOUT" +tries=1 ${3:+"@$3"} -t "$1" "$2" 2>/dev/null)
+        DNS_ST=$(printf '%s\n' "$out" | sed -n 's/^;;.*status: \([A-Z]*\).*/\1/p' | head -n 1)
+        [ -z "$DNS_ST" ] && DNS_ST=TIMEOUT
+        # cevap bölümü "ad TTL sınıf TÜR veri": yalnız sorulan türdeki satırların verisi (CNAME zinciri atlanır)
+        DNS_OUT=$(printf '%s\n' "$out" | awk -v t="$1" '!/^;/ && NF >= 5 && $4 == t { $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); print }')
+    else
+        out=$("$HOST_BIN" -W "$LOOKUP_TIMEOUT" -t "$1" "$2" ${3:+"$3"} 2>/dev/null)                # host: NXDOMAIN'de de 1 döner
+        DNS_ST=NOERROR
+        [ -z "$out" ] && DNS_ST=TIMEOUT
+        [[ "$out" == *"timed out"* || "$out" == *"no servers could be reached"* ]] && DNS_ST=TIMEOUT
+        [[ "$out" == *"(NXDOMAIN)"* ]] && DNS_ST=NXDOMAIN
+        [[ "$out" =~ \(([A-Z]+)\)$ ]] && [ "${BASH_REMATCH[1]}" != NXDOMAIN ] && [[ "$out" == *"not found"* ]] && DNS_ST="${BASH_REMATCH[1]}"
+        DNS_OUT=$(printf '%s\n' "$out" | sed -n -e 's/.* descriptive text //p' -e 's/.* domain name pointer //p' -e 's/.* has address //p')
+    fi
+    case "$DNS_ST" in NOERROR|NXDOMAIN) return 0 ;; esac
+    return 1
+}
+dns_alive() {    # sunucunun çözücüsü cevap veriyor mu (kök bölgenin ad sunucuları). DNS_CTL=1 iken yeniden sorulmaz;
+    local st="$DNS_ST" o="$DNS_OUT" rc=0             # art arda üç cevapsız addan sonra dns_q yeniden sordurur (çözücü tur içinde düşmüş olabilir)
+    if [ "$DNS_CTL" != 1 ]; then
+        if dns_raw NS . && [ "$DNS_ST" = NOERROR ]; then DNS_CTL=1; else rc=1; fi
+    fi
+    DNS_ST="$st"; DNS_OUT="$o"
+    return $rc
+}
 dns_q() {        # TYPE NAME → REPLY (satır satır, tırnaksız, sondaki nokta atılmış); DNS_ST = durum (NOERROR, NXDOMAIN, SERVFAIL, TIMEOUT…)
-    local out rc cy=0 srv=""
-    REPLY=""; DNS_ST=""
+    local out rc cy=0 srv=""                         # çıkış 1 ve DNS_NAME=1: çözücü çalışıyor, bu ad cevapsız (bölgesi bozuk)
+    REPLY=""; DNS_ST=""; DNS_NAME=0
     [ "$LOOK_OK" = 1 ] || return 1
     # Team Cymru sorguları seçilen çözücüye (CYMRU_DNS; boşsa sunucunun kendi çözücüsü): ölçüldü 2026-12-02, barındırma firmasının
     # çözücüsü origin.asn.cymru.com'a SERVFAIL, 1.1.1.1 doğru cevap veriyordu; sunucunun çözücüsüne dokunulmadan yalnız bu sorgular
     [[ "$2" == *.cymru.com ]] && { cy=1; [ "${OS_OK[cymru]:-1}" = 1 ] || return 1; srv="$CYMRU_DNS"; }
-    if [ -n "$DIG_BIN" ]; then
-        out=$("$DIG_BIN" +noall +comments +answer +time="$LOOKUP_TIMEOUT" +tries=1 ${srv:+"@$srv"} -t "$1" "$2" 2>/dev/null); rc=$?
-        DNS_ST=$(printf '%s\n' "$out" | sed -n 's/^;;.*status: \([A-Z]*\).*/\1/p' | head -n 1)
-        [ -z "$DNS_ST" ] && DNS_ST=TIMEOUT
-        # cevap bölümü "ad TTL sınıf TÜR veri": yalnız sorulan türdeki satırların verisi (CNAME zinciri atlanır)
-        out=$(printf '%s\n' "$out" | awk -v t="$1" '!/^;/ && NF >= 5 && $4 == t { $1 = $2 = $3 = $4 = ""; sub(/^ +/, ""); print }')
-    else
-        out=$("$HOST_BIN" -W "$LOOKUP_TIMEOUT" -t "$1" "$2" ${srv:+"$srv"} 2>/dev/null); rc=0   # host: NXDOMAIN'de de 1 döner
-        DNS_ST=NOERROR
-        [[ "$out" == *"timed out"* || "$out" == *"no servers could be reached"* ]] && DNS_ST=TIMEOUT
-        [[ "$out" == *"(NXDOMAIN)"* ]] && DNS_ST=NXDOMAIN
-        [[ "$out" =~ \(([A-Z]+)\)$ ]] && [ "${BASH_REMATCH[1]}" != NXDOMAIN ] && [[ "$out" == *"not found"* ]] && DNS_ST="${BASH_REMATCH[1]}"
-        out=$(printf '%s\n' "$out" | sed -n -e 's/.* descriptive text //p' -e 's/.* domain name pointer //p' -e 's/.* has address //p')
-    fi
-    case "$DNS_ST" in NOERROR|NXDOMAIN) ;; *) rc=9 ;; esac
+    dns_raw "$1" "$2" "$srv"; rc=$?; out="$DNS_OUT"
     if [ "$rc" -ne 0 ]; then
         [ "$cy" = 1 ] && os_fail cymru "$DNS_ST"
+        # Cymru dışı ad cevapsız: çözücü kök bölgeyi cevaplıyorsa arıza bu adın (ters DNS bölgesi bozuk), DNS'in değil
+        if [ "$cy" = 0 ] && dns_alive; then
+            DNS_NAME=1; LOOK_FAILS=$((LOOK_FAILS + 1))
+            [ "$DNS_NAME_LOG" = 0 ] && { DNS_NAME_LOG=1; log "$(m "$M_DNS_NAMEFAIL" "$2" "$DNS_ST")"; }
+            [ "$LOOK_FAILS" -ge 3 ] && { LOOK_FAILS=0; DNS_CTL=0; }      # art arda üç cevapsız ad: sıradaki arızada çözücü yeniden denetlenir
+            return 1
+        fi
         # DNS'in kendisi: Cymru dışı sorgu ya da Cymru sorgusu sunucunun çözücüsüne gidip HİÇ cevap alamadıysa (zaman aşımı: çözücü
         # erişilemiyor). Çözücü cevap verip Cymru'ya SERVFAIL dönüyorsa (lin, ölçüldü 2026-12-02) sorun yalnız o kaynakta: DNS sayılmaz
         if [ "$cy" = 0 ] || { [ -z "$srv" ] && [ "$DNS_ST" = TIMEOUT ]; }; then
@@ -2700,7 +2728,10 @@ ptr_lookup() {   # IP → REPLY = hostname ya da boş; PTR_UNK=1 ise sorulamadı
     PTR_UNK=0
     if [ -z "${PTR_OF[$1]+x}" ]; then
         IFS=. read -r a b c d <<< "$1"
+        # ad cevapsız ama çözücü çalışıyor (DNS_NAME): ters DNS adı YOK sayılır. lfd de öyle (ölçüldü lfd 16.33 ignoreip ~7836:
+        # gethostbyaddr boş dönerse csf.rignore eşleşmez, IP banlanır) ve bu IP'yi zaten o karara göre banlamış.
         if dns_q PTR "$d.$c.$b.$a.in-addr.arpa"; then PTR_OF[$1]="${REPLY%%$NL*}"
+        elif [ "$DNS_NAME" = 1 ]; then PTR_OF[$1]=""
         else PTR_UNK=1; REPLY=""; return; fi
     fi
     REPLY="${PTR_OF[$1]}"
@@ -3163,7 +3194,7 @@ backfill_owners() { # sahibi bilinmeyen blokları bu turda sorgula (en fazla BAC
 }
 resolve_a() {    # HOSTNAME → REPLY = IPv4 adresleri (satır satır)
     if [ "$LOOK_OK" = 1 ]; then
-        dns_q A "$1" || return 1
+        dns_q A "$1" || { [ "$DNS_NAME" = 1 ] || return 1; REPLY=""; return 0; }      # ad cevapsız, çözücü sağlam: adres yok (lfd: gethostbyname boş)
         REPLY=$(printf '%s\n' "$REPLY" | grep -E "$IPV4_RE")
     elif command -v getent >/dev/null 2>&1; then
         REPLY=$(timeout 3 getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u)

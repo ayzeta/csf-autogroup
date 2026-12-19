@@ -16,6 +16,8 @@ case "$name" in
 esac
 st=NOERROR
 [ "$DIG_FAIL" = cymru ] && [[ "$name" == *.cymru.com ]] && { st=SERVFAIL; ans=""; }
+# DIG_FAIL=ptr: ters DNS bölgesi bozuk (her çözücüde SERVFAIL; lin'de 34.34.247.x ile ölçüldü 2026-12-19), kök bölge ve öteki adlar cevaplı
+[ "$DIG_FAIL" = ptr ] && [[ "$name" == *.in-addr.arpa ]] && { st=SERVFAIL; ans=""; }
 echo ";; Got answer:"
 echo ";; ->>HEADER<<- opcode: QUERY, status: $st, id: 4242"
 echo ";; flags: qr rd ra; QUERY: 1, ANSWER: $([ -n "$ans" ] && echo 1 || echo 0), AUTHORITY: 0, ADDITIONAL: 1"
