@@ -10,7 +10,7 @@
 # Sunucuda ÇALIŞTIRMAYIN: Yoksay akışı gerçek yoksayma dosyasına yazar (sonra geri alınır) ve eklentinin durum dizinini
 # kullanır. Test makinesi ya da kapsayıcı içindir. Playwright: npm i playwright && npx playwright install chromium.
 set -u
-export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
+export NET_RIS_URL="file:///yok/ris" NET_RIS6_URL="file:///yok/ris6" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 [ "$(id -u)" = 0 ] || { echo "arayüz testi: root gerekir (api.php motoru root ister)"; exit 2; }
 for b in php node; do command -v "$b" >/dev/null 2>&1 || { echo "arayüz testi: $b yok"; exit 2; }; done

@@ -489,14 +489,23 @@ rm -rf "$AD" "$AS" "$CC"
 # (alınmaz), onaltılık anahtarı sayıya benzeyen iki önek (126.40.0.0/16 "7e28000010", 126.149.0.0/16 "7e95000010": ayrı kayıt kalmalı)
 NT="$REPO/tools/net-data.sh"; NL="$REPO/tools/net-lookup.pl"; ND=$(mktemp -d); NS=$(mktemp -d)
 nd() { local r="$1" n="$2" a="$3"; shift 3
-       DIR="$ND" LOG_FILE="$NS/log" MSG_LANG=tr SIM_ROOT=1 NET_MIN_RIS=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_PEERS="${NRP:-10}" \
-           NET_RIS_URL="file://$r" NET_NRO_URL="file://$n" NET_NAMES_URL="file://$a" bash "$NT" --fetch "$@" >/dev/null 2>&1; echo $?; }
+       DIR="$ND" LOG_FILE="$NS/log" MSG_LANG=tr SIM_ROOT=1 NET_MIN_RIS=1 NET_MIN_RIS6=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_PEERS="${NRP:-10}" \
+           NET_RIS6_URL="file://$O/ris6-ornek.txt" NET_RIS_URL="file://$r" NET_NRO_URL="file://$n" NET_NAMES_URL="file://$a" bash "$NT" --fetch "$@" >/dev/null 2>&1; echo $?; }
 nst() { awk -F'|' -v k="$1" '$1 == k { print $2 "|" $4 }' "$ND/status" 2>/dev/null; }
 gzip -c "$O/ris-ornek.txt" > "$NS/ris.gz"; head -c 60 "$NS/ris.gz" > "$NS/ris-yarim.gz"; head -n 8 "$O/nro-ornek.txt" > "$NS/nro-yarim.txt"
 N=$((N + 1)); r=$(nd "$NS/ris.gz" "$O/nro-ornek.txt" "$O/asn-ornek.txt")
 if [ "$r" = 0 ] && [ "$(nst ris)|$(nst nro)|$(nst names)" = "9||3||4|" ] && [ ! -e "$ND/ris.fail" ] && ! ls "$ND" | grep -qE '^(dl|new|hdr)\.|tmp'; then
     echo "  ✓ net-data: üç dosya indi, doğrulandı, dizin kuruldu (ris 9 önek: eşik altı ve AS kümesi alınmadı; nro 3 ipv4; names 4), geçici dosya kalmadı"
 else F=$((F + 1)); echo "  ✗ net-data --fetch → rc $r durum «$(cat "$ND/status" 2>/dev/null | paste -sd' ' -)» $(ls "$ND" | paste -sd' ' -)"; fi
+# IPv6 dizini (1.18.11): ris6 — varsayılan yol (::/0), eşiğin altında görülen ve AS kümesi satırı alınmaz; çok kaynaklı önek tek satır.
+# Sağlayıcı listesinin IPv6 ikizi ondan, en dar önek kuralıyla: geniş öneki duyuranın listesine içindeki başka sağlayıcının dar öneki girmez
+N=$((N + 1)); R6L=$(mktemp -d); perl "$REPO/tools/asn-cidr.pl" --ris "$ND/ris.idx" "" "$R6L" 64500 64501 64502 16276 > "$R6L/out" 2>&1; r=$?
+if [ "$(nst ris6)" = "10|" ] && grep -q '^20010db8000a0\{20\}30 150 64500,64502 *$' "$ND/ris6.idx" && ! grep -q '^0\{32\}' "$ND/ris6.idx" && [ "$r" = 0 ] \
+    && [ "$(cat "$R6L/as64501.txt6")" = "2001:db8:5::/48" ] && ! grep -qx '2001:db8:5::/48' "$R6L/as64500.txt6" && ! grep -qx '2001:db8::/32' "$R6L/as64500.txt6" \
+    && grep -qx '2001:db8:8::/45' "$R6L/as64500.txt6" && [ "$(cat "$R6L/as64502.txt6")" = "2001:db8:a::/48" ] && [ "$(cat "$R6L/as16276.txt6")" = "2001:41d0::/32" ]; then
+    echo "  ✓ net-data ris6 + asn-cidr: IPv6 dizini (10 önek; varsayılan yol, eşik altı, AS kümesi alınmadı), IPv6 liste en dar önek kuralıyla"
+else F=$((F + 1)); echo "  ✗ ris6 → durum «$(nst ris6)» rc $r 64500: $(paste -sd' ' "$R6L/as64500.txt6" 2>/dev/null | cut -c1-200) | 64501: $(cat "$R6L/as64501.txt6" 2>/dev/null) | $(grep -c . "$ND/ris6.idx" 2>/dev/null) satır"; fi
+rm -rf "$R6L"
 NQ=$(printf '%s\n' 151.80.7.9 151.80.9.1 192.0.2.5 126.40.1.1 126.149.5.5 8.8.8.8 198.51.100.1 AS15169 AS99999 | perl "$NL" "$ND" | paste -sd'#' -)
 NB='16276|151.80.7.0/24|120|ripencc|FR|2011-10-19|a|OVH, FR#16276|151.80.0.0/16|300|ripencc|FR|2011-10-19|a|OVH, FR#64500,64501|192.0.2.0/24|250|||||'
 NB+='#2497|126.40.0.0/16|300|apnic|JP|2005-01-01|a|IIJ Internet Initiative Japan Inc., JP#2497|126.149.0.0/16|280|apnic|JP|2005-01-01|a|IIJ Internet Initiative Japan Inc., JP'

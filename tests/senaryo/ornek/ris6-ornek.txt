@@ -1,0 +1,18 @@
+% This file is made available by the RIPE NCC (riswhoisdump IPv6, short test sample; same layout as the real dump)
+% Format:  <origin> <tab> <prefix> <tab> <seen by #rispeers>
+% Sample written for tests/senaryo/birim.sh
+
+174	::/0	5
+64500	2001:db8::/32	300
+64501	2001:db8:5::/48	200
+64500	2001:db8:a::/48	150
+64502	2001:db8:a::/48	90
+64511	2001:db8:f::/48	3
+{64502,64503}	2001:db8:9::/48	100
+16276	2001:41d0::/32	300
+16276	2001:41d0:7::/48	120
+2497	2001:240::/32	300
+15169	2001:4860::/32	350
+13335	2606:4700::/32	340
+3333	2001:67c:2e8::/48	330
+16509	2600:1f00::/24	310

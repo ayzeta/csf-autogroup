@@ -2,9 +2,10 @@
 # CSF Auto-Group — AĞ VERİSİ: "bu adres kimin, hangi aralıkta duyuruluyor, hangi kurumdan ne zaman tahsis edilmiş" sorularının YEREL
 # kaynağı. Üç dosya indirilir, doğrulanır ve aranabilir dizine çevrilir (arama: tools/net-lookup.pl, dizinde ikili arama):
 #   ris    RIPE RIS dökümü (kaynak AS <sekme> önek <sekme> gören eş) → ris.idx     adres → AS + duyurulan aralık
+#   ris6   aynı dökümün IPv6'sı → ris6.idx   (sağlayıcı listelerinin IPv6 ikizi: tools/asn-cidr.pl; adres araması yok)
 #   nro    NRO birleşik tahsis dosyası (kurum|ülke|ipv4|başlangıç|adet|tarih|durum) → nro.idx   adres → kayıt kurumu, ülke, tahsis tarihi
 #   names  RIPE asn.txt ("ASN AD, ÜLKE") → names.idx                               AS → ad
-#   net-data.sh --fetch [ris|nro|names]…   indir, doğrula, dizini kur, yerine koy (ad verilmezse NET_FILES'takiler)
+#   net-data.sh --fetch [ris|ris6|nro|names]…   indir, doğrula, dizini kur, yerine koy (ad verilmezse NET_FILES'takiler)
 #   net-data.sh --show                     durum satırlarını okunur yaz
 # DIŞ VERİ KAYNAĞI STANDARDI (1.18.0): indirme tek işlevden (fetch-lib.sh fetch_to); doğrulama dört basamak — aktarım (curl), bütünlük
 # (gzip -t / başlıktaki kayıt sayısı), biçim (ilk satırlar), büyüklük (alt sınır + list_accept küçülme koruması); biri düşerse eldeki
@@ -16,21 +17,22 @@
 # ~12 sn; names 6,3 MB / 123.595 satır. Çıkış: 0 hepsi tamam, 1 en az biri alınamadı, 2 kullanım, 3 araç / dizin yok.
 set -u
 . "$(cd "$(dirname "$0")" && pwd)/args-lib.sh" || exit 1   # ortak argüman kuralı (-h/--help, bilinmeyen → 2)
-USG="$(tx "kullanım: $0 --fetch [ris|nro|names]… | --show" "usage: $0 --fetch [ris|nro|names]… | --show")"
+USG="$(tx "kullanım: $0 --fetch [ris|ris6|nro|names]… | --show" "usage: $0 --fetch [ris|ris6|nro|names]… | --show")"
 ag_args "$USG" '--fetch|--show' "$@"
 DIR="${DIR:-$(dirname "$(ag_path SAYAC_FILE)")/net}"
 NET_RIS_URL="${NET_RIS_URL:-https://www.ris.ripe.net/dumps/riswhoisdump.IPv4.gz}"
+NET_RIS6_URL="${NET_RIS6_URL:-https://www.ris.ripe.net/dumps/riswhoisdump.IPv6.gz}"
 NET_NRO_URL="${NET_NRO_URL:-https://ftp.ripe.net/pub/stats/ripencc/nro-stats/latest/nro-delegated-stats}"
 NET_NAMES_URL="${NET_NAMES_URL:-https://ftp.ripe.net/ripe/asnames/asn.txt}"
-NET_FILES="${NET_FILES:-ris,nro,names}"
+NET_FILES="${NET_FILES:-ris,ris6,nro,names}"
 NET_RIS_PEERS="${NET_RIS_PEERS:-10}"; [[ "$NET_RIS_PEERS" =~ ^[0-9]+$ ]] || NET_RIS_PEERS=10    # önek en az bu kadar eşte görülmeli
-NET_MIN_RIS="${NET_MIN_RIS:-500000}"; NET_MIN_NRO="${NET_MIN_NRO:-100000}"; NET_MIN_NAMES="${NET_MIN_NAMES:-50000}"   # testte küçültülür
+NET_MIN_RIS="${NET_MIN_RIS:-500000}"; NET_MIN_RIS6="${NET_MIN_RIS6:-100000}"; NET_MIN_NRO="${NET_MIN_NRO:-100000}"; NET_MIN_NAMES="${NET_MIN_NAMES:-50000}"   # testte küçültülür
 LOG_FILE="${LOG_FILE:-$(ag_path LOG_FILE)}"
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 UA="Mozilla/5.0 (compatible; csf-autogroup net-data)"
 . "$SELF_DIR/fetch-lib.sh" || exit 1
 ST="$DIR/status"
-RIS_W=48; NRO_W=40; NAMES_W=96          # dizin satır genişlikleri (satır sonu dahil); net-lookup.pl aynı sayıları kullanır
+RIS_W=48; RIS6_W=88; NRO_W=40; NAMES_W=96          # dizin satır genişlikleri (satır sonu dahil); net-lookup.pl aynı sayıları kullanır
 log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "net-data: $1" >> "$LOG_FILE" 2>/dev/null; }
 [ $# -gt 0 ] || { printf '%s\n' "$USG" >&2; exit 2; }
 
@@ -48,7 +50,7 @@ fi
 # --fetch
 shift
 want=("$@"); [ "${#want[@]}" -gt 0 ] || IFS=', ' read -ra want <<< "$NET_FILES"
-for s in ${want[@]+"${want[@]}"}; do case "$s" in ris|nro|names) ;; *) txf "bilinmeyen dosya: %s (ris, nro, names)\n" "unknown file: %s (ris, nro, names)\n" "$s" >&2; exit 2 ;; esac; done
+for s in ${want[@]+"${want[@]}"}; do case "$s" in ris|ris6|nro|names) ;; *) txf "bilinmeyen dosya: %s (ris, ris6, nro, names)\n" "unknown file: %s (ris, ris6, nro, names)\n" "$s" >&2; exit 2 ;; esac; done
 mkdir -p "$DIR" 2>/dev/null || { txf "dizin açılamadı: %s\n" "cannot create the directory: %s\n" "$DIR" >&2; exit 3; }
 for b in awk sort gzip curl; do command -v "$b" >/dev/null 2>&1 || { txf "%s yok\n" "%s is missing\n" "$b" >&2; exit 3; }; done
 raw="$DIR/dl.$$"; new="$DIR/new.$$"; hdr="$DIR/hdr.$$"
@@ -65,10 +67,31 @@ build_ris() {    # "AS<TAB>önek/uzunluk<TAB>eş"; AS kümesi ({…}), /8'den ge
             split($2, q, "/"); if (q[2] + 0 < 8 || q[2] + 0 > 32) next; split(q[1], p, ".")
             printf "%08x%02x %04d %s\n", ((p[1] * 256 + p[2]) * 256 + p[3]) * 256 + p[4], q[2], 9999 - ($3 > 9999 ? 9999 : $3), $1 }
         END { if (seen == 0 || okf * 10 < seen * 9) exit 1 }' > "$new.s" || return 1
-    LC_ALL=C sort -S 64M "$new.s" | awk -v w="$(( RIS_W - 1 ))" '{ key = $1 ""
+    ris_merge "$RIS_W"
+}
+ris_merge() {    # GENİŞLİK → "$new.s" ("anahtar ters-eş AS") sıralanır, aynı önekin AS'leri tek satırda (iki ailenin ortak adımı)
+    LC_ALL=C sort -S 64M "$new.s" | awk -v w="$(( $1 - 1 ))" '{ key = $1 ""
         if (key == k) { if (n < 4 && index("," as ",", "," $3 ",") == 0) { as = as "," $3; n++ } }
         else { if (k != "") printf "%-*s\n", w, k " " c " " as; k = key; c = 9999 - $2; as = $3; n = 1 } }
         END { if (k != "") printf "%-*s\n", w, k " " c " " as }'
+}
+build_ris6() {   # IPv6 dökümü, biçim aynı; anahtar 32 onaltılık basamak + uzunluk (2). /16'dan geniş önek (::/0 varsayılan yol dahil) ve
+                 # eşiğin altında görülen alınmaz. Ölçüldü 2026-12-19: 321.664 satır, eşik 10 ile 276.856; en geniş /16, en çok /48
+    awk -F'\t' -v mp="$NET_RIS_PEERS" '
+        function g4(s) { return (length(s) < 1 || length(s) > 4) ? "x" : substr("0000", 1, 4 - length(s)) s }
+        function x6(a,   k, l, r, nl, nr, i, o, L, R) {      # adres → 32 onaltılık basamak; açılamazsa ""
+            a = tolower(a); k = index(a, "::")
+            if (k) { l = substr(a, 1, k - 1); r = substr(a, k + 2); nl = (l == "" ? 0 : split(l, L, ":")); nr = (r == "" ? 0 : split(r, R, ":"))
+                if (nl + nr > 7) return ""
+                o = ""; for (i = 1; i <= nl; i++) o = o g4(L[i]); for (i = nl + nr; i < 8; i++) o = o "0000"; for (i = 1; i <= nr; i++) o = o g4(R[i]) }
+            else { if (split(a, L, ":") != 8) return ""; o = ""; for (i = 1; i <= 8; i++) o = o g4(L[i]) }
+            return (length(o) == 32 ? o : "") }
+        /^%/ || !NF { next } { seen++ }
+        $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9a-fA-F:]+\/[0-9]+$/ && $3 ~ /^[0-9]+$/ { okf++; if ($3 + 0 < mp) next
+            split($2, q, "/"); if (q[2] + 0 < 16 || q[2] + 0 > 128) next; h = x6(q[1]); if (h == "") next
+            printf "%s%02x %04d %s\n", h, q[2], 9999 - ($3 > 9999 ? 9999 : $3), $1 }
+        END { if (seen == 0 || okf * 10 < seen * 9) exit 1 }' > "$new.s" || return 1
+    ris_merge "$RIS6_W"
 }
 build_nro() {    # ilk satır "2|nro|tarih|KAYIT SAYISI|…": veri satırı sayısı onunla aynı olmalı (yarım dosya); yalnız ipv4 satırları
     awk -F'|' 'NR == 1 { want = $4 + 0; if ($2 != "nro" || want < 1) { bad = 1; exit }; next } /^#/ || $NF == "summary" { next } { n++ }
@@ -86,7 +109,7 @@ build_names() {  # "ASN AD, ÜLKE" → "0000ASN AD" (10 haneli sıfır dolgulu A
 
 rc=0
 for s in "${want[@]}"; do
-    case "$s" in ris) url="$NET_RIS_URL"; mn="$NET_MIN_RIS"; to=180 ;; nro) url="$NET_NRO_URL"; mn="$NET_MIN_NRO"; to=300 ;; names) url="$NET_NAMES_URL"; mn="$NET_MIN_NAMES"; to=120 ;; esac
+    case "$s" in ris) url="$NET_RIS_URL"; mn="$NET_MIN_RIS"; to=180 ;; ris6) url="$NET_RIS6_URL"; mn="$NET_MIN_RIS6"; to=180 ;; nro) url="$NET_NRO_URL"; mn="$NET_MIN_NRO"; to=300 ;; names) url="$NET_NAMES_URL"; mn="$NET_MIN_NAMES"; to=120 ;; esac
     idx="$DIR/$s.idx"; n=0; FETCH_ERR=""; FETCH_CODE=""; : > "$hdr"
     prev=$(st_get "$s" 2); [[ "$prev" =~ ^[0-9]+$ ]] || prev=0; [ -s "$idx" ] || prev=0
     ot=$(st_get "$s" 3); [[ "$ot" =~ ^[0-9]+$ ]] || ot=0

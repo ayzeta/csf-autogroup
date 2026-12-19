@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.10" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.11" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -469,7 +469,7 @@ CFG_SCHEMA=(
     'NET_REFRESH_DAYS|1-30|1|'                                                             # ağ verisinin dosyaları bu kadar günde bir yeniden indirilir (yenileme saatinde)
     'NET_FAIL_DAYS|1-30|3|'                                                                # bir dosya bu kadar gündür indirilemiyorsa bildirilir
     'NET_RIS_PEERS|1-100|10|'                                                              # bir önek en az bu kadar gözlem noktasında (RIS eşi) görülüyorsa duyurulmuş sayılır
-    'NET_FILES|f|ris,nro,names|k'                                                          # indirilen dosyalar (virgüllü; boş = hiçbiri): ris duyurulan aralıklar, nro tahsis kayıtları, names AS adları
+    'NET_FILES|f|ris,ris6,nro,names|k'                                                          # indirilen dosyalar (virgüllü; boş = hiçbiri): ris duyurulan aralıklar, nro tahsis kayıtları, names AS adları
     'OWNER_FAIL_DAYS|1-30|3|'                                                             # sahip bilgisi yenileme süresi dolduktan sonra bu kadar gün yenilenemezse bildirilir
     'CDN_REFRESH_DAYS|1-30|1|'                                                             # CDN arkasındaki siteler bu kadar günde bir taranır
     'CDN_FAIL_DAYS|1-30|3|'                                                                # CDN arkasındaki siteler bu kadar gündür taranamıyorsa bildirilir
@@ -1012,7 +1012,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_NET_FAIL_SUBJ="Ağ verisi indirilemiyor (%s gündür)"
   M_NET_FAIL_BODY="Yerel sahip verisinin dosyaları %s gündür indirilemiyor: %s. Sahip sorgusu eldeki veriyle çalışıyor (veri hiç yoksa sıradaki sahip kaynağına sorulur); yeni duyurulan aralıklar ve tahsisler görünmeyebilir. Sunucunun ris.ripe.net ve ftp.ripe.net adreslerine erişebildiği denetlenmeli; sebep günlükteki net-data satırlarında."
   M_NET_FAIL_OK="Ağ verisi yeniden indirilebiliyor"
-  M_NET_F_RIS="Duyurulan aralıklar"; M_NET_F_NRO="Tahsis kayıtları"; M_NET_F_NAMES="AS adları"
+  M_NET_F_RIS="Duyurulan aralıklar"; M_NET_F_RIS6="Duyurulan aralıklar (IPv6)"; M_NET_F_NRO="Tahsis kayıtları"; M_NET_F_NAMES="AS adları"
   M_OWN_FAIL_SUBJ="sahip bilgisi yenilenemiyor (%s blok)"
   M_OWN_FAIL_BODY="%s bloğun sahip bilgisi (sağlayıcı, ülke, duyurulan aralık) yenileme süresi (%s gün) dolduğu hâlde bildirim süresinden uzun süredir yenilenemiyor; eski bilgi kullanılıyor. Sahip kaynaklarının durumu: %s (Ayarlar → Kaynaklar ve yenileme → Sahip sorgusu). Örnek bloklar: %s"
   M_OWN_FAIL_OK="Sahip bilgisi yeniden alınabiliyor"
@@ -1371,7 +1371,7 @@ else
   M_NET_FAIL_SUBJ="Network data not downloading (%s days)"
   M_NET_FAIL_BODY="The files of the local owner data have not been downloaded for %s days: %s. The owner lookup works with the data at hand (with no data at all, the next owner source is asked); newly announced ranges and allocations may be missing. Check that the server can reach ris.ripe.net and ftp.ripe.net; the reason is in the net-data lines of the log."
   M_NET_FAIL_OK="Network data downloads again"
-  M_NET_F_RIS="Announced ranges"; M_NET_F_NRO="Allocation records"; M_NET_F_NAMES="AS names"
+  M_NET_F_RIS="Announced ranges"; M_NET_F_RIS6="Announced ranges (IPv6)"; M_NET_F_NRO="Allocation records"; M_NET_F_NAMES="AS names"
   M_OWN_FAIL_SUBJ="owner data can't be refreshed (%s blocks)"
   M_OWN_FAIL_BODY="The owner data (provider, country, announced range) of %s blocks is past its refresh time (%s days) and has not refreshed for longer than the notification period; the old data is used. Owner sources: %s (Settings → Sources and refresh → Owner lookups). Example blocks: %s"
   M_OWN_FAIL_OK="Owner data refreshes again"
@@ -1549,7 +1549,7 @@ mail() {
 # ── Settings: validation (panel + --config set + --dry-run --set) ──────────
 # Paneldeki her alanın tek kuralı burada; eklenti ayrıca kontrol etse de karar burada verilir.
 OWN_SRC_CATALOG="local ripestat cymru"     # sahip kaynakları (own_q_<ad>, own_n_<ad>; panelde src_<ad>). local = yerel ağ verisi (tools/net-data.sh)
-NET_CATALOG="ris nro names"                # ağ verisinin dosyaları (tools/net-data.sh; panelde net_f_<ad>, motorda net_fname)
+NET_CATALOG="ris ris6 nro names"                # ağ verisinin dosyaları (tools/net-data.sh; panelde net_f_<ad>, motorda net_fname)
 SVC_CATALOG="google bing apple duckduckgo openai anthropic stripe mollie uptimerobot pingdom statuscake monitoring360 shortpixel microsoft365 quiccloud"
 CLOUD_CATALOG="gcp aws azure oracle digitalocean linode vultr"
 logrotate_write() { # [MB] [ARŞİV] → /etc/logrotate.d/csf_autogroup (geçici dosya + mv)
@@ -8342,6 +8342,7 @@ asn_lists() {    # etkin sağlayıcıların adres listeleri ASN verisinden (tool
     for n in $ASN_ACTIVE; do
         nums+=" ${n#as}"
         { [ -e "$ASN_DIR/lists/$n.txt" ] && ! [ "$srcf" -nt "$ASN_DIR/lists/$n.txt" ]; } || need=1
+        if [ -n "$ris" ] && [ "$NET_DIR/ris6.idx" -nt "$ASN_DIR/lists/$n.txt" ]; then need=1; fi      # IPv6 ikizi ris6 dizininden (tools/asn-cidr.pl)
         [ "$ripe" = 1 ] || continue
         fr=$(grep -m1 "^$n|" "$fs" 2>/dev/null)
         if [ -z "$fr" ]; then rp=1; continue; fi
@@ -9038,7 +9039,7 @@ ripe_health() {
 # kaynak tarihi" (hata yokken 4. alan boş, 5. alan 0). Yalnız NET_FILES'taki dosyalar sayılır (kaldırılan dosyanın satırı state_prune'da
 # silinir). net_over → REPLY = indirilemeyen dosyaların en eski İLK başarısız denemesinden beri geçen saniye, NET_BAD = "Duyurulan aralıklar
 # (sebep), …" (sebep fe_text ile; ripe_over'ın kalıbı)
-net_fname() { case "$1" in ris) REPLY="$M_NET_F_RIS" ;; nro) REPLY="$M_NET_F_NRO" ;; names) REPLY="$M_NET_F_NAMES" ;; *) REPLY="$1" ;; esac; }
+net_fname() { case "$1" in ris) REPLY="$M_NET_F_RIS" ;; ris6) REPLY="$M_NET_F_RIS6" ;; nro) REPLY="$M_NET_F_NRO" ;; names) REPLY="$M_NET_F_NAMES" ;; *) REPLY="$1" ;; esac; }
 net_st() { [ -n "$NET_FILES" ] && [ -r "$NET_DIR/status" ] && awk -F'|' -v w=",$NET_FILES," 'NF >= 4 && index(w, "," $1 ",")' "$NET_DIR/status" 2>/dev/null; return 0; }
 net_over() { REPLY=""; NET_BAD=""; [ -n "$NET_FILES" ] || return 1
     local k e f0 x mn=0
@@ -10235,7 +10236,7 @@ net_refresh() {  # yerel ağ verisi (1.18.0; tools/net-data.sh): NET_FILES boş 
     touch -d "@$(( t0 - 1 ))" "$NET_DIR/status" 2>/dev/null
     DIR="$NET_DIR" LOG_FILE="$LOG_FILE" NET_FILES="$NET_FILES" NET_RIS_PEERS="$NET_RIS_PEERS" timeout 600 bash "$tool" --fetch >/dev/null 2>&1 9>&-; rc=$?
     st_fail_mark "$NET_DIR/status" "$t0"
-    [ "$rc" = 3 ] && sed -i 's/^\([a-z]*|[0-9]*|[0-9]*|\)timeout|/\1noapp|/' "$NET_DIR/status" 2>/dev/null     # sebep zaman aşımı değil: araç çalışamadı
+    [ "$rc" = 3 ] && sed -i 's/^\([a-z0-9]*|[0-9]*|[0-9]*|\)timeout|/\1noapp|/' "$NET_DIR/status" 2>/dev/null     # sebep zaman aşımı değil: araç çalışamadı
     date +%s > "$nref"
     k=$(net_st | awk -F'|' -v t0="$RUN_T0" '{ n++; if ($4 == "" && $3 + 0 >= t0) k++ } END { if (n) printf "%d/%d", k, n }')
     case "$k" in "") ;; */*) [ "${k%/*}" = "${k#*/}" ] && RF_JOBS+="${RF_JOBS:+,}net" || RF_JOBS+="${RF_JOBS:+,}net:$k" ;; esac

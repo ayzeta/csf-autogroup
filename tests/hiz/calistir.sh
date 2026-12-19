@@ -11,7 +11,7 @@
 # (dosyalı yolun eşdeğerliği tests/olcek'te sınanır)
 export AG_KARAR=0
 set -u
-export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
+export NET_RIS_URL="file:///yok/ris" NET_RIS6_URL="file:///yok/ris6" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 B="$(mktemp -d)"; trap 'rm -rf "$B"' EXIT
 R=$B/root; A=$R/var/lib/csf_autogroup

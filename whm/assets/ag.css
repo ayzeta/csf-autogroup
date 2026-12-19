@@ -1448,6 +1448,7 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-fill .ag-days { width: 140px; }   /* CSF liste sınırları: doluluk çubuğu */
 
 /* Dar ekranda seçenek sıraları (ör. Ayarlar → Bildirim kanalları) kartın sağından taşmasın: satır kırılır */
+.ag-setform .ag-field > .ag-chips { flex-wrap: wrap; max-width: 100%; }      /* çok seçenekli alan (ağ verisinin dosyaları) dar sütunda alt satıra geçer */
 @media (max-width: 760px) { .ag-setform .ag-chips { display: flex; flex-wrap: wrap; max-width: 100%; } }
 
 /* Deneme turu özeti: bölümler, madde listeleri, ham çıktı açılır bölümde */

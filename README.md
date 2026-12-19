@@ -994,7 +994,8 @@ tab. Key options:
   out to disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty:
   the server's own).
 - Local network data (the `local` owner source): `NET_FILES` — the files
-  downloaded (`ris` announced ranges from RIPE RIS, `nro` allocation records:
+  downloaded (`ris` announced ranges from RIPE RIS, `ris6` the same for IPv6,
+  used for the IPv6 twin of the provider lists, `nro` allocation records:
   registry, country and allocation date, `names` AS names; leave one out to stop
   downloading it, its index is deleted). The files are downloaded at the refresh
   hour every `NET_REFRESH_DAYS` days (default 1) and turned into indexes in the
@@ -1121,8 +1122,9 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   to the provider that announces the narrowest range containing it, so a range
   another provider announces inside a wider one stays out of the list. The
   index holds what is announced today, so the completion below is not used
-  then, and its row in Settings says so. Without that index (and for IPv6
-  lists) the source is the ASN table of iptoasn.com
+  then, and its row in Settings says so. The IPv6 twin of a list is built the
+  same way from the IPv6 index (`ris6`). Without these indexes the source is
+  the ASN table of iptoasn.com
   (`ip2asn-combined`, the file CSF uses too). The plugin downloads it itself
   into its state directory and builds each provider's address list from it; the
   screen shows how many ranges are loaded. That file can go weeks without an

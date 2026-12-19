@@ -7,7 +7,8 @@
 # CIDR'a bölünür. stdout: "ASN<TAB>IPv4 sayısı<TAB>IPv6 sayısı<TAB>ad" (istenen sırayla). Çıkış: 0 tamam, 2 kullanım, 3 veri okunamadı.
 #   asn-cidr.pl --ris RIS_DİZİNİ VERİ ÇIKIŞ_DİZİNİ ASN [ASN …]     (1.18.9)
 # IPv4 listesi yerel ağ verisinin duyurulan aralık dizininden (tools/net-data.sh'ın ris.idx'i: "adres+uzunluk(onaltılık) eş AS[,AS…]",
-# sabit genişlik, sıralı), IPv6 listesi VERİ okunabiliyorsa ondan (okunamıyorsa .txt6 yazılmaz, eldeki kalır). Kural IP kartının cevabıyla
+# sabit genişlik, sıralı), IPv6 listesi aynı dizinin yanındaki ris6.idx'ten (1.18.11; anahtar 32 + 2 onaltılık basamak, kural aynı); o yoksa
+# VERİ okunabiliyorsa ondan (o da okunamıyorsa .txt6 yazılmaz, eldeki kalır). Kural IP kartının cevabıyla
 # AYNI: bir adres, onu içeren EN DAR önekin sağlayıcısına (o öneki duyuran AS'lerden biri) yazılır — geniş öneki duyuran sağlayıcının
 # listesine, içinde başka bir sağlayıcının duyurduğu dar önek GİRMEZ (ölçüldü 2026-12-19: AS16509 ham önek birleşimi 174,7 milyon adres,
 # en dar önek kuralıyla 157,6 milyon). ip2asn'e göre fark (aynı ölçüm): ip2asn'in yazıp bugün o sağlayıcının duyurmadığı adreslerin çoğunu
@@ -48,9 +49,35 @@ if ($ris ne '') {
     if (!$n) { print STDERR "no records in $ris\n"; exit 3; }
 }
 my $v6 = 1;
-if ($ris ne '' && !(defined $src && $src ne '' && -r $src)) { $v6 = 0; }
+my $ris6 = '';
+if ($ris ne '') { ($ris6 = $ris) =~ s/ris\.idx$/ris6.idx/ or $ris6 = ''; $ris6 = '' unless $ris6 ne '' && -s $ris6; }
+if ($ris6 ne '') {
+    # IPv6 dizini: aynı yığın, sınırlar 32 basamaklı onaltılık dizgi (eşit uzunlukta metin sırası = sayı sırası)
+    my $h2b = sub { unpack('B128', pack('H32', $_[0])) };
+    my $b2h = sub { unpack('H32', pack('B128', $_[0])) };
+    my $hinc = sub { my $b = inc128($h2b->($_[0])); defined $b ? $b2h->($b) : undef };
+    my $hdec = sub { my $b = $h2b->($_[0]); my $i = rindex($b, '1'); return undef if $i < 0; $b2h->(substr($b, 0, $i) . '0' . ('1' x (127 - $i))) };
+    my $emit = sub { my ($lo, $hi, $as) = @_; return unless @$as && defined $lo && defined $hi && $lo le $hi; push @{ $r6{$_} }, [ $lo, $hi ] for @$as; };
+    my @st;
+    if (open(my $rh, '<', $ris6)) {
+        while (my $l = <$rh>) {
+            next unless $l =~ /^([0-9a-f]{32})([0-9a-f]{2}) +[0-9]+ +([0-9,]+)/;
+            my ($lo, $len, @as) = ($1, hex($2), split(/,/, $3));
+            next if $len < 16 || $len > 128;
+            my $hi = $b2h->(substr($h2b->($lo), 0, $len) . ('1' x (128 - $len)));
+            my @w2 = grep { $w{$_} } @as;
+            while (@st && $st[-1][0] lt $lo) { my $t = pop @st; $emit->($t->[2], $t->[0], $t->[1]); $st[-1][2] = $hinc->($t->[0]) if @st; }
+            if (@st) { $emit->($st[-1][2], $hdec->($lo), $st[-1][1]) if @{ $st[-1][1] }; $st[-1][2] = $lo; }
+            push @st, [ $hi, \@w2, $lo ];
+        }
+        while (@st) { my $t = pop @st; $emit->($t->[2], $t->[0], $t->[1]); $st[-1][2] = $hinc->($t->[0]) if @st; }
+        close $rh;
+    } else { $ris6 = ''; }
+}
+if ($ris6 ne '') { }
+elsif ($ris ne '' && !(defined $src && $src ne '' && -r $src)) { $v6 = 0; }
 elsif (!open($fh, '<', $src)) { print STDERR "cannot read $src\n"; exit 3; }
-while ($v6 && (my $l = <$fh>)) {
+while ($v6 && $ris6 eq '' && (my $l = <$fh>)) {
     my ($s, $e, $a, undef, $n) = split /\t/, $l, 5;
     next unless defined $a && $w{$a};
     if (defined $n) { $n =~ s/[\r\n]+$//; $nm{$a} = $n unless exists $nm{$a}; }
@@ -66,7 +93,7 @@ while ($v6 && (my $l = <$fh>)) {
         push @{ $r4{$a} }, [ $lo, $hi ] if $lo <= $hi;
     }
 }
-close $fh if $v6;
+close $fh if $v6 && $ris6 eq '';
 
 sub cidr4 {      # [lo, hi]… → birleşik, CIDR satırları
     my @o;

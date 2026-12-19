@@ -690,7 +690,7 @@ for s in $osc; do
 done
 if [ -n "$osc" ] && [ -z "$oeks" ]; then echo "GEÇTİ: her sahip kaynağının sorgu işlevleri ve panel metinleri var ($osc)"
 else echo "DÜŞTÜ: sahip kaynağı eksik:${oeks:- katalog okunamadı}"; F=$((F + 1)); fi
-nce=$(sed -n 's/^NET_CATALOG="\([^"]*\)".*/\1/p' "$ME" | head -n 1); ncp=$(grep -o "var NET_CAT = \[[^]]*\]" "$J" | grep -o "'[a-z]*'" | tr -d "'" | paste -sd' ' -)
+nce=$(sed -n 's/^NET_CATALOG="\([^"]*\)".*/\1/p' "$ME" | head -n 1); ncp=$(grep -o "var NET_CAT = \[[^]]*\]" "$J" | grep -o "'[a-z0-9]*'" | tr -d "'" | paste -sd' ' -)
 if [ -n "$nce" ] && [ "$nce" = "$ncp" ]; then echo "GEÇTİ: ağ verisinin dosya listesi motorda ve panelde aynı ($nce)"
 else echo "DÜŞTÜ: ağ verisinin dosya listesi motor «$nce» ↔ panel «$ncp»"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.11
+
+- The network data has a fourth file, the announced IPv6 ranges (`ris6`, on by default). With it the IPv6 twin of the
+  provider ban lists is built from the same source and by the same rule as the IPv4 lists (the narrowest announced range);
+  until now it still came from the old ASN table. A saved `NET_FILES` without `ris6` keeps working as before.
+
 ## 1.18.10
 
 - With the network data on the server, the provider of an address is read from it everywhere, not only for the ban lists:

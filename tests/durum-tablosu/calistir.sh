@@ -16,7 +16,7 @@
 export AG_KARAR=0
 H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 export ASN_URL="file:///yok/ip2asn-combined.tsv"     # ASN verisi (tools/asn-data.sh): testte internetten indirilmez; indiren kök kendi yerel kaynağını verir
-export NET_RIS_URL="file:///yok/ris" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
+export NET_RIS_URL="file:///yok/ris" NET_RIS6_URL="file:///yok/ris6" NET_NRO_URL="file:///yok/nro" NET_NAMES_URL="file:///yok/names"   # ağ verisi (tools/net-data.sh) testte internetten indirilmez; indiren kök kendi örneğini verir
 W="$(mktemp -d)"; trap '[ -n "${AG_KEEP:-}" ] && echo "kökler duruyor: $W" || rm -rf "$W"' EXIT   # AG_KEEP=1: inceleme için kökler silinmez
 mkdir -p "$W/out" "$W/bin"; cp "$H"/bin/* "$W/bin/"; chmod +x "$W"/bin/*
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
@@ -919,7 +919,7 @@ mcheck "sahip kaynakları · ayar yazılmamışken önce yerel ağ verisi: veri 
 # kuralları birim testinde). Dizin hazırken ilk sıradaki yerel veri cevap verir, ağa çıkılmaz; kayıt kurumu ve tahsis tarihi kaynak
 # kapalıyken de ondan. Tur dizini yenileme saatinde (dizin yoksa hemen) indirir; inemeyen dosya saatte bir, bildirim süresi ilk hatadan
 NO="$REPO/tests/senaryo/ornek"
-netenv() { NET_MIN_RIS=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_URL="${NRU:-file://$R/ris.gz}" NET_NRO_URL="file://$NO/nro-ornek.txt" NET_NAMES_URL="file://$NO/asn-ornek.txt" "$@"; }
+netenv() { NET_MIN_RIS=1 NET_MIN_RIS6=1 NET_MIN_NRO=1 NET_MIN_NAMES=1 NET_RIS_URL="${NRU:-file://$R/ris.gz}" NET_RIS6_URL="file://$NO/ris6-ornek.txt" NET_NRO_URL="file://$NO/nro-ornek.txt" NET_NAMES_URL="file://$NO/asn-ornek.txt" "$@"; }
 netkur() {  # şu anki köke araçlar ve sıkıştırılmış ris örneği; "dizin" verilirse ağ verisi dizini de kurulur
     kok_on || return 0
     mkdir -p "$R/app/tools"; cp "$REPO"/tools/*.sh "$REPO"/tools/*.pl "$R/app/tools/"; gzip -c "$NO/ris-ornek.txt" > "$R/ris.gz"
@@ -939,6 +939,8 @@ kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS16276 >> "$R/app/config.env"
 RIPE_LOG="$R/ripe.log" quiet
 mcheck "sağlayıcı listesi ağ verisinden: dizindeki duyurulan aralık listede (ASN verisinde yok), kaynak kaydı 'ris', tamamlama sorulmaz" \
     "grep -qx '151.80.0.0/16' '$PRL/as16276.txt' && [ \"\$(cat '$PRL/source')\" = ris ] && [ ! -e '$PRL/fill.status' ] && ! grep -q announced-prefixes '$R/ripe.log' 2>/dev/null"
+mcheck "sağlayıcı listesi ağ verisinden: IPv6 ikizi de IPv6 dizininden (ris6; ASN verisinde bu sağlayıcının IPv6 satırı yok)" \
+    "grep -qx '2001:41d0::/32' '$PRL/as16276.txt6' && run --config get --json 2>/dev/null | grep -q '\"k\":\"ris6\",\"n\":[1-9]'"
 mcheck "sağlayıcı listesi ağ verisinden: ayar ekranı tamamlama satırına ve sağlayıcı notuna kaynağı verir" \
     "run --config get --json 2>/dev/null | grep -q '\"ris\":true}' && run --status --json 2>/dev/null | grep -q '\"geo_ris\":[1-9]'"
 # 1.18.10: "hangi sağlayıcı" sorusu da ağ verisinden — eski veri (ip2asn) aynı adresi başka sağlayıcıya yazsa da okunmaz
@@ -954,10 +956,10 @@ mk osr9; netkur; NDIR="$R/var/lib/csf_autogroup/net"; NEV="$R/var/lib/csf_autogr
 netenv quiet
 mcheck "ağ verisi · tur dizin yokken hemen indirir (üç dizin kurulur), tur kaydının işi 'net' (ölçülen sonuç)" "[ -s '$NDIR/ris.idx' ] && [ -s '$NDIR/nro.idx' ] && [ -s '$NDIR/names.idx' ] && [ -s '$NDIR/.refreshed' ] && [ ! -e '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -qE '\"jobs\":\"([a-z0-9:/]+,)*net[,\"]'"
 NRU="file://$R/yok.gz" netenv quiet --refresh net
-mcheck "ağ verisi · Şimdi yenile (--refresh net): inemeyen dosyada önceki dizin yerinde, sebep durum satırında, saatlik yeniden deneme işareti, tur kaydı net:2/3; bildirim süresi dolmadan olay yok" "[ -s '$NDIR/ris.idx' ] && grep -q '^ris|9|[0-9]*|curl:37|[1-9]' '$NDIR/status' && [ -s '$NDIR/ris.fail' ] && [ -s '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -q 'net:2/3' && ! grep -q '\"type\":\"net_fail\"' '$NEV'"
+mcheck "ağ verisi · Şimdi yenile (--refresh net): inemeyen dosyada önceki dizin yerinde, sebep durum satırında, saatlik yeniden deneme işareti, tur kaydı net:3/4; bildirim süresi dolmadan olay yok" "[ -s '$NDIR/ris.idx' ] && grep -q '^ris|9|[0-9]*|curl:37|[1-9]' '$NDIR/status' && [ -s '$NDIR/ris.fail' ] && [ -s '$NDIR/.refreshed.retry' ] && tail -n 1 '$NEV' | grep -q 'net:3/4' && ! grep -q '\"type\":\"net_fail\"' '$NEV'"
 kok_on && sed -i "s/^\\(ris|[^|]*|[^|]*|[^|]*|\\)[0-9]*|/\\1$(( $(date +%s) - 4 * 86400 ))|/" "$NDIR/status"
 NRU="file://$R/yok.gz" netenv quiet
-mcheck "ağ verisi · bildirim süresinden uzun indirilemeyen dosya bildirilir (olay net_fail: gün, dosya ve sebep), saatlik deneme dolmadan yeniden indirilmez, ayar çıktısı aynı ölçümü taşır" "grep -qE '\"type\":\"net_fail\",\"days\":4,\"names\":\"Duyurulan aralıklar \\(' '$NEV' && ! tail -n 1 '$NEV' | grep -q '\"jobs\":\"[^\"]*net' && run --config get --json 2>/dev/null | grep -qE '\"net\":\\{\"on\":true,\"n\":16,\"t\":[0-9]+,\"over\":4,\"e\":\"Duyurulan aralıklar \\('"
+mcheck "ağ verisi · bildirim süresinden uzun indirilemeyen dosya bildirilir (olay net_fail: gün, dosya ve sebep), saatlik deneme dolmadan yeniden indirilmez, ayar çıktısı aynı ölçümü taşır" "grep -qE '\"type\":\"net_fail\",\"days\":4,\"names\":\"Duyurulan aralıklar \\(' '$NEV' && ! tail -n 1 '$NEV' | grep -q '\"jobs\":\"[^\"]*net' && run --config get --json 2>/dev/null | grep -qE '\"net\":\\{\"on\":true,\"n\":26,\"t\":[0-9]+,\"over\":4,\"e\":\"Duyurulan aralıklar \\('"
 netenv quiet --refresh net
 mcheck "ağ verisi · yeniden inince arıza kapanır (ilk hata anı silinir, düzeldi olayı), yeniden deneme işareti kalkar" "[ ! -e '$NDIR/ris.fail' ] && [ ! -e '$NDIR/.refreshed.retry' ] && grep -q '\"type\":\"health_ok\"' '$NEV' && grep -q '^ris|9|[0-9]*||0|' '$NDIR/status'"
 kok_on && echo "NET_FILES=ris,nro" >> "$R/app/config.env"; netenv quiet
@@ -966,7 +968,7 @@ mcheck "ağ verisi · ayar doğrulaması: bilinmeyen dosya reddedilir, yinelenen
 # araç HİÇ çalışamazsa (çıkış 3: curl / gzip yok, dizin açılamıyor) durum satırı ve ilk hata anı yine oluşur — yoksa bildirim hiç çıkmazdı
 mk osr10; netkur; NDIR="$R/var/lib/csf_autogroup/net"; kok_on && printf '#!/bin/bash\nexit 3\n' > "$R/app/tools/net-data.sh"
 netenv quiet
-mcheck "ağ verisi · indirme aracı çalışamayınca her dosyanın satırında sebep (noapp) ve ilk hata anı, tur kaydında net:0/3" "[ \"\$(grep -c '^[a-z]*|0|0|noapp|[1-9][0-9]*|' '$NDIR/status')\" = 3 ] && [ -s '$NDIR/ris.fail' ] && grep -q '\"jobs\":\"[^\"]*net:0/3' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q 'indirme aracı çalışamadı'"
+mcheck "ağ verisi · indirme aracı çalışamayınca her dosyanın satırında sebep (noapp) ve ilk hata anı, tur kaydında net:0/4" "[ \"\$(grep -c '^[a-z0-9]*|0|0|noapp|[1-9][0-9]*|' '$NDIR/status')\" = 4 ] && [ -s '$NDIR/ris.fail' ] && grep -q '\"jobs\":\"[^\"]*net:0/4' '$R/var/lib/csf_autogroup/events.jsonl' && run --config get --json 2>/dev/null | grep -q 'indirme aracı çalışamadı'"
 # ARALIK / KURAL DOSYASI SAKLANIR (1.18.1): girdi değişmedikçe ikinci istek saklanan kopyayı kullanır (imza aynı kalır — CSF dosyaları her
 # istekte başka bir geçici dizinden okunduğu için imza tam yolu DEĞİL dosya adını taşır; ilk yazımda imza her istekte değişiyor, kopya hiç
 # kullanılmıyordu), cevap aynıdır; bir girdi (csf.conf) değişince yeniden kurulur
