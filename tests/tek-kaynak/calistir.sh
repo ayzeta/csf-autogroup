@@ -671,6 +671,15 @@ else echo "GEÇTİ: kaynak sağlığı tek ölçüm (st_over; satırlar src_st'd
 gk=$(grep -c "ag-bagli.*osTable(errs) + '</div>' + netFilesField(errs) + field('NET_RIS_PEERS', errs)" "$J")
 if [ "$gk" != 1 ]; then echo "DÜŞTÜ: ağ verisi alanları sahip sorgusu anahtarına bağlı çiziliyor (ag-bagli içinde)"; F=$((F + 1))
 else echo "GEÇTİ: ağ verisi alanları sahip sorgusu anahtarından bağımsız"; fi
+# IPv6 YENİ YOL (V1, 1.19.0; devir-ipv6-tasarim.md madde 9): IPv6 sorgusu ayrı işlevde (do_lookup6); IPv4 temel işlevleri (ip2int,
+# cidr_range) ve IPv4 okuyucuları (parse_deny, tb_load, tb_cover, perm_covers, obj_state) o işlevden ÇAĞRILMAZ — onlara IPv6 adresi
+# verilirse aritmetik hata ya da yanlış eşleşme olur (1.15.174 hatası). do_lookup IPv6'yı ilk satırında ayırır.
+va=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p { print } p && /^}/ { exit }' "$SHF")
+vb=$(printf '%s\n' "$va" | grep -cE '(^|[^a-z_0-9])(ip2int|cidr_range|parse_deny|tb_load|tb_cover|perm_covers|obj_state1?|wl_overlap)( |$)')
+vc=$(awk '/^do_lookup\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*do_lookup6 "\$ip"; return/) { print n; exit } if (/IPV4_RE/) { print "0"; exit } }' "$SHF")
+if [ -z "$va" ] || [ "$vb" != 0 ] || [ "${vc:-0}" = 0 ]; then
+    echo "DÜŞTÜ: IPv6 sorgusu ayrı yol değil (do_lookup6 $([ -n "$va" ] && echo var || echo yok), içinde IPv4 işlevi $vb satır, do_lookup kapısı IPv4 denetiminden önce: ${vc:-yok})"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 sorgusu ayrı yolda (IPv4 okuyucularına girmez; kapı do_lookup'ın başında)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

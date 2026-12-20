@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.19.0
+
+- First step of IPv6 support: `--lookup` accepts an IPv6 address and reports its state in the CSF files: a single deny
+  line, a covering prefix ban, an advanced (port) deny line, temporary bans with the time left, allow lines (plain,
+  prefix, advanced, temporary) and `csf.ignore`. The answer also carries the address's `/64`, `/56` and `/48` and
+  whether a ban covers each as a whole. A line written by hand in the long or upper-case form matches the same address.
+  Owner, ban history, counts and actions are not there yet for IPv6, and the panel does not open an IPv6 card yet.
+- Nothing changes for IPv4: IPv6 goes through a path of its own and none of the IPv4 readers are touched.
+
 ## 1.18.16
 
 - Texts that still said "ASN data" after the old table was removed now name the network data: the provider ban

@@ -2209,6 +2209,36 @@ mcheck "yenilenemeyen kaynak: CSF blok listesi süresinden 1 gün sonra ve dosya
     "! grep -q '\"type\":\"bkl_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/bkl/YOK.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/bkl/ESKI.fail0' ]"
 kok_on && { printf '%s\n' 151.80.9.0/24 > "$R/var/lib/csf/csf.block.YOK"; quiet; }
 mcheck "yenilenemeyen kaynak: CSF blok listesinin dosyası gelince ilk anı silinir" "[ ! -e '$R/var/lib/csf_autogroup/bkl/YOK.fail0' ]"
+# IPv6 TEK ADRES SORGUSU (V1, 1.19.0): --lookup <IPv6> ayrı yoldan (do_lookup6) cevaplanır, IPv4 okuyucularına girilmez. Satır biçimleri
+# gerçek CSF'in yazdığından (WSL CSF 16.33, IPV6=1, 2026-12-20): csf.deny "adres # yorum - tarih" / "önek/64 # …", csf.tempban
+# "zaman|adres|port|yön|süre|not", csf.tempallow aynı, csf.allow düz + gelişmiş "tcp|in|d=22|s=adres", csf.ignore düz. Elle yazılmış uzun /
+# büyük harfli satır da aynı adrestir. IPv6 satırları dururken IPv4 sorgusu ve durum çıktısı eskisi gibi çalışır
+mk v6lk
+if kok_on; then
+    printf '%s\n' '2001:db8::1 # test tekil - Sun Dec 20 18:13:09 2026' '2001:db8:5::/64 # test onek - Sun Dec 20 18:13:10 2026' '2001:DB8:0:0:0:0:0:99 # elle yazilmis' \
+        'tcp|in|d=80,443|s=2001:db8:c::/64 # kismi' >> "$R/etc/csf/csf.deny"
+    printf '%s\n' "$NOW|2001:db8:6::7||in|3000|gecici tekil" "$NOW|2001:db8:7::/64|22|in|3000|gecici onek port" "$NOW|2001:db8:7:1::/64|443;udp|in|3000|udp" >> "$R/var/lib/csf/csf.tempban"
+    printf '%s\n' "$NOW|2001:db8:9::1||inout|3000|gecici izin" "$(( NOW - 9000 ))|2001:db8:9::2||inout|3000|suresi dolmus izin" >> "$R/var/lib/csf/csf.tempallow"
+    printf '%s\n' '2001:db8:8::1 # izin tekil - Sun Dec 20 18:13:11 2026' '2001:db8:8:1::/64 # izin onek' 'tcp|in|d=22|s=2001:db8:a::1 # gelismis v6' >> "$R/etc/csf/csf.allow"
+    echo '2001:db8:b::1 # ignore v6' >> "$R/etc/csf/csf.ignore"; single 151.80.9.5 sshd
+    v6() { run --lookup "$1" --json 2>/dev/null; }
+fi
+mcheck "IPv6 sorgu: csf.deny tekili (CSF'in yazımı ve elle yazılmış uzun / büyük harfli satır) → ban, adres tek yazımla" \
+    "v6 2001:db8::1 | grep -q '\"ip\":\"2001:db8::1\",\"fam\":6.*\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"ip\",\"a\":\"2001:db8::1\",\"m\":\"all\",\"end\":0}\]}' && v6 2001:0DB8::99 | grep -q '\"ip\":\"2001:db8::99\".*\"deny\":\"2001:DB8:0:0:0:0:0:99 # elle yazilmis\".*{\"t\":\"ip\",\"a\":\"2001:db8::99\",\"m\":\"all\",\"end\":0}'"
+mcheck "IPv6 sorgu: kapsayan önek banı → ban; adresin /64 birimi de banlı, /56 ve /48 değil" \
+    "v6 2001:db8:5::abcd | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:5::/64\",\"m\":\"all\",\"end\":0}\]},\"lvs\":{\"2001:db8:5::/64\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:5::/64\",\"m\":\"all\",\"end\":0}\]},\"2001:db8:5::/56\":{\"e\":\"none\",\"k\":\[\]},\"2001:db8:5::/48\":{\"e\":\"none\",\"k\":\[\]}}'"
+mcheck "IPv6 sorgu: geçici ban (kalan süre metinde), portlu geçici önek banı kısmi (tcp), udp portu ayrı alanda" \
+    "v6 2001:db8:6::7 | grep -q '\"temp\":\"2001:db8:6::7 · [0-9]* dk kaldı · gecici tekil\".*\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"2001:db8:6::7\",\"m\":\"all\",\"end\":$(( NOW + 3000 ))}\]}' && v6 2001:db8:7::1 | grep -q '\"st\":{\"e\":\"part\",\"k\":\[{\"t\":\"temp\",\"a\":\"2001:db8:7::/64\",\"m\":\"ports\",\"tcp\":\"22\",\"end\":' && v6 2001:db8:7:1::1 | grep -q '{\"t\":\"temp\",\"a\":\"2001:db8:7:1::/64\",\"m\":\"ports\",\"udp\":\"443\",\"end\":'"
+mcheck "IPv6 sorgu: gelişmiş csf.deny satırı kısmi ban (kapalı portlarıyla)" \
+    "v6 2001:db8:c::5 | grep -q '\"st\":{\"e\":\"part\",\"k\":\[{\"t\":\"port\",\"a\":\"2001:db8:c::/64\",\"m\":\"ports\",\"tcp\":\"80,443\",\"end\":0}\]}'"
+mcheck "IPv6 sorgu: csf.allow düz satır ve önek → izinli (kaynağı ve yorumu CSF tarihi olmadan), geçici izin → izinli, süresi dolmuş geçici izin sayılmaz" \
+    "v6 2001:db8:8::1 | grep -q '\"wl\":\"csf.allow: 2001:db8:8::1 (izin tekil)\".*\"wfull\":1,\"st\":{\"e\":\"alw\",\"k\":\[\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:8::1\"}}' && v6 2001:db8:8:1::77 | grep -q '\"e\":\"alw\",\"k\":\[\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:8:1::/64\"}' && v6 2001:db8:9::1 | grep -q '\"al\":{\"ff\":1,\"src\":\"csf.tempallow: 2001:db8:9::1\"}' && v6 2001:db8:9::2 | grep -q '\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}'"
+mcheck "IPv6 sorgu: gelişmiş izin satırı tek portluk (tam izin değil), csf.ignore ayrı alanda (izin sayılmaz)" \
+    "v6 2001:db8:a::1 | grep -q '\"wl\":\"csf.allow (tcp in 22): 2001:db8:a::1 (gelismis v6)\".*\"wfull\":0,\"st\":{\"e\":\"none\",\"k\":\[\],\"al\":{\"ff\":0,' && v6 2001:db8:b::1 | grep -q '\"lig\":\"csf.ignore: 2001:db8:b::1\".*\"st\":{\"e\":\"none\",\"k\":\[\]}'"
+mcheck "IPv6 sorgu: kaydı olmayan adres → none; bozuk adres ve önekli girdi reddedilir (çıkış 2, IPv6 sözüyle); düz metin satırları" \
+    "v6 2001:db8:ffff::1 | grep -q '\"deny\":\"\",\"temp\":\"\",\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}' && run --lookup '2001:db8:::1' --json 2>/dev/null | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && ! run --lookup '2001:db8::1/64' >/dev/null 2>&1 && run --lookup 2001:db8:5::abcd 2>/dev/null | grep -q '^  csf.deny  *2001:db8:5::/64 # test onek'"
+mcheck "IPv6 satırları dururken IPv4 sorgusu ve durum çıktısı eskisi gibi (IPv4 tekili banlı; durum geçerli JSON, IPv6 satırı listelere girmez)" \
+    "run --lookup 151.80.9.5 --json 2>/dev/null | grep -q '\"ip\":\"151.80.9.5\".*\"st\":{\"e\":\"ban\"' && run --status --json 2>/dev/null | python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if \"2001\" not in json.dumps(d.get(\"groups\", [])) else 1)'"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi

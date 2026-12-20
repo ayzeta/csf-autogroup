@@ -907,6 +907,7 @@ the page shows is available from the command line:
 ./csf_autogroup.sh --status          # same data as the plugin page
 ./csf_autogroup.sh --dry-run         # what a run would do, changes nothing
 ./csf_autogroup.sh --lookup 1.2.3.4  # who is this IP?
+./csf_autogroup.sh --lookup 2001:db8::1  # an IPv6 address: its state in the CSF files (deny, temporary, allow, ignore)
 ./csf_autogroup.sh --inside 1.2.0.0/16   # what a manual /16 (or /24) ban would cover
 ./csf_autogroup.sh --events latest 0 50   # the latest 50 events as JSON (after|before TIME N pages)
 ./csf_autogroup.sh --digest          # preview the weekly summary

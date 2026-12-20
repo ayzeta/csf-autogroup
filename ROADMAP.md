@@ -3,7 +3,9 @@
 Ideas that are planned or being considered. Nothing here is promised yet.
 
 ## IPv6
-The engine groups and bans IPv4 only. IPv6 attackers are banned by LFD one
+IPv6 support is being added in steps. Done so far: the lookup command answers
+for an IPv6 address from the CSF files (1.19.0). Everything else is still IPv4
+only: the engine groups and bans IPv4 only. IPv6 attackers are banned by LFD one
 address at a time and never grouped — and an IPv6 attacker can change its
 address on every attempt inside its own `/64` (one customer usually gets at
 least a `/64`), so single bans fill CSF's list without stopping it.

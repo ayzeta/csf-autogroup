@@ -25,7 +25,8 @@
 #   csf_autogroup.sh --dry-run            show what a run WOULD do; changes nothing
 #   csf_autogroup.sh --refresh SOURCE     normal run that refreshes SOURCE now (cloud svc net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    groups, watched blocks, items to review
-#   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists); with --json --fast only the verdict fields
+#   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists); with --json --fast only the verdict fields;
+#                                         an IPv6 address: its state in the CSF files only (deny, temporary, allow, ignore)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  what a manual ban would cover
 #   csf_autogroup.sh --action ban16|ban24 TARGET           manual ban; bans and watches inside stay as they are
@@ -96,7 +97,8 @@
 #   csf_autogroup.sh --dry-run            turun NE YAPACAĞINI gösterir; hiçbir şeyi değiştirmez
 #   csf_autogroup.sh --refresh KAYNAK     KAYNAK'ı hemen yenileyen normal tur (cloud svc net own imu cdn bkl)
 #   csf_autogroup.sh --status [--json]    gruplar, izlenen bloklar, kontrol edilecekler
-#   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler); --json --fast ile yalnız karar alanları
+#   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler); --json --fast ile yalnız karar alanları;
+#                                         IPv6 adresi: yalnız CSF dosyalarındaki durumu (csf.deny, geçici liste, izin, yoksayma)
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   olay kaydından bir sayfa JSON (Geçmiş sekmesi; Q: arama)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  elle banın neyi kapsayacağı
 #   csf_autogroup.sh --action ban16|ban24 HEDEF            elle ban; içindeki banlar ve izlemeler olduğu gibi kalır
@@ -169,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.16" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.0" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -909,7 +911,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_IGN16="ATLANDI şüpheli %s: %s susturuldu (%s tarihine kadar)"
   M_BUSY="Başka bir çalışma sürüyor, biraz sonra yeniden denenebilir"
   M_BAD_TARGET="Geçersiz hedef: %s"; M_BAD_DAYS="Geçersiz gün sayısı: %s (0–365; 0 = süresiz)"
-  M_BAD_IP="Geçersiz IPv4 adresi: %s"
+  M_BAD_IP="Geçersiz IPv4 adresi: %s"; M_BAD_IP6="Geçersiz IPv6 adresi: %s"
   M_A_UNKNOWN="Bilinmeyen işlem: %s"
   M_A_LOG="ELLE (%s): %s"
   M_A_EXISTS="%s zaten kalıcı bir blok kapsamında"
@@ -1264,7 +1266,7 @@ else
   M_IGN16="SKIPPED suspicious %s: %s is muted (until %s)"
   M_BUSY="Another run is in progress, try again in a moment"
   M_BAD_TARGET="Invalid target: %s"; M_BAD_DAYS="Invalid number of days: %s (0–365; 0 = no end)"
-  M_BAD_IP="Invalid IPv4 address: %s"
+  M_BAD_IP="Invalid IPv4 address: %s"; M_BAD_IP6="Invalid IPv6 address: %s"
   M_A_UNKNOWN="Unknown action: %s"
   M_A_LOG="MANUAL (%s): %s"
   M_A_EXISTS="%s is already covered by a permanent block"
@@ -7223,9 +7225,117 @@ do_ip_info() {
     [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir
     echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps],\"locked_read\":$([ "$SNAP_LOCKED" = 1 ] && echo true || echo false)}"
 }
+# ── IPv6 TEK ADRES SORGUSU (V1, 1.19.0; devir-ipv6-tasarim.md madde 9) ────────────────────────────────────────────────────────────────
+# IPv6 YENİ YOL: IPv4 okuyucularının (parse_deny, tb_load, wl_load, AWK_ST) içine girilmez; do_lookup'ın girdi kapısı adreste ":" görünce
+# buraya gelir. CSF dosyaları (csf.deny, csf.tempban, csf.tempallow, izin dosyaları ve Include'ları, csf.ignore) TEK awk geçişinde okunur;
+# satır biçimleri gerçek CSF'ten ölçüldü (2026-12-20, CSF 16.33 IPV6=1): IPv4 satırlarıyla aynı alanlar, adres yerinde IPv6. Adres her
+# zaman ip6_hex / a6hex ile karşılaştırılır (elle yazılan satır uzun ya da büyük harfli olabilir), ekrana ip6_text yazımıyla çıkar.
+# Cevap IPv4 sorgusunun alan adlarıyla: st {e: ban | part | none | alw, k: [{t: ip | cidr | port | temp, a, m: all | ports, tcp, udp, end}],
+# al {ff, src}}, lvs (adresin /64 blok, /56 site, /48 ağ birimleri; onları BÜTÜNÜYLE kapsayan kayıtlarla), deny / temp / wl metinleri.
+# Bu dilimde YOK (sonraki dilimler): sahip, ban geçmişi, sayımlar, sağlayıcı / ülke / kiralık liste kapsaması, eylemler → alanlar boş.
+do_lookup6() {
+    local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f
+    local -a KS=("" "" "" "" "") FU=(0 0 0 0 0) PA=(0 0 0 0 0) AF=(-1 -1 -1 -1 -1) AS=("" "" "" "" "") UN=()
+    if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
+        if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$ip"; echo; fi
+        return 2
+    fi
+    h="$REPLY"; ip6_text "$h"; txt="$REPLY"; printf -v now '%(%s)T' -1
+    [ "$(conf_val IPV6)" = 1 ] && csf6=1
+    for i in 64 56 48; do ip6_unit "$txt" "$i"; UN+=("$REPLY"); done
+    while read -r a; do ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && self=true; done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    load_whitelist            # izin dosyalarının listesi (WL_FILES: csf.allow, Include edilenler, csf.ignore …); IPv6 satırları aşağıda okunur
+    local -a args=()            # yalnız var olan dosyalar (olmayan dosya awk hatası vermesin); K = dosya türü, LB = izin dosyasının adı
+    [ -r "$DENY_FILE" ] && args+=(K=D "$DENY_FILE"); [ -r "$CSF_VAR/csf.tempban" ] && args+=(K=T "$CSF_VAR/csf.tempban")
+    [ -r "$CSF_VAR/csf.tempallow" ] && args+=(K=A "$CSF_VAR/csf.tempallow")
+    for f in "${WL_FILES[@]}"; do [ -r "$f" ] && args+=(K=W "LB=${f##*/}" "$f"); done
+    [ "${#args[@]}" -gt 0 ] || args=(K=D /dev/null)
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2; do      # ayraç \037: sekme IFS boşluğudur, ardışık boş alanları birleştirir
+        [[ "$i" =~ ^[1-4]$ ]] || continue
+        # adres tek yazımla (elle yazılmış uzun / büyük harfli satır da kısa yazılır): alan ve kaynak metni
+        if ip6_hex "${a%%/*}"; then u="$a"; if [[ "$a" == */* ]]; then ip6_text "$REPLY" "${a#*/}"; else ip6_text "$REPLY"; fi; a="$REPLY"; x1="${x1/"$u"/"$a"}"; fi
+        case "$t" in
+            ip|cidr|port|temp)
+                jstr "$a"; KS[i]+="${KS[i]:+,}{\"t\":\"$t\",\"a\":$REPLY,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")}"
+                [ "$m" = all ] && FU[i]=1 || PA[i]=1
+                if [ "$i" = 1 ]; then
+                    case "$t" in
+                        ip|cidr|port) [ -n "$deny" ] || deny="$x2" ;;
+                        temp) if [ -z "$temp" ]; then
+                                  if [ "$(num "$en")" -gt "$now" ]; then s=$(m "$M_TMIN_LEFT" "$(dur_text $(( en - now )))"); else s="$M_TMIN_GONE"; fi
+                                  temp="$a · $s · $x2"; fi ;;
+                    esac
+                fi ;;
+            allow|tallow)     # düz izin ve portsuz geçici izin: bütün portlar (ff 1); gelişmiş satır tek portluk (ff 0)
+                [ "$m" = all ] && s=1 || s=0
+                if [ "$s" -gt "${AF[i]}" ]; then AF[i]=$s; AS[i]="$x1"; fi
+                if [ "$i" = 1 ] && { [ -z "$wl" ] || [ "$s" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$s; fi ;;
+            lign) [ "$i" = 1 ] && [ -z "$lig" ] && lig="$x1" ;;
+        esac
+    done < <(awk -v h="$h" -v now="$now" "$AWK_A6""$AWK_SCM"'
+        BEGIN { a6span(h, 128); TL[1] = A6LO; TH[1] = A6HI; a6span(h, 64); TL[2] = A6LO; TH[2] = A6HI
+                a6span(h, 56); TL[3] = A6LO; TH[3] = A6HI; a6span(h, 48); TL[4] = A6LO; TH[4] = A6HI }
+        function emit(t, a, m, tc, ud, en, x1, x2,   i) { gsub(/\037/, " ", x1); gsub(/\037/, " ", x2)
+            for (i = 1; i <= 4; i++) if ((A6LO "" <= TL[i] "") && (A6HI "" >= TH[i] ""))
+                print i "\037" t "\037" a "\037" m "\037" tc "\037" ud "\037" en "\037" x1 "\037" x2 }
+        function span(a,   n, q, b, x) { n = split(a, q, "/"); b = (n > 1 ? q[2] : 128)
+            if (b !~ /^[0-9]+$/ || b + 0 < 1 || b + 0 > 128) return 0
+            x = a6hex(q[1]); if (x == "") return 0; a6span(x, b + 0); SB = b + 0; return 1 }
+        function adv(tok,   nf, f, i, kv, v, pf) { AP = ""; AA = ""; pf = 0; nf = split(tok, f, "|"); APR = f[1]; ADR = f[2]
+            for (i = 3; i <= nf; i++) { kv = f[i]; if (kv !~ /^[sd]=/) continue; v = substr(kv, 3)
+                if (!pf) { if (index(v, ":") && v !~ /^[0-9:_]+$/) return 0; AP = v; pf = 1 } else { AA = v; break } }
+            return (pf && AA != "" && index(AA, ":") > 0) }
+        index($0, ":") == 0 { next }
+        { l = $0; sub(/\r$/, "", l) }
+        K == "T" || K == "A" {
+            n = split(l, F, "|"); if (n < 5 || index(F[2], ":") == 0 || !span(F[2])) next
+            tc = ""; ud = ""; p = F[3]; if (p != "") { if (p ~ /;udp/) { sub(/;udp/, "", p); ud = p } else { sub(/;tcp/, "", p); tc = p } }
+            if (K == "T") emit("temp", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], F[4], F[6])
+            else if (F[1] + F[5] > now + 0) emit("tallow", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], "csf.tempallow: " tolower(F[2]), F[6])
+            next }
+        { cm = ""; k = index(l, "#"); r = l; if (k) { cm = substr(l, k + 1); r = substr(l, 1, k - 1); gsub(/^[ \t]+|[ \t]+$/, "", cm); cm = scm(cm) }
+          sub(/^[ \t]+/, "", r); if (r == "") next
+          tok = r; sub(/[ \t].*$/, "", tok)
+          if (index(tok, "|")) {
+              if (!adv(tok) || !span(AA)) next
+              tc = ""; ud = ""; if (APR == "udp") ud = AP; else tc = AP
+              if (K == "D") emit("port", tolower(AA), "ports", tc, ud, 0, "", l)
+              else if (LB != "csf.ignore") emit("allow", tolower(AA), "ports", tc, ud, 0, LB " (" APR " " ADR " " AP "): " tolower(AA), cm)
+              next }
+          if (index(tok, ":") == 0 || !span(tok)) next
+          if (K == "D") emit(SB == 128 ? "ip" : "cidr", tolower(tok), "all", "", "", 0, "", l)
+          else if (LB == "csf.ignore") emit("lign", tolower(tok), "all", "", "", 0, "csf.ignore: " tolower(tok), cm)
+          else emit("allow", tolower(tok), "all", "", "", 0, LB ": " tolower(tok), cm) }' "${args[@]}" 2>/dev/null)
+    # durum: tam ban > kısmi > yok; bütün portlara izin (düz satır, portsuz geçici izin) "alw". Sunucunun kendi adresi de izinli sayılır
+    st6() { local j="$1" e=none o
+        [ "${PA[j]}" = 1 ] && e=part; [ "${FU[j]}" = 1 ] && e=ban; [ "${AF[j]}" = 1 ] && e=alw
+        [ "$j" = 1 ] && [ "$self" = true ] && e=alw
+        o="{\"e\":\"$e\",\"k\":[${KS[j]}]"
+        if [ "${AF[j]}" -ge 0 ]; then jstr "${AS[j]}"; o+=",\"al\":{\"ff\":${AF[j]},\"src\":$REPLY}"; fi
+        [ "$j" = 1 ] && [ "$self" = true ] && o+=",\"self\":1"
+        REPLY="$o}"; ST6_E="$e"; }
+    if [ "$JSON" = 1 ]; then
+        local o jd jt jw jl lv=""
+        jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"
+        st6 1; o="{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"self\":$self,\"host\":\"\",\"asname\":\"\",\"pfx\":\"\",\"cc\":\"\",\"reg\":\"\",\"alloc\":\"\",\"asrc\":\"\",\"csrc\":\"\",\"serr\":\"\",\"psrc\":\"\""
+        o+=",\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wle\":\"\",\"rig\":\"\",\"lig\":$jl,\"pend\":\"\",\"ign\":\"\",\"ign_by\":\"\",\"wfull\":$wfull,\"st\":$REPLY"
+        for i in 2 3 4; do st6 "$i"; lv+="${lv:+,}\"${UN[i-2]}\":$REPLY"; done
+        o+=",\"lvs\":{$lv},\"bl\":[],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6}"
+        printf '%s\n' "$o"
+    else
+        echo "$txt"
+        st6 1
+        [ -n "$deny" ] && lk_row "$M_L_DENY" "$deny"
+        [ -n "$temp" ] && lk_row "$M_L_TEMP" "$temp"
+        [ -n "$wl" ]   && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
+        [ -n "$lig" ]  && lk_row "$M_L_WL" "$lig"
+    fi
+    return 0
+}
 do_lookup() {
     local ip="$1" n host="" fwd=false txt asn="" pfx="" cc="" reg="" alloc="" asname="" a b c d i
     local deny="" temp="" tlsec="" tdir="" wl="" rig="" pend="" ign="" line t tip port dir to note now
+    if [[ "$ip" == *:* ]]; then do_lookup6 "$ip"; return; fi     # IPv6: ayrı yol (V1); aşağısı yalnız IPv4
     if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP" "$ip"; echo; fi
         return 2
