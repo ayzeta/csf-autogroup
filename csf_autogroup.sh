@@ -1781,6 +1781,100 @@ cidr_range() {   # "a.b.c.d[/n]" → R_LO..R_HI; geçersizse 1 döner (/0 da red
     local size=$(( 1 << (32 - bits) ))
     R_LO=$(( REPLY - REPLY % size )); R_HI=$(( R_LO + size - 1 ))
 }
+# ── IPv6 adres katmanı (C2a, 1.19.0; tasarım devir-ipv6-tasarim.md madde 3) ───
+# IPv6 adres 128 bit: bash aritmetiği (64 bit) ve awk sayısı (53 bit) tutamaz. Tek temsil 32 HANELİ KÜÇÜK HARF ONALTILIK DİZGİ (ağ
+# verisinin ris6 dizinindeki biçim); karşılaştırma DİZGİ olarak ("[[ a < b ]]", awk'ta a "" < b ""). Aralık = [alt, üst] iki dizgi.
+# IPv4 yolları tamsayıda kalır (ip2int / cidr_range değişmez); aileye bakan yer addr_fam ile ayrılır. Bu işlevlerin awk ikizi AWK_A6
+# (a6hex / a6span): ikisi aynı girdide aynı sonucu verir (bekçi tests/senaryo/birim.sh "IPv6 adres katmanı").
+addr_fam() { case "$1" in *:*) REPLY=6 ;; *) REPLY=4 ;; esac; }     # yalnız aile ayrımı; doğrulamayı ip6_hex / cidr_range yapar
+ip6_hex() {      # ADRES → REPLY = 32 hane; geçersizse 1. "::" kısaltması, büyük harf ve gömülü IPv4 kuyruğu (::ffff:1.2.3.4) açılır;
+    # bölge eki (%eth0), köşeli ayraç ve önek uzunluğu burada kabul edilmez (çağıran ayırır)
+    local a="${1,,}" l r t g o="" n i IFS=:; local -a L=() R=()
+    REPLY=""
+    [[ "$a" =~ ^[0-9a-f:.]+$ && "$a" == *:* ]] || return 1
+    if [[ "$a" == *.* ]]; then
+        t="${a##*:}"; [[ "$t" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+        (( 10#${BASH_REMATCH[1]} <= 255 && 10#${BASH_REMATCH[2]} <= 255 && 10#${BASH_REMATCH[3]} <= 255 && 10#${BASH_REMATCH[4]} <= 255 )) || return 1
+        printf -v t '%x:%x' $(( 10#${BASH_REMATCH[1]} * 256 + 10#${BASH_REMATCH[2]} )) $(( 10#${BASH_REMATCH[3]} * 256 + 10#${BASH_REMATCH[4]} ))
+        a="${a%:*}:$t"
+    fi
+    case "$a" in *::*::*|*:::*) return 1 ;; esac
+    if [[ "$a" == *::* ]]; then
+        l="${a%%::*}"; r="${a#*::}"
+        [[ "$l" != :* && "$l" != *: && "$r" != :* && "$r" != *: ]] || return 1
+        L=($l); R=($r); n=$(( 8 - ${#L[@]} - ${#R[@]} )); (( n >= 1 )) || return 1
+    else
+        [[ "$a" != :* && "$a" != *: ]] || return 1
+        L=($a); n=0; (( ${#L[@]} == 8 )) || return 1
+    fi
+    for g in "${L[@]}"; do [[ "$g" =~ ^[0-9a-f]{1,4}$ ]] || return 1; printf -v t '%04x' "0x$g"; o+="$t"; done
+    for (( i = 0; i < n; i++ )); do o+="0000"; done
+    for g in "${R[@]}"; do [[ "$g" =~ ^[0-9a-f]{1,4}$ ]] || return 1; printf -v t '%04x' "0x$g"; o+="$t"; done
+    REPLY="$o"
+}
+cidr6_range() {  # "adres[/n]" → R6_LO, R6_HI (32 hane), R6_BITS; geçersizse 1 (/0 reddedilir, önek yoksa /128)
+    local a="${1%%/*}" b=128 h f p v m k z
+    [[ "$1" == */* ]] && b="${1#*/}"
+    [[ "$b" =~ ^[0-9]{1,3}$ ]] || return 1; b=$(( 10#$b )); (( b >= 1 && b <= 128 )) || return 1
+    ip6_hex "$a" || return 1; h="$REPLY"
+    f=$(( b / 4 )); p=$(( b % 4 )); R6_LO="${h:0:f}"; R6_HI="$R6_LO"
+    if (( p )); then
+        v=$(( 16#${h:f:1} )); m=$(( (0xF << (4 - p)) & 0xF ))
+        printf -v k '%x' $(( v & m )); R6_LO+="$k"; printf -v k '%x' $(( (v & m) | (0xF >> p) )); R6_HI+="$k"; f=$(( f + 1 ))
+    fi
+    printf -v z '%*s' $(( 32 - f )) ''; R6_LO+="${z// /0}"; R6_HI+="${z// /f}"; R6_BITS=$b
+}
+ip6_text() {     # 32 HANE [BIT] → REPLY = yazım (RFC 5952: baştaki sıfırlar atılır, en uzun sıfır dizisi — en az iki grup, eşitlikte ilki —
+    # "::" olur, küçük harf) + "/BIT". Dosyalara ve ekrana giden her IPv6 adresi bu yazımla: aynı adres tek biçimde (anahtar olarak da)
+    local h="$1" i g o="" bs=-1 bl=0 cs=-1 cl=0; local -a G=()
+    for (( i = 0; i < 8; i++ )); do
+        printf -v g '%x' "0x${h:i*4:4}"; G[i]=$g
+        if [ "$g" = 0 ]; then (( cs >= 0 )) || cs=$i; cl=$(( i - cs + 1 )); if (( cl > bl )); then bs=$cs; bl=$cl; fi; else cs=-1; fi
+    done
+    (( bl >= 2 )) || bs=-1
+    for (( i = 0; i < 8; i++ )); do
+        if (( i == bs )); then o+="::"; i=$(( bs + bl - 1 )); continue; fi
+        [[ -z "$o" || "$o" == *:: ]] || o+=":"; o+="${G[i]}"
+    done
+    REPLY="$o${2:+/$2}"
+}
+ip6_unit() {     # ADRES BIT → REPLY = adresin o genişlikteki biriminin yazımı ("2001:db8:1:2::/64"); geçersizse 1
+    cidr6_range "${1%%/*}/$2" || return 1; ip6_text "$R6_LO" "$2"
+}
+# awk ikizi: a6hex(s) → 32 hane ya da "" (geçersiz); a6span(h, bit) → A6LO / A6HI. Aralık sınaması: (h "" >= A6LO "") && (h "" <= A6HI "")
+# — dizgi karşılaştırması ZORUNLU (onaltılık anahtar sayı sanılır: "7e28000010" tuzağı, ağ verisi dizininde ölçülmüştü)
+AWK_A6='
+function a6hex(s,   i, t, g, k, nl, nr, m, o, L, R, P) {
+    s = tolower(s); if (s !~ /^[0-9a-f:.]+$/ || index(s, ":") == 0) return ""
+    if (index(s, ".")) {
+        t = s; sub(/^.*:/, "", t); if (split(t, P, ".") != 4) return ""
+        for (i = 1; i <= 4; i++) if (P[i] !~ /^[0-9]+$/ || length(P[i]) > 3 || P[i] + 0 > 255) return ""
+        sub(/[0-9.]+$/, "", s); s = s sprintf("%x:%x", P[1] * 256 + P[2], P[3] * 256 + P[4])
+    }
+    if (s ~ /:::/) return ""
+    k = s; if (gsub(/::/, "", k) > 1) return ""
+    i = index(s, "::")
+    if (i) {
+        t = substr(s, 1, i - 1); g = substr(s, i + 2)
+        if (t ~ /^:/ || t ~ /:$/ || g ~ /^:/ || g ~ /:$/) return ""
+        nl = (t == "" ? 0 : split(t, L, ":")); nr = (g == "" ? 0 : split(g, R, ":")); m = 8 - nl - nr; if (m < 1) return ""
+    } else {
+        if (s ~ /^:/ || s ~ /:$/) return ""
+        nl = split(s, L, ":"); nr = 0; m = 0; if (nl != 8) return ""
+    }
+    o = ""
+    for (i = 1; i <= nl; i++) { if (L[i] !~ /^[0-9a-f]+$/ || length(L[i]) > 4) return ""; o = o substr("0000" L[i], length(L[i]) + 1) }
+    for (i = 1; i <= m; i++) o = o "0000"
+    for (i = 1; i <= nr; i++) { if (R[i] !~ /^[0-9a-f]+$/ || length(R[i]) > 4) return ""; o = o substr("0000" R[i], length(R[i]) + 1) }
+    return o
+}
+function a6span(h, b,   f, p, v, d, lo, hi) {
+    f = int(b / 4); p = b % 4; lo = substr(h, 1, f); hi = lo
+    if (p) { d = 2 ^ (4 - p); v = int((index("0123456789abcdef", substr(h, f + 1, 1)) - 1) / d) * d
+        lo = lo substr("0123456789abcdef", v + 1, 1); hi = hi substr("0123456789abcdef", v + d, 1) }
+    while (length(lo) < 32) { lo = lo "0"; hi = hi "f" }
+    A6LO = lo; A6HI = hi
+}'
 # Satır başına sabitlenmiş arama: "1.2.3.0/24" artık "21.2.3.0/24" satırını bulmaz.
 # CSF dosyasını CSF'in kilidiyle okur (1.16.52): CSF / lfd csf.deny ve csf.tempban'ı kilit altında boşaltıp yeniden yazar; kilitsiz okuyan
 # o anda satırı yok görür (eylem "tutmadı" sayılır, ban kaldırılmış sanılır). Kilit 5 sn'de alınamazsa kilitsiz okunur

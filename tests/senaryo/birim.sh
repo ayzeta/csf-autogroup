@@ -526,4 +526,42 @@ if cmp -s "$SD/k" "$SD/h" && [ ! -L "$SD/h" ] && [ "$(cat "$SD/o")" = baska ] &&
    cmp -s "$SD/k" "$SD/h3" && [ "$(stat -c %Y "$SD/h3")" = "$(stat -c %Y "$SD/k")" ] && [ -z "$SNAP_BUSY" ]; then echo "  ✓ snap_copy: içerik + zaman kaynağınki, bağın hedefi ezilmez, olmayan kaynak hedef açmaz"
 else F=$((F + 1)); echo "  ✗ snap_copy: $(ls -l "$SD" | tr '\n' ';') busy=«$SNAP_BUSY»"; fi
 rm -rf "$SD"
+# IPv6 ADRES KATMANI (C2a, 1.19.0): adres 32 haneli onaltılık dizgi (ip6_hex), aralık iki dizgi (cidr6_range), yazım tek biçim (ip6_text,
+# RFC 5952), birim (ip6_unit). awk ikizi (AWK_A6: a6hex / a6span) aynı girdide aynı sonucu verir. Beklenenler elle hesaplandı
+for fn in ip6_hex cidr6_range ip6_text ip6_unit; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
+eval "$(awk '/^AWK_A6=/ { p = 1 } p { print } p && /^}.$/ { exit }' "$REPO/csf_autogroup.sh")"
+for c in "2001:db8::1|20010db8000000000000000000000001" "::|00000000000000000000000000000000" "::1|00000000000000000000000000000001" \
+         "FE80::A:B|fe8000000000000000000000000a000b" "2001:0db8:0000:0000:0000:ff00:0042:8329|20010db8000000000000ff0000428329" \
+         "::ffff:192.0.2.128|00000000000000000000ffffc0000280" "1:2:3:4:5:6:7:8|00010002000300040005000600070008" "1::|00010000000000000000000000000000" \
+         "1:2:3:4:5:6:7::|00010002000300040005000600070000" \
+         "1.2.3.4|" "2001:db8|" "2001:db8:::1|" "1::2::3|" "12345::1|" "g::1|" "1:2:3:4:5:6:7:8:9|" "1:2:3:4:5:6:7:8::|" ":1::2|" "1::2:|" "::ffff:1.2.3.256|" "fe80::1%eth0|" "|"; do
+    N=$((N + 1)); in="${c%%|*}"; w="${c#*|}"
+    ip6_hex "$in"; rc=$?; g="$REPLY"; ag=$(printf '%s\n' "$in" | awk "$AWK_A6"'{ print a6hex($0) }')
+    if [ "$g" = "$w" ] && [ "$ag" = "$w" ] && { { [ -n "$w" ] && [ "$rc" = 0 ]; } || { [ -z "$w" ] && [ "$rc" != 0 ]; }; }; then echo "  ✓ ip6_hex «$in» → ${w:-geçersiz} (bash = awk)"
+    else F=$((F + 1)); echo "  ✗ ip6_hex «$in» → bash «$g» (rc $rc) awk «$ag» (beklenen «$w»)"; fi; done
+for c in "2001:db8::1/64|20010db8000000000000000000000000|20010db800000000ffffffffffffffff" "2001:db8:abcd:12ff::/56|20010db8abcd12000000000000000000|20010db8abcd12ffffffffffffffffff" \
+         "2001:db8::/33|20010db8000000000000000000000000|20010db87fffffffffffffffffffffff" "2001:db8:8000::/33|20010db8800000000000000000000000|20010db8ffffffffffffffffffffffff" \
+         "::1|00000000000000000000000000000001|00000000000000000000000000000001" "2001:db8::5/127|20010db8000000000000000000000004|20010db8000000000000000000000005" \
+         "ffff::/1|80000000000000000000000000000000|ffffffffffffffffffffffffffffffff" "2001:db8::/0||" "2001:db8::/129||" "2001:db8::/x||" "1.2.3.0/24||"; do
+    N=$((N + 1)); in="${c%%|*}"; r="${c#*|}"; wl="${r%%|*}"; wh="${r#*|}"; R6_LO=""; R6_HI=""
+    cidr6_range "$in"; rc=$?; [ "$rc" = 0 ] || { R6_LO=""; R6_HI=""; }
+    ag=""; [ -n "$wl" ] && ag=$(printf '%s\n' "$in" | awk "$AWK_A6"'{ n = split($0, q, "/"); a6span(a6hex(q[1]), (n > 1 ? q[2] + 0 : 128)); print A6LO "|" A6HI }')
+    if [ "$R6_LO|$R6_HI" = "$wl|$wh" ] && { [ -z "$wl" ] || [ "$ag" = "$wl|$wh" ]; }; then echo "  ✓ cidr6_range «$in» → ${wl:-geçersiz}${wl:+ … $wh} (bash = awk)"
+    else F=$((F + 1)); echo "  ✗ cidr6_range «$in» → «$R6_LO|$R6_HI» awk «$ag» (beklenen «$wl|$wh»)"; fi; done
+for c in "20010db8000000000000000000000001||2001:db8::1" "00000000000000000000000000000000||::" "00000000000000000000000000000001||::1" \
+         "20010db8000000010000000000000000|64|2001:db8:0:1::/64" "20010000000000010000000000000001||2001:0:0:1::1" "20010db8000100020003000400050006||2001:db8:1:2:3:4:5:6" \
+         "fe800000000000000000000000000000|10|fe80::/10" "00010000000000000001000000000001||1::1:0:0:1" "20010db8000000000001000000000001||2001:db8::1:0:0:1"; do
+    N=$((N + 1)); IFS='|' read -r in b w <<< "$c"; ip6_text "$in" $b; g="$REPLY"; ip6_hex "${g%%/*}"
+    if [ "$g" = "$w" ] && [ "$REPLY" = "$in" ]; then echo "  ✓ ip6_text $in${b:+ /$b} → $w (geri açılınca aynı adres)"
+    else F=$((F + 1)); echo "  ✗ ip6_text $in → «$g» (beklenen «$w»; geri açılan «$REPLY»)"; fi; done
+N=$((N + 1)); ip6_unit "2001:DB8:1:2:aaaa:bbbb:cccc:dddd" 64; u64="$REPLY"; ip6_unit "2001:db8:1:2ff::9/128" 56; u56="$REPLY"; ip6_unit "2001:db8:1:2::9" 48; u48="$REPLY"; ip6_unit "bozuk" 64; urc=$?
+if [ "$u64|$u56|$u48|$urc" = "2001:db8:1:2::/64|2001:db8:1:200::/56|2001:db8:1::/48|1" ]; then echo "  ✓ ip6_unit: /64 blok, /56 site, /48 ağ (yazım tek biçim); geçersiz adres 1"
+else F=$((F + 1)); echo "  ✗ ip6_unit: «$u64|$u56|$u48|$urc»"; fi
+# dizgi karşılaştırması: aralık içinde / dışında (bash ve awk aynı karar); çağıranın IFS'i ne olursa olsun ip6_hex aynı sonucu verir
+N=$((N + 1)); cidr6_range "2001:db8:1:2::/64"; ip6_hex "2001:db8:1:2:ffff::1"; hi="$REPLY"; ip6_hex "2001:db8:1:3::1"; ho="$REPLY"
+k1=0; [[ ! "$hi" < "$R6_LO" && ! "$hi" > "$R6_HI" ]] && k1=1; k2=0; [[ ! "$ho" < "$R6_LO" && ! "$ho" > "$R6_HI" ]] && k2=1
+ka=$(printf '%s\n%s\n' "$hi" "$ho" | awk -v lo="$R6_LO" -v hi="$R6_HI" '{ printf "%d", (($0 "" >= lo "") && ($0 "" <= hi "")) }')
+OI="$IFS"; IFS=','; ip6_hex "2001:db8::1"; gi="$REPLY"; IFS="$OI"
+if [ "$k1$k2" = 10 ] && [ "$ka" = 10 ] && [ "$gi" = 20010db8000000000000000000000001 ]; then echo "  ✓ IPv6 aralık sınaması dizgi karşılaştırmasıyla (içinde / dışında; bash = awk), IFS'ten bağımsız"
+else F=$((F + 1)); echo "  ✗ IPv6 aralık sınaması: bash $k1$k2 awk $ka IFS «$gi»"; fi
 echo "Birim: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

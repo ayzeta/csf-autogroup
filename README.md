@@ -995,8 +995,9 @@ tab. Key options:
   out to disable it). `CYMRU_DNS` — resolver for the Team Cymru lookups (empty:
   the server's own).
 - Local network data (the `local` owner source): `NET_FILES` — the files
-  downloaded (`ris` announced ranges from RIPE RIS, `ris6` the same for IPv6,
-  used for the IPv6 twin of the provider lists, `nro` allocation records:
+  downloaded (`ris` announced ranges from RIPE RIS, `ris6` the same for IPv6:
+  a provider's IPv6 range list is built from it, but the firewall rule covers
+  IPv4 only so far, `nro` allocation records:
   registry, country and allocation date, `names` AS names; leave one out to stop
   downloading it, its index is deleted). The files are downloaded at the refresh
   hour every `NET_REFRESH_DAYS` days (default 1) and turned into indexes in the
@@ -1117,8 +1118,8 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   connections coming from the provider: connections this server opens to the
   provider (backups, APIs, outgoing mail) keep working with every rule.
 - **Where the addresses come from:** the announced ranges of the local network
-  data (`NET_FILES` includes `ris`, the default; `ris6` for the IPv6 twin of a
-  list) — the same data that answers "whose address is this" on the IP card,
+  data (`NET_FILES` includes `ris`, the default; `ris6` for a list's IPv6 twin, which is
+  built but not applied yet: the rule covers IPv4 only) — the same data that answers "whose address is this" on the IP card,
   and the same rule: an address belongs to the provider that announces the
   narrowest range containing it, so a range another provider announces inside a
   wider one stays out of the list. The data is downloaded once a day by default
