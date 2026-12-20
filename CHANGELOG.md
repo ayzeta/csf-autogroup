@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.18.15
+
+- Settings → Sources: when the check of a CSF blocklist source fails without an HTTP code (name does not resolve, time
+  limit, broken transfer), the list's line says why. It only said "source could not be reached".
+
 ## 1.18.14
 
 - Internal: "how long has this source been failing, and is that past its notification period" is measured in one

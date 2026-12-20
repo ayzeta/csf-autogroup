@@ -1748,10 +1748,17 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
         const eskiSayfa = !(await page.$(`.ag-item[data-row="${sg0}"]`));
         await page.unroute('**/api.php', old);
+        // eşitleme isteği (a=status) geciktirilir: makine boşken cevap kartın ilk çiziminden önce geliyor, "ilk" ölçümü eşitleme bitmiş
+        // kartı görüyordu (1.18.15 koşusunda bir kez düştü: sync false, eylemler zaten yeni)
+        const gec = async route => { const pd = route.request().postData() || '';
+          if (/^a=status(&|$)/.test(pd)) await new Promise(r => setTimeout(r, 3000));
+          return route.fallback(); };
+        await page.route('**/api.php', gec);
         await page.fill('#ag-lk-ip', sg0); await page.press('#ag-lk-ip', 'Enter');
         await page.waitForSelector('.ag-drawer .ag-verdict', { timeout: 60000 }).catch(() => {});
         const ilk = await page.evaluate(() => ({ sync: !!document.querySelector('.ag-drawer .ag-dr-sync'),
           acts: Array.from(document.querySelectorAll('.ag-drawer .ag-dr-acts [data-act]')).map(b => b.getAttribute('data-act')) }));
+        await page.unroute('**/api.php', gec);
         await page.waitForFunction(() => !!document.querySelector('.ag-drawer .ag-dr-acts [data-act="unban"]') && !document.querySelector('.ag-drawer .ag-dr-sync'), null, { timeout: 60000 }).catch(() => {});
         const son = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-drawer .ag-dr-acts [data-act]')).map(b => b.getAttribute('data-act')));
         check('eski sayfa verisiyle açılan aralık kartı: kayıtla çelişkiyi görür, sayfa verisi yenilenince eylemler banın eylemleri (Banı kaldır var, Bloğu banla yok)',

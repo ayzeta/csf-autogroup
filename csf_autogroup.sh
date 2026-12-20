@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.14" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.15" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -11748,9 +11748,11 @@ do_config() {
                     [ -n "$bn" ] || continue; bc=0; bt=0; blm=""
                     if [ "$bon" = 1 ] && [ -s "$CSF_VAR/csf.block.$bn" ]; then bc=$(grep -c . "$CSF_VAR/csf.block.$bn"); bt=$(stat -c %Y "$CSF_VAR/csf.block.$bn")
                     elif [ "$bon" = 1 ]; then blm=$(grep -a -F "blocklist $bn " "$LFD_LOG" 2>/dev/null | tail -n 1 | sed 's/^.*lfd\[[0-9]*\]: //'); fi
-                    local pt=0 ph=0 pc=0 pp=0 p6=0; [ -r "$BKL_PROBE_DIR/$bn.st" ] && read -r pt ph pc pp p6 _ < "$BKL_PROBE_DIR/$bn.st"
+                    local pt=0 ph=0 pc=0 pp=0 p6=0 pe="" pej; [ -r "$BKL_PROBE_DIR/$bn.st" ] && read -r pt ph pc pp p6 pe _ < "$BKL_PROBE_DIR/$bn.st"
+                    # yoklama alınamadıysa sebebi (6. alan, fetch_to kodu; 1.18.13'ten önceki satırda yok): panel HTTP kodu olmayan hatada bunu yazar
+                    pej=""; [[ "$pe" =~ ^[a-z]+(:[a-z0-9:]+)?$ ]] && { fe_text "$pe"; pej="$REPLY"; }; jstr "$pej"; pej="$REPLY"
                     jstr "$bu"; bu="$REPLY"; jstr "$bd"; bd="$REPLY"; jstr "$bdt"; bdt="$REPLY"; jstr "$blm"; blm="$REPLY"
-                    bj+="${bj:+,}{\"n\":\"$bn\",\"on\":$([ "$bon" = 1 ] && echo true || echo false),\"iv\":$biv,\"mx\":$bmx,\"url\":$bu,\"d\":$bd,\"det\":$bdt,\"c\":$bc,\"t\":$bt,\"lm\":$blm,\"pt\":$(num "$pt"),\"ph\":$(num "$ph"),\"pc\":$(num "$pc"),\"pp\":$(num "$pp"),\"p6\":$(num "$p6"),\"mine\":$(grep -qxF "$bn" "$BKL_MINE" 2>/dev/null && echo true || echo false)}"
+                    bj+="${bj:+,}{\"n\":\"$bn\",\"on\":$([ "$bon" = 1 ] && echo true || echo false),\"iv\":$biv,\"mx\":$bmx,\"url\":$bu,\"d\":$bd,\"det\":$bdt,\"c\":$bc,\"t\":$bt,\"lm\":$blm,\"pt\":$(num "$pt"),\"ph\":$(num "$ph"),\"pc\":$(num "$pc"),\"pp\":$(num "$pp"),\"p6\":$(num "$p6"),\"mine\":$(grep -qxF "$bn" "$BKL_MINE" 2>/dev/null && echo true || echo false),\"pe\":$pej}"
                 done < <(bkl_conf)
                 o+=",\"bkl\":[$bj],\"bkl_ipset\":\"$(conf_val LF_IPSET)\",\"bkl_file\":$([ -w "$CSF_DIR/csf.blocklists" ] && echo true || echo false)"
                 # geçici blok banının şu an geçerli süresi ve kaynağı (RULE_B24_SAME_DUR; Ayarlar → Ban kuralları alanının notu)
