@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.18.13
+
+- A source that cannot be fetched is tried again every hour, whichever source it is. The Imunify360 list and the scan
+  of the sites behind a CDN were tried again in every run: with an agent that does not answer, or a scan that runs
+  into its time limit, every run waited for that limit. The lists and the network data already worked this way.
+- The check of the CSF blocklist sources keeps the previous list when a source cannot be downloaded. It deleted the
+  list on any answer other than 200, and it took a transfer that broke off halfway for the whole list. The download
+  goes through the same function as the other lists now (exit code, incomplete transfer, size limit).
+- `cloud-ban.sh` and `services-allow.sh` write their status files under a temporary name of their own process, so two
+  runs at the same moment cannot write into each other's file.
+- Settings → Sources → Refresh: the source-of-owner description said "when CSF has no data"; it is the network data.
+
 ## 1.18.12
 
 - The old ASN table (`ip2asn`) is gone. Provider data has one source now, the announced ranges of the local network data:

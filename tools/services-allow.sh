@@ -91,7 +91,7 @@ if [ "${1:-}" = "--remove" ]; then
     if grep -qE "^Include[[:space:]]+$OUT([[:space:]]|$)" "$ALLOW" 2>/dev/null; then
         live_apply "$OUT" /dev/null || lv=0                    # kümeden önce: Include satırı silinince "öteki kaynak" hesabı doğru kalır
         cp -p "$ALLOW" "$ALLOW.autogroup.bak" 2>/dev/null
-        grep -vE "^Include[[:space:]]+$OUT([[:space:]]|$)|^# CSF Auto-Group: (yayımlanmış servis adresleri|published service addresses)" "$ALLOW" > "$ALLOW.tmp" && cat "$ALLOW.tmp" > "$ALLOW"; rm -f "$ALLOW.tmp"; ch=1   # dil-tanı
+        grep -vE "^Include[[:space:]]+$OUT([[:space:]]|$)|^# CSF Auto-Group: (yayımlanmış servis adresleri|published service addresses)" "$ALLOW" > "$ALLOW.tmp.$$" && cat "$ALLOW.tmp.$$" > "$ALLOW"; rm -f "$ALLOW.tmp.$$"; ch=1   # dil-tanı
     fi
     [ -e "$OUT" ] && { rm -f "$OUT"; ch=1; }
     rm -f "$CACHE/status"
@@ -157,7 +157,7 @@ done
 if [ -s "$OUT" ] && [ "$(grep -vE '^# (güncellendi|updated) ' "$OUT")" = "${body%$'\n'}" ]; then changed=0; else changed=1; fi   # dil-tanı
 printf '%s\n' "$(txf "toplam %s IP / aralık · %s" "total %s IPs / ranges · %s" "$total" "$([ "$changed" = 1 ] && tx "değişecek" "will change" || tx "değişiklik yok" "no change")")"
 [ "$CHECK" = 1 ] && exit 0
-printf '%s' "$st" > "$CACHE/status.tmp" 2>/dev/null && mv -f "$CACHE/status.tmp" "$CACHE/status"
+printf '%s' "$st" > "$CACHE/status.tmp.$$" 2>/dev/null && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
 [ "$total" -gt 0 ] || { log "$(tx "hiç adres yok, dosyaya dokunulmadı" "no addresses, file left untouched")"; exit 1; }
 
 inc=0
@@ -169,7 +169,7 @@ fi
 prevf=""
 if [ "$changed" = 1 ]; then
     prevf=$(mktemp) && { cat "$OUT" > "$prevf" 2>/dev/null || :; }   # fark için eski hâl (yoksa boş)
-    { printf '%s\n' "$(txf '# güncellendi %s — elle düzenlemeyin, tools/services-allow.sh yeniden yazar' '# updated %s - do not edit by hand, tools/services-allow.sh rewrites it' "$(date '+%Y-%m-%d %H:%M')")"; printf '%s' "$body"; } > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || { rm -f "$prevf"; exit 1; }
+    { printf '%s\n' "$(txf '# güncellendi %s — elle düzenlemeyin, tools/services-allow.sh yeniden yazar' '# updated %s - do not edit by hand, tools/services-allow.sh rewrites it' "$(date '+%Y-%m-%d %H:%M')")"; printf '%s' "$body"; } > "$OUT.tmp.$$" && mv -f "$OUT.tmp.$$" "$OUT" || { rm -f "$prevf"; exit 1; }
     log "$(txf "izin listesi güncellendi: %s IP / aralık" "allow list updated: %s IPs / ranges" "$total")"
 fi
 # Include satırı yeni eklendiyse CSF dosyayı ancak yeniden yüklemede okur (ilk kurulum); yalnız içerik değiştiyse fark kümeye uygulanır

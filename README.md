@@ -535,8 +535,7 @@ its own:
   source is one row of the refresh table with its last refresh, and a **Refresh
   now** button starts a run that refreshes that source at once. Each row's
   **How it works** says when the source is tried, what happens when it cannot
-  be fetched (a list or a network data file that fails is tried again every
-  hour, the Imunify360 list and the CDN scan in the next run) and when the
+  be fetched (a source that fails is tried again every hour) and when the
   report starts: the notification period counts from the first failed
   attempt, not from the last refresh. The
   Providers cards link here.

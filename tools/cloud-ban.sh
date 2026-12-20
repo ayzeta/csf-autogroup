@@ -214,7 +214,7 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     # küme başına kural. svc: her port (ya da a:b aralığı) için ayrı DROP; mangle PREROUTING'te hedef port henüz asıl port (nat sonra
     # gelir). all: kümeden her yeni bağlantı. exc: alt zincir — açık portlar RETURN (ana zincirde öteki kümelere bakılmaya devam
     # edilir), gerisi DROP. Yalnız ctstate NEW: sunucunun bu adreslere açtığı bağlantıların cevapları hiçbir kipte düşmez.
-    local S X; : > "$CACHE/groups.tmp"
+    local S X; : > "$CACHE/groups.tmp.$$"
     for g in "${!GK[@]}"; do
         read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""; S="${GS[g]}"
         case "$pk" in
@@ -229,14 +229,14 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
         esac
         # 5. alan: kümenin üyeleri — cl yalnız kiralık liste, as yalnız sağlayıcı (as<N>), mix ikisi (aynı kural aynı kümede)
         local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
-        printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups.tmp"
+        printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups.tmp.$$"
     done
     # alt zincirler ana zincirden ÖNCE bildirilir (ana zincirin kuralı onlara atlar); artık kullanılmayan alt zincir yüklemeden sonra silinir
-    ag_chain_load "${XC[@]}" "$CHAIN" || { rm -f "$CACHE/groups.tmp"; log "$(tx "kurallar yüklenemedi" "could not load the rules")"; return 1; }
+    ag_chain_load "${XC[@]}" "$CHAIN" || { rm -f "$CACHE/groups.tmp.$$"; log "$(tx "kurallar yüklenemedi" "could not load the rules")"; return 1; }
     for s in $(M -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do
         printf '%s\n' "${XC[@]}" | grep -qx "$s" || { M -F "$s" 2>/dev/null; M -X "$s" 2>/dev/null; }
     done
-    mv -f "$CACHE/groups.tmp" "$CACHE/groups"
+    mv -f "$CACHE/groups.tmp.$$" "$CACHE/groups"
     # artık kullanılmayan grup kümeleri (politika sayısı azaldı)
     for s in $(ipset list -n 2>/dev/null | grep -E '^ag_cl[0-9]+$'); do printf '%s\n' "${GS[@]}" | grep -qx "$s" || ipset destroy "$s" 2>/dev/null; done
     order_fix || return 1
@@ -296,7 +296,7 @@ while IFS= read -r s; do
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
     st+="$name|$n|$ot|$err|$ff|$wd|10"$'\n'     # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır
 done <<< "${SRC:-}"
-printf '%s' "$st" > "$CACHE/status.tmp" && mv -f "$CACHE/status.tmp" "$CACHE/status"
+printf '%s' "$st" > "$CACHE/status.tmp.$$" && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
 [ "${NOAPPLY:-0}" = 1 ] && exit 0          # yalnız indir (eklentinin yoklaması: seçili olmayan listeler, CSF'e yazılmaz)
 hook_add
 apply || exit 1

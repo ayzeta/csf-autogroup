@@ -1563,7 +1563,7 @@ mcheck "blok listesi: olmayan liste ve bozuk ad reddedilir, dosya değişmez" "c
 # (adres sayısı, HTTP kodu, özel aralık), açık listede CSF'in dosyası; günde bir; ayrıntı penceresi bk:AD ile ihlal eden IP'leri verir
 mk cvbkp
 if kok_on && command -v python3 >/dev/null 2>&1; then
-    LD="$R/listeler"; mkdir -p "$LD"; : > "$R/ls.hits"
+    LD="$R/listeler"; mkdir -p "$LD" "$R/app/tools"; : > "$R/ls.hits"; cp "$REPO/tools/fetch-lib.sh" "$REPO/tools/args-lib.sh" "$R/app/tools/"   # yoklama fetch_to ile indirir (1.18.13)
     printf '%s\n' '; Spamhaus DROP List' '151.80.8.0/24 ; SBL1' '203.0.113.0/25 ; SBL2' '; EOF' > "$LD/drop.txt"
     printf '%s\n' '; This list has been merged into https://www.spamhaus.org/drop/drop.txt' '; EOF' > "$LD/bos.txt"
     printf '%s\n' '# bogons' '10.0.0.0/8' '127.0.0.0/8' '198.18.0.0/15' > "$LD/ozel.txt"
@@ -1606,6 +1606,9 @@ mcheck "liste Etkisini ölç: satır durumunda sağlayıcı banı belirteci yok 
 kok_on && printf '151.80.7.10 # test tekil ban\n' >> "$R/etc/csf/csf.deny"
 mcheck "IP / aralık Etkisini ölç: tek IP 1 istek, /24 iki IP'nin 2 isteği, ağ adresi olmayan aralık reddedilir" "run --asn-impact net:151.80.7.9/32 --json 2>/dev/null | grep -q '^{\"ok\":true,\"total\":1,\"ips\":1,' && run --asn-impact net:151.80.7.0/24 --json 2>/dev/null | grep -q '^{\"ok\":true,\"total\":2,\"ips\":2,' && run --asn-impact net:151.80.7.9/24 --json 2>/dev/null | grep -q 'bad_asn'"
 mcheck "IP Etkisini ölç: adresin kendi tam banı varsa sızıntı denetimi (ban \"own\"), banı olmayanda yok" "run --asn-impact net:151.80.7.10/32 --json 2>/dev/null | grep -q '\"after\":{\"web\":1,.*\"ban\":\"own\"' && run --asn-impact net:151.80.7.9/32 --json 2>/dev/null | grep -q '\"after\":{\"web\":0,.*\"ban\":\"\"'"
+# 1.18.13 (G-C): kaynağı alınamayan yoklamada ÖNCEKİ liste kalır (önce 200 dışındaki her cevapta siliniyordu), durum satırı sebebi taşır
+kok_on && { rm -f "$LD/drop.txt" "$R/var/lib/csf_autogroup/bkl/.refreshed"; quiet; }
+mcheck "blok listesi yoklaması: kaynak alınamayınca önceki liste kalır, durum satırı HTTP kodunu ve sebebi taşır" "[ \"\$(grep -c . '$R/var/lib/csf_autogroup/bkl/DROPT.txt' 2>/dev/null)\" = 2 ] && bkg DROPT | grep -q '\"ph\":404,\"pc\":2,' && grep -q ' http:404\$' '$R/var/lib/csf_autogroup/bkl/DROPT.st'"
 kok_on && { kill "$LSP" 2>/dev/null; wait "$LSP" 2>/dev/null; }
 # birleşik servis dosyası (1.15.119, SVC_EXPORT): CSF'e giden izinli servis dosyası (services-allow.sh'nin yazdığı biçim: başlık, kaynak
 # yorumu, "adres # csf_autogroup: service ad") → tek dosya, yalnız değişince; yeniden yükleme komutu taklit (çağrıyı sayar)
@@ -2155,7 +2158,7 @@ okur ownok 40; quiet; quiet
 mcheck "yenilenemeyen kaynak: sahip bilgisi eski (40 günlük) ama İLK KEZ sorulup alınamıyor → ölçüm 0, bildirim yok (süre ilk başarısız sorgudan; anı yazılır)" \
     "grep -q '^0 ' '$R/var/lib/csf_autogroup/owners.overdue' && ! grep -q '\"type\":\"own_fail\"' \"\$(EVF)\" 2>/dev/null && grep -q '^151.80.7 [0-9]' '$R/var/lib/csf_autogroup/owners.stale0'"
 # 1.16.15: Imunify360 listesi de aynı kuralda (ajan hata dönüyor; alınamadığı ilk an imunify.fail0)
-ikur() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/bin"; printf '%s\n' '#!/bin/bash' 'exit 1' > "$R/bin/imunify360-agent"; chmod +x "$R/bin/imunify360-agent"
+ikur() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/bin"; printf '%s\n' '#!/bin/bash' 'echo x >> "$0.calls"' 'exit 1' > "$R/bin/imunify360-agent"; chmod +x "$R/bin/imunify360-agent"
     printf '%s\n' "IMUNIFY_BIN=$R/bin/imunify360-agent" >> "$R/app/config.env"
     [ -n "${2:-}" ] && echo $(( NOW - $2 * 86400 )) > "$R/var/lib/csf_autogroup/imunify.fail0"; return 0; }
 ikur imuf 4; quiet; kok_on && run --config get --json > "$W/out/imuf.cfg" 2>/dev/null
@@ -2164,6 +2167,13 @@ mcheck "yenilenemeyen kaynak: Imunify360 listesi 4 gündür alınamıyor (uyarı
 ikur imuok; quiet; quiet
 mcheck "yenilenemeyen kaynak: Imunify360 listesi İLK KEZ alınamıyor → bildirim yok, ilk an yazılır" \
     "! grep -q '\"type\":\"imu_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/imunify.fail0' ]"
+# 1.18.13 (G-C): alınamayan liste her tur yeniden denenmez (önce her turda iki çağrı, her biri zaman aşımına kadar): iki turda ilk turun
+# 2 çağrısı; son denemeden RF_RETRY_SEC geçince yeniden denenir
+mcheck "yenilenemeyen kaynak: Imunify360 listesi alınamayınca sonraki turda yeniden denenmez (son deneme anı yazılır)" \
+    "[ \"\$(grep -c . '$R/bin/imunify360-agent.calls' 2>/dev/null)\" = 2 ] && [ -s '$R/var/lib/csf_autogroup/imunify.retry' ]"
+kok_on && { echo $(( NOW - 3700 )) > "$R/var/lib/csf_autogroup/imunify.retry"; quiet; }
+mcheck "yenilenemeyen kaynak: Imunify360 listesi son denemeden bir saat sonra yeniden denenir" \
+    "[ \"\$(grep -c . '$R/bin/imunify360-agent.calls' 2>/dev/null)\" = 4 ]"
 # 1.16.21: CDN arkasındaki siteler de aynı kuralda (önce taranamadığı hiç bilinmiyordu: araç önkoşul yoksa 0 dönüyordu). Tarama aracı
 # taklit: $OUT.ok varsa tarar (#t satırı), yoksa sebebini yazıp 3 döner; her çağrı $OUT.calls'a
 ckur() { mkm "$1" 1; kok_on || return 0; mkdir -p "$R/app/tools"
@@ -2176,10 +2186,13 @@ mcheck "yenilenemeyen kaynak: CDN arkasındaki siteler 4 gündür taranamıyor (
 ckur cdnok; quiet
 mcheck "yenilenemeyen kaynak: CDN taraması İLK KEZ yapılamıyor → bildirim yok, ilk an ve sebebi yazılır" \
     "! grep -q '\"type\":\"cdn_fail\"' \"\$(EVF)\" 2>/dev/null && [ -s '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && grep -q DOMLOGS '$R/var/lib/csf_autogroup/cdn_sites.err'"
-kok_on && { echo $(( NOW - 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites.fail0"; echo eski > "$R/var/lib/csf_autogroup/cdn_sites.err"   # kayıt elle: motor yazmasa da silinmesi sınanır
+kok_on && quiet
+mcheck "yenilenemeyen kaynak: CDN taraması olmayınca sonraki turda yeniden denenmez (son deneme anı yazılır)" \
+    "[ \"\$(grep -c . '$R/var/lib/csf_autogroup/cdn_sites.calls' 2>/dev/null)\" = 1 ] && [ -s '$R/var/lib/csf_autogroup/cdn_sites.retry' ]"
+kok_on && { echo $(( NOW - 3700 )) > "$R/var/lib/csf_autogroup/cdn_sites.retry"; echo $(( NOW - 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites.fail0"; echo eski > "$R/var/lib/csf_autogroup/cdn_sites.err"   # kayıt elle: motor yazmasa da silinmesi sınanır
     touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; quiet; }
 mcheck "yenilenemeyen kaynak: CDN taraması olunca ilk an ve sebep silinir, tur kaydında iş" \
-    "[ ! -e '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/cdn_sites.err' ] && grep -q '\"jobs\":\"[^\"]*cdn' \"\$(EVF)\""
+    "[ ! -e '$R/var/lib/csf_autogroup/cdn_sites.fail0' ] && [ ! -e '$R/var/lib/csf_autogroup/cdn_sites.err' ] && [ ! -e '$R/var/lib/csf_autogroup/cdn_sites.retry' ] && grep -q '\"jobs\":\"[^\"]*cdn' \"\$(EVF)\""
 # 1.16.40 (bulgu 4 / 60): CSF blok listesi — lfd indiremezse dosyaya dokunmaz (lfd 16.33 blocklist(), ölçüldü): dosyanın yaşı son başarılı
 # indirmeden beri geçen süre; ilk başarısız an = dosya zamanı + listenin süresi. Dosya yoksa ilk görüldüğü an bkl/AD.fail0. Kapalı liste sayılmaz
 bkkur() { mkm "$1" 1; kok_on || return 0

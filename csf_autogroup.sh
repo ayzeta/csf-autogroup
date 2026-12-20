@@ -169,10 +169,11 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.12" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.13" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
+RF_RETRY_SEC=3600      # alınamayan dış kaynak (liste, ağ verisi, Imunify360 listesi, CDN taraması) bu kadar saniye sonra yeniden denenir (rf_retry_due)
 OWN_SLOW_SEC=600       # sorulamayan sahip kaynağı (zaman aşımı, SERVFAIL, HTTP hatası) bu kadar saniye sıranın SONUNA alınır (os_seq)
 ACCT_ROW=3          # satırda (bildirim, olay; panelin IP tabloları AC_ROW) servis başına gösterilen deneme kaydı; fazlası "ve N tane daha"
 
@@ -8701,7 +8702,7 @@ bkl_conf() {
 # 2026-11-24: SPAMEDROP kaynağı boş — DROP'a birleştirilmiş, MAXMIND 404, BOGON özel aralıklar). CSF'in en çok satır sınırı (mx) uygulanır.
 BKL_PROBE_DIR="$(dirname "$SAYAC_FILE")/bkl"
 bkl_probe() {    # [AD] [zorla] → yoklanmamış ya da 24 saatten eski listeler (AD verilirse yalnız o; "zorla" süreye bakmaz)
-    local only="${1:-}" force="${2:-}" on n iv mx u d det now st t tmp code f cnt priv v6 src
+    local only="${1:-}" force="${2:-}" on n iv mx u d det now st t tmp code f cnt priv v6 src ferr
     mkdir -p "$BKL_PROBE_DIR" 2>/dev/null || return 1
     printf -v now '%(%s)T' -1
     while IFS='|' read -r on n iv mx u d det; do
@@ -8711,19 +8712,25 @@ bkl_probe() {    # [AD] [zorla] → yoklanmamış ya da 24 saatten eski listeler
         [ -r "$st" ] && read -r t _ < "$st"; [[ "$t" =~ ^[0-9]+$ ]] || t=0
         [ -n "$force" ] || [ $(( now - t )) -ge 86400 ] || continue
         f="$BKL_PROBE_DIR/$n.txt"
-        v6=0
+        v6=0; ferr=""
         if [ "$on" = 1 ] && [ -s "$CSF_VAR/csf.block.$n" ]; then
             code=200; src="$CSF_VAR/csf.block.$n"
             awk '{ sub(/^[ \t]+/, "") } /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/' "$src" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
             v6=$(grep -cE '^[[:space:]]*[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*(/[0-9]+)?' "$src")
         else
-            [[ "$u" =~ ^https?://[A-Za-z0-9._~:/?#@=%+\&-]{4,500}$ ]] || { printf '%s 0 0 0\n' "$now" > "$st"; continue; }
+            [[ "$u" =~ ^https?://[A-Za-z0-9._~:/?#@=%+\&-]{4,500}$ ]] || { printf '%s 0 0 0\n' "$now" > "$st.tmp.$$" && mv -f "$st.tmp.$$" "$st"; continue; }
             tmp=$(mktemp) || return 1
-            code=$(curl -sS -L --max-time 30 --max-filesize 50000000 -o "$tmp" -w '%{http_code}' "$u" 2>/dev/null); [[ "$code" =~ ^[0-9]{1,3}$ ]] && code=$(( 10#$code )) || code=0
-            if [ "$code" = 200 ]; then
+            # indirme ortak işlevle (tools/fetch-lib.sh fetch_to: çıkış kodu, eksik aktarım, yarım JSON). Önce çıplak curl'dü: çıkış kodu
+            # okunmuyordu (bağlantı kopunca gelen parça liste sayılıyordu) ve 200 dışındaki her cevapta ÖNCEKİ liste siliniyordu.
+            # Şimdi alınamayan kaynağın önceki listesi kalır; durum satırı sebebi taşır (HTTP kodu; öteki hatalarda 0 + 6. alanda kod)
+            type fetch_to >/dev/null 2>&1 || . "$SELF_DIR/tools/fetch-lib.sh" 2>/dev/null || { rm -f "$tmp"; return 1; }   # araç dizini yoksa yoklama yapılmaz, eldeki kalır
+            code=200; ferr=""
+            if ! FETCH_MAX=50000000 fetch_to "$tmp" "$u" 30 "Mozilla/5.0 (compatible; csf-autogroup blocklist-probe)"; then
+                ferr="${FETCH_CODE:-curl}"; code=0; [[ "$ferr" =~ ^http:([0-9]{1,3})$ ]] && code=$(( 10#${BASH_REMATCH[1]} ))
+            else
                 v6=$(grep -cE '^[[:space:]]*[0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*(/[0-9]+)?' "$tmp")
                 awk -v mx="$mx" '{ sub(/^[ \t]+/, "") } match($0, /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/) { print substr($0, 1, RLENGTH); k++; if (mx + 0 > 0 && k >= mx + 0) exit }' "$tmp" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"
-            else rm -f "$f"; fi
+            fi
             rm -f "$tmp"
         fi
         cnt=0; priv=0
@@ -8738,7 +8745,7 @@ bkl_probe() {    # [AD] [zorla] → yoklanmamış ya da 24 saatten eski listeler
             [ "$priv" = 1 ] || priv=0
         fi
         [[ "$v6" =~ ^[0-9]+$ ]] || v6=0
-        printf '%s %s %s %s %s\n' "$now" "$code" "$cnt" "$priv" "$v6" > "$st"
+        printf '%s %s %s %s %s %s\n' "$now" "$code" "$cnt" "$priv" "$v6" "${ferr:--}" > "$st.tmp.$$" && mv -f "$st.tmp.$$" "$st"
     done < <(bkl_conf)
     return 0
 }
@@ -10021,6 +10028,13 @@ rf_mark() {      # TÜR DURUM_DOSYASI → RF_JOBS'a "tür:indirilen/toplam". Öl
     RF_JOBS+="${RF_JOBS:+,}$1:${k:-0/0}"
 }
 rf_forced() { [ "$RF_FORCE" = "$1" ]; }   # panelin "Şimdi yenile"si bu kaynak için mi (--refresh KAYNAK)
+# YENİDEN DENEME tek kural (her dış kaynak): alınamayan kaynağın DOSYA.retry'sinde son başarısız denemenin anı durur; RF_RETRY_SEC
+# dolmadan yeniden denenmez (rf_retry_wait), dolunca denenir (rf_retry_due); alınınca dosya silinir. Beklemesiz yeniden deneme yok:
+# önce Imunify360 listesi ve CDN taraması alınamayınca HER TUR yeniden deneniyordu (her biri zaman aşımına kadar turu uzatır)
+rf_retry_due()  { local r; r=$(cat "$1.retry" 2>/dev/null); [[ "$r" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - r )) -ge "$RF_RETRY_SEC" ]; }
+rf_retry_wait() { local r; r=$(cat "$1.retry" 2>/dev/null); [[ "$r" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - r )) -lt "${2:-$RF_RETRY_SEC}" ]; }
+rf_retry_set()  { if awk -F'|' -v t0="$RUN_T0" 'NF >= 4 && ($4 != "" || $3 + 0 < t0) { f = 1 } END { exit !f }' "$2" 2>/dev/null
+                  then date +%s > "$1.retry"; else rm -f "$1.retry"; fi; }
 win_max() {      # → REPLY = kalıcı tekil sayan hücrelerin en uzun dönemi (gün): sağlayıcı sıralaması, ban geçmişi saklaması ve OLD_SGL
     local k v m=$RULE_B24_PERM_WIN
     for k in RULE_B24_ALL_WIN RULE_PFX_PERM_WIN RULE_PFX_ALL_WIN RULE_N16_PERM_WIN RULE_N16_ALL_WIN RULE_WID_PERM_WIN RULE_WID_ALL_WIN; do
@@ -10050,9 +10064,6 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
     local cref="$CLOUD_DIR/.refreshed" sref="$(dirname "$SAYAC_FILE")/services/.refreshed" c0 c1
     # bir liste inemediyse (araç önceki listeyi korur, durum satırında hata) saatte bir yeniden denenir (.retry); hepsi inince kalkar.
     # Önce .refreshed her durumda yazılıyordu: inemeyen liste bir sonraki yenileme gününe (ya da *_FAIL_DAYS bildirimine) kadar eski kalıyordu
-    rf_retry_due() { local r; r=$(cat "$1.retry" 2>/dev/null); [[ "$r" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - r )) -ge 3600 ]; }
-    rf_retry_set() { if awk -F'|' -v t0="$RUN_T0" 'NF >= 4 && ($4 != "" || $3 + 0 < t0) { f = 1 } END { exit !f }' "$2" 2>/dev/null
-                     then date +%s > "$1.retry"; else rm -f "$1.retry"; fi; }
     if [ "$SVC_ALLOW" = 1 ] && { rf_forced svc || refresh_due "$sref" "$SVC_REFRESH_DAYS" || rf_retry_due "$sref"; }; then
         svc_enforce 1; svc_export; mkdir -p "$(dirname "$sref")"; date +%s > "$sref"; rf_mark svc "$(dirname "$sref")/status"; rf_retry_set "$sref" "$(dirname "$sref")/status"; fi
     if [ "$CLOUD_BAN" = 1 ] && { rf_forced cloud || refresh_due "$cref" "$CLOUD_REFRESH_DAYS" || rf_retry_due "$cref"; }; then
@@ -10068,13 +10079,16 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
             if [[ "$REFRESH_HOUR" =~ ^[0-9]+$ ]]; then due_at "$ct" "$CDN_REFRESH_DAYS" || cdue=0
             else [ $(( $(date +%s) - ct )) -ge $(( CDN_REFRESH_DAYS * 86400 - 3600 )) ] || cdue=0; fi
         fi
+        # tarama olmadıysa RF_RETRY_SEC dolmadan yeniden denenmez (önce her tur: araç 600 sn'ye kadar sürebilir)
+        rf_forced cdn || ! rf_retry_wait "$CDN_FILE" || cdue=0
         if [ "$cdue" = 1 ] && [ "$DRY" != 1 ]; then
             cerr=$(OUT="$CDN_FILE" LOG_FILE="$LOG_FILE" timeout 600 bash "$SELF_DIR/tools/cdn-sites.sh" 2>&1 >/dev/null); crc=$?
             c1=$(head -n 1 "$CDN_FILE" 2>/dev/null)
             # tarama olmadıysa (web günlükleri yok, getent yok, zaman aşımı): ilk başarısız an ve sebebi; olunca ikisi silinir
-            if [ "$c1" != "$c0" ] && [ "$crc" = 0 ]; then RF_JOBS+="${RF_JOBS:+,}cdn"; rm -f "$CDN_FILE.fail0" "$CDN_FILE.err"
+            if [ "$c1" != "$c0" ] && [ "$crc" = 0 ]; then RF_JOBS+="${RF_JOBS:+,}cdn"; rm -f "$CDN_FILE.fail0" "$CDN_FILE.err" "$CDN_FILE.retry"
             else
                 [ "$crc" = 124 ] && cerr=timeout; cerr="${cerr%%$'\n'*}"
+                date +%s > "$CDN_FILE.retry"
                 [ -s "$CDN_FILE.fail0" ] || date +%s > "$CDN_FILE.fail0"; printf '%s\n' "${cerr:-?}" > "$CDN_FILE.err"
                 RF_JOBS+="${RF_JOBS:+,}cdn:0/1"
             fi
@@ -11262,7 +11276,7 @@ imunify_refresh() {
     local off=0 total=0 out page n tmp last
     IM_R=none; IM_N=0; IM_AGE=0
     [ "$DRY" = 1 ] && return 0
-    if [ -z "$IMUNIFY_BIN" ] || [ ! -x "$IMUNIFY_BIN" ]; then rm -f "$IMUNIFY_FILE" "$IMUNIFY_WL_FILE"; return 0; fi
+    if [ -z "$IMUNIFY_BIN" ] || [ ! -x "$IMUNIFY_BIN" ]; then rm -f "$IMUNIFY_FILE" "$IMUNIFY_WL_FILE" "$IMUNIFY_FILE.retry"; return 0; fi
     # Liste yalnız panelde gösteriliyor, ban kararına girmiyor; imunify360-agent her çağrıda yavaş
     # açıldığı için her turda değil IMUNIFY_REFRESH_MIN dakikada bir alınır.
     last=$(sed -n 's/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null | awk 'NR == 1')
@@ -11271,7 +11285,11 @@ imunify_refresh() {
     if ! rf_forced imu && [[ "$last" =~ ^[0-9]+$ ]] && [ $(( $(date +%s) - last )) -lt $(( IMUNIFY_REFRESH_MIN * 60 - 120 )) ]; then
         IM_R=fresh; IM_AGE=$(( ($(date +%s) - last) / 60 )); return 0
     fi
-    IM_R=fail
+    # alınamadıysa RF_RETRY_SEC (yenileme süresi daha kısaysa o) dolmadan yeniden denenmez: imunify360-agent cevap vermiyorsa her
+    # çağrı zaman aşımına kadar (90 sn, iki liste) bekler; önce bu her turda yineleniyordu
+    local rw=$(( IMUNIFY_REFRESH_MIN * 60 - 120 )); [ "$rw" -lt "$RF_RETRY_SEC" ] || rw=$RF_RETRY_SEC
+    if ! rf_forced imu && rf_retry_wait "$IMUNIFY_FILE" "$rw"; then IM_R=wait; return 0; fi
+    IM_R=fail; date +%s > "$IMUNIFY_FILE.retry"
     # İki liste de SAYFA SAYFA (imu_pages; 1.16.44). Önce izin listesi tek sayfada en çok 1000 kayıt okunuyordu (fazlası sessizce düşüyordu;
     # liste ban kararında kullanılır, bkz. load_whitelist); kara liste toplam sayı (max_count) gelmezse yalnız ilk sayfada kalıyordu.
     # Hata → o listenin eski önbelleği kalır.
@@ -11693,7 +11711,7 @@ do_config() {
                     [ -n "$bn" ] || continue; bc=0; bt=0; blm=""
                     if [ "$bon" = 1 ] && [ -s "$CSF_VAR/csf.block.$bn" ]; then bc=$(grep -c . "$CSF_VAR/csf.block.$bn"); bt=$(stat -c %Y "$CSF_VAR/csf.block.$bn")
                     elif [ "$bon" = 1 ]; then blm=$(grep -a -F "blocklist $bn " "$LFD_LOG" 2>/dev/null | tail -n 1 | sed 's/^.*lfd\[[0-9]*\]: //'); fi
-                    local pt=0 ph=0 pc=0 pp=0 p6=0; [ -r "$BKL_PROBE_DIR/$bn.st" ] && read -r pt ph pc pp p6 < "$BKL_PROBE_DIR/$bn.st"
+                    local pt=0 ph=0 pc=0 pp=0 p6=0; [ -r "$BKL_PROBE_DIR/$bn.st" ] && read -r pt ph pc pp p6 _ < "$BKL_PROBE_DIR/$bn.st"
                     jstr "$bu"; bu="$REPLY"; jstr "$bd"; bd="$REPLY"; jstr "$bdt"; bdt="$REPLY"; jstr "$blm"; blm="$REPLY"
                     bj+="${bj:+,}{\"n\":\"$bn\",\"on\":$([ "$bon" = 1 ] && echo true || echo false),\"iv\":$biv,\"mx\":$bmx,\"url\":$bu,\"d\":$bd,\"det\":$bdt,\"c\":$bc,\"t\":$bt,\"lm\":$blm,\"pt\":$(num "$pt"),\"ph\":$(num "$ph"),\"pc\":$(num "$pc"),\"pp\":$(num "$pp"),\"p6\":$(num "$p6"),\"mine\":$(grep -qxF "$bn" "$BKL_MINE" 2>/dev/null && echo true || echo false)}"
                 done < <(bkl_conf)
@@ -12571,7 +12589,7 @@ st=$(date +%s); backfill_owners; own_measure
 [ "$BF_N" -gt 0 ] && logr "$(m "$M_STEP_OWN" "$BF_N" "$(( $(date +%s) - st ))")"
 st=$(date +%s); imunify_refresh
 case "$IM_R" in   # alındığı tur uzun sürer (imunify360-agent her çağrıda ~2,5 sn): run olayı "jobs" → panel ipucu
-    ok)    rm -f "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu"; logr "$(m "$M_STEP_IM" "$IM_N" "$(( $(date +%s) - st ))")" ;;
+    ok)    rm -f "$IMUNIFY_FILE.fail0" "$IMUNIFY_FILE.retry"; RF_JOBS+="${RF_JOBS:+,}imu"; logr "$(m "$M_STEP_IM" "$IM_N" "$(( $(date +%s) - st ))")" ;;
     fresh) logr "$(m "$M_STEP_IMFRESH" "$(dur_text $(( IM_AGE * 60 )))" "$(dur_text $(( IMUNIFY_REFRESH_MIN * 60 )))")" ;;
     fail)  [ -e "$IMUNIFY_FILE.fail0" ] || date +%s > "$IMUNIFY_FILE.fail0"; RF_JOBS+="${RF_JOBS:+,}imu:0/1"; log "$(m "$M_STEP_IMFAIL" "$(( $(date +%s) - st ))")" ;;
 esac

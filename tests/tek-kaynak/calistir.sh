@@ -644,6 +644,19 @@ kb=$(grep -E "[^0-9]43200([^0-9]|$)" "$SHF" | grep -vE "^TEMP_BLOCK_DEF=43200 |\
 if [ "$kd" != 1 ] || [ "$kb" != 0 ]; then
     echo "DÜŞTÜ: karar sabitleri (tanım $kd/1, çıplak 43200 $kb satır)"; F=$((F + 1))
 else echo "GEÇTİ: karar sabitleri adıyla ve tek yerde (TEMP_BLOCK_DEF)"; fi
+# DIŞ KAYNAK STANDARDI (G-C, 1.18.13):
+#  a) yeniden deneme tek sabit (RF_RETRY_SEC) ve tek kural (rf_retry_due / rf_retry_wait); Imunify360 listesi ve CDN taraması da ona bağlı
+#     (önce alınamayınca HER TUR yeniden deneniyordu)
+#  b) motorda çıplak curl yalnız canlı sorgularda (Slack gönderimi, RIPEstat, AbuseIPDB); veri indiren her yer fetch_to (tools/fetch-lib.sh)
+#  c) araçlarda sabit adlı geçici dosya yok (ad.tmp.$$ + mv; csfpost düzenlemesinin .ag.tmp'si yerinde yeniden yazım, ayrı)
+ga=$(grep -cE "^RF_RETRY_SEC=[0-9]+ " "$SHF"); gb=$(grep -cE '^rf_retry_(due|wait)\(\).*RF_RETRY_SEC' "$SHF")
+gc=$(grep -cE 'rf_retry_wait "\$(IMUNIFY_FILE|CDN_FILE)"' "$SHF")
+gd=$(grep -nE '(^|[^a-zA-Z_."])curl +-|"\$CURL_BIN" +-' "$SHF" | grep -vE '^[0-9]+:slack_send\(\)|-K - |stat\.ripe\.net|\$ABUSE_B?API' | wc -l)
+ge=$(grep -c 'fetch_to "\$tmp" "\$u"' "$SHF")
+gf=$(grep -nE '\.tmp"' "$TLD"/*.sh | grep -v '\.ag\.tmp"' | wc -l)
+if [ "$ga" != 1 ] || [ "$gb" != 2 ] || [ "$gc" != 2 ] || [ "$gd" != 0 ] || [ "$ge" != 1 ] || [ "$gf" != 0 ]; then
+    echo "DÜŞTÜ: dış kaynak standardı (sabit $ga/1, kural $gb/2, Imunify + CDN beklemesi $gc/2, motorda çıplak curl $gd satır, blok listesi yoklaması fetch_to $ge/1, araçta sabit geçici ad $gf satır)"; F=$((F + 1))
+else echo "GEÇTİ: dış kaynak standardı (tek yeniden deneme kuralı; indirme fetch_to; geçici dosya ad.tmp.PID)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")
