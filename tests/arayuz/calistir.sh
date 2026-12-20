@@ -46,7 +46,11 @@ printf '192.0.2.77 9999-12-31 root %s\n' "$((NOWT - 86400))" >> "$IGF"
 # karar dosyası (1.16.55): olay kaydına ve susturma dosyasına motoru çağırmadan yazıldı; önceki bir turun karar.json'u bunları görmez
 # (gerçekte bu dosyalara yalnız motor yazar ve dosyayı başta siler). Silinince ilk durum isteği kararı yeniden hesaplar
 rm -f /var/lib/csf_autogroup/karar.json
-cleanup() { [ -n "${PHPPID:-}" ] && kill "$PHPPID" 2>/dev/null; rm -rf "$W"; sed -i '/"arayuz_testi":1/d' "$EVF"; sed -i '/^192\.0\.2\.77 /d' "$IGF"; rm -f /var/lib/csf_autogroup/karar.json; }
+# testin ban / izin akışları ban korumasını kurar (csfpost satırı + AG_GUARD zinciri + ag_allow kümesi; satır BU kopyanın yolunu yazar).
+# Koşudan önce kurulu değilse sonda kaldırılır: yoksa kalıntı sonraki gerçek CSF koşusunun "koruma yokken" senaryosunu düşürüyordu ve
+# csfpost silinmiş bir kopyayı gösteriyordu (2026-12-20, WSL: 80 kural + /root/hs-snap yolu)
+GUARD0=$(grep -c "csf_autogroup" /etc/csf/csfpost.sh 2>/dev/null); GUARD0=${GUARD0:-0}
+cleanup() { [ -n "${PHPPID:-}" ] && kill "$PHPPID" 2>/dev/null; rm -rf "$W"; [ "$GUARD0" = 0 ] && for T in ban-guard block-hits; do STATE=/var/lib/csf_autogroup/guard.sum LOG_FILE=/dev/null bash "$REPO/tools/$T.sh" --remove >/dev/null 2>&1; done; sed -i '/"arayuz_testi":1/d' "$EVF"; sed -i '/^192\.0\.2\.77 /d' "$IGF"; rm -f /var/lib/csf_autogroup/karar.json; }
 trap cleanup EXIT
 # panelin kopyası: shebang satırları kalkar (cPanel'in PHP yolu), version.json install.sh'nin yazdığı biçimde
 mkdir -p "$W/panel" && cp -a "$REPO/whm/." "$W/panel/" && sed -i '1{/^#!/d}' "$W/panel/index.php" "$W/panel/api.php"
