@@ -657,6 +657,15 @@ gf=$(grep -nE '\.tmp"' "$TLD"/*.sh | grep -v '\.ag\.tmp"' | wc -l)
 if [ "$ga" != 1 ] || [ "$gb" != 2 ] || [ "$gc" != 2 ] || [ "$gd" != 0 ] || [ "$ge" != 1 ] || [ "$gf" != 0 ]; then
     echo "DÜŞTÜ: dış kaynak standardı (sabit $ga/1, kural $gb/2, Imunify + CDN beklemesi $gc/2, motorda çıplak curl $gd satır, blok listesi yoklaması fetch_to $ge/1, araçta sabit geçici ad $gf satır)"; F=$((F + 1))
 else echo "GEÇTİ: dış kaynak standardı (tek yeniden deneme kuralı; indirme fetch_to; geçici dosya ad.tmp.PID)"; fi
+#  d) (1.18.14) "alınamayan kaynak: ilk hatadan beri ne kadar oldu, uyarı süresini aştı mı" TEK işlevde (st_over); kaynakların …_over
+#     işlevleri satırları src_st'den alıp ona sorar — ilk hata dosyasını (….fail0) kendisi okuyup süre hesaplayan …_over yok
+gg=$(grep -cE '^st_over\(\)|^src_st\(\)' "$SHF")
+gh=$(grep -cE '^(lst|net|imu|cdn|bkl)_over\(\)' "$SHF")
+gi=$(awk '/^(lst|net|imu|cdn|bkl)_over\(\)/ { if (/; }$/) { if (/st_over /) k++; next } on = 1; ok = 0 } on && /st_over / { ok = 1 } on && /^}|^    REPLY=.*; }$/ { if (ok) k++; on = 0 } END { print k + 0 }' "$SHF")
+gj=$(grep -E '^[a-z]+_over\(\)' "$SHF" | grep -cE 'fail0|date \+%s\) - ')
+if [ "$gg" != 2 ] || [ "$gh" != 5 ] || [ "$gi" != 5 ] || [ "$gj" != 0 ]; then
+    echo "DÜŞTÜ: kaynak sağlığı tek ölçüm (çekirdek $gg/2, …_over $gh/5, st_over'a soran $gi/5, kendi hesaplayan $gj)"; F=$((F + 1))
+else echo "GEÇTİ: kaynak sağlığı tek ölçüm (st_over; satırlar src_st'den)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

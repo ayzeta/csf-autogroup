@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.14
+
+- Internal: "how long has this source been failing, and is that past its notification period" is measured in one
+  place for every source (rented-server lists, allowed-service lists, network data, Imunify360 list, CDN scan, CSF
+  blocklists). Five functions computed it separately. Reports and the refresh table show the same numbers as before.
+
 ## 1.18.13
 
 - A source that cannot be fetched is tried again every hour, whichever source it is. The Imunify360 list and the scan

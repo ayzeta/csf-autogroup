@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.13" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.14" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -8902,16 +8902,53 @@ bkl_has() {      # IP → 0: etkin bir blok listesinde (REPLY = listenin adı)
 # Kiralık listelerin ve izinli servislerin TEK ölçütü: bildirim (cloud_health / svc_health), haftalık özet ve Ayarlar'ın Yenileme tablosu
 # (config get "rf" over) buradan. Satır "ad|sayı|zaman|hata|ilk hata"; ilk hata anı bilinmiyorsa (eski sürüm) sayılmaz
 lst_over() {
-    local st="$1" days="$2" kd="${3:-}" n c t e f k=0 now r; now=$(date +%s); LO_BAD=""; LO_BADR=""
-    [ -r "$st" ] || { REPLY=0; return 0; }
-    while IFS='|' read -r n c t e f _; do   # 6. ve 7. alan (geniş aralık) burada kullanılmaz
+    LO_BAD=""; LO_BADR=""; [ -r "$1" ] || { REPLY=0; return 0; }
+    st_over "$2" "${3:-}" < "$1"; LO_BAD="$SO_BAD"; LO_BADR="$SO_BADR"; REPLY=$SO_N
+}
+# DIŞ KAYNAK DURUMU — TEK OKUYUCU, TEK ÖLÇÜM (G-C 2. adım, 1.18.14). Her dış kaynağın durumu aynı satır biçiminde okunur:
+#   ad|kayıt|son başarılı|hata|ilk hata anı|…      (hata yokken 4. alan boş; ilk hata anı bilinmiyorsa 0)
+# src_st KAYNAK satırları verir: kiralık liste ve izinli servis araçlarının durum dosyası, ağ verisininki zaten bu biçimde; Imunify360
+# listesi (#t satırı + imunify.fail0), CDN taraması (#t + cdn_sites.fail0 / .err) ve CSF blok listeleri (lfd'nin dosyaları + bkl/AD.fail0)
+# diskte kendi biçimlerinde durur, buradan aynı biçime çevrilir. st_over bu satırlardan TEK ölçümü yapar; kaynağın …_over / …_health
+# işlevleri ve Ayarlar'ın Yenileme tablosu sayıları ondan alır (önce beş ayrı işlev "ilk hatadan beri uyarı süresi geçti mi"yi ayrı hesaplıyordu).
+# st_over GÜN [cl|svc|net|bkl] < satırlar → SO_ANY (alınamayan var mı), SO_AGE (en eski ilk hatadan beri sn), SO_N (uyarı süresini aşan
+# sayısı), SO_BAD (aşanların adları), SO_BADR (aşanlar sebebiyle), SO_ALL (alınamayanların hepsi sebebiyle). Tür: adın ve sebebin görünen hâli
+st_over() {
+    local days="$1" kd="${2:-}" n c t e f now r a lim; printf -v now '%(%s)T' -1; lim=$(( days * 86400 ))
+    SO_ANY=0; SO_AGE=0; SO_N=0; SO_BAD=""; SO_BADR=""; SO_ALL=""
+    while IFS='|' read -r n c t e f _; do
         [ -n "$e" ] || continue
         [[ "$f" =~ ^[0-9]+$ ]] && [ "$f" -gt 0 ] || continue
-        [ $(( now - f )) -gt $(( days * 86400 )) ] || continue
-        case "$kd" in cl) cloud_label "$n"; n="$REPLY" ;; svc) svc_label "$n"; n="$REPLY" ;; esac
-        fe_text "$e"; r="$REPLY"; LO_BAD+="${LO_BAD:+, }$n"; LO_BADR+="${LO_BADR:+, }$n ($r)"; k=$(( k + 1 ))
-    done < "$st"
-    REPLY=$k
+        a=$(( now - f )); SO_ANY=1; [ "$a" -gt "$SO_AGE" ] && SO_AGE=$a
+        case "$kd" in
+            cl)  cloud_label "$n"; n="$REPLY"; fe_text "$e"; r="$REPLY" ;;
+            svc) svc_label "$n"; n="$REPLY"; fe_text "$e"; r="$REPLY" ;;
+            net) net_fname "$n"; n="$REPLY"; fe_text "$e"; r="$REPLY" ;;
+            bkl) if [[ "$e" =~ ^old:([0-9]+)$ ]]; then r=$(m "$M_BKL_R_OLD" "${BASH_REMATCH[1]}"); else r="$M_BKL_R_NONE"; fi ;;
+            *)   fe_text "$e"; r="$REPLY" ;;
+        esac
+        SO_ALL+="${SO_ALL:+, }$n ($r)"
+        [ "$a" -gt "$lim" ] || continue
+        SO_N=$(( SO_N + 1 )); SO_BAD+="${SO_BAD:+, }$n"; SO_BADR+="${SO_BADR:+, }$n ($r)"
+    done
+    return 0
+}
+src_st() {       # KAYNAK (cloud|svc|net|imu|cdn|bkl) [w] → stdout: o kaynağın durum satırları (kaynak kapalıysa satır yok); "w" yalnız bkl'de (tur: ilk hata anını yazar)
+    local t f0 n
+    case "$1" in
+        cloud) [ "$CLOUD_BAN" = 1 ] && cl_st ;;
+        svc)   [ "$SVC_ALLOW" = 1 ] && cat "$(dirname "$SAYAC_FILE")/services/status" 2>/dev/null ;;
+        net)   net_st ;;
+        imu)   [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 0
+               t=$(sed -n '1s/^#t|//p' "$IMUNIFY_FILE" 2>/dev/null); f0=$(cat "$IMUNIFY_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || f0=0
+               n=$(grep -vc '^#' "$IMUNIFY_FILE" 2>/dev/null)
+               printf 'imu|%s|%s|%s|%s\n' "$(num "$n")" "$(num "$t")" "$([ "$f0" -gt 0 ] && echo fail)" "$f0" ;;
+        cdn)   t=$(sed -n '1s/^#t|//p' "$CDN_FILE" 2>/dev/null); f0=$(cat "$CDN_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || f0=0
+               n=$(grep -vc '^#' "$CDN_FILE" 2>/dev/null)
+               printf 'cdn|%s|%s|%s|%s\n' "$(num "$n")" "$(num "$t")" "$([ "$f0" -gt 0 ] && echo fail)" "$f0" ;;
+        bkl)   bkl_st "${2:-}" ;;
+    esac
+    return 0
 }
 # Aracın durum dosyasında (cloud/status) sağlayıcıların listeleri ("as<N>") de satırdır: aynı araç, aynı küme. KİRALIK LİSTE soran her
 # yer (sağlık kaydı, yenileme sayımı, haftalık özet, panelin kutuları) dosyayı buradan okur; sağlayıcı satırı kiralık liste sayılmaz.
@@ -8936,14 +8973,9 @@ cloud_health() { # uyarı süresinden uzun süredir indirilemeyen bulut listeler
 net_fname() { case "$1" in ris) REPLY="$M_NET_F_RIS" ;; ris6) REPLY="$M_NET_F_RIS6" ;; nro) REPLY="$M_NET_F_NRO" ;; names) REPLY="$M_NET_F_NAMES" ;; *) REPLY="$1" ;; esac; }
 net_st() { [ -n "$NET_FILES" ] && [ -r "$NET_DIR/status" ] && awk -F'|' -v w=",$NET_FILES," 'NF >= 4 && index(w, "," $1 ",")' "$NET_DIR/status" 2>/dev/null; return 0; }
 net_over() { REPLY=""; NET_BAD=""; [ -n "$NET_FILES" ] || return 1
-    local k e f0 x mn=0
-    while IFS='|' read -r k x x e f0 x; do
-        [ -n "$e" ] && [[ "$f0" =~ ^[0-9]+$ ]] && [ "$f0" -gt 0 ] || continue
-        { [ "$mn" = 0 ] || [ "$f0" -lt "$mn" ]; } && mn=$f0
-        net_fname "$k"; x="$REPLY"; fe_text "$e"; NET_BAD+="${NET_BAD:+, }$x ($REPLY)"
-    done < <(net_st)
-    [ "$mn" -gt 0 ] || { REPLY=""; return 1; }
-    REPLY=$(( $(date +%s) - mn )); }
+    st_over 0 net < <(src_st net); NET_BAD="$SO_ALL"
+    [ "$SO_ANY" = 1 ] || { REPLY=""; return 1; }
+    REPLY=$SO_AGE; }
 net_health() {
     local o=0 d=0 bad=0
     net_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( NET_FAIL_DAYS * 86400 )) ] && bad=1; }
@@ -8966,10 +8998,9 @@ net_json() {     # → stdout: config get rf.net {"on","n","t","over","e","files
 }
 # Imunify360 listesi: turun sonunda alınır (imunify_refresh); alınamadığı İLK an imunify.fail0'da, alınınca silinir. Önce yalnız günlüğe
 # yazılıyordu — oysa izin listesi ban kararında okunur
-imu_over() { REPLY=""; [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 1
-    local f0; f0=$(cat "$IMUNIFY_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1; REPLY=$(( $(date +%s) - f0 )); }
+imu_over() { REPLY=""; st_over 0 < <(src_st imu); [ "$SO_ANY" = 1 ] || return 1; REPLY=$SO_AGE; }
 # CDN arkasındaki siteler: taranamadığı İLK an cdn_sites.fail0, sebebi .err (refresh_tasks); taranınca ikisi silinir (1.16.21)
-cdn_over() { REPLY=""; local f0; f0=$(cat "$CDN_FILE.fail0" 2>/dev/null); [[ "$f0" =~ ^[0-9]+$ ]] || return 1; REPLY=$(( $(date +%s) - f0 )); }
+cdn_over() { REPLY=""; st_over 0 < <(src_st cdn); [ "$SO_ANY" = 1 ] || return 1; REPLY=$SO_AGE; }
 cdn_health() {
     local o=0 d=0 bad=0 e; e=$(head -n 1 "$CDN_FILE.err" 2>/dev/null)
     cdn_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( CDN_FAIL_DAYS * 86400 )) ] && bad=1; }
@@ -8986,26 +9017,32 @@ imu_health() {
 # yüzden son başarılı indirmeden beri geçen süredir: ilk başarısız deneme = dosya zamanı + listenin süresi. Dosya yoksa ya da boşsa
 # liste hiçbir şeyi kesmiyor: ilk görüldüğü an bkl/AD.fail0 (yalnız tur yazar: "w"). Önce yalnız Ayarlar → Kaynaklar kartı söylüyordu.
 # bkl_over [w] → BKL_N (etkin liste), BKL_T (en yeni indirme), BKL_D (en uzun süren sorunun günü), BKL_BAD ("AD, AD"), BKL_BADR (sebepli)
-bkl_over() {
-    local wr="${1:-}" on n iv mx u ds det f x mt t0 o now r; BKL_N=0; BKL_T=0; BKL_D=0; BKL_BAD=""; BKL_BADR=""
-    printf -v now '%(%s)T' -1
+# bkl_st [w] → etkin her liste için durum satırı "AD|0|dosya zamanı|hata|ilk hata anı" (src_st bkl): hata "old:GÜN" (dosya süresinden
+# eski; ilk hata anı = dosya zamanı + süre) ya da "none" (dosya yok / boş; ilk hata anı bkl/AD.fail0, "w" ile yazılır)
+bkl_st() {
+    local wr="${1:-}" on n iv mx u ds det f x mt t0 now; printf -v now '%(%s)T' -1
     while IFS='|' read -r on n iv mx u ds det; do
         [ "$on" = 1 ] && [[ "$n" =~ ^[A-Za-z0-9_]{1,25}$ ]] || continue
-        BKL_N=$(( BKL_N + 1 )); f="$CSF_VAR/csf.block.$n"; x="$BKL_PROBE_DIR/$n.fail0"; [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
+        f="$CSF_VAR/csf.block.$n"; x="$BKL_PROBE_DIR/$n.fail0"; [[ "$iv" =~ ^[0-9]+$ ]] || iv=86400
         if [ -s "$f" ]; then
-            mt=$(stat -c %Y "$f" 2>/dev/null); [[ "$mt" =~ ^[0-9]+$ ]] || continue
-            [ "$mt" -gt "$BKL_T" ] && BKL_T=$mt
+            mt=$(stat -c %Y "$f" 2>/dev/null); [[ "$mt" =~ ^[0-9]+$ ]] || { printf '%s|0|0||0\n' "$n"; continue; }
             [ "$wr" = w ] && [ "$DRY" != 1 ] && rm -f "$x" 2>/dev/null
-            t0=$(( mt + iv )); r=$(m "$M_BKL_R_OLD" "$(( ( now - mt ) / 86400 ))")
+            t0=$(( mt + iv ))
+            if [ "$now" -gt "$t0" ]; then printf '%s|0|%s|old:%s|%s\n' "$n" "$mt" "$(( ( now - mt ) / 86400 ))" "$t0"; else printf '%s|0|%s||0\n' "$n" "$mt"; fi
         else
             t0=$(cat "$x" 2>/dev/null)
             [[ "$t0" =~ ^[0-9]+$ ]] || { t0=$now; [ "$wr" = w ] && [ "$DRY" != 1 ] && { mkdir -p "$BKL_PROBE_DIR" && printf '%s\n' "$now" > "$x"; } 2>/dev/null; }
-            r="$M_BKL_R_NONE"
+            printf '%s|0|0|none|%s\n' "$n" "$t0"
         fi
-        o=$(( now - t0 )); [ "$o" -gt $(( BKL_FAIL_DAYS * 86400 )) ] || continue
-        [ $(( o / 86400 )) -gt "$BKL_D" ] && BKL_D=$(( o / 86400 ))
-        BKL_BAD+="${BKL_BAD:+, }$n"; BKL_BADR+="${BKL_BADR:+, }$n ($r)"
     done < <(bkl_conf)
+    return 0
+}
+bkl_over() {
+    local n c t x; BKL_N=0; BKL_T=0; BKL_D=0; BKL_BAD=""; BKL_BADR=""
+    local st; st=$(src_st bkl "${1:-}")
+    while IFS='|' read -r n c t x; do [ -n "$n" ] || continue; BKL_N=$(( BKL_N + 1 )); [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -gt "$BKL_T" ] && BKL_T=$t; done <<< "$st"
+    st_over "$BKL_FAIL_DAYS" bkl <<< "$st"
+    BKL_BAD="$SO_BAD"; BKL_BADR="$SO_BADR"; [ "$SO_N" -gt 0 ] && BKL_D=$(( SO_AGE / 86400 ))
     return 0
 }
 bkl_health() {
