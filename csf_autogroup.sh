@@ -169,7 +169,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.18.15" # sürüm — başlangıç log satırında görünür
+VERSION="1.18.16" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -992,7 +992,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_ASN_LISTFAIL="Sağlayıcı listeleri ağ verisinden üretilemedi (tools/asn-cidr.pl çıkış kodu %s; perl gerekir): önceki listeler kullanılıyor"
   M_ASN_SELF="Sağlayıcı banı uygulanmadı: %s bu sunucunun kendi sağlayıcısı"
   M_C24_CLOSED="%s.0/24 banlanmadı: %s tekil banın yalnız %s tanesi açık bir servise; ötekilerin servisi zaten kapalı (sağlayıcı banı, kiralık liste, ülke ya da kısmi ban)"
-  M_ASN_NOSELF="Sağlayıcı banı uygulanmadı: %s — sunucunun kendi sağlayıcısı öğrenilemedi (DNS ve ASN verisi yok); kendi sağlayıcısını banlamamak için yeni sağlayıcı eklenmiyor"
+  M_ASN_NOSELF="Sağlayıcı banı uygulanmadı: %s — sunucunun kendi sağlayıcısı öğrenilemedi (DNS cevabı ve ağ verisi yok); kendi sağlayıcısını banlamamak için yeni sağlayıcı eklenmiyor"
   M_SVC_REMOVED="İzinli servisler devre dışı bırakıldı; csf.allow'daki Include satırı ve liste kaldırıldı"
   M_PAUSED="CSF Auto-Group duraklatıldı: yeni ban ve bildirim yok; sağlayıcı banı, kiralık listeler, blok sayacı ve ban koruması kaldırıldı (Ayarlar → Genel'den açılır)"
   M_CLOUD_REMOVED="Kiralık liste ve sağlayıcı kuralı kalmadı; kural, adres kümesi ve csfpost.sh satırı kaldırıldı"
@@ -1015,7 +1015,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_BKL_R_OLD="%s gün önce indirildi"; M_BKL_R_NONE="dosyası yok ya da boş"
   M_CDN_FAIL_SUBJ="CDN arkasındaki siteler taranamıyor (%s gündür)"
   M_CDN_FAIL_BODY="CDN arkasındaki sitelerin taraması (tools/cdn-sites.sh) %s gündür yapılamıyor: %s. Son tarama kullanılıyor: yeni ya da CDN'e taşınan sitenin istekleri Etkisini ölç'te ve ban altında ihlal kararında CDN'den gelen istek olarak ayrılamaz."
-  M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"
+  M_CDN_FAIL_OK="CDN arkasındaki siteler yeniden taranabiliyor"; M_CDN_TO="tarama süresinde bitmedi"
   M_DG_CLOUD="Kiralık listeler: %s"
   M_RULE_SVC="kapalı: %s"; M_RULE_ALL="her şey kapalı"; M_RULE_EXC="her şey kapalı, açık: %s"; M_RULE_NONE="hiçbir şey kapatılmıyor"
   M_ORPHANS="Banı CSF ekranından kaldırılmış %s eski kayıt temizlendi (kurtarma kopyası / izin satırı)"
@@ -1346,7 +1346,7 @@ else
   M_ASN_LISTFAIL="Provider lists could not be built from the network data (tools/asn-cidr.pl exit code %s; needs perl): the previous lists are in use"
   M_ASN_SELF="Provider ban not applied: %s is this server's own provider"
   M_C24_CLOSED="%s.0/24 not banned: of %s single bans only %s hit an open service; the others' service is already closed (provider ban, rented-server list, country or partial ban)"
-  M_ASN_NOSELF="Provider ban not applied: %s — this server's own provider is unknown (no DNS answer, no ASN data); no new provider is added so the server's own isn't banned"
+  M_ASN_NOSELF="Provider ban not applied: %s — this server's own provider is unknown (no DNS answer, no network data); no new provider is added so the server's own isn't banned"
   M_SVC_REMOVED="Allowed services turned off; the Include line in csf.allow and the list were removed"
   M_PAUSED="CSF Auto-Group is paused: no new bans or notifications; the provider ban, the rented-server ban, the block counter and the ban guard are removed (turn it back on in Settings → General)"
   M_CLOUD_REMOVED="No rented-server list or provider rule is left; the rule, the address set and the csfpost.sh line were removed"
@@ -1369,7 +1369,7 @@ else
   M_BKL_R_OLD="downloaded %s days ago"; M_BKL_R_NONE="no file or empty file"
   M_CDN_FAIL_SUBJ="Sites behind a CDN can't be scanned (%s days)"
   M_CDN_FAIL_BODY="The scan of sites behind a CDN (tools/cdn-sites.sh) has not run for %s days: %s. The last scan is used: requests to a new site, or to one moved behind a CDN, cannot be told apart as coming from the CDN in Measure impact and in violations under a ban."
-  M_CDN_FAIL_OK="Sites behind a CDN are scanned again"
+  M_CDN_FAIL_OK="Sites behind a CDN are scanned again"; M_CDN_TO="the scan did not finish in time"
   M_DG_CLOUD="Rented-server lists: %s"
   M_RULE_SVC="closed: %s"; M_RULE_ALL="everything closed"; M_RULE_EXC="everything closed, open: %s"; M_RULE_NONE="nothing closed"
   M_ORPHANS="Cleaned up %s leftover entries of bans removed outside the plugin (restore copies / allow lines)"
@@ -10124,7 +10124,7 @@ refresh_tasks() { # her tur, her iş kendi zaman damgasıyla (ayrı cron satır�
             # tarama olmadıysa (web günlükleri yok, getent yok, zaman aşımı): ilk başarısız an ve sebebi; olunca ikisi silinir
             if [ "$c1" != "$c0" ] && [ "$crc" = 0 ]; then RF_JOBS+="${RF_JOBS:+,}cdn"; rm -f "$CDN_FILE.fail0" "$CDN_FILE.err" "$CDN_FILE.retry"
             else
-                [ "$crc" = 124 ] && cerr=timeout; cerr="${cerr%%$'\n'*}"
+                [ "$crc" = 124 ] && cerr="$M_CDN_TO"; cerr="${cerr%%$'\n'*}"
                 date +%s > "$CDN_FILE.retry"
                 [ -s "$CDN_FILE.fail0" ] || date +%s > "$CDN_FILE.fail0"; printf '%s\n' "${cerr:-?}" > "$CDN_FILE.err"
                 RF_JOBS+="${RF_JOBS:+,}cdn:0/1"

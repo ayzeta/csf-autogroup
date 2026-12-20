@@ -666,6 +666,11 @@ gj=$(grep -E '^[a-z]+_over\(\)' "$SHF" | grep -cE 'fail0|date \+%s\) - ')
 if [ "$gg" != 2 ] || [ "$gh" != 5 ] || [ "$gi" != 5 ] || [ "$gj" != 0 ]; then
     echo "DÜŞTÜ: kaynak sağlığı tek ölçüm (çekirdek $gg/2, …_over $gh/5, st_over'a soran $gi/5, kendi hesaplayan $gj)"; F=$((F + 1))
 else echo "GEÇTİ: kaynak sağlığı tek ölçüm (st_over; satırlar src_st'den)"; fi
+#  e) (1.18.16) ağ verisinin dosya seçimi ve duyuru eşiği "Sahip sorgusu" anahtarına BAĞLI ÇİZİLMEZ: ağ verisi sağlayıcı banının da
+#     kaynağıdır (1.18.9); sahip sorgusu devre dışıyken alan soluk görünüyordu (denetim kökünde LOOKUP=0 ile alınan görüntüde görüldü)
+gk=$(grep -c "ag-bagli.*osTable(errs) + '</div>' + netFilesField(errs) + field('NET_RIS_PEERS', errs)" "$J")
+if [ "$gk" != 1 ]; then echo "DÜŞTÜ: ağ verisi alanları sahip sorgusu anahtarına bağlı çiziliyor (ag-bagli içinde)"; F=$((F + 1))
+else echo "GEÇTİ: ağ verisi alanları sahip sorgusu anahtarından bağımsız"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

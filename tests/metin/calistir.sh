@@ -148,6 +148,11 @@ if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ sayı + «tekil / single»
 # "kendiliğinden banlanmaz" diye sabit söylemeye devam ediyordu (canlıda görüldü). Değer metne ayardan / motorun alanından gelir
 hits=$(texts | grep -E "/17 ?[–-] ?/?23|en az 2 (farklı|ayrı) (blok|alt birim|aralık)|at least 2 (distinct|separate) (blocks|sub-units|ranges)|kendiliğinden banlanmaz|never banned automatically|not banned automatically")
 if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ ayar olan değer metinde sabit (alt birim eşiği, duyurulan aralık genişliği, otomatik ban):"; printf '%s\n' "$hits" | cut -c1-160 | sed 's/^/      /'; fi
+# KALKAN KAYNAĞIN ADI CANLI METİNDE KALMAZ (1.18.16): eski ASN tablosu 1.18.12'de kalktı, sağlayıcı verisi ağ verisinden; "ASN verisi /
+# ASN data" yalnız Geçmiş'teki eski kayıtların adlarında kalır (geo_fail / ripe_fail olayı, eski ayar adları, eski tur işi). Canlı
+# metinlerde 7 yerde kalmıştı (denetim kökünde ağ verisi yokken alınan görüntüde görüldü)
+hits=$(texts | sed -e "s/«ASN verisi yenilenemiyor»//g" -e "s/«ASN data not refreshing»//g" | grep -E "ASN verisi|ASN data" | grep -vE "^[ \t]*(hr_geofail|ev_geo_fail|evh_geo_fail|ev_ripe_fail|evh_ripe_fail|rj_geo|rj_ripe|m_rf_geo|k_GEO_[A-Z_]*|k_ASN_RIPE[A-Z_]*)[:=]")
+if [ -n "$hits" ]; then bad=$((bad + 1)); echo "  ✗ kalkan kaynağın adı («ASN verisi / ASN data») canlı metinde; sağlayıcı verisi «ağ verisi / network data»:"; printf '%s\n' "$hits" | cut -c1-160 | sed 's/^/      /'; fi
 # tek terim "izin listesi" / "allow list" (kullanıcı kararı 2026-11-12; önce aynı pencerede "izin listesinde … IP kartı → Beyaz liste"
 # yazıyordu). "beyaz liste" / "whitelist" yalnız Imunify360'ın kendi listesini anlatan metinde (ürünün adı) kalır.
 hits=$(texts | grep -iE "beyaz list|white-?list" | grep -v "Imunify")

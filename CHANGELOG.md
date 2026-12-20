@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.18.16
+
+- Texts that still said "ASN data" after the old table was removed now name the network data: the provider ban
+  description, the empty-list note on a provider, the "measure impact" note, the source line of the IP card, the
+  description of the source notification class and the "applying settings" notice.
+
 ## 1.18.15
 
 - Settings → Sources: when the check of a CSF blocklist source fails without an HTTP code (name does not resolve, time

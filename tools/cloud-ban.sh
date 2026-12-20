@@ -277,7 +277,7 @@ while IFS= read -r s; do
         # sağlayıcı (ASN): aralıklar indirilmez, yerel ağ verisinden üretilmiş listeden alınır (tools/asn-cidr.pl; motor bu
         # araçtan önce çalıştırır). Liste yoksa / boşsa "nodata": önceki liste korunur (kabul kuralı aşağıda, öteki kaynaklarla aynı)
         af="${ASN_DIR:-$(dirname "$CACHE")/asn}/lists/as${BASH_REMATCH[1]}.txt"
-        if [ -s "$af" ]; then new=$(pick "" < "$af"); else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ASN verisinde bu sağlayıcının aralığı yok" "the ASN data has no ranges for this provider")"; fi
+        if [ -s "$af" ]; then new=$(pick "" < "$af"); else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ağ verisinde bu sağlayıcının duyurduğu aralık yok" "the network data has no announced range for this provider")"; fi
     elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); else new=""; fi
     rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
