@@ -690,6 +690,17 @@ wd=$(awk '/^  function tokText6\(k\) \{/ { p = 1 } p { print } p && /^  }$/ { ex
 if [ -z "$wa" ] || [ "$wb" != 0 ] || [ "$wc" != 1 ] || [ "$wd" != 1 ]; then
     echo "DÜŞTÜ: IPv6 kartı ayrı yol değil (openDrawer6 $([ -n "$wa" ] && echo var || echo yok), içinde IPv4 hesabı $wb satır, openDrawer kapısı $wc, tokText6 tek kaynaktan $wd)"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 kartı ayrı yolda (IPv4 adres hesaplarına girmez; kapatanın sözü tek kaynaktan)"; fi
+# IPv6 SATIRLARI TEK OKUYUCU (V4, 1.19.4): CSF dosyalarındaki IPv6 satırını ayrıştıran awk programı yalnız v6_scan'de; adres sorgusu
+# (do_lookup6) ve durum çıktısının listesi (v6_json) onu çağırır — ikisi ayrı okursa liste ile kart aynı satıra ayrı karar verir. Panelin
+# IPv6 kayıtları kartı durum sözünü IPv4'ün tek kaynağından alır (tokText), sayfanın IPv4 hesaplarına (ipNum, ownerOf, itemState) girmez.
+xa=$(grep -c 'function adv(tok,   nf, f, i, kv, v, pf)' "$SHF")
+xb=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
+xc=$(awk '/^v6_json\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
+xd=$(awk '/^  function v6RowState\(g, csf6\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -c 'tokText(keyTok(o))')
+xe=$(awk '/^  function v6Card\(\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -cE '(^|[^A-Za-z_0-9])(ipNum|ownerOf|ownHay|itemState|objItems|nowFetch)\(')
+if [ "$xa" != 1 ] || [ "$xb" != 1 ] || [ "$xc" != 1 ] || [ "$xd" != 1 ] || [ "$xe" != 0 ]; then
+    echo "DÜŞTÜ: IPv6 satırları tek okuyucudan değil (awk programı $xa yerde, do_lookup6 çağrısı $xb, v6_json çağrısı $xc, kart durum sözü tek kaynaktan $xd, kartta IPv4 hesabı $xe satır)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 satırları tek okuyucudan (v6_scan: adres sorgusu ve liste; kartın durum sözü tek kaynaktan)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

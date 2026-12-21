@@ -2232,6 +2232,7 @@ if kok_on; then
     printf '%s\n' "$NOW|2001:db8:9::1||inout|3000|gecici izin" "$(( NOW - 9000 ))|2001:db8:9::2||inout|3000|suresi dolmus izin" >> "$R/var/lib/csf/csf.tempallow"
     printf '%s\n' '2001:db8:8::1 # izin tekil - Sun Dec 20 18:13:11 2026' '2001:db8:8:1::/64 # izin onek' 'tcp|in|d=22|s=2001:db8:a::1 # gelismis v6' >> "$R/etc/csf/csf.allow"
     echo '2001:db8:b::1 # ignore v6' >> "$R/etc/csf/csf.ignore"; single 151.80.9.5 sshd
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"      # CSF'te IPv6 açık: dosya satırları kuraldır (kapalı hâli v6st kökünde)
     v6() { run --lookup "$1" --json 2>/dev/null; }
 fi
 mcheck "IPv6 sorgu: csf.deny tekili (CSF'in yazımı ve elle yazılmış uzun / büyük harfli satır) → ban, adres tek yazımla" \
@@ -2259,6 +2260,7 @@ if kok_on; then
     printf '%s\n' "$NOW|2001:db8:6::7||in|3000|lfd - (sshd) Failed SSH login from 2001:db8:6::7 (-): 5 in the last 3600 secs" "$NOW|2001:db8:7::/64|22|in|3000|elle" >> "$R/var/lib/csf/csf.tempban"
     printf '%s\n' "$NOW|2001:db8:9::1||inout|3000|gecici izin" >> "$R/var/lib/csf/csf.tempallow"
     printf '%s\n' '2001:db8:5::50 # ofis v6' >> "$R/etc/csf/csf.allow"
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
     i6() { run --ip-info "$1" 2>/dev/null; }
 fi
 mcheck "ip_info IPv6: csf.deny tekili deny_ip (yorumuyla, kaynak other), lfd'nin yazdığı tekil source lfd; adres tek yazımla" \
@@ -2267,11 +2269,37 @@ mcheck "ip_info IPv6: önek banı içindeki izinli adres blocked + allowed (düz
     "i6 2001:db8:5::50 | grep -q '\"blocked\":true,\"allowed\":true,\"allow\":{\"type\":\"plain\",\"src\":\"csf.allow: 2001:db8:5::50\"},\"by\":\[{\"kind\":\"deny_range\",\"entry\":\"2001:db8:5::/64\",\"rule\":\"all\",\"until\":0,\"source\":\"other\",\"auto\":false,\"comment\":\"test onek\"}\]' && i6 2001:db8:c::9 | grep -q '\"by\":\[{\"kind\":\"partial\",\"entry\":\"2001:db8:c::/64\",\"rule\":\"tcp:80,443\",\"until\":0,\"source\":\"other\",\"auto\":false,\"comment\":\"kismi\"}\]'"
 mcheck "ip_info IPv6: geçici ban temp_ip (bitişi, lfd'nin yazdığı biçim source lfd), portlu geçici önek temp_range; geçici izin allow temp" \
     "i6 2001:db8:6::7 | grep -q '\"by\":\[{\"kind\":\"temp_ip\",\"entry\":\"2001:db8:6::7\",\"rule\":\"all\",\"until\":$(( NOW + 3000 )),\"source\":\"lfd\",\"auto\":true,\"comment\":\"lfd - (sshd)' && i6 2001:db8:7::1 | grep -q '\"by\":\[{\"kind\":\"temp_range\",\"entry\":\"2001:db8:7::/64\",\"rule\":\"tcp:22\",\"until\":$(( NOW + 3000 )),\"source\":\"other\",\"auto\":false,\"comment\":\"elle\"}\]' && i6 2001:db8:9::1 | grep -q '\"blocked\":false,\"allowed\":true,\"allow\":{\"type\":\"temp\",\"src\":\"csf.tempallow: 2001:db8:9::1\"},\"by\":\[\]'"
-mcheck "ip_info IPv6: CSF'te IPV6 kapalıyken tam değil (gaps csf_ipv6_off); temiz adres boş liste; bozuk adres ve önek bad_ip (çıkış 2)" \
-    "i6 2001:db8:ffff::1 | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\],\"complete\":false,\"gaps\":\[\"csf_ipv6_off\"' && run --ip-info '2001:db8:::1' 2>/dev/null | grep -q '\"ok\":false,\"error\":\"bad_ip\"' && ! run --ip-info '2001:db8::/64' >/dev/null 2>&1"
-kok_on && echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
-mcheck "ip_info IPv6: IPV6 açıkken csf_ipv6_off boşluğu yok; IPv4 cevabı IPv6 satırlarından etkilenmez" \
-    "i6 2001:db8:ffff::1 | grep -q '\"by\":\[\],\"complete\":' && ! i6 2001:db8:ffff::1 | grep -q 'csf_ipv6_off' && run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\]' && ! run --ip-info 151.80.9.1 2>/dev/null | grep -q 'v6_'"
+mcheck "ip_info IPv6: IPV6 açıkken csf_ipv6_off boşluğu yok; temiz adres boş liste; bozuk adres ve önek bad_ip (çıkış 2); IPv4 cevabı IPv6 satırlarından etkilenmez" \
+    "i6 2001:db8:ffff::1 | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\],\"complete\":' && ! i6 2001:db8:ffff::1 | grep -q 'csf_ipv6_off' && run --ip-info '2001:db8:::1' 2>/dev/null | grep -q '\"ok\":false,\"error\":\"bad_ip\"' && ! run --ip-info '2001:db8::/64' >/dev/null 2>&1 && run --ip-info 151.80.9.1 2>/dev/null | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\]' && ! run --ip-info 151.80.9.1 2>/dev/null | grep -q 'v6_'"
+# CSF'te IPV6 kapalı (ölçüldü 2026-12-21, CSF 16.33): csf.deny / csf.allow'daki IPv6 satırı kurala dönüşmez → engel / izin sayılmaz;
+# geçici liste sayılır (csf -td kuralı yine koyar). Cevap "tam değil" (csf_ipv6_off): çağıran kendi yoluna düşer
+kok_on && echo 'IPV6 = "0"' >> "$R/etc/csf/csf.conf"
+mcheck "ip_info IPv6: CSF'te IPV6 kapalıyken dosya satırı engel / izin sayılmaz (csf.deny tekili ve izinli adres boş), geçici ban sayılır; gaps csf_ipv6_off" \
+    "i6 2001:db8::1 | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\],\"complete\":false,\"gaps\":\[\"csf_ipv6_off\"' && i6 2001:db8:5::50 | grep -q '\"blocked\":false,\"allowed\":false,\"by\":\[\]' && i6 2001:db8:6::7 | grep -q '\"blocked\":true,.*\"kind\":\"temp_ip\",\"entry\":\"2001:db8:6::7\"'"
+# IPv6 LİSTESİ (V4, 1.19.4): durum çıktısının "v6" alanı CSF dosyalarındaki bütün IPv6 kayıtlarını verir (nesnenin sonunda; IPv4
+# listelerine girmez). Tek okuyucu v6_scan: sorgunun okuduğu satırların aynısı. Satır biçimleri v6lk kökündekiyle aynı ölçümden
+mk v6st
+if kok_on; then
+    printf '%s\n' '2001:db8::1 # test tekil - Sun Dec 20 18:13:09 2026' '2001:db8:5::/64 # test onek' '2001:DB8:0:0:0:0:0:99 # elle yazilmis' \
+        'tcp|in|d=80,443|s=2001:db8:c::/64 # kismi' >> "$R/etc/csf/csf.deny"
+    printf '%s\n' "$NOW|2001:db8:6::7||in|3000|gecici tekil" "$NOW|2001:db8:7::/64|22|in|3000|gecici onek port" >> "$R/var/lib/csf/csf.tempban"
+    printf '%s\n' "$NOW|2001:db8:9::1||inout|3000|gecici izin" "$(( NOW - 9000 ))|2001:db8:9::2||inout|3000|suresi dolmus izin" >> "$R/var/lib/csf/csf.tempallow"
+    printf '%s\n' '2001:db8:8::1 # izin tekil - Sun Dec 20 18:13:11 2026' 'tcp|in|d=22|s=2001:db8:a::1 # gelismis v6' "Include $R/etc/csf/altyapi.allow" >> "$R/etc/csf/csf.allow"
+    printf '%s\n' '2001:db8:e::1 # altyapi 1' '2001:db8:e:1::/64 # altyapi 2' '151.80.200.1 # altyapi v4' > "$R/etc/csf/altyapi.allow"
+    echo '2001:db8:b::1 # ignore v6' >> "$R/etc/csf/csf.ignore"; single 151.80.9.5 sshd
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    run --status --json > "$W/out/v6st.st" 2>/dev/null
+    v6() { run --lookup "$1" --json 2>/dev/null; }
+fi
+mcheck "IPv6 listesi: durum çıktısı geçerli JSON, \"v6\" nesnenin sonunda (CSF ayarı, toplam, satırlar dosya sırasıyla); IPv4 listelerinde IPv6 yok; Include edilen dosyanın satırları listede değil, dosya başına sayıda (sorguda yine izin)" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); v = d[\"v6\"]; sys.exit(0 if v[\"csf6\"] == 1 and v[\"n\"] == 10 and len(v[\"rows\"]) == 10 and \"2001\" not in json.dumps(d.get(\"groups\", [])) + json.dumps(d.get(\"allows\", [])) else 1)' '$W/out/v6st.st' && grep -q ',\"v6\":{\"csf6\":1,\"n\":10,\"rows\":\[{\"t\":\"ip\",\"a\":\"2001:db8::1\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"test tekil - Sun Dec 20 18:13:09 2026\"},{\"t\":\"cidr\",\"a\":\"2001:db8:5::/64\",.*}\],\"inc\":\[{\"f\":\"altyapi.allow\",\"n\":2}\]}}\$' '$W/out/v6st.st' && ! grep -q '2001:db8:e:' '$W/out/v6st.st' && v6 2001:db8:e::1 | grep -q '\"e\":\"alw\"'"
+mcheck "IPv6 listesi: elle yazılmış uzun satır tek yazımla, kısmi ban portlarıyla, geçici ban bitişiyle" \
+    "grep -q '{\"t\":\"ip\",\"a\":\"2001:db8::99\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"elle yazilmis\"}' '$W/out/v6st.st' && grep -q '{\"t\":\"port\",\"a\":\"2001:db8:c::/64\",\"m\":\"ports\",\"tcp\":\"80,443\",\"end\":0,\"src\":\"\",\"cm\":\"kismi\"}' '$W/out/v6st.st' && grep -q '{\"t\":\"temp\",\"a\":\"2001:db8:6::7\",\"m\":\"all\",\"end\":$(( NOW + 3000 )),\"src\":\"\",\"cm\":\"gecici tekil\"},{\"t\":\"temp\",\"a\":\"2001:db8:7::/64\",\"m\":\"ports\",\"tcp\":\"22\",\"end\":$(( NOW + 3000 )),' '$W/out/v6st.st'"
+mcheck "IPv6 listesi: izinler kaynağıyla (düz, gelişmiş tek portluk, geçici; süresi dolmuş geçici izin yok), lfd yoksayması ayrı türde" \
+    "grep -q '{\"t\":\"tallow\",\"a\":\"2001:db8:9::1\",\"m\":\"all\",\"end\":$(( NOW + 3000 )),\"src\":\"csf.tempallow\",\"cm\":\"gecici izin\"}' '$W/out/v6st.st' && ! grep -q '2001:db8:9::2' '$W/out/v6st.st' && grep -q '{\"t\":\"allow\",\"a\":\"2001:db8:8::1\",\"m\":\"all\",\"end\":0,\"src\":\"csf.allow\",\"cm\":\"izin tekil\"},{\"t\":\"allow\",\"a\":\"2001:db8:a::1\",\"m\":\"ports\",\"tcp\":\"22\",\"end\":0,\"src\":\"csf.allow (tcp in 22)\",\"cm\":\"gelismis v6\"},{\"t\":\"lign\",\"a\":\"2001:db8:b::1\",\"m\":\"all\",\"end\":0,\"src\":\"csf.ignore\",\"cm\":\"ignore v6\"}' '$W/out/v6st.st'"
+kok_on && { echo 'IPV6 = "0"' >> "$R/etc/csf/csf.conf"; run --status --json > "$W/out/v6st0.st" 2>/dev/null; }
+mcheck "IPv6, CSF'te IPV6 kapalı: liste satırları aynı ama csf6 0; sorguda csf.deny / csf.allow satırı durum sayılmaz (satır metni durur), geçici ban sayılır" \
+    "grep -q ',\"v6\":{\"csf6\":0,\"n\":10,' '$W/out/v6st0.st' && v6 2001:db8::1 | grep -q '\"deny\":\"2001:db8::1 # test tekil - Sun Dec 20 18:13:09 2026\".*\"st\":{\"e\":\"none\",\"k\":\[\]}.*\"csf6\":0}' && v6 2001:db8:8::1 | grep -q '\"wl\":\"csf.allow: 2001:db8:8::1 (izin tekil)\".*\"wfull\":0,\"st\":{\"e\":\"none\",\"k\":\[\]}' && v6 2001:db8:6::7 | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"2001:db8:6::7\"'"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi
@@ -2357,7 +2385,7 @@ mcheck "sağlık kaydı: süren arıza durum çıktısında (hrec: panelin sağl
     "grep -q '\"hrec\":\[{\"k\":\"Firewall\",\"s\":\"bad\",\"n\":2,\"t0\":[1-9][0-9]*,\"m\":\"CSF devre dışı' '$W/out/hrfw.st'"
 quiet
 mcheck "sağlık kaydı: güvenlik duvarı düzelince Geçmiş'e health_ok (süresiyle), 'düzeldi' e-postası ve Slack'i; durum çıktısında arıza kalmaz" \
-    "[ \$(hok Firewall) = 1 ] && [ \$(hnm) = 2 ] && hmt | grep -q 'Güvenlik duvarı sorunu düzeldi (sorun' && [ \$(hsl 'Güvenlik duvarı sorunu düzeldi') = 1 ] && run --status --json 2>/dev/null | grep -q '\"hrec\":\[\]}\$'"
+    "[ \$(hok Firewall) = 1 ] && [ \$(hnm) = 2 ] && hmt | grep -q 'Güvenlik duvarı sorunu düzeldi (sorun' && [ \$(hsl 'Güvenlik duvarı sorunu düzeldi') = 1 ] && run --status --json 2>/dev/null | grep -q '\"hrec\":\[\],\"v6\":{'"
 kok_on && run --digest > "$W/out/hrfw.dg" 2>/dev/null
 mcheck "sağlık kaydı: haftalık özet haftanın sorun kayıtlarını sayar (süren yoksa '-')" "grep -q 'Sorunlar: bu hafta 1 sorun kaydı · şu an süren: -' '$W/out/hrfw.dg'"
 # kalıcı liste doluyor

@@ -299,6 +299,12 @@ settings, with no prompts. `config.env` is left untouched.
   An IPv6 address opens a shorter card: its state in the CSF files (own deny and
   temporary lines, allow entry, `csf.ignore`) and whether a ban covers its `/64`,
   `/56` or `/48`; owner, history and actions are IPv4 only so far.
+  The IPv6 lines of the CSF files (bans, temporary bans, allows, `csf.ignore`)
+  are listed in their own "IPv6 entries" card on the overview; lines that come
+  from files included into `csf.allow` are only counted per file. While CSF's
+  `IPV6` setting is off, CSF does not turn the IPv6 lines of csf.deny and
+  csf.allow into rules: the card and the address card say so and do not count
+  such a line as a ban or an allow.
   Recently viewed IPs stay one click away. A range (`1.2.3.0/24`) opens the
   range card instead: the result and every action (ban, narrower range,
   remove, mute) at the top, then one table of the IPs in the range (current
@@ -1436,7 +1442,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   it: `csf_ipv6_off` (CSF's IPV6 setting is off), `v6_geo` (CSF's IPv6 country
   or provider sets), `v6_blocklist` (CSF block lists), `v6_imunify`
   (Imunify360). The plugin's own rules (rented-server lists, provider rules)
-  cover IPv4 only and do not block an IPv6 address.
+  cover IPv4 only and do not block an IPv6 address. While CSF's IPV6 setting
+  is off, an IPv6 line in csf.deny or csf.allow is not reported as a block or
+  an allow (CSF does not load it); temporary entries are still reported.
 - On an error the answer is `{"ok":false,…}` with HTTP 500; the caller should
   then fall back to its own check, not take it as "not blocked". Versions
   before 1.16.47 do not have this call.

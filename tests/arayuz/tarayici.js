@@ -5,6 +5,7 @@ const [URL, OUT = ''] = process.argv.slice(2);
 const KB = /Kalıcı tekil ban\s*2 \/ 3\s*kalıcı banlar[\s\S]*farklı IP\s*1 \/ 3\s*geçici banlar/;   // kural sayımı tablosu (1.16.62): sayılan · sayı / eşik · eşik dolunca
 let N = 0, F = 0;
 function check(name, ok, info) { N++; if (!ok) F++; console.log(`  ${ok ? '✓' : '✗'} ${name}${info ? ' → ' + info : ''}`); }
+let V6CSF = 1;   // durum cevabına eklenen IPv6 kayıtlarında CSF'in IPV6 ayarı (IPv6 kayıtları kartı, 1.19.4)
 async function ready(page) {
   await page.waitForFunction(() => { const a = document.getElementById('ag-app'); return a && a.getAttribute('aria-busy') !== 'true'; }, null, { timeout: 90000 });
   await page.waitForTimeout(600);
@@ -509,6 +510,18 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (!(j.groups || []).some(g => g.kind === 'ext')) j.groups = (j.groups || []).concat([
         { cidr: '198.18.96.0/20', kind: 'ext', dnd: true, n: 0, added: 0, ttl: 0, note: 'SPAM REQUEST - do not delete', pcovw: 'cloud:azure|svc|80,443|443' },
         { cidr: '198.18.112.0/24', kind: 'ext', dnd: false, n: 0, added: j.now - 600, ttl: 3000, note: 'elle geçici aralık' }]);
+      // 1.19.4 (V4): IPv6 kayıtları kartı — test makinesinin CSF dosyalarında IPv6 satırı yok. Satırlar motorun GERÇEK çıktısından (IPv6
+      // satırlı sunucu kopyası, 2026-12-21; yalnız geçici kayıtların bitişi ileri alındı). V6CSF: CSF'in IPV6 ayarı (kapalı hâli ayrı sınanır)
+      if (!((j.v6 || {}).rows || []).length) j.v6 = { csf6: V6CSF, n: 9, rows: [
+        { t: 'ip', a: '2001:db8::1', m: 'all', end: 0, src: '', cm: 'test tekil - Sun Dec 20 18:13:09 2026' },
+        { t: 'cidr', a: '2001:db8:5::/64', m: 'all', end: 0, src: '', cm: 'test onek - Sun Dec 20 18:13:10 2026' },
+        { t: 'temp', a: '2001:db8:6::7', m: 'all', end: j.now + 3000, src: '', cm: 'lfd - (sshd) Failed SSH login from 2001:db8:6::7 (-): 5 in the last 3600 secs' },
+        { t: 'temp', a: '2001:db8:7::/64', m: 'ports', tcp: '22', end: j.now + 3000, src: '', cm: 'gecici onek port' },
+        { t: 'port', a: '2001:db8:c::/64', m: 'ports', tcp: '80,443', end: 0, src: '', cm: 'kismi' },
+        { t: 'allow', a: '2a09:bac0:1001:68e::/64', m: 'all', end: 0, src: 'csf.allow', cm: 'cPanel-support-access' },
+        { t: 'allow', a: '2001:db8:a::1', m: 'ports', tcp: '22', end: 0, src: 'csf.allow (tcp in 22)', cm: 'gelismis v6' },
+        { t: 'tallow', a: '2001:db8:9::1', m: 'all', end: j.now + 3000, src: 'csf.tempallow', cm: 'gecici izin' },
+        { t: 'lign', a: '2400:cb00::/32', m: 'all', end: 0, src: 'csf.ignore', cm: '' }], inc: [{ f: 'inc-imunify360.txt', n: 65 }] };
       const LONG = ['64500', 'CN','TEST-AS - CHINANET Guangdong province network Uzun Bir Kurum Adi Ornegi, CN'];
       (j.pending || []).forEach(p => { const k = p.prefix || String(p.cidr).split('.').slice(0, 3).join('.'); if (!j.owners[k] || j.owners[k][0] === '-') j.owners[k] = LONG; });
       (j.groups || []).forEach(g => { const p = String(g.cidr || '').split('/')[0].split('.').slice(0, 3).join('.'); if (p && (!j.owners[p] || j.owners[p][0] === '-')) j.owners[p] = LONG; });
@@ -1574,6 +1587,43 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.evaluate(() => { const x = document.querySelector('.ag-drawer [data-dr="x"]'); if (x) x.click(); });
     await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
     await page.fill('#ag-lk-ip', '');
+    // IPv6 KAYITLARI KARTI (V4, 1.19.4): CSF dosyalarındaki IPv6 satırları Genel bakış'ta kendi kartında (durum çıktısı "v6"). Durum sözü
+    // IPv4'teki tek kaynaktan; tek adres IPv6 kartını açar, aralık düz yazı; Include edilen dosyalar yalnız sayıyla
+    const v6k = async () => {
+      await page.evaluate(() => { const c = document.querySelector('#ag-v6-card'); const b = c && Array.from(c.querySelectorAll('button')).find(x => x.textContent.trim() === '20'); if (b) b.click(); });
+      await page.waitForTimeout(300);
+      return page.evaluate(() => { const c = document.querySelector('#ag-v6-card'); if (!c) return null;
+        const rows = {}; c.querySelectorAll('.ag-item').forEach(it => { const u = it.querySelector('.ag-td-until'), p = u.querySelector('[data-st]'), s = it.querySelector('.ag-own-s');
+          rows[it.getAttribute('data-row')] = { link: !!it.querySelector('.ag-td-main .ag-cidr[data-ip]'), st: u.textContent.replace(/\s+/g, ' ').trim(), c: p ? p.getAttribute('data-st') : '', cm: s ? s.textContent.trim() : '' }; });
+        return { n: (c.querySelector('.ag-count') || {}).textContent, warn: (c.querySelector('.ag-warn-t') || {}).textContent || '', inc: (c.querySelector('.ag-v6-inc') || {}).textContent || '', rows, act: c.querySelectorAll('[data-act="menu"], .ag-td-act button').length }; });
+    };
+    const vk = await v6k(), vr = (vk || {}).rows || {}, R = (a) => vr[a] || { st: '', c: '', cm: '' };
+    check('IPv6 kayıtları kartı: çizilir (sayı, uyarı yok), Include edilen dosya yalnız sayıyla, satırlarda eylem yok',
+      !!vk && vk.n === '9' && !vk.warn && /inc-imunify360\.txt \(65\)/.test(vk.inc) && vk.act === 0, JSON.stringify(vk && { n: vk.n, warn: vk.warn, inc: vk.inc, act: vk.act }));
+    check('IPv6 kayıtları kartı: ban satırları durum sözüyle (kalıcı banlı; geçici banlı + kalan süre; kısmi ban kapalı servisiyle)',
+      R('2001:db8::1').st === 'kalıcı banlı' && R('2001:db8::1').c === 'perm' && R('2001:db8:5::/64').st === 'kalıcı banlı' && /^geçici banlı · .* kaldı$/.test(R('2001:db8:6::7').st) && R('2001:db8:6::7').c === 'temp' &&
+      R('2001:db8:7::/64').c === 'part' && /SSH/.test(R('2001:db8:7::/64').st) && /kaldı/.test(R('2001:db8:7::/64').st) && R('2001:db8:c::/64').c === 'part' && /kapalı: .*(Web|80)/.test(R('2001:db8:c::/64').st), JSON.stringify(vr));
+    check('IPv6 kayıtları kartı: izin satırları (izinli; tek portluk izin portuyla, "kapalı" sözü yok; geçici izin kalan süreyle), lfd yoksayması kendi sözüyle',
+      R('2a09:bac0:1001:68e::/64').st === 'izinli' && R('2a09:bac0:1001:68e::/64').c === 'allow' && /^izinli · SSH$/.test(R('2001:db8:a::1').st) && !/kapalı/.test(R('2001:db8:a::1').st) &&
+      /^izinli · .* kaldı$/.test(R('2001:db8:9::1').st) && R('2400:cb00::/32').st === 'lfd yoksayar', JSON.stringify(vr));
+    check('IPv6 kayıtları kartı: not CSF tarih eki ve "lfd -" öneki olmadan; tek adres bağlantı, aralık düz yazı',
+      R('2001:db8::1').cm === 'test tekil' && /^\(sshd\) Failed SSH login/.test(R('2001:db8:6::7').cm) && R('2001:db8::1').link === true && R('2001:db8:5::/64').link === false && R('2400:cb00::/32').link === false, JSON.stringify(vr));
+    for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-liste', w); }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => { const l = document.querySelector('#ag-v6-card .ag-item[data-row="2001:db8::1"] .ag-cidr'); if (l) l.click(); });
+    const vac = await page.waitForFunction(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); return d && !d.querySelector('.ag-skel'); }, null, { timeout: 30000 }).then(() => true).catch(() => false);
+    check('IPv6 kayıtları kartı: tek adres satırı IPv6 adres kartını açar', vac);
+    await page.evaluate(() => { const x = document.querySelector('.ag-drawer [data-dr="x"]'); if (x) x.click(); });
+    await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+    // CSF'te IPV6 kapalı: csf.deny / csf.allow satırı kural değildir (ölçüldü, CSF 16.33) → rozet yerine "dosyada, kural değil"; geçici liste sayılır
+    V6CSF = 0; await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+    const vk0 = await v6k(), vr0 = (vk0 || {}).rows || {};
+    check('IPv6 kayıtları kartı · CSF\'te IPV6 kapalı: uyarı, dosya satırları "dosyada, kural değil" (ban ve izin), geçici ban ve lfd yoksayması aynı',
+      !!vk0 && /IPV6 = 0/.test(vk0.warn) && (vr0['2001:db8::1'] || {}).st === 'dosyada, kural değil' && !(vr0['2001:db8::1'] || {}).c && (vr0['2a09:bac0:1001:68e::/64'] || {}).st === 'dosyada, kural değil' &&
+      /^geçici banlı/.test((vr0['2001:db8:6::7'] || {}).st || '') && (vr0['2400:cb00::/32'] || {}).st === 'lfd yoksayar', JSON.stringify(vk0 && { warn: vk0.warn, rows: vr0 }));
+    for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-liste-kapali', w); }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    V6CSF = 1; await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
   }
   // Kontrol edilecekler satırları çoğunlukla aralık (aralık kartı açılır); tek IP banı IP sorgula'dan banlı olmayan bir IP'de sınanır
   if (!ipBanSinandi && await page.$('#ag-lk-ip')) {

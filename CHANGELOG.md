@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.19.4
+
+- The overview has an "IPv6 entries" card (fourth slice of IPv6 support): the IPv6 lines of the CSF files, with the
+  same state wording as everywhere else (permanently banned, temporarily banned with the time left, partial ban
+  with what it closes, allowed, ignored by lfd) and the line's comment. A single address opens its IPv6 card. Lines
+  that come from files included into csf.allow are counted per file instead of listed. The card is drawn only when
+  such lines exist.
+- While CSF's `IPV6` setting is off, an IPv6 line in csf.deny or csf.allow is no longer treated as a ban or an
+  allow: CSF does not turn these lines into rules in that state. The IPv6 card and the new list show the line as
+  "in the file, not a rule" and `ip_info` does not report it; temporary entries still count.
+
 ## 1.19.3
 
 - The two calls made from outside, `tempban_check` and `ip_info`, accept an IPv6 address and answer with the same
