@@ -63,6 +63,28 @@ sleep 0.5
 call GET "a=tempban_check&ip=198.51.100.77"
 wait
 ok "lfd dosyayı yazarken (kilitli, boş) sorulan banlı IP yine banlı görünür; yetenek işareti locked_read true (WHMCS eski sürümü bununla ayırır)" "printf '%s' \"\$BODY\" | grep -q '\"blocked\":true' && printf '%s' \"\$BODY\" | grep -q '\"locked_read\":true'"
+# IPv6 (1.19.3): aynı cevap alanları. Satır biçimi gerçek CSF'in yazdığı (WSL CSF 16.33, IPV6=1, 2026-12-20): "zaman|adres|port|yön|süre|not",
+# adres yerinde IPv6. Elle yazılmış uzun / büyük harfli satır aynı adrestir; önek her genişlikte (bayt sınırında olmayan /61 dahil)
+printf '%s\n' "$((N - 60))|2001:db8:6::7||in|300|v6 tek" "$((N - 50))|2001:db8:7::/64|22|in|300|v6 onek port" \
+    "$((N - 40))|2001:DB8:0:0:0:0:0:99||in|300|v6 uzun yazim" "$((N - 30))|2001:db8:e:8::/61||in|600|v6 61" >> "$W/csf/csf.tempban"
+call GET "a=tempban_check&ip=2001:db8:6::7"
+ok "IPv6 tek adres satırı: banlı, until = zaman + süre, portsuz, rows adresi dosyadaki gibi" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true,\"blocked\":true,\"until\":$((N + 240)),\"ports\":\"\",\"rows\":\\[{\"addr\":\"2001:db8:6::7\",\"start\":$((N - 60)),\"until\":$((N + 240)),\"ports\":\"\",\"dir\":\"in\"}\\]'"
+call GET "a=tempban_check&ip=2001:0db8:0006:0000:0000:0000:0000:0007"
+ok "IPv6: sorgunun uzun yazımı aynı adres" "printf '%s' \"\$BODY\" | grep -q '\"blocked\":true,\"until\":$((N + 240))'"
+call GET "a=tempban_check&ip=2001:db8::99"
+ok "IPv6: dosyadaki uzun / büyük harfli satır kısa yazılan adresle eşleşir" "printf '%s' \"\$BODY\" | grep -q '\"blocked\":true,.*\"addr\":\"2001:DB8:0:0:0:0:0:99\"'"
+call GET "a=tempban_check&ip=2001:db8:7::abcd"
+ok "IPv6: kapsayan önek satırı (port sınırlı) banlı sayılır, ports 22" "printf '%s' \"\$BODY\" | grep -q '\"blocked\":true,\"until\":$((N + 250)),\"ports\":\"22\",.*\"addr\":\"2001:db8:7::/64\"'"
+call GET "a=tempban_check&ip=2001:db8:e:f::1"
+B61="$BODY"; call GET "a=tempban_check&ip=2001:db8:e:10::1"
+ok "IPv6: bayt sınırında olmayan önek (/61) içindeki adres banlı, hemen dışındaki değil" "printf '%s' \"\$B61\" | grep -q '\"blocked\":true' && printf '%s' \"\$BODY\" | grep -q '\"ok\":true,\"blocked\":false'"
+call GET "a=tempban_check&ip=2001:db8:6::8"
+ok "IPv6: kaydı olmayan adres ban yok; IPv4 sorgusu IPv6 satırlarını saymaz" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true,\"blocked\":false,\"until\":null' && { call GET 'a=tempban_check&ip=198.51.100.77'; printf '%s' \"\$BODY\" | grep -q '\"rows\":\\[{\"addr\":\"198.51.100.77\"[^]]*\\]'; }"
+call GET "a=tempban_check&ip=2001:db8:::1"
+B1="$BODY"; call GET "a=tempban_check&ip=2001:db8:7::/64"
+ok "IPv6: bozuk adres ve önekli girdi bad_ip" "printf '%s' \"\$B1\" | grep -q '\"ok\":false,\"error\":\"bad_ip\"' && printf '%s' \"\$BODY\" | grep -q '\"ok\":false,\"error\":\"bad_ip\"'"
+call GET "a=ip_info&ip=2001:db8:::1"
+ok "ip_info: bozuk IPv6 400 bad_ip; geçerli IPv6 motora gider (motor yoksa 500, bad_ip değil)" "printf '%s' \"\$OUT\" | grep -qE '^Status: 400' && { call GET 'a=ip_info&ip=2001:db8::1'; printf '%s' \"\$OUT\" | grep -qE '^Status: 500' && ! printf '%s' \"\$BODY\" | grep -q 'bad_ip'; }"
 # ip_info (1.16.47, WHMCS ortak ucu): GET, CSRF'siz, salt okur; motoru çağırır. Geçersiz IP 400; motor bulunamazsa / yanıt vermezse
 # ok:false + 500 (çağıran bugünkü yoluna düşer, "engel yok" saymaz)
 call GET "a=ip_info&ip=198.51.100.300"

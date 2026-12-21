@@ -171,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.2" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.3" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -7158,11 +7158,19 @@ obj_state1() {   # ANAHTAR → REPLY = json (tek nesne). st_prep ana kabukta: al
 # allow.type: plain (bütün portlar) temp (csf -ta) self (sunucunun kendi adresi) in_only (yalnız gelen yön) imunify (Imunify izni)
 IPINFO_KINDS="deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_ports cloud_list blocklist i360_black i360_gray"
 do_ip_info() {
-    local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype
-    if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip" || [[ "$ip" == */* ]]; then echo '{"ok":false,"error":"bad_ip"}'; return 2; fi
+    local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype v6=0
     [ -n "${AG_PROF:-}" ] && { prof_now; PROF_T=$PROF_NOW; }
-    obj_state1 "$ip" || { echo '{"ok":false,"error":"state"}'; return 1; }
-    st="$REPLY"; pa "ii · durum kaydı (değerlendirme)"
+    if [[ "$ip" == *:* ]]; then
+        # IPv6 (V3, 1.19.3): aynı sözleşme, kaynak IPv6 sorgusunun kaydı (do_lookup6: csf.deny, geçici liste, izin dosyaları). Okunmayan
+        # her şey aşağıda "gaps"e yazılır (complete false → çağıran kendi yoluna düşer); adres cevapta tek yazımla döner
+        if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then echo '{"ok":false,"error":"bad_ip"}'; return 2; fi
+        v6=1; L6_OUT=st; do_lookup6 "$ip"; L6_OUT=""; st="$L6_ST"; ip="$L6_TXT"
+    else
+        if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip" || [[ "$ip" == */* ]]; then echo '{"ok":false,"error":"bad_ip"}'; return 2; fi
+        obj_state1 "$ip" || { echo '{"ok":false,"error":"state"}'; return 1; }
+        st="$REPLY"
+    fi
+    pa "ii · durum kaydı (değerlendirme)"
     [[ "$st" =~ \"e\":\"([a-z]+)\" ]] && e="${BASH_REMATCH[1]}"
     while IFS= read -r k; do
         [ -n "$k" ] || continue
@@ -7179,16 +7187,19 @@ do_ip_info() {
         case "$t" in
             ip|cidr)
                 [ "$t" = ip ] && kind=deny_ip || kind=deny_range
-                ln=$(grep -m1 -E "^${a//./\\.}([[:space:]#]|$)" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"
+                if [ "$v6" = 1 ]; then cm="${L6_CM[$t|$a]-}"
+                else ln=$(grep -m1 -E "^${a//./\\.}([[:space:]#]|$)" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"; fi
                 if [ "$ow" = 1 ]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
                 elif [[ "$cm" == lfd:* ]] || [[ "$cm" == *"(NETBLOCK)"* ]]; then src=lfd; auto=true; fi ;;
             port)
                 kind=partial
-                ln=$(grep -m1 -F "s=$a" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"
+                if [ "$v6" = 1 ]; then cm="${L6_CM[$t|$a]-}"
+                else ln=$(grep -m1 -F "s=$a" "$DENY_FILE" 2>/dev/null); [[ "$ln" == *"#"* ]] && cm="${ln#*#}"; cm="${cm# }"; fi
                 [ "$ow" = 1 ] && src=plugin ;;
             temp)
                 [[ "$a" == */* ]] && kind=temp_range || kind=temp_ip
-                cm=$(awk -F'|' -v a="$a" '$2 == a { print $6; exit }' "$CSF_VAR/csf.tempban" 2>/dev/null)
+                if [ "$v6" = 1 ]; then cm="${L6_CM[$t|$a]-}"
+                else cm=$(awk -F'|' -v a="$a" '$2 == a { print $6; exit }' "$CSF_VAR/csf.tempban" 2>/dev/null); fi
                 # kaynak durum kaydının own'undan (kalıcı satırla aynı ölçüt); lfd yalnız kendi yazdığı biçimle ("lfd - <sebep>", lfd.pl
                 # ipblock). Önce boş olmayan her yorum lfd sayılıyordu: elle (csf -td "…") konan ban müşteriye lfd sebebiymiş gibi gidiyordu
                 if [ "$ow" = 1 ]; then src=plugin; [[ "$cm" == Auto-grouped* ]] && auto=true
@@ -7215,6 +7226,7 @@ do_ip_info() {
         [[ "$asrc" == Imunify:* ]] && atype=imunify
         alj=",\"allow\":{\"type\":\"$atype\",\"src\":\"$asrc\"}"
     fi
+    if [ "$v6" = 1 ] && [ "$L6_SELF" = true ]; then jstr "$M_WL_SELF: $ip"; alj=",\"allow\":{\"type\":\"self\",\"src\":$REPLY}"; fi
     # TAMLIK (WHMCS'in kararı buna bağlı: complete false ise kaldırma yapmaz, kendi csf -g yoluna düşer). Kayıt csf.deny, csf.tempban,
     # izin listesi, ülke / sağlayıcı / blok listesi verisi, kiralık listeler ve Imunify kurallarını okur; şunları OKUMAZ: csf.deny'nin
     # Include ettiği dosyalar, GLOBAL_DENY, güvenlik duvarının kendisi (CSF yüklü değilse dosyalar ban der ama kural yoktur)
@@ -7222,6 +7234,16 @@ do_ip_info() {
     grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
     pa "ii · tamlık (dosyalar)"; health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık (güvenlik duvarı durumu)"   # tek işlevden (missing | off | testing | norules | unknown)
+    if [ "$v6" = 1 ]; then
+        # IPv6'da OKUNMAYANLAR (her biri yalnız o engel türü sunucuda varsa): CSF'in IPv6 ülke / sağlayıcı kümeleri (yalnız CC6_LOOKUPS
+        # açıkken kurulur: csf 2315, 2619), CSF blok listeleri, Imunify360 listeleri. Eklentinin kendi kuralları (kiralık liste,
+        # sağlayıcı kuralı, ban koruması) IPv4 kümeleridir: IPv6 adresini kapatmaz. CSF'te IPV6 kapalıyken dosyadaki IPv6 satırının
+        # kurala dönüşüp dönüşmediği ölçülmedi → o da boşluk
+        [ "$L6_CSF6" = 1 ] || gaps+="${gaps:+,}\"csf_ipv6_off\""
+        [ "$(conf_val CC6_LOOKUPS)" = 1 ] && [ -n "$(conf_val CC_DENY)$(conf_val CC_DENY_PORTS)" ] && gaps+="${gaps:+,}\"v6_geo\""
+        bkl_load; [ -n "${BKL_NAMES// /}" ] && gaps+="${gaps:+,}\"v6_blocklist\""
+        [ -n "$IMUNIFY_BIN" ] && gaps+="${gaps:+,}\"v6_imunify\""
+    fi
     [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir
     echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps],\"locked_read\":$([ "$SNAP_LOCKED" = 1 ] && echo true || echo false)}"
 }
@@ -7233,8 +7255,12 @@ do_ip_info() {
 # Cevap IPv4 sorgusunun alan adlarıyla: st {e: ban | part | none | alw, k: [{t: ip | cidr | port | temp, a, m: all | ports, tcp, udp, end}],
 # al {ff, src}}, lvs (adresin /64 blok, /56 site, /48 ağ birimleri; onları BÜTÜNÜYLE kapsayan kayıtlarla), deny / temp / wl metinleri.
 # Bu dilimde YOK (sonraki dilimler): sahip, ban geçmişi, sayımlar, sağlayıcı / ülke / kiralık liste kapsaması, eylemler → alanlar boş.
+# L6_OUT=st (V3, --ip-info): cevap yazılmaz; adresin kendi durum kaydı L6_ST'ye, kapsayan her kaydın yorumu L6_CM["tür|adres"]e,
+# adresin tek yazımı L6_TXT'ye, sunucunun kendi adresi mi L6_SELF'e, CSF'in IPV6 ayarı L6_CSF6'ya konur (çağıran aynı kabukta okur)
+declare -A L6_CM=()
 do_lookup6() {
     local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f
+    L6_CM=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0
     local -a KS=("" "" "" "" "") FU=(0 0 0 0 0) PA=(0 0 0 0 0) AF=(-1 -1 -1 -1 -1) AS=("" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$ip"; echo; fi
@@ -7259,6 +7285,10 @@ do_lookup6() {
                 jstr "$a"; KS[i]+="${KS[i]:+,}{\"t\":\"$t\",\"a\":$REPLY,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")}"
                 [ "$m" = all ] && FU[i]=1 || PA[i]=1
                 if [ "$i" = 1 ]; then
+                    if [ -z "${L6_CM[$t|$a]+x}" ]; then      # yorum: geçici listede 6. alan, csf.deny satırında "#" sonrası
+                        s="$x2"; [ "$t" = temp ] || { if [[ "$x2" == *"#"* ]]; then s="${x2#*#}"; s="${s# }"; else s=""; fi; }
+                        L6_CM["$t|$a"]="$s"
+                    fi
                     case "$t" in
                         ip|cidr|port) [ -n "$deny" ] || deny="$x2" ;;
                         temp) if [ -z "$temp" ]; then
@@ -7314,6 +7344,7 @@ do_lookup6() {
         if [ "${AF[j]}" -ge 0 ]; then jstr "${AS[j]}"; o+=",\"al\":{\"ff\":${AF[j]},\"src\":$REPLY}"; fi
         [ "$j" = 1 ] && [ "$self" = true ] && o+=",\"self\":1"
         REPLY="$o}"; ST6_E="$e"; }
+    if [ "${L6_OUT:-}" = st ]; then st6 1; L6_ST="$REPLY"; L6_TXT="$txt"; L6_SELF=$self; L6_CSF6=$csf6; return 0; fi
     if [ "$JSON" = 1 ]; then
         local o jd jt jw jl lv=""
         jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"

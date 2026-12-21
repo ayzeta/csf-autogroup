@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.3
+
+- The two calls made from outside, `tempban_check` and `ip_info`, accept an IPv6 address and answer with the same
+  fields (third slice of IPv6 support). `tempban_check` matches a row written in any spelling of the address and a
+  covering prefix of any width. `ip_info` reads csf.deny, the temporary list and the allow files for IPv6; anything
+  else that could block the address on that server is named in `gaps`, so the answer is marked incomplete rather
+  than guessed. Answers for IPv4 are unchanged.
+
 ## 1.19.2
 
 - SSH attempts are attributed to the real client. sshd writes the user name sent by the client verbatim in front of

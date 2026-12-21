@@ -33,6 +33,10 @@ ok "WHMCS: ip_info ucu GET, CSRF denetiminden önce ayrılır, motorun --ip-info
 IIF=$(awk '/^do_ip_info\(\) \{/ { f = 1 } f { print } f && /^\}/ { exit }' csf_autogroup.sh)
 ok "WHMCS: ip_info cevap alanları ok / v / ip / blocked / allowed / allow{type,src} / by[kind, entry, rule, until, source, auto, comment, lists] / complete / gaps / locked_read" "( for x in ok v ip blocked allowed allow type src by kind entry rule until source auto comment lists complete gaps locked_read; do printf '%s' \"\$IIF\" | grep -q \"\\\\\\\\\\\"\$x\\\\\\\\\\\":\" || exit 1; done )"
 ok "WHMCS: ip_info tür kümesi sabit (13 tür; yeni tür o eklentide düz metin görünür, ad değişikliği bozar)" "[ \"\$(sed -n 's/^IPINFO_KINDS=\"\\(.*\\)\"\$/\\1/p' csf_autogroup.sh)\" = 'deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_ports cloud_list blocklist i360_black i360_gray' ] && ( for k in \$(sed -n 's/^IPINFO_KINDS=\"\\(.*\\)\"\$/\\1/p' csf_autogroup.sh); do printf '%s' \"\$IIF\" | grep -q \"\$k\" || exit 1; done )"
+# 1e (1.19.3): iki uç IPv6 adresini de kabul eder; cevap AYNI alanlarla. ip_info'nun IPv6 yolu ayrı çıktı kurmaz (do_ip_info'nun tek
+# çıktı satırı), tempban_check tek işlevdedir; IPv6'da okunmayan engel türü "gaps"e yazılır (complete false)
+ok "WHMCS: IPv6 adresi iki uçta da kabul edilir (ag_ip6_bin), ip_info IPv6 cevabı aynı işlevin tek çıktı satırından" "printf '%s' \"\$FN\" | grep -q 'ag_ip6_bin(\$ip)' && grep -q \"ag_valid(AG_RE_IP, \\\$ip) && ag_ip6_bin(\\\$ip) === null\" $A && printf '%s' \"\$IIF\" | grep -q 'do_lookup6' && [ \"\$(printf '%s' \"\$IIF\" | grep -c 'echo \"{\\\\\"ok\\\\\":true')\" = 1 ]"
+ok "WHMCS: ip_info IPv6'da okunmayanlar gaps'te (csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify)" "( for g in csf_ipv6_off v6_geo v6_blocklist v6_imunify; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done )"
 # 1b
 ok "WHMCS: eylemsiz sayaç kümesi ag_hits (kuralında hedef yok: -j geçmez)" "grep -qE '^SET=ag_hits( |\$)' tools/block-hits.sh && grep -q '^RULE=(PREROUTING ! -i lo -m set --match-set \"\$SET\" src)\$' tools/block-hits.sh"
 ok "WHMCS: koruma zinciri AG_GUARD" "grep -qE '^CHAIN=AG_GUARD( |\$)' tools/ban-guard.sh"

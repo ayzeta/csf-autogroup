@@ -47,9 +47,37 @@ function ag_valid(string $re, string $v): bool
  * Adres tek IP ya da aralık; IP'yi kapsayan her satır sayılır, port sınırlı satır da. until = en geç biten satırın bitişi.
  * Dosya yoksa ban yok; dosya var ama okunamıyorsa ok:false (çağıran "ban yok" saymasın, kendi yoluna düşsün).
  */
+/** IPv6 adresinin 16 baytlık hâli (geçersizse null). Aralık ve IPv4 adresi kabul edilmez. */
+function ag_ip6_bin(string $ip): ?string
+{
+    if (!preg_match(AG_RE_IP6, $ip)) {
+        return null;
+    }
+    $b = @inet_pton($ip);
+    return ($b !== false && strlen($b) === 16) ? $b : null;
+}
+
+/** $bin (16 bayt) $net/$bits öneğinin içinde mi. */
+function ag_in6(string $bin, string $net, int $bits): bool
+{
+    $full = intdiv($bits, 8);
+    $rem = $bits % 8;
+    if ($full > 0 && strncmp($bin, $net, $full) !== 0) {
+        return false;
+    }
+    if ($rem === 0) {
+        return true;
+    }
+    $mask = (0xFF << (8 - $rem)) & 0xFF;
+    return (ord($bin[$full]) & $mask) === (ord($net[$full]) & $mask);
+}
+
 function ag_tempban_check(string $ip): void
 {
-    if (!ag_valid(AG_RE_IP, $ip)) {
+    // IPv6 (1.19.3): aynı cevap alanları. Satırdaki adres ikili hâliyle karşılaştırılır (elle yazılmış uzun / büyük harfli satır da
+    // aynı adrestir); rows[].addr dosyadaki yazımıyla döner. IPv4 sorgusu IPv6 satırını, IPv6 sorgusu IPv4 satırını saymaz
+    $b6 = ag_valid(AG_RE_IP, $ip) ? null : ag_ip6_bin($ip);
+    if ($b6 === null && !ag_valid(AG_RE_IP, $ip)) {
         ag_json(['ok' => false, 'error' => 'bad_ip'], 400);
     }
     $f = ag_path('CSF_VAR', '/var/lib/csf', 'AG_CSF_VAR') . '/csf.tempban';    // AG_CSF_VAR: yalnız test (HTTP isteği ortam değişkeni kuramaz)
@@ -79,7 +107,17 @@ function ag_tempban_check(string $ip): void
             continue;
         }
         $addr = $p[1];
-        if (strpos($addr, '/') !== false) {
+        if ($b6 !== null || strpos($addr, ':') !== false) {
+            if ($b6 === null || strpos($addr, ':') === false) {
+                continue;
+            }
+            $q = explode('/', $addr, 2);
+            $nb = @inet_pton($q[0]);
+            $bits = isset($q[1]) ? (ctype_digit($q[1]) ? (int) $q[1] : -1) : 128;
+            if ($nb === false || strlen($nb) !== 16 || $bits < 0 || $bits > 128 || !ag_in6($b6, $nb, $bits)) {
+                continue;
+            }
+        } elseif (strpos($addr, '/') !== false) {
             [$net, $bits] = explode('/', $addr, 2);
             $nl = ip2long($net);
             if ($nl === false || !ctype_digit($bits) || (int) $bits < 0 || (int) $bits > 32) {
@@ -143,7 +181,7 @@ if (strtoupper(ag_env('REQUEST_METHOD') ?: 'GET') === 'GET' && (string) ($_GET['
 if (strtoupper(ag_env('REQUEST_METHOD') ?: 'GET') === 'GET' && (string) ($_GET['a'] ?? '') === 'ip_info') {
     ag_guard();
     $ip = trim((string) ($_GET['ip'] ?? ''));
-    if (!ag_valid(AG_RE_IP, $ip)) {
+    if (!ag_valid(AG_RE_IP, $ip) && ag_ip6_bin($ip) === null) {       // IPv6 adresi de (1.19.3): motorun IPv6 yolu cevaplar
         ag_json(['ok' => false, 'error' => 'bad_ip'], 400);
     }
     $r = ag_run_json(['--ip-info', $ip], 20);

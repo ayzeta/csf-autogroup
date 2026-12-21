@@ -1429,6 +1429,14 @@ server) and meant for occasional use, such as when a support ticket is opened:
 - Files and CSF's data are read at the time of the call (csf.deny,
   csf.tempban, the allow files, Imunify360's rules); rented-server lists are
   the ones the plugin applied in its last run.
+- Both calls accept an IPv6 address (since 1.19.3) and answer with the same
+  fields; `tempban_check` returns each row's address as it is written in the
+  file. For IPv6, `ip_info` reads csf.deny, the temporary list and the allow
+  files; what it does not read is named in `gaps` only where the server has
+  it: `csf_ipv6_off` (CSF's IPV6 setting is off), `v6_geo` (CSF's IPv6 country
+  or provider sets), `v6_blocklist` (CSF block lists), `v6_imunify`
+  (Imunify360). The plugin's own rules (rented-server lists, provider rules)
+  cover IPv4 only and do not block an IPv6 address.
 - On an error the answer is `{"ok":false,…}` with HTTP 500; the caller should
   then fall back to its own check, not take it as "not blocked". Versions
   before 1.16.47 do not have this call.
