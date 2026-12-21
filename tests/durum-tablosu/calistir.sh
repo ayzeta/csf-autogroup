@@ -410,6 +410,17 @@ mk acmore; printf 'SSHD_LOG = "%s"\n' "$R/secure" >> "$R/etc/csf/csf.conf"
 for x in 01 02 03 04 05 06 07 08 09 10 11 12; do printf '%s lin sshd[1%s]: Failed password for invalid user kul%s from 198.51.100.60 port 40%s ssh2\n' "$DTS" "$x" "$x" "$x" >> "$R/secure"; done
 run --lookup 198.51.100.60 >/dev/null 2>&1
 mcheck "sınırdan fazla deneme: 10 kayıt + 've 2 tane daha', JSON'da gerçek toplam (of), önbellekte 6. sütun" "run --lookup 198.51.100.60 2>/dev/null | grep '^  Denemeler' | grep -q '(1 hatalı giriş), ve 2 tane daha' && run --lookup 198.51.100.60 --json 2>/dev/null | grep -q '\"n\":1,\"of\":12}' && grep -q \$'\\tssh=12\$' '$R/var/lib/csf_autogroup/denemeler'"
+# kullanıcı adında " from IP" ya da boşluk (1.19.2): sshd adı aynen yazar, gerçek istemci SONDA. Satırlar gerçek sshd'den (OpenSSH 9.9,
+# ad "root from 203.0.113.7", "x y z" ve boş ad; yalnız istemci adresi deneme ağına çevrildi). Deneme gerçek istemciye yazılır, adın
+# içindeki adrese değil; boş adlı satır hesap taşımaz
+mk acssh; printf 'SSHD_LOG = "%s"\n' "$R/secure" >> "$R/etc/csf/csf.conf"
+printf '%s\n' "$DTS lin sshd-session[1655792]: Invalid user root from 203.0.113.7 from 198.51.100.61 port 40344" \
+    "$DTS lin sshd-session[1655792]: Connection closed by invalid user root from 203.0.113.7 198.51.100.61 port 40344 [preauth]" \
+    "$DTS lin sshd-session[1655796]: Invalid user x y z from 198.51.100.61 port 40358" \
+    "$DTS lin sshd-session[1655804]: Invalid user  from 198.51.100.61 port 40374" >> "$R/secure"
+run --lookup 198.51.100.61 >/dev/null 2>&1
+ALS=$(run --lookup 198.51.100.61 2>/dev/null | grep '^  Denemeler')
+mcheck "SSH: adında ' from IP' olan deneme gerçek istemciye yazılır (sondaki adres), boşluklu ad bütün okunur" "grep -q 'root from 203.0.113.7 (1 hatalı giriş)' <<< \"\$ALS\" && grep -q 'x y z (1 hatalı giriş)' <<< \"\$ALS\" && ! run --lookup 203.0.113.7 2>/dev/null | grep -q '^  Denemeler'"
 # posta servisi (smtp / mread) öteki günlüklerin satırları okunduktan sonra da kalır: tarih çözücü (dk) servis dizisiyle aynı adlı genel
 # diziye yazıyordu, ModSecurity / cPanel biçimli her satır servisleri siliyordu (lin'de 1.16.61-62: sorguda att boş; test verisinde posta
 # günlüğünden sonra başka günlük yoktu)

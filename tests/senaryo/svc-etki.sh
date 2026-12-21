@@ -8,6 +8,7 @@ H="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$H/../.." && pwd)"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 fn() { awk -v n="$2" '$0 ~ "^"n"\\(\\) \\{" {f=1} f{print} f && /^}$/{exit}' "$1"; }   # dosyadan tek işlev
 eval "$(fn "$REPO/csf_autogroup.sh" acct_files)"; eval "$(fn "$REPO/csf_autogroup.sh" svc_impact)"
+eval "$(awk '/^AWK_SSH=.$/ {f=1} f{print} f && /^.$/{exit}' "$REPO/csf_autogroup.sh")"   # işlevin kullandığı ortak awk parçası (yoksa eski motor: boş)
 conf_val() { case "$1" in SMTPAUTH_LOG) echo "$T/exim_mainlog" ;; POP3D_LOG|IMAPD_LOG) echo "$T/maillog" ;; SSHD_LOG) echo "$T/secure" ;;
     FTPD_LOG) echo "$T/messages" ;; CPANEL_LOG) echo "$T/login_log" ;; esac; }
 E=$(date -d '-1 hour' '+%Y-%m-%d %H:%M:%S'); O=$(date -d '-2 days' '+%Y-%m-%d %H:%M:%S')
@@ -36,7 +37,8 @@ printf '%s\n' \
   "$S lin sshd-session[123]: Accepted publickey for agsshtest from 198.51.100.9 port 54834 ssh2: ED25519 SHA256:x" \
   "$S lin sshd-session[124]: Invalid user boyleyok from 198.51.100.9 port 55368" \
   "$S lin sshd-session[124]: Failed password for invalid user boyleyok from 198.51.100.9 port 55368 ssh2" \
-  "$S lin sshd-session[125]: Failed password for root from 198.51.100.9 port 55370 ssh2" > "$T/secure"
+  "$S lin sshd-session[125]: Failed password for root from 198.51.100.9 port 55370 ssh2" \
+  "$S lin sshd-session[126]: Invalid user root from 198.51.100.200 from 192.0.2.50 port 40344" > "$T/secure"
 v4() { local IFS=.; set -- $1; echo $(( (($1 * 256 + $2) * 256 + $3) * 256 + $4 )); }
 for c in 51.38.208.0/24 163.172.109.100/32 111.119.35.106/32 41.175.19.6/32 217.131.107.194/32 43.162.124.176/32 87.236.176.238/32 \
          95.14.230.11/32 34.14.106.177/32 213.108.0.118/32 176.33.98.170/32 198.51.100.0/24; do
@@ -58,4 +60,6 @@ ok "cPanel etiketi hesap · uygulama" '["root · WHM",1,1]'
 ok "SSH: giriş + olmayan hesap + hatalı şifre (olmayan hesabın şifresi ikinci kez sayılmaz)" '"ssh":{"n":3,"ok":1,"ips":1,"oips":1'
 ok "adres satırı durum yer tutucusuyla" $'["198.51.100.9",3,1,"\001198.51.100.9"]'
 no "aralık dışındaki gönderen" 'ebelgemail'
+# gerçek sshd satırı (OpenSSH 9.9, ad "root from <IP>"): istemci sondaki adres (aralık dışı); addaki adres sayılmaz
+no "SSH: kullanıcı adındaki adres istemci sayılmaz" '198.51.100.200'
 echo "servis etkisi: $N durum, $F beklenmeyen"; [ "$F" -eq 0 ]

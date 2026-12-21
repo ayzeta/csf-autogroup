@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.2
+
+- SSH attempts are attributed to the real client. sshd writes the user name sent by the client verbatim in front of
+  ` from <address> port <n>`, so a name such as `root from 203.0.113.7` produced a line with two addresses; the
+  attempt list on the IP card and the SSH part of "Measure the effect" read the first one. They now read the client
+  at the end of the line, as CSF 16.37 does, and user names that contain spaces are no longer skipped. Bans were not
+  affected: they are read from the lines lfd writes.
+
 ## 1.19.1
 
 - Second step of IPv6 support: the panel's IP lookup accepts an IPv6 address and opens a card for it. The card shows

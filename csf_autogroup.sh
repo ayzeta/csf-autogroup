@@ -171,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.1" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.2" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -7765,6 +7765,23 @@ function lfd_t(x,  a, h, e, q) {
 function lfd_msg(x) { return match(x, /lfd(\[[0-9]+\])?: /) ? substr(x, RSTART + RLENGTH) : "" }
 function lfd_ip(r,  v) { if (!match(r, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/)) return ""; v = substr(r, RSTART, RLENGTH); return index(v, "/") ? "" : v }
 '
+# sshd SATIRINDA HESAP VE İSTEMCİ tek tanım (1.19.2). sshd istemcinin gönderdiği kullanıcı adını " from <IP> port <N>" kısmından ÖNCE aynen
+# yazar; gerçek istemci hep SONDAdır. Ölçüldü (OpenSSH 9.9, gerçek sshd, 2026-12-21): ad "root from 203.0.113.7" iken satır "Invalid user
+# root from 203.0.113.7 from 127.0.0.1 port 40344", ad "x y z" iken "Invalid user x y z from 127.0.0.1 port 40358". İlk " from"u okuyan
+# iki okuyucu sahte adresi sayıyor, boşluklu adı atlıyordu. CSF 16.37 lfd de sondaki istemciye bağlanır (16.33 ilkine bakardı). ssh_who:
+# satırın "for " / "user " sonrasını alır → ssh_u, ssh_ip. Önce lfd 16.37'nin kendi tanımı (lin'de ölçüldü, RegexMain.pm:173:
+# " from (\S+)(?: port [0-9]+)?(?: ssh[12])?(?: \[preauth\])?\s*$"); satır böyle bitmiyorsa (başarılı girişte "… ssh2: RSA SHA256:…")
+# SON " from IP port N"; o da yoksa "ad from IP".
+AWK_SSH='
+function ssh_who(r,   t, off, p, l, w) {
+    ssh_u = ""; ssh_ip = ""; t = r; off = 0; p = 0
+    if (match(r, / from [^ ]+( port [0-9]+)?( ssh[12])?( \[preauth\])?[ \t]*$/)) {
+        ssh_u = substr(r, 1, RSTART - 1); t = substr(r, RSTART + 6); sub(/[ \t].*/, "", t); ssh_ip = t; return ssh_u != "" }
+    while (match(t, / from [0-9a-fA-F.:]+ port [0-9]+/)) { p = off + RSTART; l = RLENGTH; off += RSTART; t = substr(t, RSTART + 1) }
+    if (p) { ssh_u = substr(r, 1, p - 1); t = substr(r, p + 6, l - 6); sub(/ port .*/, "", t); ssh_ip = t; return ssh_u != "" }
+    if (split(r, w, " ") >= 3 && w[2] == "from") { ssh_u = w[1]; ssh_ip = w[3]; return 1 }
+    return 0 }
+'
 SSH_PORTS_MEMO=""
 ssh_ports() {    # sunucunun SSH port(lar)ı → REPLY ("22" ya da "33330"); süreç başına bir kez (sshd -T pahalı, kapsama denetimi IP başına sorar)
     local p
@@ -9876,7 +9893,7 @@ svc_impact() {   # ARALIK_DOSYASI İZİN_DOSYASI BAŞLANGIÇ(epoch) → REPLY = 
     REPLY=$(for f in "${ACCT_FL[@]}"; do zcat -f "$f" 2>/dev/null; done |
         { LC_ALL=C grep -aF -e ' <= ' -e 'rejected RCPT' -e 'authenticator failed for' -e 'auth failed' -e 'Logged in: ' -e 'sshd' \
             -e 'pure-ftpd' -e ' FAILED LOGIN' -e ' NEW ' || true; } |
-        LC_ALL=C awk -v rf="$rf" -v af="$af" -v since="$(date -d "@$se0" +%Y%m%d%H%M%S)" -v cy="$(date +%Y)" -v cm="$(date +%m)" '
+        LC_ALL=C awk -v rf="$rf" -v af="$af" -v since="$(date -d "@$se0" +%Y%m%d%H%M%S)" -v cy="$(date +%Y)" -v cm="$(date +%m)" "$AWK_SSH"'
         BEGIN { while ((getline l < rf) > 0) { split(l, x, " "); m++; LO[m] = x[1] + 0; HI[m] = x[2] + 0 }
                 while ((getline l < af) > 0) { split(l, x, " "); an++; AL[an] = x[1] + 0; h = x[2] + 0
                     if (an == 1 || h > AP[an - 1]) AP[an] = h; else AP[an] = AP[an - 1] }
@@ -9944,7 +9961,7 @@ svc_impact() {   # ARALIK_DOSYASI İZİN_DOSYASI BAŞLANGIÇ(epoch) → REPLY = 
             r = $0; sub(/^.* sshd(-session)?\[[0-9]+\]: /, "", r); ok = (substr(r, 1, 9) == "Accepted ")
             if (r ~ /^(Invalid|Illegal) user /) { sub(/^[^ ]+ user /, "", r) }
             else { sub(/^[^ ]+ [^ ]+ for /, "", r); if (r ~ /^(invalid|illegal) user /) next }
-            split(r, W, " "); if (W[2] == "from") add("ssh", W[3], W[1], ok); next }
+            if (ssh_who(r)) add("ssh", ssh_ip, ssh_u, ok); next }
         END { o = ""
             for (j = 1; j <= ns; j++) { s = SV[j]; if (!N[s]) continue; ni = 0; no = 0
                 for (i in I) { split(i, sp, SUBSEP); if (sp[1] == s) ni++ }; for (i in OI) { split(i, sp, SUBSEP); if (sp[1] == s) no++ }
@@ -11102,7 +11119,7 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
             for ip in "${ACCT_FL[@]}"; do zcat -f "$ip" 2>/dev/null; done |
             { LC_ALL=C grep -F -e 'authenticator failed for' -e 'auth failed' -e 'sshd' -e 'pure-ftpd' -e ' FAILED LOGIN' -e 'Access denied' \
                 -e ' not found:' -e 'authentication failure for' -e 'password mismatch, client:' -e 'was not found in' || true; } |
-            LC_ALL=C awk -v since="$(date -d "@$(( now - REVIEW_DAYS * 86400 ))" +%Y%m%d)" -v cy="$(date +%Y)" -v cm="$(date +%m)" "$AWK_DK"'
+            LC_ALL=C awk -v since="$(date -d "@$(( now - REVIEW_DAYS * 86400 ))" +%Y%m%d)" -v cy="$(date +%Y)" -v cm="$(date +%m)" "$AWK_DK$AWK_SSH"'
                 function tag(t,   p, s) {       # [t "değer"] → değer
                     p = index($0, "[" t " \""); if (!p) return ""
                     s = substr($0, p + length(t) + 3); return substr(s, 1, index(s, "\"") - 1)
@@ -11126,8 +11143,8 @@ acct_build() {   # → ACCT_CACHE'i günlüklerden yeniden kurar (acct_all'ın t
                     r = $0; sub(/^.* sshd(-session)?\[[0-9]+\]: /, "", r)
                     if (r ~ /^Failed (none|password|keyboard-interactive(\/pam)?) for /) {
                         sub(/^Failed [^ ]+ for /, "", r); sub(/^(invalid|illegal) user /, "", r)
-                        split(r, W, " "); if (W[2] == "from") add(W[3], "ssh", W[1], 1, "")
-                    } else if (r ~ /^(Invalid|Illegal) user [^ ]* from /) { split(r, W, " "); add(W[5], "ssh", W[3], 1, "")
+                        if (ssh_who(r)) add(ssh_ip, "ssh", ssh_u, 1, "")
+                    } else if (r ~ /^(Invalid|Illegal) user /) { sub(/^[^ ]+ user /, "", r); if (ssh_who(r)) add(ssh_ip, "ssh", ssh_u, 1, "")
                     } else if (r ~ /^User [^ ]* from [^ ]+ +not allowed because not listed in AllowUsers/) { split(r, W, " "); add(W[4], "ssh", W[2], 1, "")
                     } else if (r ~ /^pam_unix\(sshd:auth\): authentication failure;/ && match(r, /rhost=[^ ]+/)) {
                         ip = substr(r, RSTART + 6, RLENGTH - 6); if (match(r, /user=[^ ]+/)) add(ip, "ssh", substr(r, RSTART + 5, RLENGTH - 5), 1, "") }
