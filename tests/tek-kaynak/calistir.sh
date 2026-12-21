@@ -65,8 +65,8 @@ awk '/^  function cfgErrors\(/ { f = 1 } f && /CFG\.cross/ { ok = 1 } f && /^  }
 awk '/^  function ldNotes\(/ { f = 1 } f && /CFG\.lfd_perm/ { a = 1 } f && /CFG\.deny_old/ { b = 1 } f && /^  }/ { exit } END { exit !(a && b) }' "$J" || { echo "DÜŞTÜ: kural notları CSF'e bağlı sınırları (lfd_perm, deny_old) söylemiyor"; yb=1; }
 grep -q "u\[3\] === 'turn'" "$J" && grep -q "SLACK_BATCH_MIN: \[60, \[[^]]*\], 'slack_b0', 'turn'\]" "$J" || { echo "DÜŞTÜ: yalnız turda işlenen sürelerin seçenekleri tur aralığını söylemiyor"; yb=1; }
 if [ "$yb" = 0 ]; then echo "GEÇTİ: kural yollarının açıklaması başlıkta, özet cümleleri yolun adıyla, devre dışı yol cümlesiyle"; else F=$((F + 1)); fi
-nds=$(grep -c "var bh = drSecs(" "$J")   # 1.16.50: gövde değiştiyse yazılır (body._h), ikisi de drSecs'ten
-if [ "$nds" != 2 ]; then echo "DÜŞTÜ: IP kartı ve aralık kartı bölümleri drSecs'ten değil ($nds / 2)"; F=$((F + 1)); else echo "GEÇTİ: IP kartı ve aralık kartı bölüm sırası tek kaynaktan (drSecs)"; fi
+nds=$(grep -c "var bh = drSecs(" "$J")   # 1.16.50: gövde değiştiyse yazılır (body._h); IP kartı, aralık kartı ve IPv6 kartı (1.19.1) drSecs'ten
+if [ "$nds" != 3 ]; then echo "DÜŞTÜ: IP kartı, aralık kartı ve IPv6 kartı bölümleri drSecs'ten değil ($nds / 3)"; F=$((F + 1)); else echo "GEÇTİ: IP kartı ve aralık kartı bölüm sırası tek kaynaktan (drSecs)"; fi
 # sağlayıcı kartı da aynı sırada (1.15.171; önce "İhlal eden IP'ler ve etkisi" başlığının altında ölçüm tablonun dibindeydi)
 if awk '/^  function asnCardBody/ { f = 1 } f && /return drSecs[(]/ { ok = 1 } f && /^  }/ { exit } END { exit !ok }' "$J"; then echo "GEÇTİ: sağlayıcı kartı bölümleri drSecs'ten"; else echo "DÜŞTÜ: sağlayıcı kartı bölümleri drSecs'ten değil"; F=$((F + 1)); fi
 kural "AbuseIPDB site bağlantısı yalnız abLink'te" "abuseipdb[.]com/check" "href=\"https://www[.]abuseipdb[.]com/' [+] [(]b === 32"
@@ -680,6 +680,16 @@ vc=$(awk '/^do_lookup\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*do_lookup6 "
 if [ -z "$va" ] || [ "$vb" != 0 ] || [ "${vc:-0}" = 0 ]; then
     echo "DÜŞTÜ: IPv6 sorgusu ayrı yol değil (do_lookup6 $([ -n "$va" ] && echo var || echo yok), içinde IPv4 işlevi $vb satır, do_lookup kapısı IPv4 denetiminden önce: ${vc:-yok})"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 sorgusu ayrı yolda (IPv4 okuyucularına girmez; kapı do_lookup'ın başında)"; fi
+# IPv6 KARTI AYRI YOL (V2, 1.19.1): panelin IPv6 kartı kendi işlevinde (openDrawer6); IPv4 kartının adres hesapları (pfxOf, p16, ipNum,
+# bitsOf, coverBits, ipCardBtns, itemState, lvBanOf, ipOwner) o işlevden ÇAĞRILMAZ — IPv6 adresiyle yanlış sonuç verirler. openDrawer
+# IPv6'yı IPv4 biçim denetiminden önce ayırır; kapatanın sözü ayrı sözlükten değil IPv4'ün tek kaynağından (tokText6 → keyTok / tokText).
+wa=$(awk '/^  function openDrawer6\(ip\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J")
+wb=$(printf '%s\n' "$wa" | grep -cE '(^|[^A-Za-z_0-9])(pfxOf|p16|ipNum|bitsOf|coverBits|ipCardBtns|itemState|lvBanOf|ipOwner|cidrLink)\(')
+wc=$(grep -c "if (/:/.test(ip) && IP6_RE.test(ip)) { openDrawer6(ip); return; }" "$J")
+wd=$(awk '/^  function tokText6\(k\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -c 'tokText(keyTok(')
+if [ -z "$wa" ] || [ "$wb" != 0 ] || [ "$wc" != 1 ] || [ "$wd" != 1 ]; then
+    echo "DÜŞTÜ: IPv6 kartı ayrı yol değil (openDrawer6 $([ -n "$wa" ] && echo var || echo yok), içinde IPv4 hesabı $wb satır, openDrawer kapısı $wc, tokText6 tek kaynaktan $wd)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 kartı ayrı yolda (IPv4 adres hesaplarına girmez; kapatanın sözü tek kaynaktan)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

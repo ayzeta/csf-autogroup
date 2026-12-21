@@ -171,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.0" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.1" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)

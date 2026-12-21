@@ -19,6 +19,8 @@ const AG_RE_24   = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/';
 const AG_RE_WATCH = '/^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3}\/([89]|1[0-9]|2[0-3]))?$/';
 const AG_RE_IP   = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$/';
 const AG_RE_CIDR = '/^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})(\/([0-9]{1,2}))?$/';
+// IPv6 adresi: yalnız karakter ön kapısı (onaltılık, ':' ve gömülü IPv4 için '.'; en az bir ':'). Adresi motor doğrular (ip6_hex)
+const AG_RE_IP6  = '/^(?=[0-9A-Fa-f:.]*:)[0-9A-Fa-f:.]{2,45}$/';
 
 /** Desene uyan ve her okteti 0–255 olan girdi mi? */
 function ag_valid(string $re, string $v): bool
@@ -178,11 +180,12 @@ switch ($a) {
 
     case 'lookup':
         $ip = trim((string) ($_POST['ip'] ?? ''));
-        if (!ag_valid(AG_RE_IP, $ip)) {
+        $v6 = (bool) preg_match(AG_RE_IP6, $ip);         // IPv6 adresi: motorun ayrı yolu (tek aşama; hızlı kip yok)
+        if (!$v6 && !ag_valid(AG_RE_IP, $ip)) {
             ag_json(['ok' => false, 'error' => 'bad_ip']);
         }
         // fast=1: kartın ilk aşaması (yalnız karar alanları; panel ardından tam sorguyu ister)
-        ag_json(ag_run_json(array_merge(['--lookup', $ip, '--json'], !empty($_POST['fast']) ? ['--fast'] : []), 45));
+        ag_json(ag_run_json(array_merge(['--lookup', $ip, '--json'], !empty($_POST['fast']) && !$v6 ? ['--fast'] : []), 45));
 
     case 'abuse_block':                             // aralık kartı düğmesi: AbuseIPDB blok sorgusu (ağ adresiyle /16–/31; motor da denetler)
         $cidr = trim((string) ($_POST['cidr'] ?? ''));

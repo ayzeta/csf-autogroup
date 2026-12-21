@@ -296,6 +296,9 @@ settings, with no prompts. `config.env` is left untouched.
   `CC_DENY_PORTS`) when its country is listed there and the provider ban with its rule. Also which list
   allow lists it (port-only `csf.allow` rules are shown with their ports), with
   links to bgp.he.net and AbuseIPDB, and buttons to ban its `/24` or `/16`.
+  An IPv6 address opens a shorter card: its state in the CSF files (own deny and
+  temporary lines, allow entry, `csf.ignore`) and whether a ban covers its `/64`,
+  `/56` or `/48`; owner, history and actions are IPv4 only so far.
   Recently viewed IPs stay one click away. A range (`1.2.3.0/24`) opens the
   range card instead: the result and every action (ban, narrower range,
   remove, mute) at the top, then one table of the IPs in the range (current

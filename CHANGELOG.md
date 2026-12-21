@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.19.1
+
+- Second step of IPv6 support: the panel's IP lookup accepts an IPv6 address and opens a card for it. The card shows
+  the address in its standard short form, its current state (banned, partly banned, allowed, not banned), its own
+  deny and temporary lines, the allow entry and `csf.ignore`, and the state of its `/64`, `/56` and `/48`. It says
+  when IPv6 is switched off in CSF. Owner, ban history, rule counts and actions are not there yet for IPv6; the card
+  says so instead of showing empty sections.
+- Nothing changes for IPv4 cards.
+
 ## 1.19.0
 
 - First step of IPv6 support: `--lookup` accepts an IPv6 address and reports its state in the CSF files: a single deny
