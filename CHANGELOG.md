@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.19.5
+
+- An IPv6 line in an allow file whose address embeds an IPv4 address (`::ffff:a.b.c.d`) is no longer counted as an
+  allow for that IPv4 address. IPv6 lines are read only by the IPv6 reader.
+- IPv6 lines in allow files are skipped in the fast path of the allow-list reader instead of being handed to the
+  slower per-line path.
+
 ## 1.19.4
 
 - The overview has an "IPv6 entries" card (fourth slice of IPv6 support): the IPv6 lines of the CSF files, with the

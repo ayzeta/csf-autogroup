@@ -390,6 +390,14 @@ printf '%s\n' '192.0.2.1 # csf_autogroup: elle izin (root) - ofis - Sat Nov  1 1
 wl_load "$WLF" "csf.allow"; rm -f "$WLF"
 N=$((N + 1)); b=$(IFS='|'; echo "${WL_CM[*]}")
 if [ "$b" = "ofis|iki ofis|iki ofis|depo|depo||" ]; then echo "  ✓ izin satırı yorumu iki okuma yolunda aynı (elle izin notu korunur)"; else F=$((F + 1)); echo "  ✗ izin satırı yorumu → «$b»"; fi
+# IPv6 satırı IPv4 izin tablosuna girmez (1.19.5): önce bash yoluna düşüyor, içine IPv4 gömülü yazım (::ffff:a.b.c.d) IPv4 izni
+# sanılıyordu. Gelişmiş satırdaki IPv6 adresi de girmez; aynı dosyadaki IPv4 satırları ve Include etkilenmez
+WLF=$(mktemp); WL_LO=(); WL_HI=(); WL_TXT=(); WL_CM=(); WL_FILES=()
+printf '%s\n' '2001:db8::1 # tekil' '2001:db8:5::/64 # aralik' '::ffff:203.0.113.9 # gomulu' '64:ff9b::198.51.100.7/96' \
+              'tcp|in|d=22|s=2001:db8::9' '192.0.2.9 # dort' 'tcp|in|d=22|s=192.0.2.10' '::1' > "$WLF"
+wl_load "$WLF" "csf.allow"; rm -f "$WLF"
+N=$((N + 1)); b=$(IFS='|'; echo "${WL_TXT[*]}")
+if [ "$b" = "csf.allow: 192.0.2.9|csf.allow (tcp in d=22): 192.0.2.10" ]; then echo "  ✓ izin okuyucusu IPv6 satırını IPv4 tablosuna almaz (gömülü IPv4 yazımı dahil)"; else F=$((F + 1)); echo "  ✗ izin okuyucusu IPv6 satırı → «$b»"; fi
 AC="$REPO/tools/asn-cidr.pl"
 N=$((N + 1)); perl "$AC" >/dev/null 2>&1; r1=$?; perl "$AC" /yok/dizin /tmp AS1 >/dev/null 2>&1; r2=$?; perl "$AC" /yok/dizin /tmp 1 >/dev/null 2>&1; r3=$?
 if [ "$r1 $r2 $r3" = "2 2 3" ]; then echo "  ✓ asn-cidr: kullanım hatası 2 (argümansız, geçersiz ASN), okunamayan dizin 3"; else F=$((F + 1)); echo "  ✗ asn-cidr çıkış kodları → $r1 $r2 $r3 (beklenen 2 2 3)"; fi

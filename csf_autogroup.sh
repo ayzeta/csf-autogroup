@@ -171,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.4" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.5" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -3594,6 +3594,9 @@ wl_load() {      # FILE LABEL [DEPTH] — IP, CIDR, gelişmiş satır (tcp|in|d=
               v = ((o[1] * 256 + o[2]) * 256 + o[3]) * 256 + o[4]; size = 2 ^ (32 - bits); lo = v - v % size
               printf "WL_LO+=(%.0f);WL_HI+=(%.0f);WL_TXT+=(%s);WL_CM+=(%s)\n", lo, lo + size - 1, q(lab " (" pr " " dr " " pt "=" ports "): " cid), q(cm)
               next }
+          # IPv6 adresi / araligi (en az iki ":"): IPv4 izin tablosuna girmez, IPv6 satirlarini v6_scan okur. Bash yoluna
+          # gonderilmez: orada satir basina ~1 ms harcaniyordu ve icine IPv4 gomulu yazim (::ffff:a.b.c.d) IPv4 izni saniliyordu
+          if (tok ~ /^[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(\/[0-9]+)?$/) next
           printf "wl_line %s %d %s %s\n", q(lab), dep, q($0), q(cm) }' "$file")"
     pa "wl_awk ${file##*/}"; [ -n "${AG_PROF:-}" ] && pc "wl_satır ${file##*/}" "$(wc -l < "$file")"
     eval "$wls"
