@@ -297,8 +297,11 @@ settings, with no prompts. `config.env` is left untouched.
   allow lists it (port-only `csf.allow` rules are shown with their ports), with
   links to bgp.he.net and AbuseIPDB, and buttons to ban its `/24` or `/16`.
   An IPv6 address opens a shorter card: its state in the CSF files (own deny and
-  temporary lines, allow entry, `csf.ignore`) and whether a ban covers its `/64`,
-  `/56` or `/48`; owner, history and actions are IPv4 only so far.
+  temporary lines, allow entry, `csf.ignore`), whether a ban covers its `/64`,
+  `/56` or `/48`, and its ban history. A single IPv6 address can be banned
+  (permanently or for a set time, every port), unbanned, allowed and un-allowed
+  from that card while CSF's `IPV6` setting is on; owner, rule counts, bans by
+  service and bans of an IPv6 range are IPv4 only so far.
   The IPv6 lines of the CSF files (bans, temporary bans, allows, `csf.ignore`)
   are listed in their own "IPv6 entries" card on the overview; lines that come
   from files included into `csf.allow` are only counted per file. While CSF's

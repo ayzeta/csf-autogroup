@@ -48,10 +48,10 @@ ISLEV=$(grep -hoE '^(ag_[a-z0-9_]+)\(\)' tools/*.sh | tr -d '()' | sort -u)
 TUM=$(grep -hoE '\b(ag_[a-z0-9_]+|AG_[A-Z0-9_]+)\b' tools/*.sh | sort -u)
 YENI=$(printf '%s\n' "$TUM" | grep -vE "$BILINEN" | grep -vxF "$ISLEV" | tr '\n' ' ')
 ok "WHMCS: araçlarda $(printf '%s\n' "$TUM" | grep -c .) ag_ / AG_ adı; bilinen çekirdek nesneleri ve işlevler dışında yenisi yok (${YENI:-yok})" "[ \"\$(printf '%s\n' \"\$TUM\" | grep -c .)\" -ge 8 ] && [ -z \"\$YENI\" ]"
-# 1c: csf'e ban komutu veren yalnız iki işlev — otomatik aralık banı (range_auto: hedef hep birim, \"\$c\") ve panelin elle eylemleri (do_action)
+# 1c: csf'e ban komutu veren yalnız iki işlev — otomatik aralık banı (range_auto: hedef hep birim, \"\$c\") ve panelin elle eylemleri (do_action; IPv6 adresi için do_action6, 1.19.7)
 BANF=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /csf_run -t?d / { print fn }' csf_autogroup.sh | sort -u | tr '\n' ' ')
 RA=$(awk '/^range_auto\(\) \{/ { f = 1 } f && /csf_run -t?d / { n++; if ($0 !~ /csf_run -t?d "\$c" /) b++ } f && /^\}/ { f = 0 } END { print n + 0 ":" b + 0 }' csf_autogroup.sh)
-ok "WHMCS: ban komutu yalnız range_auto ve do_action'da ($BANF); otomatik banın hedefi hep birim (${RA%:*} komut, tek IP ${RA#*:})" "[ \"\$BANF\" = 'do_action() range_auto() ' ] && [ \"\${RA%:*}\" -ge 3 ] && [ \"\${RA#*:}\" = 0 ]"
+ok "WHMCS: ban komutu yalnız range_auto ve elle eylemlerde ($BANF); otomatik banın hedefi hep birim (${RA%:*} komut, tek IP ${RA#*:})" "[ \"\$BANF\" = 'do_action() do_action6() range_auto() ' ] && [ \"\${RA%:*}\" -ge 3 ] && [ \"\${RA#*:}\" = 0 ]"
 # o eklentinin deposu yanımızdaysa (geliştirme makinesi) gerçek karşılaştırma: onun örneklerindeki her ag_ / AG_ adı bizim adlarımızdan,
 # istek adresi ve okuduğu alanlar bizimkilerle aynı
 SU="${AG_SELFUNBLOCK:-}"; [ -n "$SU" ] || for d in ../csf-selfunblock ../../../../csf-selfunblock /mnt/d/Projeler/csf-selfunblock; do [ -d "$d/modules/addons/csf_selfunblock" ] && { SU="$d"; break; }; done

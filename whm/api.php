@@ -300,8 +300,13 @@ switch ($a) {
             'unban' => AG_RE_CIDR, 'ignore' => AG_RE_CIDR, 'unignore' => AG_RE_CIDR,
             'expire' => '/^[0-9]{2,4}$/',          // hedef: arayüzün gördüğü "eski" gün sayısı
         ];
-        if (!isset($re[$name]) || !ag_valid($re[$name], $target)) {
+        // IPv6 adresi (1.19.7): tek adres için banla / banı kaldır / izin ver / izni kaldır; motorun ayrı yolu (yalnız "Her şey" banı)
+        $v6 = in_array($name, ['ban1', 'unban', 'allow1', 'unallow1'], true) && strpos($target, ':') !== false && ag_ip6_bin($target) !== null;
+        if (!$v6 && (!isset($re[$name]) || !ag_valid($re[$name], $target))) {
             ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_target']);
+        }
+        if ($v6 && $name === 'ban1' && (string) ($_POST['mode'] ?? 'all') !== 'all') {
+            ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_mode']);
         }
         // İkinci güvence: arayüz, kullanıcının onayladığı hedefi ayrıca gönderir.
         if ((string) ($_POST['confirm'] ?? '') !== $target) {

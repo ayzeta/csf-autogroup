@@ -41,6 +41,7 @@
 #   csf_autogroup.sh --action ban1 IP [--mode svc|exc --svc …] [--ttl SECONDS]   ban one IP (--replace: make its temp ban permanent)
 #   csf_autogroup.sh --action allow1 IP [--ttl SECONDS] [--note TEXT]        allow one IP (csf.allow / temporary)
 #   csf_autogroup.sh --action unallow1 IP                    remove that allow (its own csf.allow line or temporary allow)
+#     ban1 | unban | allow1 | unallow1 also take one IPv6 address (ban: everything only; CSF needs IPV6 = "1")
 #   csf_autogroup.sh --action chttl IP|CIDR --ttl SECONDS [--layer allow]   new duration for a temporary ban (or temporary allow)
 #   csf_autogroup.sh --action NAME TARGET [DAYS] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
@@ -113,6 +114,7 @@
 #   csf_autogroup.sh --action ban1 IP [--mode svc|exc --svc …] [--ttl SANİYE]   tek IP banı (--replace: geçici banı kalıcıya alır)
 #   csf_autogroup.sh --action allow1 IP [--ttl SANİYE] [--note METİN]        tek IP'ye izin (csf.allow / geçici)
 #   csf_autogroup.sh --action unallow1 IP                    o izni kaldırır (kendi csf.allow satırı ya da geçici izin)
+#     ban1 | unban | allow1 | unallow1 tek IPv6 adresi de alır (ban: yalnız her şey; CSF'te IPV6 = "1" olmalı)
 #   csf_autogroup.sh --action chttl IP|CIDR --ttl SANİYE [--layer allow]   geçici banın (ya da geçici iznin) yeni süresi
 #   csf_autogroup.sh --action AD HEDEF [GÜN] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
@@ -171,7 +173,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.6" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.7" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -913,6 +915,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_BUSY="Başka bir çalışma sürüyor, biraz sonra yeniden denenebilir"
   M_BAD_TARGET="Geçersiz hedef: %s"; M_BAD_DAYS="Geçersiz gün sayısı: %s (0–365; 0 = süresiz)"
   M_BAD_IP="Geçersiz IPv4 adresi: %s"; M_BAD_IP6="Geçersiz IPv6 adresi: %s"
+  M_A6_OFF="CSF'te IPv6 kapalı (csf.conf IPV6 = 0): %s için ban ya da izin konamaz"
+  M_A6_MODE="IPv6 adresine yalnız \"Her şey\" banı konabilir"
   M_A_UNKNOWN="Bilinmeyen işlem: %s"
   M_A_LOG="ELLE (%s): %s"
   M_A_EXISTS="%s zaten kalıcı bir blok kapsamında"
@@ -1268,6 +1272,8 @@ else
   M_BUSY="Another run is in progress, try again in a moment"
   M_BAD_TARGET="Invalid target: %s"; M_BAD_DAYS="Invalid number of days: %s (0–365; 0 = no end)"
   M_BAD_IP="Invalid IPv4 address: %s"; M_BAD_IP6="Invalid IPv6 address: %s"
+  M_A6_OFF="IPv6 is off in CSF (csf.conf IPV6 = 0): no ban or allow can be set for %s"
+  M_A6_MODE="an IPv6 address can only be banned with \"Everything\""
   M_A_UNKNOWN="Unknown action: %s"
   M_A_LOG="MANUAL (%s): %s"
   M_A_EXISTS="%s is already covered by a permanent block"
@@ -7397,7 +7403,7 @@ v6_json() {      # → REPLY
 }
 declare -A L6_CM=()
 do_lookup6() {
-    local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f
+    local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t=""
     L6_CM=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0
     local -a KS=("" "" "" "" "") FU=(0 0 0 0 0) PA=(0 0 0 0 0) AF=(-1 -1 -1 -1 -1) AS=("" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
@@ -7441,7 +7447,11 @@ do_lookup6() {
             allow|tallow)     # düz izin ve portsuz geçici izin: bütün portlar (ff 1); gelişmiş satır tek portluk (ff 0)
                 [ "$m" = all ] && s=1 || s=0
                 if [ "$s" -gt "${AF[i]}" ]; then AF[i]=$s; AS[i]="$x1"; fi
-                if [ "$i" = 1 ] && { [ -z "$wl" ] || [ "$s" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$s; fi ;;
+                if [ "$i" = 1 ] && { [ -z "$wl" ] || [ "$s" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$s; fi
+                # adresin KENDİ izni (elle kaldırılabilen): csf.allow'daki düz satırı ya da portsuz geçici izni
+                if [ "$i" = 1 ] && [ "$s" = 1 ] && [ "$a" = "$txt" ]; then
+                    case "$t:$x1" in allow:csf.allow:*) al_l="$a${x2:+ # $x2}" ;; tallow:*) al_t=$(( $(num "$en") - now )) ;; esac
+                fi ;;
             lign) [ "$i" = 1 ] && [ -z "$lig" ] && lig="$x1" ;;
         esac
     done < <(v6_scan "$h" "$now")
@@ -7466,7 +7476,10 @@ do_lookup6() {
         st6 1; o="{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"self\":$self,\"host\":\"\",\"asname\":\"\",\"pfx\":\"\",\"cc\":\"\",\"reg\":\"\",\"alloc\":\"\",\"asrc\":\"\",\"csrc\":\"\",\"serr\":\"\",\"psrc\":\"\""
         o+=",\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wle\":\"\",\"rig\":\"\",\"lig\":$jl,\"pend\":\"\",\"ign\":\"\",\"ign_by\":\"\",\"wfull\":$wfull,\"st\":$REPLY"
         for i in 2 3 4; do st6 "$i"; lv+="${lv:+,}\"${UN[i-2]}\":$REPLY"; done
-        o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6}"
+        o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6"
+        if [ -n "$al_l" ]; then jstr "$al_l"; o+=",\"alw\":{\"k\":\"perm\",\"line\":$REPLY}"
+        elif [[ "$al_t" =~ ^[0-9]+$ ]]; then o+=",\"alw\":{\"k\":\"temp\",\"left\":$al_t}"; fi
+        o+="}"
         printf '%s\n' "$o"
     else
         echo "$txt"
@@ -10556,12 +10569,146 @@ part_note() {    # LO HI → REPLY = "CIDR|svc" (aralıktaki ilk kısmi ban) ya 
     l=$(grep -F "|s=$x # csf_autogroup:" "$DENY_FILE" | head -n 1)
     [[ "$l" =~ $RE_SV ]] && REPLY="$x|${BASH_REMATCH[1]}" || REPLY="$x|"
 }
+# ── IPv6 ELLE EYLEMLER (V6a, 1.19.7; devir-ipv6-tasarim.md madde 9) ──────────────────────────────────────────────────────────────────
+# Tek IPv6 adresi için banla (kalıcı csf -d / geçici csf -td, yalnız "Her şey"), banı kaldır, izin ver (csf -a / csf -ta), izni kaldır.
+# IPv6 YENİ YOL: do_action hedefte ":" görünce buraya gelir, IPv4 eylemlerinin içine girilmez. Adresin durumu IPv6 satırlarının tek
+# okuyucusundan (v6_scan); CSF'e adres tek yazımla (ip6_text) verilir. ÖLÇÜLDÜ (WSL CSF 16.33 IPV6=1 gerçek trafik, 2026-12-22,
+# asn\v6-eylem.sh; lin 16.37 2026-12-21): komutlar IPv4'teki gibi davranır — csf -d zaten banlıyı ve csf.allow'dakini reddeder; csf -dr
+# "do not delete" satırını kaldırmaz (kaldırma: satır silinir + chain_6_DENY kümesinden çıkarılır, csf -r'siz); csf -td iki yönlü
+# DENYIN + DENYOUT kuralı ve csf.tempban satırı; csf -trd yalnız geçici banı, csf -tra yalnız geçici izni siler; csf -a kalıcı tekil
+# satırı da siler ("do not delete" işaretliyi silmez), zaten izinliyi reddeder; csf -ta kalıcı izinliyi reddeder; izin bandan önce
+# gelir (izinli adrese geçici ban işlemez). CSF'te IPV6 kapalıysa eylem yok (csf -d / -a adresi reddeder).
+# Olay kaydında tür IPv4 ile aynı (manual_ban …), "kind":"ip6": IPv4 ban geçmişi okuyucusu yalnız "kind":"ip" satırını alır
+v6_own() {       # HEX → adresin KENDİ kayıtları ve onu kapsayanlar (v6_scan, seviye 1): V6O_DENY (csf.deny'deki kendi satırı), V6O_TEMP
+                 # (kendi geçici banının bitişi), V6O_PORT (kendi gelişmiş ban satırı), V6O_ALW (csf.allow'daki kendi düz satırı), V6O_TALW
+                 # (kendi geçici izninin bitişi), V6O_COV (kapsayan kalıcı aralık), V6O_WL (bütün portlara izin: kaynağı)
+    local h="$1" now i t a m tc ud en x1 x2 own IFS=$' \t\n'
+    V6O_DENY=""; V6O_TEMP=""; V6O_PORT=""; V6O_ALW=""; V6O_TALW=""; V6O_COV=""; V6O_WL=""
+    printf -v now '%(%s)T' -1
+    v6_files
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2; do
+        [ "$i" = 1 ] || continue
+        own=0; { [[ "$a" != */* ]] || [ "${a#*/}" = 128 ]; } && ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && own=1
+        case "$t" in
+            ip)     [ "$own" = 1 ] && [ -z "$V6O_DENY" ] && V6O_DENY="$x2" ;;
+            cidr)   [ -n "$V6O_COV" ] || V6O_COV="$a" ;;
+            port)   [ "$own" = 1 ] && V6O_PORT=1 ;;
+            temp)   [ "$own" = 1 ] && [ "$m" = all ] && [ -z "$V6O_TEMP" ] && V6O_TEMP="$en" ;;
+            allow)  [ "$m" = all ] || continue
+                    [ -n "$V6O_WL" ] || V6O_WL="$x1"
+                    [ "$own" = 1 ] && [[ "$x1" == "csf.allow: "* ]] && V6O_ALW=1 ;;
+            tallow) [ "$m" = all ] || continue
+                    [ -n "$V6O_WL" ] || V6O_WL="$x1"
+                    [ "$own" = 1 ] && V6O_TALW="$en" ;;
+        esac
+    done < <(v6_scan "$h" "$now")
+}
+do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
+    local name="$1" t h txt a cm self=0 jn nt="" re_bad='[#|\"`$;<>'"'"']'
+    if [[ "$2" == */* ]] || ! ip6_hex "$2"; then act_out 2 "$(m "$M_BAD_IP6" "$2")"; return; fi
+    h="$REPLY"; ip6_text "$h"; txt="$REPLY"; t="$txt"
+    # içine IPv4 gömülü yazım (::ffff:a.b.c.d): lfd o istemciyi IPv4 adresiyle banlar (ölçüldü) → IPv6 eylemi yok
+    [ "${h:0:24}" = "00000000000000000000ffff" ] && { act_out 2 "$(m "$M_BAD_IP6" "$2")"; return; }
+    [ "$(conf_val IPV6)" = 1 ] || { act_out 1 "$(m "$M_A6_OFF" "$t")"; return; }
+    [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
+    while read -r a; do ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && self=1; done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    v6_own "$h"
+    case "$name" in
+        ban1)
+            [ "$BMODE" = all ] || { act_out 2 "$M_A6_MODE"; return; }
+            [ "$self" = 1 ] && { act_out 1 "$(m "$M_A_SELF" "$t" "$t")"; return; }
+            local tpr=0
+            if [ "$REPLACE" = 1 ] && [ "$BTTL" = 0 ] && [ -n "$V6O_TEMP" ] && [ -z "$V6O_DENY$V6O_PORT" ]; then tpr=1   # Kalıcıya al
+            elif [ -n "$V6O_DENY$V6O_TEMP$V6O_PORT" ]; then act_out 1 "$(m "$M_A1_EXISTS" "$t")"; return; fi
+            [ -n "$V6O_COV" ] && { act_out 1 "$(m "$M_A_EXISTS" "$t")"; return; }
+            if [ -n "$V6O_WL" ] && [ "$FORCE" != 1 ]; then act_out 4 "$(m "$M_A_WL" "$t" "$V6O_WL")"; return; fi
+            if [ "$BTTL" -gt 0 ]; then
+                csf_run -td "$t" "$BTTL" -d inout "$(m "$M_A1_TCOMMENT" "$AG_BY")"
+                v6_own "$h"; [ -n "$V6O_TEMP" ] || { act_out 1 "$(m "$M_A_BANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+                cm="$(m "$M_A1_TBANNED" "$t" "$(dur_text "$BTTL")")"
+            else
+                csf_run -d "$t" "$(m "$M_A1_COMMENT" "$AG_BY")"
+                v6_own "$h"; [ -n "$V6O_DENY" ] || { act_out 1 "$(m "$M_A_BANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+                cm="$(m "$M_A1_BANNED" "$t")"
+                [ "$tpr" = 1 ] && { csf_run -trd "$t"; cm="$(m "$M_A_TPROM" "$cm")"; }
+            fi
+            jstr "$V6O_WL"; jn="$REPLY"
+            log "$(m "$M_A_LOG" "$AG_BY" "$cm")"
+            ev manual_ban "$t" "by=\"$AG_BY\"" "kind=\"ip6\"" "wl=$jn" "force=$([ "$FORCE" = 1 ] && echo true || echo false)" \
+               "mode=\"all\"" "ttl=$BTTL" $([ "$tpr" = 1 ] && echo "promoted=1")
+            act_out 0 "$cm" ;;
+        unban)
+            case "$BLAYER" in ""|temp|perm) ;; *) act_out 2 "$(m "$M_BAD_TARGET" "$BLAYER")"; return ;; esac
+            local hp="$V6O_DENY" ht="$V6O_TEMP" tf tok
+            if [ -z "$BLAYER" ] && [ -n "$hp" ] && [ -n "$ht" ]; then act_out 1 "$(m "$M_A_TWO" "$t")"; return; fi
+            [ "$BLAYER" = temp ] && hp=""; [ "$BLAYER" = perm ] && ht=""
+            if [ -n "$hp" ]; then
+                # satır dosyadaki yazımıyla silinir (elle yazılmış uzun / büyük harfli satır da), kural kümeden çıkarılır; küme yoksa
+                # (LF_IPSET kapalı) ya da çıkarılamıyorsa csf -r
+                tok="${hp%%[[:space:]]*}"; tf=$(mktemp) || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
+                printf '%s\n' "$tok" > "$tf"
+                file_rewrite "$DENY_FILE" "$tf" /dev/null "" || { rm -f "$tf"; act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
+                rm -f "$tf"
+                if command -v ipset >/dev/null 2>&1 && ipset -q test chain_6_DENY "$t" 2>/dev/null; then
+                    ipset -q del chain_6_DENY "$t" 2>/dev/null || csf_run -r
+                else csf_run -r; fi
+                v6_own "$h"; [ -z "$V6O_DENY" ] || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
+            elif [ -n "$ht" ]; then
+                csf_run -trd "$t"
+                v6_own "$h"; [ -z "$V6O_TEMP" ] || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            else
+                act_out 1 "$(m "$M_A_NOTFOUND" "$t")"; return
+            fi
+            cm="$(m "$M_A_UNBANNED" "$t")"
+            log "$(m "$M_A_LOG" "$AG_BY" "$cm")"
+            ev manual_unban "$t" "by=\"$AG_BY\"" "kind=\"ip6\"" "layer=\"$([ -n "$hp" ] && echo perm || echo temp)\""
+            act_out 0 "$cm" ;;
+        allow1)
+            if [ -n "$BNOTE" ]; then
+                if [ "${#BNOTE}" -gt 60 ] || [[ "$BNOTE" =~ $re_bad ]] || [[ "$BNOTE" == *\\* ]] || [[ "$BNOTE" == *$'\n'* ]]; then act_out 2 "$M_AL_BADNOTE"; return; fi
+                nt=" - $BNOTE"
+            fi
+            [ -n "$V6O_WL" ] && { act_out 1 "$(m "$M_AL_EXISTS" "$t" "$V6O_WL")"; return; }
+            local hd=0 und=false; [ -n "$V6O_DENY" ] && hd=1
+            if [ "$BTTL" -gt 0 ]; then
+                csf_run -ta "$t" "$BTTL" -d inout "$(m "$M_AL_TCOMMENT" "$AG_BY" "$nt")"
+                v6_own "$h"; [ -n "$V6O_TALW" ] || { act_out 1 "$(m "$M_AL_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+                cm="$(m "$M_AL_TDONE" "$t" "$(dur_text "$BTTL")")"
+            else
+                csf_run -a "$t" "$(m "$M_AL_COMMENT" "$AG_BY" "$nt")"
+                v6_own "$h"; [ -n "$V6O_ALW" ] || { act_out 1 "$(m "$M_AL_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+                cm="$(m "$M_AL_DONE" "$t")"
+                [ "$hd" = 1 ] && [ -z "$V6O_DENY" ] && { cm="$(m "$M_AL_UNDENY" "$cm")"; und=true; }
+            fi
+            jstr "$BNOTE"; jn="$REPLY"
+            log "$(m "$M_A_LOG" "$AG_BY" "$cm")"
+            ev manual_allow "$t" "by=\"$AG_BY\"" "ttl=$BTTL" "note=$jn" "undeny=$und" "kind=\"ip6\""
+            act_out 0 "$cm" ;;
+        unallow1)
+            local ap="$V6O_ALW" at="$V6O_TALW"
+            [ -n "$ap$at" ] || { act_out 1 "$(m "$M_UA_NONE" "$t")"; return; }
+            if [ -n "$ap" ]; then
+                csf_run -ar "$t"
+                v6_own "$h"; [ -z "$V6O_ALW" ] || { act_out 1 "$(m "$M_UA_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            fi
+            if [ -n "$at" ]; then
+                csf_run -tra "$t"
+                v6_own "$h"; [ -z "$V6O_TALW" ] || { act_out 1 "$(m "$M_UA_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            fi
+            if [ -n "$ap" ]; then cm="$(m "$M_UA_DONE" "$t")"; else cm="$(m "$M_UA_TDONE" "$t")"; fi
+            log "$(m "$M_A_LOG" "$AG_BY" "$cm")"
+            ev manual_unallow "$t" "by=\"$AG_BY\"" "kind=\"$([ -n "$ap" ] && echo perm || echo temp)\"" "fam=6"
+            act_out 0 "$cm" ;;
+    esac
+}
 do_action() {    # NAME TARGET [DAYS]
     local name="$1" t="$2" days="${3:-30}" cidr bits pfx ip line jw
     [ "$DRY" = 1 ] && { act_out 2 "$M_A_NODRY"; return 2; }
     ACT_T0=$(date +%s%N); ACT_NAME="$name $t"
     [ -z "$BSVC" ] || [[ "$BSVC" =~ ^[a-z]+(,[a-z]+){0,9}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BSVC")"; return 2; }
     take_lock || { act_out 3 "$M_BUSY"; return 3; }
+    # IPv6 adresi: kendi yolu (V6a); IPv4 okuyucuları (parse_deny) hiç çalışmaz
+    if [[ "$t" == *:* ]]; then case "$name" in ban1|unban|allow1|unallow1) do_action6 "$name" "$t"; return ;; esac; fi
     parse_deny "$DENY_FILE" 1
     case "$name" in
         ban1)

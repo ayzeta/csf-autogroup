@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.7
+
+- Manual actions for a single IPv6 address (sixth slice of IPv6 support): the IPv6 address card can ban the
+  address (permanently or for a set time, every port), remove that ban, allow
+  the address (permanently or for a set time, with a note) and remove that allow. The same from the command
+  line: `--action ban1 | unban | allow1 | unallow1 <IPv6>` (`ban1 --replace` makes a temporary ban permanent). The actions are offered only while CSF's `IPV6`
+  setting is on; a ban by service and a ban of an IPv6 range are not available yet.
+
 ## 1.19.6
 
 - Ban history for IPv6 addresses (fifth slice of IPv6 support): the bans lfd places on an IPv6 address are recorded
