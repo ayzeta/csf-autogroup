@@ -1533,7 +1533,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         return { h: (d.querySelector('h3') || {}).textContent || '', sub: (d.querySelector('#ag-dr-sub') || {}).textContent || '',
           chip: ((d.querySelector('.ag-dr-sec-now .ag-pill') || {}).textContent || '').trim(), chipSt: (d.querySelector('.ag-dr-sec-now .ag-pill') || { getAttribute() { return ''; } }).getAttribute('data-st') || '',
           rows: Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).map(tr => ({ l: tr.cells[0].textContent.trim(), u: tr.cells[1].textContent.trim(), s: tr.cells[2].textContent.trim(), st: (tr.cells[2].querySelector('[data-st]') || { getAttribute() { return ''; } }).getAttribute('data-st') || '' })),
-          act: d.querySelectorAll('[data-act], [data-dr="ban1"], [data-dr="allow1"]').length, note: !!d.querySelector('.ag-v6-note'), raw: d.querySelectorAll('details.ag-raw').length,
+          act: d.querySelectorAll('[data-act], [data-dr="ban1"], [data-dr="allow1"]').length, note: !!d.querySelector('.ag-v6-note'), raw: d.querySelectorAll('details.ag-raw').length, blr: Array.from(d.querySelectorAll('.ag-bl-t tbody tr')).map(tr => tr.textContent.trim()),
+          blf: Array.from(d.querySelectorAll('.ag-fact-l')).filter(x => /^ban geçmişi$/i.test(x.textContent.trim())).length,
           wl: Array.from(d.querySelectorAll('.ag-fact')).filter(f => /İzin listesi/.test((f.querySelector('.ag-fact-l') || {}).textContent || '')).map(f => f.querySelector('.ag-fact-v').textContent.trim())[0] || '',
           alert: (d.querySelector('.ag-empty') || {}).textContent || '', txt: d.innerText }; });
     };
@@ -1563,6 +1564,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         st: { e: 'alw', k: [], al: { ff: 1, src: 'csf.allow: 2001:db8:8:1::/64' } },
         lvs: { '2001:db8:8:1::/64': { e: 'alw', k: [], al: { ff: 1, src: 'csf.allow: 2001:db8:8:1::/64' } }, '2001:db8:8::/56': { e: 'none', k: [] }, '2001:db8:8::/48': { e: 'none', k: [] } } }),
       '2001:db8:b::1': Object.assign({}, V6B, { ip: '2001:db8:b::1', deny: '2001:db8:b::1 # test tekil - Sun Dec 20 18:13:09 2026', temp: '', wl: '', lig: 'csf.ignore: 2001:db8:b::1', wfull: 0,
+        // ban geçmişi motorun gerçek cevabının biçimiyle (durum tablosu v6bl kökü): [tür, başlangıç, bitiş, sebep, asıl bitiş, olaydan mı]
+        bl: [['p', son - 4000, 0, '(sshd) Failed SSH login', 0, 0], ['t', son - 90000, son - 89400, '(sshd) Failed SSH login', son - 89400, 0]],
         st: { e: 'ban', k: [{ t: 'ip', a: '2001:db8:b::1', m: 'all', end: 0 }] },
         lvs: { '2001:db8:b::/64': { e: 'none', k: [] }, '2001:db8:b::/56': { e: 'none', k: [] }, '2001:db8:b::/48': { e: 'none', k: [] } } })
     };
@@ -1581,6 +1584,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('IPv6 kartı · izinli önek: çip izinli, izin kaydı ve Blok satırı kaynağıyla', !!ka && ka.chipSt === 'allow' && /izinli/.test(ka.chip) && /csf\.allow: 2001:db8:8:1::\/64/.test(ka.wl) && ka.rows[0].st === 'allow' && /csf\.allow/.test(ka.rows[0].s), JSON.stringify(ka && { chip: ka.chip, wl: ka.wl, rows: ka.rows }));
     const kt = await v6ac('2001:db8:b::1');
     check('IPv6 kartı · tekil ban + csf.ignore: kendi banı (ham satırıyla) ve lfd yoksayması ayrı satırda', !!kt && kt.chipSt === 'perm' && /KENDİ BANI|Kendi banı/.test(kt.txt) && /Kalıcı \(tekil\)/.test(kt.txt) && /csf\.ignore: 2001:db8:b::1/.test(kt.txt) && /YOKSAYMA \(LFD\)|Yoksayma \(lfd\)/.test(kt.txt) && kt.raw >= 1, JSON.stringify(kt && { chip: kt.chip, txt: kt.txt.slice(0, 400) }));
+    check('IPv6 kartı · ban geçmişi: IPv4 kartının tablosu (kalıcı sürüyor, geçici süresiyle); geçmişi olmayan adreste bölüm yok',
+      !!kt && kt.blr.length === 2 && /Kalıcı/.test(kt.blr[0]) && /sürüyor/.test(kt.blr[0]) && /Geçici/.test(kt.blr[1]) && /10\s*dk/.test(kt.blr[1]) && !!ka && ka.blr.length === 0 && ka.blf === 0,
+      JSON.stringify({ kt: kt && kt.blr, ka: ka && ka.blr, blf: ka && ka.blf }));
+    for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-gecmis', w); }
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.unroute('**/api.php', v6r);
     const kx = await v6ac('2001:db8:::1');
     check('IPv6 kartı · geçersiz adres: motorun hata sözü kartta', !!kx && /IPv6/.test(kx.alert) && kx.rows.length === 0, JSON.stringify(kx && { alert: kx.alert }));

@@ -1036,6 +1036,7 @@ Cannot be rebuilt (back these up):
 | `events.jsonl` | History: bans, notices, manual actions, setting changes, runs (`EVENTS_DAYS`, `RUN_DAYS`) |
 | `loghist.v3.jsonl` | work from before History started, read once from the plugin's log (at most 1000 records; not trimmed by `EVENTS_DAYS`) |
 | `banlog` | ban history of every IP (`BANLOG_DAYS`) |
+| `banlog6` | the same for IPv6 addresses |
 | `counter` | watched blocks and ranges, the rule counters and the once-a-day marks |
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |

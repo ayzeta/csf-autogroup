@@ -690,6 +690,15 @@ wd=$(awk '/^  function tokText6\(k\) \{/ { p = 1 } p { print } p && /^  }$/ { ex
 if [ -z "$wa" ] || [ "$wb" != 0 ] || [ "$wc" != 1 ] || [ "$wd" != 1 ]; then
     echo "DÜŞTÜ: IPv6 kartı ayrı yol değil (openDrawer6 $([ -n "$wa" ] && echo var || echo yok), içinde IPv4 hesabı $wb satır, openDrawer kapısı $wc, tokText6 tek kaynaktan $wd)"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 kartı ayrı yolda (IPv4 adres hesaplarına girmez; kapatanın sözü tek kaynaktan)"; fi
+# BAN GEÇMİŞİ BİRLEŞTİRMESİ TEK TANIM (V5, 1.19.6): IPv4 (bl_load) ve IPv6 (bl6_load) ban geçmişi kaynak satırlarını aynı awk programıyla
+# (AWK_BLM) birleştirir; lfd günlük satırının adresi tek tanımdan (AWK_LFD: lfd_ip / lfd_ip6), aileyi bl_lfd_parse seçer. IPv6 geçmişi
+# IPv4 görünümüne (BLV) yazmaz, kendi dosyasını (banlog6) kullanır.
+ba=$(grep -c '"\$AWK_BLM"' "$SHF"); bb=$(grep -c "^AWK_BLM='" "$SHF"); bc=$(grep -c 'function better(a, b)' "$SHF")
+bd=$(awk '/^bl6_load\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF" | grep -cE 'BLV=|"\$BANLOG_FILE"|lfd_ip\(')
+be=$(grep -c 'function lfd_ip6(' "$SHF")
+if [ "$ba" != 2 ] || [ "$bb" != 1 ] || [ "$bc" != 1 ] || [ "$bd" != 0 ] || [ "$be" != 1 ]; then
+    echo "DÜŞTÜ: ban geçmişi birleştirmesi tek tanım değil (AWK_BLM kullanımı $ba / 2, tanımı $bb, birleştirme gövdesi $bc, IPv6 yolunda IPv4 görünümü $bd satır, lfd_ip6 $be)"; F=$((F + 1))
+else echo "GEÇTİ: ban geçmişi birleştirmesi tek tanım (IPv4 ve IPv6 aynı kural; IPv6 kendi dosyasında)"; fi
 # IPv6 SATIRLARI TEK OKUYUCU (V4, 1.19.4): CSF dosyalarındaki IPv6 satırını ayrıştıran awk programı yalnız v6_scan'de; adres sorgusu
 # (do_lookup6) ve durum çıktısının listesi (v6_json) onu çağırır — ikisi ayrı okursa liste ile kart aynı satıra ayrı karar verir. Panelin
 # IPv6 kayıtları kartı durum sözünü IPv4'ün tek kaynağından alır (tokText), sayfanın IPv4 hesaplarına (ipNum, ownerOf, itemState) girmez.

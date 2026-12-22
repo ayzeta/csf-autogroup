@@ -2300,6 +2300,39 @@ mcheck "IPv6 listesi: izinler kaynağıyla (düz, gelişmiş tek portluk, geçic
 kok_on && { echo 'IPV6 = "0"' >> "$R/etc/csf/csf.conf"; run --status --json > "$W/out/v6st0.st" 2>/dev/null; }
 mcheck "IPv6, CSF'te IPV6 kapalı: liste satırları aynı ama csf6 0; sorguda csf.deny / csf.allow satırı durum sayılmaz (satır metni durur), geçici ban sayılır" \
     "grep -q ',\"v6\":{\"csf6\":0,\"n\":10,' '$W/out/v6st0.st' && v6 2001:db8::1 | grep -q '\"deny\":\"2001:db8::1 # test tekil - Sun Dec 20 18:13:09 2026\".*\"st\":{\"e\":\"none\",\"k\":\[\]}.*\"csf6\":0}' && v6 2001:db8:8::1 | grep -q '\"wl\":\"csf.allow: 2001:db8:8::1 (izin tekil)\".*\"wfull\":0,\"st\":{\"e\":\"none\",\"k\":\[\]}' && v6 2001:db8:6::7 | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"2001:db8:6::7\"'"
+# IPv6 BAN GEÇMİŞİ (V5, 1.19.6): lfd'nin IPv6 banları ayrı dosyada (banlog6; adres 32 haneli yazımla), IPv4 geçmişine karışmaz; kart
+# geçmişi IPv4'ün alan biçimiyle verir. Satırlar gerçek lfd'nin yazdığından (WSL CSF 16.33 + gerçek lfd, IPV6=1, 2026-12-22): günlük
+# "(sshd) Failed SSH login from 2001:db8:77::5 (Unknown): 10 in the last 3600 secs - *Blocked in csf* for 43200 secs [LF_TRIGGER]",
+# geçici liste "zaman|adres||inout|süre|lfd - (sshd) …", csf.deny "adres # lfd: (sshd) … - tarih"; lfd adresi kısa yazımla yazar.
+# Ters DNS adında noktalı dörtlü geçen IPv6 satırı IPv4 banı sayılmaz (önce o dörtlü IPv4 geçmişine yazılıyordu)
+mk v6bl; B6="var/lib/csf_autogroup/banlog6"
+if kok_on; then
+    printf '%s\n' "LFD_LOG=$R/lfd.log" >> "$R/app/config.env"; echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    lts() { LC_ALL=C date -d "$1" '+%b %e %H:%M:%S'; }
+    { printf '%s lin lfd[1]: (sshd) Failed SSH login from 2001:db8:77::5 (Unknown): 10 in the last 3600 secs - *Blocked in csf* for 600 secs [LF_TRIGGER]\n' "$(lts '-25 min')"
+      printf '%s lin lfd[1]: (sshd) Failed SSH login from 2001:db8:77::6 (Unknown): 10 in the last 3600 secs - *Blocked in csf* for 43200 secs [LF_TRIGGER]\n' "$(lts '-15 min')"
+      printf '%s lin lfd[1]: (sshd) Failed SSH login from 2001:db8:78::1 (Unknown): 10 in the last 3600 secs - *Blocked in csf* [LF_TRIGGER]\n' "$(lts '-10 min')"
+      printf '%s lin lfd[1]: (sshd) Failed SSH login from 2001:db8:79::9 (US/United States/host-203.0.113.50.example.net): 10 in the last 3600 secs - *Blocked in csf* for 600 secs [LF_TRIGGER]\n' "$(lts '-8 min')"
+      printf '%s lin lfd[1]: Failed SSH login from 2001:db8:79::1 - ignored\n' "$(lts '-7 min')"
+      printf '%s lin lfd[1]: (sshd) Failed SSH login from 151.80.9.40 (FR/France/-): 10 in the last 3600 secs - *Blocked in csf* for 600 secs [LF_TRIGGER]\n' "$(lts '-6 min')"
+    } > "$R/lfd.log"
+    printf '%s|2001:db8:77::6||inout|43200|lfd - (sshd) Failed SSH login from 2001:db8:77::6 (Unknown): 10 in the last 3600 secs\n' "$(( $(date +%s) - 899 ))" >> "$R/var/lib/csf/csf.tempban"
+    printf '%s\n' "2001:db8:78::1 # lfd: (sshd) Failed SSH login from 2001:db8:78::1 (Unknown): 10 in the last 3600 secs - $(LC_ALL=C date -d '-10 min' '+%a %b %d %H:%M:%S %Y')" \
+        '2001:0DB8:0078:0:0:0:0:2 # elle yazilmis' '2001:db8:78:5::/64 # onek tekil degil' >> "$R/etc/csf/csf.deny"
+    quiet
+    v6() { run --lookup "$1" --json 2>/dev/null; }
+fi
+mcheck "IPv6 ban geçmişi: lfd günlüğündeki geçici banlar süreleriyle ayrı dosyaya yazılır (adres 32 hane; süren banın süresi geçici listeden)" \
+    "awk -F'|' '\$1 == \"20010db8007700000000000000000005\" && \$2 == \"t\" && \$4 - \$3 == 600' '$R/$B6' | grep -q . && awk -F'|' '\$1 == \"20010db8007700000000000000000006\" && \$2 == \"t\" && \$4 - \$3 == 43200' '$R/$B6' | grep -q . && [ -s '$R/$B6.mark' ]"
+mcheck "IPv6 ban geçmişi: csf.deny tekili kalıcı ve sürüyor (lfd'nin satırı tek kayıt; elle yazılmış uzun satır aynı yazıma iner), önek ve yoksayılan adres kayıt değil" \
+    "[ \$(awk -F'|' '\$1 == \"20010db8007800000000000000000001\" && \$2 == \"p\" && \$4 == 0' '$R/$B6' | grep -c .) = 1 ] && awk -F'|' '\$1 == \"20010db8007800000000000000000002\" && \$2 == \"p\" && \$4 == 0' '$R/$B6' | grep -q . && ! grep -q -e '^20010db800780005' -e '^20010db8007900000000000000000001' '$R/$B6'"
+mcheck "IPv6 ban geçmişi: IPv4 geçmişine IPv6 adresi ve ters DNS adındaki noktalı dörtlü girmez; IPv4 banı yerinde, IPv6 banı kendi dosyasında" \
+    "grep -q '^151.80.9.40|t|' '$R/$BL' && ! grep -q -e ':' -e '203.0.113.50' <(cut -d'|' -f1 '$R/$BL') && grep -q '^20010db8007900000000000000000009|t|' '$R/$B6' && ! grep -q '^151' '$R/$B6'"
+mcheck "IPv6 ban geçmişi: kart geçmişi IPv4'ün alan biçimiyle verir (geçici süresiyle, kalıcı bitiş 0; sebep kısa; elle uzun yazımla sorulan adres de)" \
+    "v6 2001:db8:77::5 | grep -q '\"bl\":\[\[\"t\",[0-9]*,[0-9]*,\"(sshd) Failed SSH login\",[0-9]*,0\]\]' && v6 2001:DB8:78:0:0:0:0:1 | grep -q '\"bl\":\[\[\"p\",[0-9]*,0,\"(sshd) Failed SSH login\",0,0\]\]' && v6 2001:db8:ffff::1 | grep -q '\"bl\":\[\]'"
+kok_on && { mk6=$(cat "$R/$B6.mark"); : > "$R/var/lib/csf/csf.tempban"; quiet; }
+mcheck "IPv6 ban geçmişi: süresi bitmeden listeden kalkan geçici banın bitişi kalktığı turla düzelir; ikinci turda kayıt çoğalmaz" \
+    "awk -F'|' -v m=\"\$mk6\" '\$1 == \"20010db8007700000000000000000006\" && \$4 == m' '$R/$B6' | grep -q . && [ \$(grep -c '^20010db8007700000000000000000005|' '$R/$B6') = 1 ]"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi

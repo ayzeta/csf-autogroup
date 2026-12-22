@@ -6,7 +6,7 @@
 'use strict';
 const fs = require('fs');
 const s = fs.readFileSync(process.argv[2], 'utf8');
-const PROGRAM = { AWK_ST: 1, AWK_LGT: 1 };
+const PROGRAM = { AWK_ST: 1, AWK_LGT: 1, AWK_BLM: 1 };      // AWK_BLM: ban geçmişi birleştirmesi (bütün program; başka programa eklenmez)
 const YERLESIK = { RSTART: 1, RLENGTH: 1, PROCINFO: 1, ARGV: 1, ENVIRON: 1 };
 const bad = [];
 let n = 0;

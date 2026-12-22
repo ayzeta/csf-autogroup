@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.19.6
+
+- Ban history for IPv6 addresses (fifth slice of IPv6 support): the bans lfd places on an IPv6 address are recorded
+  from lfd's log, the temp list and `csf.deny`, in a file of their own, and the IPv6 address card shows them (when,
+  temporary or permanent, how long, why).
+- An lfd log line about an IPv6 address is no longer read as a ban of an IPv4 address when the reverse-DNS name on
+  that line contains a dotted quad.
+
 ## 1.19.5
 
 - An IPv6 line in an allow file whose address embeds an IPv4 address (`::ffff:a.b.c.d`) is no longer counted as an

@@ -171,7 +171,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.5" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.6" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -598,6 +598,7 @@ function wcutof(p,   d, i, s) { d = wdaysof(p); i = index(wcds, " " d "="); if (
 '
 IGNORE_FILE="${IGNORE_FILE:-$(dirname "$SAYAC_FILE")/ignored}"       # "yoksay" denen /16 ve /24'ler
 BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
+BANLOG6_FILE="${BANLOG6_FILE:-$(dirname "$SAYAC_FILE")/banlog6}"       # IPv6 adreslerinin ban geçmişi (aynı biçim; adres 32 haneli yazımla)
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
 NET_DIR="${NET_DIR:-$(dirname "$SAYAC_FILE")/net}"                  # yerel ağ verisi dizinleri (tools/net-data.sh; 1.18.0)
@@ -4239,60 +4240,9 @@ ign_since() {    # CIDR → IGN_T boşsa (1.15.3 öncesi satır) olay kaydındak
 # günlüğünün bütün arşivlerinden yeniden kurulur. Süresi dolmadan listeden kalkan ban (elle csf -tr / csf -dr, CSF'in liste
 # sınırı) son güncellemenin anında bitmiş sayılır (o arada ne zaman kalktığı bilinmez; eşik onu fazladan saymaz).
 BL_FILE_MARK="$BANLOG_FILE.mark"
-bl_lfd_parse() { # stdin lfd günlük satırları → "L|ip|k|başlangıç|bitiş|sebep" (SINCE'ten eski satırlar atlanır)
-    LC_ALL=C awk -v since="${1:-0}" "$AWK_LFD"'
-        index($0, "*Blocked in csf*") {
-            e = lfd_t($0); if (e <= 0 || e < since + 0) next
-            k = "p"; d = 0; if (match($0, /\*Blocked in csf\* for [0-9]+ secs/)) { k = "t"; d = substr($0, RSTART + 21) + 0 }   # "*Blocked in csf* for " 21 karakter
-            # kalıcı banda tetik etiketi saklanır ([LF_SSHD] gibi): PERMBLOCK satırı servisi başka yerde söylemez
-            g = ""; if (k == "p") { t = $0; while (match(t, /\[[A-Z_]+\]/)) { g = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
-            # sebep: "… lfd[PID]: " sonrası (satır başındaki saatin iki noktası ayırıcı sanılmasın)
-            r = lfd_msg($0); if (r == "") next; sub(/ - \*Blocked in csf\*.*/, "", r)
-            ip = lfd_ip(r); if (ip == "") next          # engellenen adres; aralık banı (NETBLOCK, CT_SUBNET) tekil değil
-            gsub(/\|/, " ", r); print "L|" ip "|" k "|" e "|" (k == "t" ? e + d : 0) "|lfd: " r (g != "" ? " " g : "") }'
-}
-bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangıç|bitiş|sebep"), BL_NOW. Süreçte bir kez.
-    [ -n "${BL_OK:-}" ] && return 0; BL_OK=1
-    local now mark f files=() keep tbok=0
-    now=$(date +%s); BL_NOW=$now
-    mark=$(cat "$BL_FILE_MARK" 2>/dev/null); [[ "$mark" =~ ^[0-9]+$ ]] && [ -r "$BANLOG_FILE" ] || mark=""
-    win_max; keep=$BANLOG_DAYS; [ "$keep" -lt "$REPLY" ] 2>/dev/null && keep=$REPLY
-    if [ -n "$LFD_LOG" ]; then
-        # son güncellemeden sonra değişmiş günlük dosyaları; ilk kurulumda bütün arşivler (geçmiş hemen görünsün)
-        if [ -n "$mark" ]; then
-            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( mark - 300 ))" 2>/dev/null | sort)
-        else
-            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(ls -1tr "$LFD_LOG"* 2>/dev/null)
-        fi
-    fi
-    [ -r "$CSF_VAR/csf.tempban" ] && tbok=1
-    BLV=$( {
-        [ -n "$mark" ] && awk -F'|' 'NF >= 5 { print "B|" $0 }' "$BANLOG_FILE"
-        [ "${#files[@]}" -gt 0 ] && zcat -f "${files[@]}" 2>/dev/null | bl_lfd_parse "$([ -n "$mark" ] && echo $(( mark - 300 )) || echo 0)"
-        [ "$tbok" = 1 ] && tb_lines | awk -F'|' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $2 + 0 > 0 { print "T|" $1 "|t|" $2 "|" $3 "|" $6 }'
-        [ -r "$EVENTS_FILE" ] && grep -E '"type":"(warn16|warn16t|temp24|add24|promote|manual_ban)"' "$EVENTS_FILE" 2>/dev/null | grep -F '"ips":[{' | LC_ALL=C awk "$AWK_EVO"'
-            { t = 0; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (!t) next
-              ty = ""; if (match($0, /"type":"[a-z0-9_]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)
-              k = (ty == "add24" || ty == "promote") ? "p" : "t"          # blok banına giren kalıcı tekiller o an silindi; ötekiler geçici ya da karışık
-              EVR = $0; sub(/^.*"ips":\[/, "", EVR)
-              while (ev_obj()) { ip = EVIP; w = ev_why(EVO); gsub(/\|/, " ", w); print "V|" ip "|" k "|" t "|" t "|" w } }'
-        # eklentinin kendi tek IP banı ve kaldırması (olay kaydında anı ve süresi kesin): iki tur arasında konup kaldırılan ban
-        # geçici listede de günlükte de görünmüyordu (elle csf -td günlüğe girmez), geçmişten tamamen kayboluyordu
-        [ -r "$EVENTS_FILE" ] && grep -E '"type":"manual_(un)?ban","cidr":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk \
-            -v rt="$(m "$M_A1_TCOMMENT" '%s')" -v rp="$(m "${M_A1_COMMENT% - do not delete}" '%s')" '
-            { t = 0; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (!t) next
-              match($0, /"cidr":"[0-9.]+"/); ip = substr($0, RSTART + 8, RLENGTH - 9)
-              if (index($0, "\"type\":\"manual_unban\"")) { print "U|" ip "|" t; next }
-              if (!index($0, "\"kind\":\"ip\"") || index($0, "\"mode\":\"svc\"")) next      # kısmi (/32 servis) banı tekil ban değil
-              by = ""; if (match($0, /"by":"[^"]*"/)) by = substr($0, RSTART + 6, RLENGTH - 7)
-              d = 0; if (match($0, /"ttl":[0-9]+/)) d = substr($0, RSTART + 6, RLENGTH - 6) + 0
-              r = (d > 0 ? rt : rp); sub(/%s/, by, r); gsub(/\|/, " ", r)
-              print "M|" ip "|" (d > 0 ? "t" : "p") "|" t "|" (d > 0 ? t + d : 0) "|" r }'
-        [ -r "$DENY_FILE" ] && LC_ALL=C awk "$AWK_DEP"'
-            $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !S[$1]++ { c = $0; sub(/^[^#]*#[ \t]*/, "", c); if (c == $0) c = ""
-                e = deny_t(c); c = deny_cut(c)
-                gsub(/\|/, " ", c); print "D|" $1 "|p|" (e > 0 ? e : 0) "|0|" c }' "$DENY_FILE"
-      } | LC_ALL=C awk -F'|' -v now="$now" -v mark="${mark:-0}" -v cut=$(( now - keep * 86400 )) -v tbok="$tbok" '
+# BİRLEŞTİRME TEK TANIM (1.19.6): kaynak satırları ("B|…" dosya, "L|…" lfd günlüğü, "T|…" geçici liste, "D|…" csf.deny, "V|…" / "M|…" /
+# "U|…" olay kaydı) → adres başına ban kayıtları. Adres anahtardır, biçimine bakılmaz: IPv4 (bl_load) ve IPv6 (bl6_load) aynı kuralla
+AWK_BLM='
         ($1 == "V" || ($1 == "B" && $8 == "e")) { if ($4 + 0 >= VT[$2] + 0) { VT[$2] = $4 + 0; VK[$2] = $3; VR[$2] = $6 }; next }   # olay kaydından: IP başına en son
         $1 == "U" { UB[$2] = UB[$2] " " $3; next }                                       # panelden kaldırma anları
         function unb(ip, s, e,   n, P, i, u, b) {   # s sonrası (e öncesi; e 0 = süren) ilk kaldırma anı, yoksa 0
@@ -4347,13 +4297,107 @@ bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangı�
             for (ip in VT) { t = VT[ip]; if (t < cut) continue; n = split(CV[ip], P, " "); hit = 0
                 for (i = 1; i <= n; i++) { split(P[i], z, ":"); if (t >= z[1] - 60 && t <= z[2] + 60) { hit = 1; break } }
                 if (!hit) print ip "|" VK[ip] "|" t "|" t "|" VR[ip] "|" t "|e" }
-        }' | sort -t'|' -k3,3n )
+        }'
+bl_lfd_parse() { # [SINCE] [AİLE 4|6] stdin lfd günlük satırları → "L|ip|k|başlangıç|bitiş|sebep" (SINCE'ten eski satırlar atlanır)
+    LC_ALL=C awk -v since="${1:-0}" -v fam="${2:-4}" "$AWK_LFD"'
+        index($0, "*Blocked in csf*") {
+            e = lfd_t($0); if (e <= 0 || e < since + 0) next
+            k = "p"; d = 0; if (match($0, /\*Blocked in csf\* for [0-9]+ secs/)) { k = "t"; d = substr($0, RSTART + 21) + 0 }   # "*Blocked in csf* for " 21 karakter
+            # kalıcı banda tetik etiketi saklanır ([LF_SSHD] gibi): PERMBLOCK satırı servisi başka yerde söylemez
+            g = ""; if (k == "p") { t = $0; while (match(t, /\[[A-Z_]+\]/)) { g = substr(t, RSTART, RLENGTH); t = substr(t, RSTART + RLENGTH) } }
+            # sebep: "… lfd[PID]: " sonrası (satır başındaki saatin iki noktası ayırıcı sanılmasın)
+            r = lfd_msg($0); if (r == "") next; sub(/ - \*Blocked in csf\*.*/, "", r)
+            ip = (fam == 6 ? lfd_ip6(r) : lfd_ip(r)); if (ip == "") next    # engellenen adres (AİLE 6: IPv6 satırları); aralık banı (NETBLOCK, CT_SUBNET) tekil değil
+            gsub(/\|/, " ", r); print "L|" ip "|" k "|" e "|" (k == "t" ? e + d : 0) "|lfd: " r (g != "" ? " " g : "") }'
+}
+bl_load() {      # → BLV (birleşik ban geçmişi, satırlar "ip|k|başlangıç|bitiş|sebep"), BL_NOW. Süreçte bir kez.
+    [ -n "${BL_OK:-}" ] && return 0; BL_OK=1
+    local now mark f files=() keep tbok=0
+    now=$(date +%s); BL_NOW=$now
+    mark=$(cat "$BL_FILE_MARK" 2>/dev/null); [[ "$mark" =~ ^[0-9]+$ ]] && [ -r "$BANLOG_FILE" ] || mark=""
+    win_max; keep=$BANLOG_DAYS; [ "$keep" -lt "$REPLY" ] 2>/dev/null && keep=$REPLY
+    if [ -n "$LFD_LOG" ]; then
+        # son güncellemeden sonra değişmiş günlük dosyaları; ilk kurulumda bütün arşivler (geçmiş hemen görünsün)
+        if [ -n "$mark" ]; then
+            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( mark - 300 ))" 2>/dev/null | sort)
+        else
+            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(ls -1tr "$LFD_LOG"* 2>/dev/null)
+        fi
+    fi
+    [ -r "$CSF_VAR/csf.tempban" ] && tbok=1
+    BLV=$( {
+        [ -n "$mark" ] && awk -F'|' 'NF >= 5 { print "B|" $0 }' "$BANLOG_FILE"
+        [ "${#files[@]}" -gt 0 ] && zcat -f "${files[@]}" 2>/dev/null | bl_lfd_parse "$([ -n "$mark" ] && echo $(( mark - 300 )) || echo 0)"
+        [ "$tbok" = 1 ] && tb_lines | awk -F'|' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $2 + 0 > 0 { print "T|" $1 "|t|" $2 "|" $3 "|" $6 }'
+        [ -r "$EVENTS_FILE" ] && grep -E '"type":"(warn16|warn16t|temp24|add24|promote|manual_ban)"' "$EVENTS_FILE" 2>/dev/null | grep -F '"ips":[{' | LC_ALL=C awk "$AWK_EVO"'
+            { t = 0; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (!t) next
+              ty = ""; if (match($0, /"type":"[a-z0-9_]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)
+              k = (ty == "add24" || ty == "promote") ? "p" : "t"          # blok banına giren kalıcı tekiller o an silindi; ötekiler geçici ya da karışık
+              EVR = $0; sub(/^.*"ips":\[/, "", EVR)
+              while (ev_obj()) { ip = EVIP; w = ev_why(EVO); gsub(/\|/, " ", w); print "V|" ip "|" k "|" t "|" t "|" w } }'
+        # eklentinin kendi tek IP banı ve kaldırması (olay kaydında anı ve süresi kesin): iki tur arasında konup kaldırılan ban
+        # geçici listede de günlükte de görünmüyordu (elle csf -td günlüğe girmez), geçmişten tamamen kayboluyordu
+        [ -r "$EVENTS_FILE" ] && grep -E '"type":"manual_(un)?ban","cidr":"[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"' "$EVENTS_FILE" 2>/dev/null | LC_ALL=C awk \
+            -v rt="$(m "$M_A1_TCOMMENT" '%s')" -v rp="$(m "${M_A1_COMMENT% - do not delete}" '%s')" '
+            { t = 0; if (match($0, /"t":[0-9]+/)) t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (!t) next
+              match($0, /"cidr":"[0-9.]+"/); ip = substr($0, RSTART + 8, RLENGTH - 9)
+              if (index($0, "\"type\":\"manual_unban\"")) { print "U|" ip "|" t; next }
+              if (!index($0, "\"kind\":\"ip\"") || index($0, "\"mode\":\"svc\"")) next      # kısmi (/32 servis) banı tekil ban değil
+              by = ""; if (match($0, /"by":"[^"]*"/)) by = substr($0, RSTART + 6, RLENGTH - 7)
+              d = 0; if (match($0, /"ttl":[0-9]+/)) d = substr($0, RSTART + 6, RLENGTH - 6) + 0
+              r = (d > 0 ? rt : rp); sub(/%s/, by, r); gsub(/\|/, " ", r)
+              print "M|" ip "|" (d > 0 ? "t" : "p") "|" t "|" (d > 0 ? t + d : 0) "|" r }'
+        [ -r "$DENY_FILE" ] && LC_ALL=C awk "$AWK_DEP"'
+            $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && !S[$1]++ { c = $0; sub(/^[^#]*#[ \t]*/, "", c); if (c == $0) c = ""
+                e = deny_t(c); c = deny_cut(c)
+                gsub(/\|/, " ", c); print "D|" $1 "|p|" (e > 0 ? e : 0) "|0|" c }' "$DENY_FILE"
+      } | LC_ALL=C awk -F'|' -v now="$now" -v mark="${mark:-0}" -v cut=$(( now - keep * 86400 )) -v tbok="$tbok" "$AWK_BLM" | sort -t'|' -k3,3n )
 }
 bl_update() {    # tur: birleşik görünümü dosyaya yazar (DRY yazmaz); servis önbelleği ban geçmişinden (perm_cls_load) okunur
     [ "$DRY" = 1 ] && return 0
     bl_load
     { printf '%s\n' "$BLV" > "$BANLOG_FILE.tmp.$$" && mv -f "$BANLOG_FILE.tmp.$$" "$BANLOG_FILE" && echo "$BL_NOW" > "$BL_FILE_MARK"; } 2>/dev/null ||
         rm -f "$BANLOG_FILE.tmp.$$"
+    return 0
+}
+# ── IPv6 BAN GEÇMİŞİ (V5, 1.19.6) ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# Ayrı dosya (banlog6), aynı satır biçimi ve aynı birleştirme (AWK_BLM); adres 32 haneli yazımla (elle yazılmış uzun / büyük harfli satır
+# aynı adrese bağlansın; okuyan ip6_text ile yazar). Kaynaklar: dosya, lfd günlüğü (lfd_ip6), csf.tempban ve csf.deny'deki TEK IPv6
+# adresleri (CSF'in kilidiyle okunur: csf_cat). IPv4 geçmişine (BLV, banlog) karışmaz. Tek yazan tur (bl6_update)
+BL6_FILE_MARK="$BANLOG6_FILE.mark"
+bl6_load() {     # → BLV6 (satırlar "32 hane|k|başlangıç|bitiş|sebep|asıl bitiş"), BL6_NOW. Süreçte bir kez
+    [ -n "${BL6_OK:-}" ] && return 0; BL6_OK=1
+    local now mark f keep tbok=0 IFS=$' \t\n'; local -a files=()
+    printf -v now '%(%s)T' -1; BL6_NOW=$now
+    mark=$(cat "$BL6_FILE_MARK" 2>/dev/null); [[ "$mark" =~ ^[0-9]+$ ]] && [ -r "$BANLOG6_FILE" ] || mark=""
+    win_max; keep=$BANLOG_DAYS; [ "$keep" -lt "$REPLY" ] 2>/dev/null && keep=$REPLY
+    if [ -n "$LFD_LOG" ]; then
+        if [ -n "$mark" ]; then
+            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( mark - 300 ))" 2>/dev/null | sort)
+        else
+            while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(ls -1tr "$LFD_LOG"* 2>/dev/null)
+        fi
+    fi
+    [ -r "$CSF_VAR/csf.tempban" ] && tbok=1
+    BLV6=$( {
+        [ -n "$mark" ] && awk -F'|' 'NF >= 5 { print "B|" $0 }' "$BANLOG6_FILE"
+        [ "${#files[@]}" -gt 0 ] && zcat -f "${files[@]}" 2>/dev/null | bl_lfd_parse "$([ -n "$mark" ] && echo $(( mark - 300 )) || echo 0)" 6
+        [ "$tbok" = 1 ] && csf_cat "$CSF_VAR/csf.tempban" | LC_ALL=C awk -F'|' 'NF >= 5 && index($2, ":") && !index($2, "/") && $1 + 0 > 0 {
+            c = $6; for (i = 7; i <= NF; i++) c = c " " $i; print "T|" $2 "|t|" ($1 + 0) "|" ($1 + $5) "|" c }'
+        [ -r "$DENY_FILE" ] && csf_cat "$DENY_FILE" | LC_ALL=C awk "$AWK_DEP"'
+            index($1, ":") && !index($1, "|") && !index($1, "/") && $1 !~ /^#/ { c = $0; sub(/^[^#]*#[ \t]*/, "", c); if (c == $0) c = ""
+                e = deny_t(c); c = deny_cut(c)
+                gsub(/\|/, " ", c); print "D|" $1 "|p|" (e > 0 ? e : 0) "|0|" c }'
+      } | LC_ALL=C awk -F'|' -v OFS='|' "$AWK_A6"'
+        $1 == "B" { print; next }
+        { h = a6hex($2); if (h == "") next; if ($1 == "D" && SD[h]++) next; $2 = h; print }' |
+          LC_ALL=C awk -F'|' -v now="$now" -v mark="${mark:-0}" -v cut=$(( now - keep * 86400 )) -v tbok="$tbok" "$AWK_BLM" | sort -t'|' -k3,3n )
+}
+bl6_update() {   # tur: IPv6 ban geçmişi dosyaya (DRY yazmaz)
+    [ "$DRY" = 1 ] && return 0
+    bl6_load
+    { printf '%s\n' "$BLV6" > "$BANLOG6_FILE.tmp.$$" && mv -f "$BANLOG6_FILE.tmp.$$" "$BANLOG6_FILE" && echo "$BL6_NOW" > "$BL6_FILE_MARK"; } 2>/dev/null ||
+        rm -f "$BANLOG6_FILE.tmp.$$"
     return 0
 }
 blk_svc_map() {  # DOSYA → "CIDR servis": olay kaydında aralık banının dayandığı IP'lerin sebeplerinden en sık servis (son olay)
@@ -7411,12 +7455,18 @@ do_lookup6() {
         REPLY="$o}"; ST6_E="$e"; }
     if [ "${L6_OUT:-}" = st ]; then st6 1; L6_ST="$REPLY"; L6_TXT="$txt"; L6_SELF=$self; L6_CSF6=$csf6; return 0; fi
     if [ "$JSON" = 1 ]; then
-        local o jd jt jw jl lv=""
+        local o jd jt jw jl lv="" bk bs be br bx bv blj=""
+        # ban geçmişi: IPv4 kartının alanıyla aynı biçim ([tür, başlangıç, bitiş, sebep, asıl bitiş, olaydan mı]), yeniden eskiye en çok 20.
+        # Anahtar dizgi olarak karşılaştırılır (yalnız rakamdan oluşan 32 hane sayı sanılır)
+        bl6_load
+        while IFS='|' read -r bk bs be br bx bv; do
+            [ -n "$bk" ] || continue; short_reason "$br" "$txt"; jstr "$REPLY"; blj+="${blj:+,}[\"$bk\",$(num "$bs"),$(num "$be"),$REPLY,$(num "${bx:-$be}"),$([ "$bv" = e ] && echo 1 || echo 0)]"
+        done < <(printf '%s\n' "$BLV6" | awk -F'|' -v ip="$h" '($1 "") == (ip "") { print $2 "|" $3 "|" $4 "|" $5 "|" ($6 != "" ? $6 : $4) "|" $7 }' | sort -t'|' -k2,2nr | head -n 20)
         jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"
         st6 1; o="{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"self\":$self,\"host\":\"\",\"asname\":\"\",\"pfx\":\"\",\"cc\":\"\",\"reg\":\"\",\"alloc\":\"\",\"asrc\":\"\",\"csrc\":\"\",\"serr\":\"\",\"psrc\":\"\""
         o+=",\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wle\":\"\",\"rig\":\"\",\"lig\":$jl,\"pend\":\"\",\"ign\":\"\",\"ign_by\":\"\",\"wfull\":$wfull,\"st\":$REPLY"
         for i in 2 3 4; do st6 "$i"; lv+="${lv:+,}\"${UN[i-2]}\":$REPLY"; done
-        o+=",\"lvs\":{$lv},\"bl\":[],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6}"
+        o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6}"
         printf '%s\n' "$o"
     else
         echo "$txt"
@@ -7846,7 +7896,7 @@ function ev_why(o,  v) {
 '
 # lfd GÜNLÜK SATIRI tek tanım (P2 M-L, 1.16.44). lfd satırı kendisi yazar (lfd.pl logfile, 16.33 ölçüldü): "Ay gün ss:dd:sn host lfd[PID]: mesaj",
 # yıl yok (gelecekte kalan an geçen yıl sayılır). lfd_t → epoch (yoksa 0; ISO biçimi de okunur), lfd_msg → "lfd[PID]: " sonrası (lfd satırı
-# değilse boş), lfd_ip → mesajdaki ilk IPv4; ilk adres bir aralıksa (NETBLOCK "a.b.c.0/24", CT_SUBNET) tekil ban değildir: boş. Önce iki okuyucu
+# değilse boş), lfd_ip → mesajdaki ilk IPv4 (satır IPv6 adresininse boş), lfd_ip6 → ilk IPv6; ilk adres bir aralıksa (NETBLOCK "a.b.c.0/24", CT_SUBNET) tekil ban değildir: boş. Önce iki okuyucu
 # vardı: izinli IP okuyucusu NETBLOCK satırının ağ adresini tek IP banı sayıyordu, ban geçmişi okuyucusu atlıyordu.
 AWK_LFD='
 BEGIN { LFD_NOW = systime(); LFD_Y = strftime("%Y") + 0; split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", LFD_A, " "); for (LFD_I = 1; LFD_I <= 12; LFD_I++) LFD_MO[LFD_A[LFD_I]] = LFD_I }
@@ -7859,7 +7909,19 @@ function lfd_t(x,  a, h, e, q) {
     if (match(x, /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9][T ][0-9][0-9]:[0-9][0-9]:[0-9][0-9]/)) { q = substr(x, 1, 19); gsub(/[-T:]/, " ", q); e = mktime(q); return e > 0 ? e : 0 }
     return 0 }
 function lfd_msg(x) { return match(x, /lfd(\[[0-9]+\])?: /) ? substr(x, RSTART + RLENGTH) : "" }
-function lfd_ip(r,  v) { if (!match(r, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/)) return ""; v = substr(r, RSTART, RLENGTH); return index(v, "/") ? "" : v }
+function lfd_ip(r,  v, p) { if (!match(r, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?/)) return ""; v = substr(r, RSTART, RLENGTH); p = RSTART
+    lfd_ip6(r); if (LFD_P6 && LFD_P6 < p) return ""       # satir bir IPv6 adresinin: ardindaki ters DNS adinda gecen noktali dortlu IPv4 adresi sayilmaz
+    return index(v, "/") ? "" : v }
+# mesajdaki ilk IPv6 adresi (kucuk harf; lfd adresi kisa yazimla yazar, olculdu 16.33): bosluk / parantezle ayrilmis, "::" iceren ya da
+# sekiz gruplu belirtec. Aralik ("/n") tekil degildir: bos. LFD_P6 = belirtecin yeri (yoksa 0)
+function lfd_ip6(r,  t, v, c, o, a, b) { t = r; o = 0; LFD_P6 = 0
+    while (match(t, /[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f:]*(\/[0-9]+)?/)) {
+        v = substr(t, RSTART, RLENGTH); a = (RSTART > 1 ? substr(t, RSTART - 1, 1) : " "); b = substr(t, RSTART + RLENGTH, 1)
+        c = v; sub(/\/.*/, "", c)
+        if (index(" ([", a) && (b == "" || index(" )],", b)) && c ~ /[0-9A-Fa-f]/ && c !~ /:::/ && (index(c, "::") ? 1 : gsub(/:/, ":", c) == 7)) {
+            LFD_P6 = o + RSTART; return index(v, "/") ? "" : tolower(c) }
+        o += RSTART + RLENGTH - 1; t = substr(t, RSTART + RLENGTH) }
+    return "" }
 '
 # sshd SATIRINDA HESAP VE İSTEMCİ tek tanım (1.19.2). sshd istemcinin gönderdiği kullanıcı adını " from <IP> port <N>" kısmından ÖNCE aynen
 # yazar; gerçek istemci hep SONDAdır. Ölçüldü (OpenSSH 9.9, gerçek sshd, 2026-12-21): ad "root from 203.0.113.7" iken satır "Invalid user
@@ -12575,6 +12637,7 @@ done
 # liste). Şu an listede olmayan (iki tur arasında açılıp kapanmış) banlar da sayılır; kalıcıya alınmış, aralık banının içinde
 # kalan ve izinli IP'ler sayılmaz
 bl_update                           # ban geçmişi: son turdan beri gelen banlar dosyaya (eşik de aynı görünümden sayar)
+bl6_update                          # IPv6 adreslerinin ban geçmişi (ayrı dosya; karara girmez, kart gösterir)
 temp_t0; TURN_T0=$REPLY; TURN_NOW=$(date +%s)
 temp_elig "$TURN_T0" "$TURN_NOW"
 for ip in "${!TEL_NOTE[@]}"; do [ -n "${TNOTE[$ip]+x}" ] || TNOTE[$ip]="${TEL_NOTE[$ip]}"; done
