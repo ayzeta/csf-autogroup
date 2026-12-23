@@ -895,6 +895,8 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-im-l li b { margin-left: auto; font-variant-numeric: tabular-nums; }
 .ag-im-l .ag-pill { margin-left: 6px; }
 .ag-im-note { margin: 12px 0 0; color: var(--ag-text-3); font-size: 12.5px; }
+/* Aktif banlar: IPv6 satırları durum çıktısının sınırını aşınca listenin altında tek satır (1.19.10); kartın başlığıyla aynı yan boşluk */
+.ag-im-note.ag-v6-cap { margin: 0; padding: 6px 18px 12px; border-top: 1px solid var(--ag-line-soft); }
 .ag-im-foot { margin: 10px 0 0; color: var(--ag-text-3); font-size: 12.5px; }
 .ag-im-stm { display: none; }
 /* Etkisini ölç servis özeti (1.16.59): servis başına tek satır; telefonda satır kart (ad + banın sonucu üstte, sayılar adlarıyla altta) */

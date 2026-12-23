@@ -44,6 +44,7 @@
 #     ban1 | unban | allow1 | unallow1 also take one IPv6 address (ban: everything only; CSF needs IPV6 = "1")
 #     banpfx also takes an IPv6 /64, /56 or /48 [--ttl SECONDS] [--replace]; unban an IPv6 range of any width (its own line)
 #   csf_autogroup.sh --action chttl IP|CIDR --ttl SECONDS [--layer allow]   new duration for a temporary ban (or temporary allow)
+#     chttl also takes an IPv6 address or range (temporary allow: one IPv6 address only)
 #   csf_autogroup.sh --action NAME TARGET [DAYS] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
 #        forget KEY | rewatch KEY                    stop / restart watching a block (A.B.C) or a watched range (CIDR)
@@ -118,6 +119,7 @@
 #     ban1 | unban | allow1 | unallow1 tek IPv6 adresi de alır (ban: yalnız her şey; CSF'te IPV6 = "1" olmalı)
 #     banpfx IPv6 /64, /56 ya da /48 de alır [--ttl SANİYE] [--replace]; unban her genişlikte IPv6 aralığını (kendi satırı)
 #   csf_autogroup.sh --action chttl IP|CIDR --ttl SANİYE [--layer allow]   geçici banın (ya da geçici iznin) yeni süresi
+#     chttl IPv6 adresi ya da aralığı da alır (geçici izin: yalnız tek IPv6 adresi)
 #   csf_autogroup.sh --action AD HEDEF [GÜN] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
 #        forget ANAHTAR | rewatch ANAHTAR            bir bloğun (A.B.C) ya da izlenen aralığın (CIDR) izlenmesini bitirir / yeniden başlatır
@@ -175,7 +177,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.9" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.10" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -10625,13 +10627,15 @@ v6_own() {       # HEX → adresin KENDİ kayıtları ve onu kapsayanlar (v6_sca
 do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
     local name="$1" t h txt a cm self=0 jn nt="" re_bad='[#|\"`$;<>'"'"']'
     # önek (aralık) hedefi: banpfx ve aralığın unban'ı kendi işlevinde (V6b-2, 1.19.9); banpfx yalnız önekle
-    case "$name:$2" in banpfx:*|unban:*/*) do_action6r "$name" "$2"; return ;; esac
+    case "$name:$2" in banpfx:*|unban:*/*|chttl:*/*) do_action6r "$name" "$2"; return ;; esac
     if [[ "$2" == */* ]] || ! ip6_hex "$2"; then act_out 2 "$(m "$M_BAD_IP6" "$2")"; return; fi
     h="$REPLY"; ip6_text "$h"; txt="$REPLY"; t="$txt"
     # içine IPv4 gömülü yazım (::ffff:a.b.c.d): lfd o istemciyi IPv4 adresiyle banlar (ölçüldü) → IPv6 eylemi yok
     [ "${h:0:24}" = "00000000000000000000ffff" ] && { act_out 2 "$(m "$M_BAD_IP6" "$2")"; return; }
     [ "$(conf_val IPV6)" = 1 ] || { act_out 1 "$(m "$M_A6_OFF" "$t")"; return; }
     [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
+    # süreyi değiştir (V6b-3, 1.19.10): adresin kendi geçici banı ya da (--layer allow) geçici izni; ayrıntı v6_chttl
+    [ "$name" = chttl ] && { v6_chttl "$t" "$h" "$h" ip6; return; }
     while read -r a; do ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && self=1; done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
     v6_own "$h"
     case "$name" in
@@ -10768,9 +10772,12 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
     case "$name" in
         banpfx) case "$bits" in 48|56|64) ;; *) act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return ;; esac ;;
         unban)  [ "$bits" -lt 128 ] || { act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return; } ;;
+        # süreyi değiştir (V6b-3, 1.19.10): her genişlikte aralığın kendi geçici banı; geçici izin yalnız tek adreste (aralığa izin yok)
+        chttl)  { [ "$bits" -lt 128 ] && [ "$BLAYER" != allow ]; } || { act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return; } ;;
     esac
     [ "$(conf_val IPV6)" = 1 ] || { act_out 1 "$(m "$M_A6_OFF" "$t")"; return; }
     [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
+    [ "$name" = chttl ] && { v6_chttl "$t" "$lo" "$hi" net6; return; }
     v6_rng "$lo" "$hi"
     case "$name" in
         banpfx)
@@ -10832,6 +10839,58 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
             act_out 0 "$cm" ;;
     esac
 }
+# ── IPv6 SÜREYİ DEĞİŞTİR (V6b-3, 1.19.10) ────────────────────────────────────────────────────────────────────────────────────────────
+# IPv4'teki chttl ile aynı iş (yeni süre şimdiden; port, yön ve not aynı kalır; olay manual_change what=ttl), IPv6 kendi yolunda.
+# Ölçüldü (asn\v6-ttl.sh, WSL CSF 16.33 IPV6=1, gerçek trafik, 2026-12-23): csf -trd ADRES adresin BÜTÜN geçici ban satırlarını (port
+# başına) kaldırır, csf -tra geçici iznini; csf -td / -ta ADRES SÜRE [-p PORT] -d YÖN "not" satırı aynı port ("53;udp" dahil), yön ve
+# notla yeniden kurar (yalnız zaman ve süre yeni) — IPv4'teki ölçümle aynı. CSF verilen adresi kısaltıp küçük harfe çevirir ve satırı o
+# yazımla arar: ağ adresi olmayan aralık satırı ("x::7/64") yalnız kendi yazımıyla bulunur (ağ adresiyle "not found"); elle yazılmış
+# uzun / büyük harfli satır hiçbir yazımla bulunmaz → kaldırılamayan satırın süresi değiştirilmez, yenisi de eklenmez. Yeniden kurulan
+# geçici ban kesmeye, geçici izin geçirmeye devam eder (kaldırma ile yeniden kurma arasındaki an kısa süre açık / kapalı kalır, IPv4'te de)
+v6_tlines() {    # TÜR (temp | tallow) LO HI → V6T_LNS: o geçici listede aralığı birebir LO..HI olan satırlar (dosyadaki hâliyle, satır
+                 # başına), V6T_N sayısı; V6T_TOK: csf'e verilecek yazımları (kısa, küçük harf; aralıkta "/n" ve konak bitleri korunur).
+                 # Hangi satırların alınacağına IPv6 satırlarının tek okuyucusu (v6_scan) karar verir; ham satır (port, yön, not) dosyadan
+    local ty="$1" lo="$2" hi="$3" now i t a m tc ud en x1 x2 ts W="" f IFS=$' \t\n'
+    V6T_LNS=""; V6T_TOK=""; V6T_N=0
+    f="$CSF_VAR/csf.tempban"; [ "$ty" = tallow ] && f="$CSF_VAR/csf.tempallow"
+    printf -v now '%(%s)T' -1
+    v6_files
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
+        [ "$t" = "$ty" ] && cidr6_range "$a" && [ "$R6_LO" = "$lo" ] && [ "$R6_HI" = "$hi" ] || continue
+        [[ $'\n'"$W" == *$'\n'"$a"$'\n'* ]] && continue
+        W+="$a"$'\n'
+        if [[ "$a" == */* ]]; then ip6_hex "${a%%/*}" && ip6_text "$REPLY" "${a#*/}"; else ip6_hex "$a" && ip6_text "$REPLY"; fi
+        V6T_TOK+="$REPLY"$'\n'
+    done < <(v6_scan "" "$now")
+    [ -n "$W" ] || return 0
+    V6T_LNS=$(awk -F'|' -v L="$W" 'BEGIN { n = split(L, q, "\n"); for (i = 1; i <= n; i++) if (q[i] != "") A[q[i]] = 1 }
+        { l = $0; sub(/\r$/, "", l) } (tolower($2) in A) { print l }' "$f" 2>/dev/null)
+    [ -n "$V6T_LNS" ] && V6T_N=$(printf '%s\n' "$V6T_LNS" | grep -c .)
+    return 0
+}
+v6_chttl() {     # YAZIM LO HI TÜR(ip6 | net6) — do_action6 / do_action6r'den (kilit alınmış, CSF'te IPv6 açık, hedef doğrulanmış)
+    local t="$1" lo="$2" hi="$3" kind="$4" ty=temp trm=-trd tadd=-td tw=ban n0 tok ta tport tdir tcm
+    [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] && [ "$BTTL" -gt 0 ] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
+    [ "$BLAYER" = allow ] && { ty=tallow; trm=-tra; tadd=-ta; tw=allow; }
+    v6_tlines "$ty" "$lo" "$hi"
+    [ "$V6T_N" -gt 0 ] || { act_out 1 "$(m "$M_TT_NONE" "$t")"; return; }
+    local lns="$V6T_LNS" toks="$V6T_TOK"; n0="$V6T_N"
+    while IFS= read -r tok; do [ -n "$tok" ] && csf_run "$trm" "$tok"; done <<< "$toks"
+    v6_tlines "$ty" "$lo" "$hi"
+    [ "$V6T_N" = 0 ] || { act_out 1 "$(m "$M_TT_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }   # kaldırılamadı: yenisi eklenmez
+    while IFS='|' read -r _ ta tport tdir _ tcm; do
+        [ -n "$ta" ] || continue
+        if [[ "$ta" == */* ]]; then ip6_hex "${ta%%/*}" && ip6_text "$REPLY" "${ta#*/}"; else ip6_hex "$ta" && ip6_text "$REPLY"; fi
+        ta="$REPLY"
+        if [ -n "$tport" ]; then csf_run "$tadd" "$ta" "$BTTL" -p "$tport" -d "${tdir:-in}" "$tcm"
+        else csf_run "$tadd" "$ta" "$BTTL" -d "${tdir:-inout}" "$tcm"; fi
+    done <<< "$lns"
+    v6_tlines "$ty" "$lo" "$hi"
+    [ "$V6T_N" -ge "$n0" ] || { act_out 1 "$(m "$M_TT_FAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+    log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_TT_OK" "$t" "$(dur_text "$BTTL")")")"
+    ev manual_change "$t" "by=\"$AG_BY\"" "what=\"ttl\"" "layer=\"$tw\"" "ttl=$BTTL" "kind=\"$kind\""
+    act_out 0 "$(m "$M_TT_OK" "$t" "$(dur_text "$BTTL")")"
+}
 do_action() {    # NAME TARGET [DAYS]
     local name="$1" t="$2" days="${3:-30}" cidr bits pfx ip line jw
     [ "$DRY" = 1 ] && { act_out 2 "$M_A_NODRY"; return 2; }
@@ -10839,7 +10898,7 @@ do_action() {    # NAME TARGET [DAYS]
     [ -z "$BSVC" ] || [[ "$BSVC" =~ ^[a-z]+(,[a-z]+){0,9}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BSVC")"; return 2; }
     take_lock || { act_out 3 "$M_BUSY"; return 3; }
     # IPv6 adresi: kendi yolu (V6a); IPv4 okuyucuları (parse_deny) hiç çalışmaz
-    if [[ "$t" == *:* ]]; then case "$name" in ban1|unban|allow1|unallow1|banpfx) do_action6 "$name" "$t"; return ;; esac; fi
+    if [[ "$t" == *:* ]]; then case "$name" in ban1|unban|allow1|unallow1|banpfx|chttl) do_action6 "$name" "$t"; return ;; esac; fi
     parse_deny "$DENY_FILE" 1
     case "$name" in
         ban1)

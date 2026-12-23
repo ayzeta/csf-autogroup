@@ -2429,6 +2429,35 @@ mcheck "IPv6 önek olayları dururken IPv4 eskisi gibi: IPv4 ban geçmişine IPv
 kok_on && sed -i 's/^IPV6 = "1"/IPV6 = "0"/' "$R/etc/csf/csf.conf"
 mcheck "IPv6 önek: CSF'te IPV6 kapalıyken ban ve kaldırma yok (kod 1, sebebiyle)" \
     "act6 banpfx 2001:db8:3::/64 | grep -q '\"code\":1,\"message\":\"CSF.te IPv6 kapalı' && act6 unban 2001:db8:b::/56 | grep -q '\"code\":1' && grep -q '^2001:db8:b::/56 ' '$D' && ! grep -q '2001:db8:3::' '$D'"
+# IPv6 SÜREYİ DEĞİŞTİR (V6b-3, 1.19.10): --action chttl IPv6 adresi / aralığı (geçici ban) ve --layer allow (tek adresin geçici izni).
+# IPv4 chttl'in işi: yeni süre şimdiden, port / yön / not aynı; olay manual_change what=ttl, "kind":"ip6" / "net6". CSF davranışı gerçek
+# CSF'te gerçek trafikle ölçüldü (asn\v6-ttl.sh, WSL CSF 16.33 IPV6=1, 2026-12-23): satır kendi yazımıyla bulunur (ağ adresi olmayan aralık
+# satırı da), elle yazılmış büyük harfli satır hiçbir yazımla bulunmaz (taklit csf de bulmaz) → süre değişmez, yenisi eklenmez
+mk v6tt; TA6="$R/var/lib/csf/csf.tempallow"
+if kok_on; then
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    printf '%s\n' "$(( NOW - 60 ))|2001:db8:1::5||inout|600|csf_autogroup: elle geçici ban (root)" "$(( NOW - 60 ))|2001:db8:2::5|22|in|600|port satiri" \
+        "$(( NOW - 60 ))|2001:db8:2::5|53;udp|in|600|udp satiri" "$(( NOW - 60 ))|2001:db8:3::7/64||inout|600|ag adresi degil" \
+        "$(( NOW - 60 ))|2001:DB8:5::5||inout|600|elle buyuk harf" "$(( NOW - 60 ))|151.80.9.7||in|600|ipv4 gecici" >> "$T"
+    # süresi dolmuş geçici izin okunmaz (v6_scan; lfd siler): satırın zamanı kökün kurulduğu an (NOW takımın başı, tam koşu ~25 dk sürer)
+    printf '%s\n' "$(( $(date +%s) - 60 ))|2001:db8:4::9||inout|3600|csf_autogroup: elle geçici izin (root) - ofis" > "$TA6"
+    act6() { run --action "$@" --json 2>/dev/null; }
+    act6 chttl 2001:db8:1::5 --ttl 7200 > "$W/out/v6tt.1"; act6 chttl 2001:db8:2::5 --ttl 3600 > "$W/out/v6tt.2"
+    act6 chttl 2001:db8:3::/64 --ttl 1800 > "$W/out/v6tt.3"; act6 chttl 2001:db8:4::9 --ttl 86400 --layer allow > "$W/out/v6tt.4"
+fi
+mcheck "IPv6 süre: tek adresin geçici banı yeni süreyle (şimdiden), yön ve not aynı; olay manual_change what=ttl kind=ip6" \
+    "grep -q '\"ok\":true' '$W/out/v6tt.1' && grep -q '|2001:db8:1::5||inout|7200|csf_autogroup: elle geçici ban (root)\$' '$T' && ! grep -q '|2001:db8:1::5||inout|600|' '$T' && [ \$(grep -c '|2001:db8:1::5|' '$T') = 1 ] && grep -q '\"type\":\"manual_change\",\"cidr\":\"2001:db8:1::5\",\"by\":\"root\",\"what\":\"ttl\",\"layer\":\"ban\",\"ttl\":7200,\"kind\":\"ip6\"' \"\$(EVF)\""
+mcheck "IPv6 süre: adresin port satırları (TCP 22, UDP 53) ikisi de yeni süreyle, portları ve notlarıyla" \
+    "grep -q '\"ok\":true' '$W/out/v6tt.2' && grep -q '|2001:db8:2::5|22|in|3600|port satiri\$' '$T' && grep -q '|2001:db8:2::5|53;udp|in|3600|udp satiri\$' '$T' && [ \$(grep -c '|2001:db8:2::5|' '$T') = 2 ]"
+mcheck "IPv6 süre: aralığın geçici banı ağ adresi olmayan kendi yazımıyla bulunur ve öyle kalır; olay aralığın ağ adresiyle, kind=net6" \
+    "grep -q '\"ok\":true' '$W/out/v6tt.3' && grep -q '|2001:db8:3::7/64||inout|1800|ag adresi degil\$' '$T' && [ \$(grep -c '|2001:db8:3::' '$T') = 1 ] && grep -q '\"type\":\"manual_change\",\"cidr\":\"2001:db8:3::/64\",.*\"layer\":\"ban\",\"ttl\":1800,\"kind\":\"net6\"' \"\$(EVF)\""
+mcheck "IPv6 süre: tek adresin geçici izni (--layer allow) yeni süreyle, yön ve not aynı; olay layer=allow" \
+    "grep -q '\"ok\":true' '$W/out/v6tt.4' && grep -q '|2001:db8:4::9||inout|86400|csf_autogroup: elle geçici izin (root) - ofis\$' '$TA6' && [ \$(grep -c '2001:db8:4::9' '$TA6') = 1 ] && grep -q '\"type\":\"manual_change\",\"cidr\":\"2001:db8:4::9\",.*\"layer\":\"allow\",\"ttl\":86400,\"kind\":\"ip6\"' \"\$(EVF)\""
+mcheck "IPv6 süre: geçici kaydı olmayan (kod 1), CSF'in bulamadığı elle büyük harfli satır (kod 1, satır olduğu gibi, yenisi eklenmez), süre 0 / aralığın izni / bozuk adres (kod 2); IPv4 satırı yerinde" \
+    "act6 chttl 2001:db8:9::1 --ttl 600 | grep -q '\"code\":1,\"message\":\"2001:db8:9::1 için geçici kayıt yok' && act6 chttl 2001:db8:5::5 --ttl 600 | grep -q '\"code\":1,\"message\":\"2001:db8:5::5 süresi değiştirilemedi' && [ \$(grep -ci '|2001:db8:5::5|' '$T') = 1 ] && grep -q '|2001:DB8:5::5||inout|600|elle buyuk harf' '$T' && act6 chttl 2001:db8:1::5 | grep -q '\"code\":2' && act6 chttl 2001:db8:3::/64 --ttl 600 --layer allow | grep -q '\"code\":2' && act6 chttl '2001:db8:::5' --ttl 600 | grep -q '\"code\":2' && grep -q '|151.80.9.7||in|600|ipv4 gecici' '$T'"
+kok_on && sed -i 's/^IPV6 = "1"/IPV6 = "0"/' "$R/etc/csf/csf.conf"
+mcheck "IPv6 süre: CSF'te IPV6 kapalıyken süre değişmez (kod 1, sebebiyle); IPv4 adresinin süresi IPv4 yoluyla değişir" \
+    "act6 chttl 2001:db8:1::5 --ttl 600 | grep -q '\"code\":1,\"message\":\"CSF.te IPv6 kapalı' && grep -q '|2001:db8:1::5||inout|7200|' '$T' && act6 chttl 151.80.9.7 --ttl 900 | grep -q '\"ok\":true' && grep -q '|151.80.9.7||in|900|ipv4 gecici' '$T'"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi

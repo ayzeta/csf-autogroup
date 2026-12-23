@@ -316,10 +316,15 @@ settings, with no prompts. `config.env` is left untouched.
   listed; they show on the address card); *Manual allows* shows the IPv6
   allows given from the panel. A banned single address or range can be unbanned
   or made permanent from its row (each layer on its own row when a range has a
-  permanent and a temporary ban), an allow removed; a range has no card of its
-  own yet. IPv6 rows have no owner or singles count. `csf.ignore` lines
-  and lines from files included into `csf.allow` are not listed (as with IPv4);
-  the address card shows them. While CSF's `IPV6` setting is off, CSF does not
+  permanent and a temporary ban), an allow removed; a temporary ban or allow
+  gets a new duration with *Change duration* (from the row, the address card or
+  the range's row on the card; the port, direction and note stay). A range has
+  no card of its own yet. IPv6 rows have no owner or singles count. `csf.ignore`
+  lines and lines from files included into `csf.allow` are not listed (as with
+  IPv4); the address card shows them. The status output carries at most 500
+  IPv6 lines; past that, *Active bans* says how many are shown out of the total.
+  In *History*, IPv6 rows show their state now and offer the actions that apply
+  to it, like IPv4 rows. While CSF's `IPV6` setting is off, CSF does not
   turn the IPv6 lines of csf.deny and csf.allow into rules: those lines are left
   out of the lists, and the address card says so and does not count such a line
   as a ban or an allow.

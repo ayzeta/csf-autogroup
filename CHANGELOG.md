@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.19.10
+
+- *Change duration* for IPv6 (ninth slice of IPv6 support): a temporary ban of a single IPv6 address or of an IPv6
+  range, and the temporary allow of a single IPv6 address, get a new duration counted from now, with the same port,
+  direction and note, as for IPv4. Offered on *Active bans* and *Manual allows* rows, on the IPv6 address card and on
+  the card's `/64`, `/56` and `/48` rows. A temporary line CSF cannot find again (written by hand in long or
+  upper-case form) is left as it is and reported. From the command line: `--action chttl <IPv6 address or range>
+  --ttl SECONDS` (`--layer allow` for an address's temporary allow).
+- *History* rows of an IPv6 address or range carry the *Now* chip like IPv4 rows (banned, banned temporarily with
+  the time left, partially banned, allowed, inside a wider range ban, not banned) and offer the actions that apply
+  to it now; a row with no action shows no menu button.
+- When the status output holds more IPv6 lines than it carries (500), *Active bans* says how many are shown out of
+  the total.
+
 ## 1.19.9
 
 - Manual bans for an IPv6 range (eighth slice of IPv6 support): the IPv6 address card's `/64` (block), `/56` (site)
