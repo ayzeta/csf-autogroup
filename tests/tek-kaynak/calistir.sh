@@ -724,15 +724,22 @@ else echo "GEÇTİ: IPv6 satırları tek okuyucudan ve ayrı çiziciyle ana list
 # do_action hedefte ":" görünce IPv4 okuyucusu (parse_deny) çalışmadan oraya gider. İşlev IPv4 temel işlevlerini ve okuyucularını
 # çağırmaz; adresin durumunu IPv6 satırlarının tek okuyucusundan (v6_own → v6_scan) alır; olay "kind":"ip6" yazar (IPv4 ban geçmişi
 # okuyucusu yalnız "kind":"ip" satırını alır). Panelde düğmeler IPv4 kartının tek kararından (ipOwnBan, ipCanBan, alwBtn).
+# 1.19.9 (V6b-2): IPv6 ÖNEĞİNİN eylemleri (banpfx; aralığın unban'ı) do_action6'nın başından kendi işlevine (do_action6r) gider; aynı
+# kurallar (IPv4 işlevi yok, durum v6_rng → v6_scan tek okuyucudan, olay "kind":"net6"); do_action kapısı banpfx'i de IPv6 yoluna verir.
+# Panelde IPv6 kartının birim düğmeleri MI öğelerinden (u6Items → MI.ban6 / unban6 / promote6, miBtn); elle düğme yok
 ya=$(awk '/^do_action6\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
-yb=$(printf '%s\n' "$ya" | grep -cE '(^|[^a-z_0-9])(ip2int|cidr_range|parse_deny|tb_load|tb_present|deny_has|perm_covers|obj_state1?|wl_overlap|self_overlap|load_whitelist|cloud_enforce|guard_update)( |$|;)')
-yc=$(awk '/^do_action\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*do_action6 "\$name" "\$t"; return/) { print n; exit } if (/parse_deny "\$DENY_FILE" 1/) { print "0"; exit } }' "$SHF")
+yr=$(awk '/^do_action6r\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
+yb=$(printf '%s\n%s\n' "$ya" "$yr" | grep -cE '(^|[^a-z_0-9])(ip2int|cidr_range|parse_deny|tb_load|tb_present|deny_has|perm_covers|obj_state1?|wl_overlap|self_overlap|load_whitelist|cloud_enforce|guard_update)( |$|;)')
+yc=$(awk '/^do_action\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*banpfx\) do_action6 "\$name" "\$t"; return/) { print n; exit } if (/parse_deny "\$DENY_FILE" 1/) { print "0"; exit } }' "$SHF")
 yd=$(awk '/^v6_own\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"\)/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
-ye=$(printf '%s\n' "$ya" | grep -c 'kind=\\"ip\\"')
+yd2=$(awk '/^v6_rng\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+yg=$(printf '%s\n' "$ya" | grep -c 'banpfx:\*|unban:\*/\*) do_action6r "\$name" "\$2"; return')
+ye=$(printf '%s\n%s\n' "$ya" "$yr" | grep -c 'kind=\\"ip\\"'); yh=$(printf '%s\n' "$yr" | grep -c 'kind=\\"net6\\"')
 yf=$(printf '%s\n' "$wa" | grep -cE "ipOwnBan\(a, d\)|ipCanBan\(a, d, |alwBtn\(d, true\)")
-if [ -z "$ya" ] || [ "$yb" != 0 ] || [ "${yc:-0}" = 0 ] || [ "$yd" != 1 ] || [ "$ye" != 0 ] || [ "$yf" -lt 3 ]; then
-    echo "DÜŞTÜ: IPv6 eylemleri ayrı yol değil (do_action6 $([ -n "$ya" ] && echo var || echo yok), içinde IPv4 işlevi $yb satır, do_action kapısı parse_deny'den önce: ${yc:-yok}, v6_own tek okuyucudan $yd, IPv4 olay türü $ye, kart kararı tek kaynaktan $yf / 3)"; F=$((F + 1))
-else echo "GEÇTİ: IPv6 eylemleri ayrı yolda (IPv4 okuyucularına girmez; durum tek okuyucudan; kart kararı IPv4 kartınınkiyle aynı işlevlerden)"; fi
+yi=$(printf '%s\n' "$wa" | grep -cE "MI\.ban6\(u\)|MI\.unban6\(u, |MI\.promote6\(u\)|u6Items\(u, s\)\.map\(function \(x\) \{ return miBtn\(x\)")
+if [ -z "$ya" ] || [ -z "$yr" ] || [ "$yb" != 0 ] || [ "${yc:-0}" = 0 ] || [ "$yd" != 1 ] || [ "$yd2" != 1 ] || [ "$yg" != 1 ] || [ "$ye" != 0 ] || [ "$yh" -lt 2 ] || [ "$yf" -lt 3 ] || [ "$yi" -lt 3 ]; then
+    echo "DÜŞTÜ: IPv6 eylemleri ayrı yol değil (do_action6 $([ -n "$ya" ] && echo var || echo yok), do_action6r $([ -n "$yr" ] && echo var || echo yok), içinde IPv4 işlevi $yb satır, do_action kapısı parse_deny'den önce (banpfx dahil): ${yc:-yok}, v6_own tek okuyucudan $yd, v6_rng tek okuyucudan $yd2, önek kapısı $yg, IPv4 olay türü $ye, net6 olayı $yh / 2, kart kararı tek kaynaktan $yf / 3, birim düğmeleri MI'den $yi / 3 satır)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 eylemleri ayrı yolda (adres ve önek; IPv4 okuyucularına girmez; durum tek okuyucudan; kart kararı ve birim düğmeleri tek kaynaktan)"; fi
 # OLAY KAYDI KOPYALARI (S10, 1.17.15): "birimin son kararı" olay kümesi tek tanımda (EV_DECIDE_TYPES; iki yerde elle yazılıydı) ve
 # JSON parçasından IP çekme deseni tek işlevde (json_ips; altı yerde aynı grep | cut)
 oe=$(grep -cF 'temp24|add24|promote|manual_ban|manual_unban|expire|limit_gone' "$SHF")

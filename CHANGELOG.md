@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.19.9
+
+- Manual bans for an IPv6 range (eighth slice of IPv6 support): the IPv6 address card's `/64` (block), `/56` (site)
+  and `/48` (network) rows can ban that range, permanently or for a set time (every port), remove the range's own
+  ban and make a temporary one permanent; *Active bans* rows of an IPv6 range offer *Remove ban* (per layer) and
+  *Make permanent*. A range that holds one of this server's IPv6 addresses is not banned; a range that overlaps an
+  allow entry (an allowed address inside it, or a wider allowed range) asks for an extra confirmation, and the allowed
+  addresses keep passing. The address given is reduced to the range's network address before it is written. Single
+  bans inside the range are left in place. The same from the command line: `--action banpfx <IPv6>/64|56|48`
+  (`--ttl`, `--replace`) and `--action unban <IPv6 range>` (any width; removes the range's own csf.deny line, written
+  in any form, or its temporary entry).
+- The IPv6 address card and the status output write a range by its network address (a csf.deny line written as
+  `2001:db8::5/64` shows as `2001:db8::/64`, the way CSF loads it).
+
 ## 1.19.8
 
 - IPv6 lines join the overview's main lists (seventh slice of IPv6 support), by the same rule as IPv4 lines:

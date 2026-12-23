@@ -300,16 +300,24 @@ settings, with no prompts. `config.env` is left untouched.
   temporary lines, allow entry, `csf.ignore`), whether a ban covers its `/64`,
   `/56` or `/48`, and its ban history. A single IPv6 address can be banned
   (permanently or for a set time, every port), unbanned, allowed and un-allowed
-  from that card while CSF's `IPV6` setting is on; owner, rule counts, bans by
-  service and bans of an IPv6 range are IPv4 only so far.
+  from that card while CSF's `IPV6` setting is on. The card's `/64` (block),
+  `/56` (site) and `/48` (network) rows can ban that range the same way
+  (permanently or for a set time, every port), remove its own ban or make its
+  temporary ban permanent. A range that holds one of this server's IPv6
+  addresses cannot be banned; a range that overlaps an allow entry asks for an
+  extra confirmation (the allowed addresses keep passing). A range ban also cuts
+  the connections this server opens to that range; single-address bans inside it
+  stay in place. Owner, rule counts, bans by service and allows for an IPv6
+  range are IPv4 only so far.
   IPv6 lines of the CSF files appear in the overview's lists by the same rule
   as IPv4 lines: *Active bans* shows every IPv6 range ban (permanent, temporary,
   by port) and the single IPv6 addresses banned from the panel, with their
   state now and the line's comment (lfd's own single-address bans are not
   listed; they show on the address card); *Manual allows* shows the IPv6
-  allows given from the panel. A banned single address can be unbanned or made
-  permanent from its row, an allow removed; actions for an IPv6 range are not
-  available yet. IPv6 rows have no owner or singles count. `csf.ignore` lines
+  allows given from the panel. A banned single address or range can be unbanned
+  or made permanent from its row (each layer on its own row when a range has a
+  permanent and a temporary ban), an allow removed; a range has no card of its
+  own yet. IPv6 rows have no owner or singles count. `csf.ignore` lines
   and lines from files included into `csf.allow` are not listed (as with IPv4);
   the address card shows them. While CSF's `IPV6` setting is off, CSF does not
   turn the IPv6 lines of csf.deny and csf.allow into rules: those lines are left

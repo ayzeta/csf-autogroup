@@ -302,10 +302,18 @@ switch ($a) {
         ];
         // IPv6 adresi (1.19.7): tek adres için banla / banı kaldır / izin ver / izni kaldır; motorun ayrı yolu (yalnız "Her şey" banı)
         $v6 = in_array($name, ['ban1', 'unban', 'allow1', 'unallow1'], true) && strpos($target, ':') !== false && ag_ip6_bin($target) !== null;
-        if (!$v6 && (!isset($re[$name]) || !ag_valid($re[$name], $target))) {
+        // IPv6 öneki (1.19.9): banpfx yalnız birim genişliğinde (/48 ağ, /56 site, /64 blok), unban her genişlikte (/1–/127; dosyada birebir
+        // o aralığın satırı varsa). Adres ag_ip6_bin ile, genişlik sayıyla denetlenir; ağ adresine indirmeyi ve kalan denetimleri motor yapar
+        $v6r = false;
+        if (in_array($name, ['banpfx', 'unban'], true) && strpos($target, ':') !== false && preg_match('/^([^\/]+)\/([0-9]{1,3})$/', $target, $m6)
+            && ag_ip6_bin($m6[1]) !== null) {
+            $b6 = (int) $m6[2];
+            $v6r = $name === 'banpfx' ? in_array($b6, [48, 56, 64], true) : ($b6 >= 1 && $b6 <= 127);
+        }
+        if (!$v6 && !$v6r && (!isset($re[$name]) || !ag_valid($re[$name], $target))) {
             ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_target']);
         }
-        if ($v6 && $name === 'ban1' && (string) ($_POST['mode'] ?? 'all') !== 'all') {
+        if (($v6 && $name === 'ban1' || $v6r && $name === 'banpfx') && (string) ($_POST['mode'] ?? 'all') !== 'all') {
             ag_json(['ok' => false, 'code' => 2, 'message' => 'bad_mode']);
         }
         // İkinci güvence: arayüz, kullanıcının onayladığı hedefi ayrıca gönderir.

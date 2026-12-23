@@ -1128,6 +1128,9 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 .ag-lv-t td:first-child { width: 1%; overflow-wrap: normal; word-break: normal; }
 /* kimlik (aralık, AS numarası, ülke) bölünmez; kurum / liste adı satır atlar (telefonda tabloyu genişletip düğmeyi taşırıyordu) */
 .ag-lv-t .ag-lv-c .ag-cidr, .ag-lv-t .ag-lv-c b, .ag-lv-t .ag-lv-c .ag-flag { white-space: nowrap; }
+/* IPv6 kartının birim adresi (düz yazı, bağlantı değil): durum hücresine düğme gelince sütun daralıyor, adres ortadan bölünüyordu
+   ("2001:db8:d:60 / 0::/64", 1280 px'te görüldü, 1.19.9) */
+.ag-lv-t .ag-lv-c .ag-mono { white-space: nowrap; }
 /* (eski: yalnız ekran ≤600 px iken kırılıyordu; kartın genişliği ekrandan bağımsız) */
 /* durum adları rozetlerle aynı (ag.js ST_CLS): aynı durum aynı renk */
 .ag-lv-st.perm { color: var(--ag-d-ban-t); font-weight: 600; }
@@ -1163,7 +1166,7 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
 /* satırın IP'leri birden çok sağlayıcıdan: her sağlayıcı kendi satırında, IP sayısıyla (ownerHtml o.all) */
 .ag-own-l { display: block; }
 .ag-own-c { font-size: 12px; white-space: nowrap; }
-.ag-lv-act { margin-top: 6px; }
+.ag-lv-act { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }   /* iki düğme (Kalıcıya al, Banı kaldır) bitişik durmasın */
 /* dar kartta (telefon) seviye tablosu kartı taşırmasın: düğme yazısı alt satıra kırılır, aralık "/" sonrasında kırılabilir. Önce
    "Duyurulan aralığı banla (/17)" tek satır kalıyordu ve 390 px'te kart 61 px, 320 px'te 131 px yatay kayıyordu (ölçüldü) */
 /* Dar sütunlara sıkıştırmak aralığı sayı ortasından, kurum adını sözcük ortasından bölüyordu: dar kartta her seviye iki sıra —
