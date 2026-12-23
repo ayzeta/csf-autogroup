@@ -1658,8 +1658,3 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-ip-t th.ag-ipt-now { white-space: nowrap; }   /* IP tablosunun Şu an sütunu (1.16.30) */
 /* 1.16.55: hücre sarar (sözcük ortasından değil): "geçici banlı · 11 sa 53 dk kaldı" tek satırda tabloyu kartın sağından taşırıyordu */
 .ag-ip-t td.ag-ipt-now { white-space: normal; overflow-wrap: normal; min-width: 6em; }
-/* 1.19.4: IPv6 kayıtları kartı — dar yan sütunda uzun durum rozeti ("geçici kısmi ban · kapalı: SSH · 49 dk kaldı") sarar, kesilmez
-   (kart içindeki rozetle aynı reçete: .ag-drawer .ag-fact-v .ag-pill) */
-#ag-v6-card .ag-td-until .ag-pill { white-space: normal; height: auto; min-height: 22px; max-width: 100%; line-height: 1.35; padding-top: 3px; padding-bottom: 3px; border-radius: 12px; text-align: left; }
-/* 320 px: adres bölünmez (kural), rozet yanına sığmaz → durum adresin altında kendi satırında */
-@media (max-width: 360px) { #ag-v6-card .ag-tr.ag-tr-i > .ag-td-until { grid-column: 1 / -1; text-align: left; } }

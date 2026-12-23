@@ -302,12 +302,19 @@ settings, with no prompts. `config.env` is left untouched.
   (permanently or for a set time, every port), unbanned, allowed and un-allowed
   from that card while CSF's `IPV6` setting is on; owner, rule counts, bans by
   service and bans of an IPv6 range are IPv4 only so far.
-  The IPv6 lines of the CSF files (bans, temporary bans, allows, `csf.ignore`)
-  are listed in their own "IPv6 entries" card on the overview; lines that come
-  from files included into `csf.allow` are only counted per file. While CSF's
-  `IPV6` setting is off, CSF does not turn the IPv6 lines of csf.deny and
-  csf.allow into rules: the card and the address card say so and do not count
-  such a line as a ban or an allow.
+  IPv6 lines of the CSF files appear in the overview's lists by the same rule
+  as IPv4 lines: *Active bans* shows every IPv6 range ban (permanent, temporary,
+  by port) and the single IPv6 addresses banned from the panel, with their
+  state now and the line's comment (lfd's own single-address bans are not
+  listed; they show on the address card); *Manual allows* shows the IPv6
+  allows given from the panel. A banned single address can be unbanned or made
+  permanent from its row, an allow removed; actions for an IPv6 range are not
+  available yet. IPv6 rows have no owner or singles count. `csf.ignore` lines
+  and lines from files included into `csf.allow` are not listed (as with IPv4);
+  the address card shows them. While CSF's `IPV6` setting is off, CSF does not
+  turn the IPv6 lines of csf.deny and csf.allow into rules: those lines are left
+  out of the lists, and the address card says so and does not count such a line
+  as a ban or an allow.
   Recently viewed IPs stay one click away. A range (`1.2.3.0/24`) opens the
   range card instead: the result and every action (ban, narrower range,
   remove, mute) at the top, then one table of the IPs in the range (current

@@ -701,15 +701,25 @@ if [ "$ba" != 2 ] || [ "$bb" != 1 ] || [ "$bc" != 1 ] || [ "$bd" != 0 ] || [ "$b
 else echo "GEÇTİ: ban geçmişi birleştirmesi tek tanım (IPv4 ve IPv6 aynı kural; IPv6 kendi dosyasında)"; fi
 # IPv6 SATIRLARI TEK OKUYUCU (V4, 1.19.4): CSF dosyalarındaki IPv6 satırını ayrıştıran awk programı yalnız v6_scan'de; adres sorgusu
 # (do_lookup6) ve durum çıktısının listesi (v6_json) onu çağırır — ikisi ayrı okursa liste ile kart aynı satıra ayrı karar verir. Panelin
-# IPv6 kayıtları kartı durum sözünü IPv4'ün tek kaynağından alır (tokText), sayfanın IPv4 hesaplarına (ipNum, ownerOf, itemState) girmez.
+# IPv6 satırlarının durum sözü IPv4'ün tek kaynağından (v6RowState → tokText), sayfanın IPv4 hesaplarına (ipNum, ownerOf, itemState) girmez.
+# 1.19.8 (V6b-1): IPv6 satırları Aktif banlar / Elle izinler listelerine AYRI çiziciyle girer (g6All / a6All → g6Row / a6Row); S.groups ve
+# S.allows dizilerine KARIŞTIRILMAZ (onları okuyan IPv4 hesapları IPv6 adresini bilmez), satırın durum sözü v6RowState'ten, eylemleri MI'den.
+# Ayrı "IPv6 kayıtları" kartı (v6Card) yok
 xa=$(grep -c 'function adv(tok,   nf, f, i, kv, v, pf)' "$SHF")
 xb=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
 xc=$(awk '/^v6_json\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
 xd=$(awk '/^  function v6RowState\(g, csf6\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -c 'tokText(keyTok(o))')
-xe=$(awk '/^  function v6Card\(\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -cE '(^|[^A-Za-z_0-9])(ipNum|ownerOf|ownHay|itemState|objItems|nowFetch)\(')
-if [ "$xa" != 1 ] || [ "$xb" != 1 ] || [ "$xc" != 1 ] || [ "$xd" != 1 ] || [ "$xe" != 0 ]; then
-    echo "DÜŞTÜ: IPv6 satırları tek okuyucudan değil (awk programı $xa yerde, do_lookup6 çağrısı $xb, v6_json çağrısı $xc, kart durum sözü tek kaynaktan $xd, kartta IPv4 hesabı $xe satır)"; F=$((F + 1))
-else echo "GEÇTİ: IPv6 satırları tek okuyucudan (v6_scan: adres sorgusu ve liste; kartın durum sözü tek kaynaktan)"; fi
+xf=$(for fn in 'g6G(r)' 'g6All()' 'a6All()' 'g6Items(r)' 'g6Addr(r)' 'g6Row(g)' 'a6Row(r)' 'g6Hay(g)'; do
+    awk -v h="  function $fn {" 'index($0, h) == 1 { p = 1 } p { n += gsub(/[{]/, "{"); n -= gsub(/[}]/, "}"); print; if (n <= 0) exit }' "$J"; done)
+xe=$(printf '%s\n' "$xf" | grep -cE '(^|[^A-Za-z_0-9])(ipNum|ownerOf|ownHay|itemState|objItems|objActs|nowFetch|pfxOf|p16|bitsOf|evIps|grpRule|grpCov|kindTip)\(')
+xg=$(printf '%s\n' "$xf" | grep -c '^  function ')
+xh=$(grep -cE 'S\.(groups|allows)(\.push\(|\.unshift\(|\.splice\(| *= *[^=]*(g6|a6|v6))|(S\.groups|S\.allows|\(S\.allows \|\| \[\]\))\.concat\(' "$J")
+xi=$(printf '%s\n' "$xf" | grep -c "v6RowState(r, g6On())")
+xj=$(grep -cE 'function v6Card\(|ag-v6-card' "$J" "$(dirname "$J")/ag.css" | awk -F: '{ s += $2 } END { print s + 0 }')
+xk=$(grep -c "if (g.v6) return g6Row(g);" "$J"); xl=$(grep -c "if (g.v6) return a6Row(g.v6);" "$J")
+if [ "$xa" != 1 ] || [ "$xb" != 1 ] || [ "$xc" != 1 ] || [ "$xd" != 1 ] || [ "$xe" != 0 ] || [ "$xg" != 8 ] || [ "$xh" != 0 ] || [ "$xi" != 1 ] || [ "$xj" != 0 ] || [ "$xk" != 1 ] || [ "$xl" != 1 ]; then
+    echo "DÜŞTÜ: IPv6 satırları tek okuyucudan / ayrı çiziciden değil (awk programı $xa yerde, do_lookup6 çağrısı $xb, v6_json çağrısı $xc, durum sözü tek kaynaktan $xd, IPv6 çizicilerinde IPv4 hesabı $xe satır, çizici $xg / 8, S.groups / S.allows'a IPv6 karıştıran $xh yer, liste satırında v6RowState $xi, eski kart $xj, liste kapısı $xk / $xl)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 satırları tek okuyucudan ve ayrı çiziciyle ana listelerde (S.groups / S.allows'a karışmaz; durum sözü tek kaynaktan; ayrı kart yok)"; fi
 # IPv6 EYLEMLERİ AYRI YOL (V6a, 1.19.7): IPv6 adresinin elle eylemleri (ban1, unban, allow1, unallow1) kendi işlevinde (do_action6);
 # do_action hedefte ":" görünce IPv4 okuyucusu (parse_deny) çalışmadan oraya gider. İşlev IPv4 temel işlevlerini ve okuyucularını
 # çağırmaz; adresin durumunu IPv6 satırlarının tek okuyucusundan (v6_own → v6_scan) alır; olay "kind":"ip6" yazar (IPv4 ban geçmişi

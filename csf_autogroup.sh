@@ -173,7 +173,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.7" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.8" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -6376,6 +6376,8 @@ do_status() {
         prof "sts obj_state"
         # ELLE İZİNLER (1.16.24): panelden verilen izinler — csf.allow'da "csf_autogroup: elle izin (kim) - not - tarih", csf.tempallow'da
         # "zaman|IP|port|yön|süre|csf_autogroup: elle geçici izin (kim) - not". Yorum dili kaydın yazıldığı günün diliyle (ikisi de tanınır)
+        # Yalnız IPv4 adresi / aralığı (1.19.8): IPv6 izinleri "v6" satırlarından ayrı çiziciyle listeye girer. Geçici izin satırında adres
+        # denetimi yoktu: panelden verilen IPv6 geçici izni (1.19.7) bu listeye de giriyor, Elle izinler'de iki kez görünüyordu
         local alw
         alw=$(awk -v now="$(date +%s)" "$AWK_DEP"'
             function js(x) { gsub(/\\/, "\\\\", x); gsub(/"/, "\\\"", x); return "\"" x "\"" }
@@ -6383,7 +6385,7 @@ do_status() {
                 c = substr($0, RSTART + RLENGTH); by = c; sub(/\).*/, "", by); nt = c; sub(/^[^)]*\)/, "", nt); sub(/^ - /, "", nt)
                 nt = deny_cut(nt)          # CSF tarafindan eklenen tarih: csf.deny ile ayni tek tanim (AWK_DEP)
                 printf "%s{\"ip\":%s,\"k\":\"perm\",\"by\":%s,\"note\":%s}", (n++ ? "," : ""), js($1), js(by), js(nt); next }
-            FILENAME ~ /tempallow$/ { split($0, f, "|"); if (!match(f[6], /csf_autogroup: (elle geçici izin|manual temporary allow) \(/)) next
+            FILENAME ~ /tempallow$/ { split($0, f, "|"); if (f[2] !~ /^[0-9.]+(\/[0-9]+)?$/ || !match(f[6], /csf_autogroup: (elle geçici izin|manual temporary allow) \(/)) next
                 c = substr(f[6], RSTART + RLENGTH); by = c; sub(/\).*/, "", by); nt = c; sub(/^[^)]*\)/, "", nt); sub(/^ - /, "", nt)
                 left = f[1] + f[5] - now; if (left < 0) left = 0
                 printf "%s{\"ip\":%s,\"k\":\"temp\",\"by\":%s,\"note\":%s,\"left\":%d}", (n++ ? "," : ""), js(f[2]), js(by), js(nt), left }' \
@@ -7337,11 +7339,11 @@ v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağ
     [ -r "$CSF_VAR/csf.tempallow" ] && args+=(K=A "$CSF_VAR/csf.tempallow")
     for f in "${V6F[@]}"; do [ -r "$f" ] && args+=(K=W "LB=${f##*/}" "$f"); done
     [ "${#args[@]}" -gt 0 ] || args=(K=D /dev/null)
-    awk -v h="$h" -v now="$now" "$AWK_A6""$AWK_SCM"'
+    awk -v h="$h" -v now="$now" "$AWK_A6""$AWK_SCM""$AWK_DEP"'
         BEGIN { if (h != "") { a6span(h, 128); TL[1] = A6LO; TH[1] = A6HI; a6span(h, 64); TL[2] = A6LO; TH[2] = A6HI
                 a6span(h, 56); TL[3] = A6LO; TH[3] = A6HI; a6span(h, 48); TL[4] = A6LO; TH[4] = A6HI } }
-        function emit(t, a, m, tc, ud, en, x1, x2,   i) { gsub(/\037/, " ", x1); gsub(/\037/, " ", x2)
-            if (h == "") { print 0 "\037" t "\037" a "\037" m "\037" tc "\037" ud "\037" en "\037" x1 "\037" x2; return }
+        function emit(t, a, m, tc, ud, en, x1, x2, ts,   i) { gsub(/\037/, " ", x1); gsub(/\037/, " ", x2)
+            if (h == "") { print 0 "\037" t "\037" a "\037" m "\037" tc "\037" ud "\037" en "\037" x1 "\037" x2 "\037" (ts + 0); return }
             for (i = 1; i <= 4; i++) if ((A6LO "" <= TL[i] "") && (A6HI "" >= TH[i] ""))
                 print i "\037" t "\037" a "\037" m "\037" tc "\037" ud "\037" en "\037" x1 "\037" x2 }
         function span(a,   n, q, b, x) { n = split(a, q, "/"); b = (n > 1 ? q[2] : 128)
@@ -7356,8 +7358,8 @@ v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağ
         K == "T" || K == "A" {
             n = split(l, F, "|"); if (n < 5 || index(F[2], ":") == 0 || !span(F[2])) next
             tc = ""; ud = ""; p = F[3]; if (p != "") { if (p ~ /;udp/) { sub(/;udp/, "", p); ud = p } else { sub(/;tcp/, "", p); tc = p } }
-            if (K == "T") emit("temp", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], F[4], F[6])
-            else if (F[1] + F[5] > now + 0) emit("tallow", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], "csf.tempallow: " tolower(F[2]), F[6])
+            if (K == "T") emit("temp", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], F[4], F[6], F[1])
+            else if (F[1] + F[5] > now + 0) emit("tallow", tolower(F[2]), (F[3] == "" ? "all" : "ports"), tc, ud, F[1] + F[5], "csf.tempallow: " tolower(F[2]), F[6], F[1])
             next }
         { cm = ""; k = index(l, "#"); r = l; if (k) { cm = substr(l, k + 1); r = substr(l, 1, k - 1); gsub(/^[ \t]+|[ \t]+$/, "", cm); cm = scm(cm) }
           sub(/^[ \t]+/, "", r); if (r == "") next
@@ -7365,24 +7367,25 @@ v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağ
           if (index(tok, "|")) {
               if (!adv(tok) || !span(AA)) next
               tc = ""; ud = ""; if (APR == "udp") ud = AP; else tc = AP
-              if (K == "D") emit("port", tolower(AA), "ports", tc, ud, 0, "", l)
-              else if (LB != "csf.ignore") emit("allow", tolower(AA), "ports", tc, ud, 0, LB " (" APR " " ADR " " AP "): " tolower(AA), cm)
+              if (K == "D") emit("port", tolower(AA), "ports", tc, ud, 0, "", l, deny_t(l))
+              else if (LB != "csf.ignore") emit("allow", tolower(AA), "ports", tc, ud, 0, LB " (" APR " " ADR " " AP "): " tolower(AA), cm, deny_t(l))
               next }
           if (index(tok, ":") == 0 || !span(tok)) next
-          if (K == "D") emit(SB == 128 ? "ip" : "cidr", tolower(tok), "all", "", "", 0, "", l)
-          else if (LB == "csf.ignore") emit("lign", tolower(tok), "all", "", "", 0, "csf.ignore: " tolower(tok), cm)
-          else emit("allow", tolower(tok), "all", "", "", 0, LB ": " tolower(tok), cm) }' "${args[@]}" 2>/dev/null
+          if (K == "D") emit(SB == 128 ? "ip" : "cidr", tolower(tok), "all", "", "", 0, "", l, deny_t(l))
+          else if (LB == "csf.ignore") emit("lign", tolower(tok), "all", "", "", 0, "csf.ignore: " tolower(tok), cm, 0)
+          else emit("allow", tolower(tok), "all", "", "", 0, LB ": " tolower(tok), cm, deny_t(l)) }' "${args[@]}" 2>/dev/null
 }
-# durum çıktısının "v6" alanı: CSF dosyalarındaki IPv6 kayıtları (panelin IPv6 kayıtları kartı). {"csf6": CSF'in IPV6 ayarı, "n": toplam,
-# "rows": [{t, a, m, tcp, udp, end, src, cm}], "inc": [{f, n}]} — en çok V6_ROWS_MAX satır (n toplamı söyler). Adres tek yazımla (ip6_text)
+# durum çıktısının "v6" alanı: CSF dosyalarındaki IPv6 kayıtları (panelin Aktif banlar / Elle izinler listeleri). {"csf6": CSF'in IPV6 ayarı, "n": toplam,
+# "rows": [{t, a, m, tcp, udp, end, src, cm, k, ts}], "inc": [{f, n}]} — en çok V6_ROWS_MAX satır (n toplamı söyler). Adres tek yazımla
+# (ip6_text). 1.19.8'den beri panel bu satırları Aktif banlar ve Elle izinler listelerine ayrı çiziciyle ekler (IPv4 dizilerine karışmaz)
 V6_ROWS_MAX=500
 v6_json() {      # → REPLY
-    local now i t a m tc ud en x1 x2 s src cm rows="" inc="" n=0 csf6=0 ja js jc IFS=$' \t\n'
+    local now i t a m tc ud en x1 x2 ts s src cm k rows="" inc="" n=0 csf6=0 ja js jc IFS=$' \t\n'
     local -A INC=(); local -a INO=()
     printf -v now '%(%s)T' -1
     [ "$(conf_val IPV6)" = 1 ] && csf6=1
     v6_files
-    while IFS=$'\037' read -r i t a m tc ud en x1 x2; do
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
         [ "$i" = 0 ] || continue
         # Include edilen dosyanın satırları (Imunify360'ın, cPanel'in altyapı listeleri) tek tek listelenmez: dosya başına sayı ("inc").
         # IPv4'te de bu dosyaların satırları hiçbir listede yok; lin kopyasında IPv6 satırlarının çoğu bunlardı (ölçüldü 2026-12-21)
@@ -7395,8 +7398,13 @@ v6_json() {      # → REPLY
             ip|cidr|port) if [[ "$x2" == *"#"* ]]; then cm="${x2#*#}"; cm="${cm# }"; else cm=""; fi ;;
             allow|tallow|lign) src="${x1%: *}" ;;
         esac
+        # kaydı kim koydu (V6b-1, 1.19.8): "manual" eklentinin kendi satırı (yorumda "csf_autogroup:"; IPv4 listelerinin ölçütü), "lfd"
+        # lfd'nin ("lfd:" / "lfd -" ile başlayan yorum), "ext" öbürü. "ts" kaydın zamanı: csf.deny / csf.allow satırının sonundaki CSF
+        # tarihi (deny_t), geçici listede 1. alan; yoksa 0. Panelin Aktif banlar / Elle izinler listeleri hangi IPv6 satırını alacağına
+        # bununla karar verir (alan adı "t" değil: "t" satırın türü)
+        case "$cm" in *csf_autogroup:*) k=manual ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
         jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
-        rows+="${rows:+,}{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc}"
+        rows+="${rows:+,}{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")}"
     done < <(v6_scan "" "$now")
     for s in "${INO[@]}"; do jstr "$s"; inc+="${inc:+,}{\"f\":$REPLY,\"n\":${INC[$s]}}"; done
     REPLY="{\"csf6\":$csf6,\"n\":$n,\"rows\":[$rows],\"inc\":[$inc]}"

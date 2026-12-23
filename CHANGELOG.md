@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.19.8
+
+- IPv6 lines join the overview's main lists (seventh slice of IPv6 support), by the same rule as IPv4 lines:
+  *Active bans* lists every IPv6 range ban in CSF (permanent, temporary, by port) and the single IPv6 addresses
+  banned from the panel, with their state now, the line's comment and when it was added; *Manual allows* lists the
+  IPv6 allows given from the panel. The row menu of a banned single address offers *Remove ban* and, for a temporary
+  ban, *Make permanent*; an allow row offers *Remove allow*. Search, sorting, the filter chips and the counts
+  (including the *Active bans* box) include the IPv6 rows. lfd's single-address IPv6 bans, `csf.ignore` lines and
+  lines from files included into csf.allow are not listed, as with IPv4; the IPv6 address card still shows them.
+  While CSF's `IPV6` setting is off, the csf.deny and csf.allow lines are left out of the lists (they are not
+  rules); temporary entries stay.
+- The separate "IPv6 entries" card is gone.
+- The status output's IPv6 rows carry who placed the line (`k`: `manual`, `lfd` or `ext`) and when (`ts`: the date
+  CSF appended to the csf.deny / csf.allow line, or the temp entry's start; 0 when unknown).
+
 ## 1.19.7
 
 - Manual actions for a single IPv6 address (sixth slice of IPv6 support): the IPv6 address card can ban the
