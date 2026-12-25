@@ -684,12 +684,18 @@ else echo "GEÇTİ: IPv6 sorgusu ayrı yolda (IPv4 okuyucularına girmez; kapı 
 # bitsOf, coverBits, ipCardBtns, itemState, lvBanOf, ipOwner) o işlevden ÇAĞRILMAZ — IPv6 adresiyle yanlış sonuç verirler. openDrawer
 # IPv6'yı IPv4 biçim denetiminden önce ayırır; kapatanın sözü ayrı sözlükten değil IPv4'ün tek kaynağından (tokText6 → keyTok / tokText).
 wa=$(awk '/^  function openDrawer6\(ip\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J")
-wb=$(printf '%s\n' "$wa" | grep -cE '(^|[^A-Za-z_0-9])(pfxOf|p16|ipNum|bitsOf|coverBits|ipCardBtns|itemState|lvBanOf|ipOwner|cidrLink)\(')
+# 1.19.11 (V6b-4): cidrLink IPv6 aralığını da bağlantı yapar (aralık kartı) — yasak listeden çıktı. IPv6 ARALIK KARTI da ayrı yolda
+# (openRange6): IPv4 aralık kartının hesaplarına (openRange, inside sorgusu, sahip haritası) girmez; openDrawer IPv6 aralığını IPv4'ün
+# "/32 = tek IP" kısaltmasından ve RANGE_RE'den önce ayırır; bölümler drSecs, eylemler u6Items (MI), durum sözü tokText6
+wa2=$(awk '/^  function openRange6\(c\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J"; awk '/^  function v6Cell\(r\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J")
+wb=$(printf '%s\n%s\n' "$wa" "$wa2" | grep -cE '(^|[^A-Za-z_0-9])(pfxOf|p16|ipNum|bitsOf|coverBits|ipCardBtns|itemState|lvBanOf|ipOwner|openRange|ownerOf|rgOwners|objItems|rangeCtx)\(|api\(.inside')
+wr=$(printf '%s\n' "$wa2" | grep -cE "drSecs\(\{|u6Items\(a, st, d\)|tokText6\(r\)|nowChip\(a, null, st\)")
+ws=$(awk '/^  function openDrawer\(ip\) \{/ { p = 1; n = 0 } p { n++; if (/openRange6\(ip\); return;/) { print "6"; exit } if (/RANGE_RE\.test\(ip\)|replace\(\/\\\/32\$\/, ..\)/) { print "0"; exit } }' "$J")
 wc=$(grep -c "if (/:/.test(ip) && IP6_RE.test(ip)) { openDrawer6(ip); return; }" "$J")
 wd=$(awk '/^  function tokText6\(k\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -c 'tokText(keyTok(')
-if [ -z "$wa" ] || [ "$wb" != 0 ] || [ "$wc" != 1 ] || [ "$wd" != 1 ]; then
-    echo "DÜŞTÜ: IPv6 kartı ayrı yol değil (openDrawer6 $([ -n "$wa" ] && echo var || echo yok), içinde IPv4 hesabı $wb satır, openDrawer kapısı $wc, tokText6 tek kaynaktan $wd)"; F=$((F + 1))
-else echo "GEÇTİ: IPv6 kartı ayrı yolda (IPv4 adres hesaplarına girmez; kapatanın sözü tek kaynaktan)"; fi
+if [ -z "$wa" ] || [ -z "$wa2" ] || [ "$wb" != 0 ] || [ "$wc" != 1 ] || [ "$wd" != 1 ] || [ "$wr" -lt 4 ] || [ "$ws" != 6 ]; then
+    echo "DÜŞTÜ: IPv6 kartı ayrı yol değil (openDrawer6 $([ -n "$wa" ] && echo var || echo yok), openRange6 $([ -n "$wa2" ] && echo var || echo yok), içinde IPv4 hesabı $wb satır, openDrawer kapısı $wc, tokText6 tek kaynaktan $wd, aralık kartı ortak bileşenlerle $wr / 4, aralık kapısı IPv4'ten önce ${ws:-yok})"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 kartları ayrı yolda (adres ve aralık; IPv4 adres hesaplarına girmez; kapatanın sözü, bölümler ve eylemler tek kaynaktan)"; fi
 # BAN GEÇMİŞİ BİRLEŞTİRMESİ TEK TANIM (V5, 1.19.6): IPv4 (bl_load) ve IPv6 (bl6_load) ban geçmişi kaynak satırlarını aynı awk programıyla
 # (AWK_BLM) birleştirir; lfd günlük satırının adresi tek tanımdan (AWK_LFD: lfd_ip / lfd_ip6), aileyi bl_lfd_parse seçer. IPv6 geçmişi
 # IPv4 görünümüne (BLV) yazmaz, kendi dosyasını (banlog6) kullanır.
@@ -742,8 +748,9 @@ yg=$(printf '%s\n' "$ya" | grep -c 'banpfx:\*|unban:\*/\*|chttl:\*/\*) do_action
 yj=$(printf '%s\n%s\n' "$ya" "$yr" | grep -cE '\{ v6_chttl "\$t" "\$(h|lo)" "\$(h|hi)" (ip6|net6); return; \}')
 ye=$(printf '%s\n%s\n%s\n' "$ya" "$yr" "$yt" | grep -c 'kind=\\"ip\\"'); yh=$(printf '%s\n' "$yr" | grep -c 'kind=\\"net6\\"')
 yf=$(printf '%s\n' "$wa" | grep -cE "ipOwnBan\(a, d\)|ipCanBan\(a, d, |alwBtn\(d, true\)")
-yi=$(printf '%s\n' "$wa" | grep -cE "MI\.ban6\(u\)|MI\.unban6\(u, |MI\.promote6\(u\)|u6Items\(u, s\)\.map\(function \(x\) \{ return miBtn\(x\)")
-yk=$({ printf '%s\n' "$wa" | grep -cE "MI\.chttl\(u\)|miBtn\(MI\.chttl\(a\)\)"; grep -cE "MI\.chttl\(r\.a\)|r\.t === 'tallow' \? \[MI\.chttla\(r\.a\)\]" "$J"; } | awk '{ s += $1 } END { print s + 0 }')
+wu=$(awk '/^  function u6Items\(u, s, d\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J")
+yi=$(printf '%s\n%s\n' "$wa" "$wu" | grep -cE "MI\.ban6\(u\)|MI\.unban6\(u, |MI\.promote6\(u\)|u6Items\(u, s, d\)\.map\(function \(x\) \{ return miBtn\(x\)")
+yk=$({ printf '%s\n%s\n' "$wa" "$wu" | grep -cE "MI\.chttl\(u\)|miBtn\(MI\.chttl\(a\)\)"; grep -cE "MI\.chttl\(r\.a\)|r\.t === 'tallow' \? \[MI\.chttla\(r\.a\)\]" "$J"; } | awk '{ s += $1 } END { print s + 0 }')
 yl=$(grep -cE "nowChip\((e|x)\.cidr, null, v6Now\((e|x)\.cidr\)\)|mi(tems)? = (v6 \? |x6 \? )v6Items\((e|x)\.cidr\)" "$J")
 if [ -z "$ya" ] || [ -z "$yr" ] || [ -z "$yt" ] || [ "$yb" != 0 ] || [ "${yc:-0}" = 0 ] || [ "$yd" != 1 ] || [ "$yd2" != 1 ] || [ "$yd3" != 1 ] || [ "$yg" != 1 ] || [ "$yj" != 2 ] || [ "$ye" != 0 ] || [ "$yh" -lt 2 ] || [ "$yf" -lt 3 ] || [ "$yi" -lt 3 ] || [ "$yk" -lt 5 ] || [ "$yl" -lt 3 ]; then
     echo "DÜŞTÜ: IPv6 eylemleri ayrı yol değil (do_action6 $([ -n "$ya" ] && echo var || echo yok), do_action6r $([ -n "$yr" ] && echo var || echo yok), v6_chttl / v6_tlines $([ -n "$yt" ] && echo var || echo yok), içinde IPv4 işlevi $yb satır, do_action kapısı parse_deny'den önce (banpfx ve chttl dahil): ${yc:-yok}, v6_own tek okuyucudan $yd, v6_rng tek okuyucudan $yd2, v6_tlines tek okuyucudan $yd3, önek kapısı $yg, süre kapısı $yj / 2, IPv4 olay türü $ye, net6 olayı $yh / 2, kart kararı tek kaynaktan $yf / 3, birim düğmeleri MI'den $yi / 3 satır, süre öğesi MI'den $yk / 5, Geçmiş IPv6 satırı S.v6'dan $yl / 3)"; F=$((F + 1))

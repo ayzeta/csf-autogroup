@@ -318,8 +318,12 @@ settings, with no prompts. `config.env` is left untouched.
   or made permanent from its row (each layer on its own row when a range has a
   permanent and a temporary ban), an allow removed; a temporary ban or allow
   gets a new duration with *Change duration* (from the row, the address card or
-  the range's row on the card; the port, direction and note stay). A range has
-  no card of its own yet. IPv6 rows have no owner or singles count. `csf.ignore`
+  the range's row on the card; the port, direction and note stay). An IPv6
+  range (typed into *IP lookup* as `2001:db8::/48`, or clicked anywhere it is
+  shown) opens its own card: the range's own ban lines with their actions, the
+  wider lines covering it, and the records inside it (single addresses and
+  narrower ranges, bans and allows; each opens its own card). `/128` opens the
+  address card. IPv6 rows have no owner or singles count. `csf.ignore`
   lines and lines from files included into `csf.allow` are not listed (as with
   IPv4); the address card shows them. The status output carries at most 500
   IPv6 lines; past that, *Active bans* says how many are shown out of the total.
@@ -940,6 +944,7 @@ the page shows is available from the command line:
 ./csf_autogroup.sh --dry-run         # what a run would do, changes nothing
 ./csf_autogroup.sh --lookup 1.2.3.4  # who is this IP?
 ./csf_autogroup.sh --lookup 2001:db8::1  # an IPv6 address: its state in the CSF files (deny, temporary, allow, ignore)
+./csf_autogroup.sh --lookup 2001:db8::/48  # an IPv6 range: its own lines, the wider lines covering it, the records inside
 ./csf_autogroup.sh --inside 1.2.0.0/16   # what a manual /16 (or /24) ban would cover
 ./csf_autogroup.sh --events latest 0 50   # the latest 50 events as JSON (after|before TIME N pages)
 ./csf_autogroup.sh --digest          # preview the weekly summary

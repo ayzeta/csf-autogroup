@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.19.11
+
+- IPv6 range card (tenth slice of IPv6 support): an IPv6 range typed into *IP lookup* (`2001:db8::/48`, any width
+  from `/1` to `/127`; `/128` opens the address card) or clicked in *Active bans*, *History* or on the address card's
+  `/64`, `/56` and `/48` rows opens a card laid out like the IPv4 range card: the state now with the range's own ban
+  lines and their actions (remove each layer, make a temporary ban permanent, change its duration; ban a block, site or
+  network that is not banned), the wider lines covering it, and the records inside it (single addresses and narrower
+  ranges, bans, allows and `csf.ignore` lines), each opening its own card. The card is redrawn after an action. While
+  CSF's `IPV6` setting is off, csf.deny and csf.allow lines are not counted, as on the address card. From the command
+  line: `--lookup <IPv6 range> [--json]`.
+- *Make permanent* is no longer offered for a temporary IPv6 range ban whose width is not `/64`, `/56` or `/48`
+  (those are the only widths a range can be banned with; the action was refused).
+- The Activity chart and the weekly summary count a manual ban of an IPv6 range as a block ban, by the same rule as
+  IPv4 (a single address is not counted); the summary's list of new bans includes it.
+- *History*: changing the duration of a temporary allow shows *Allow changed* (it said *Ban changed*), and every
+  duration change shows the new duration. IPv4 and IPv6 alike.
+
 ## 1.19.10
 
 - *Change duration* for IPv6 (ninth slice of IPv6 support): a temporary ban of a single IPv6 address or of an IPv6

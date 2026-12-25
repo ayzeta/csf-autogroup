@@ -219,6 +219,11 @@ switch ($a) {
     case 'lookup':
         $ip = trim((string) ($_POST['ip'] ?? ''));
         $v6 = (bool) preg_match(AG_RE_IP6, $ip);         // IPv6 adresi: motorun ayrı yolu (tek aşama; hızlı kip yok)
+        // IPv6 aralığı (V6b-4, 1.19.11): aralık kartı. Adres ag_ip6_bin ile, genişlik 1–127 (ağ adresine indirmeyi motor yapar)
+        if (!$v6 && preg_match('#^([0-9A-Fa-f:.]{2,45})/([0-9]{1,3})$#', $ip, $m6) && ag_ip6_bin($m6[1]) !== null
+            && (int) $m6[2] >= 1 && (int) $m6[2] <= 127) {
+            $v6 = true;
+        }
         if (!$v6 && !ag_valid(AG_RE_IP, $ip)) {
             ag_json(['ok' => false, 'error' => 'bad_ip']);
         }

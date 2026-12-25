@@ -27,6 +27,7 @@
 #   csf_autogroup.sh --status [--json]    groups, watched blocks, items to review
 #   csf_autogroup.sh --lookup IP [--json] who is this IP? (owner, hostname, lists); with --json --fast only the verdict fields;
 #                                         an IPv6 address: its state in the CSF files only (deny, temporary, allow, ignore)
+#                                         an IPv6 range (2001:db8::/48): its own lines, the wider lines covering it and the records inside
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   event log page as JSON (History tab; Q: search)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  what a manual ban would cover
 #   csf_autogroup.sh --action ban16|ban24 TARGET           manual ban; bans and watches inside stay as they are
@@ -102,6 +103,7 @@
 #   csf_autogroup.sh --status [--json]    gruplar, izlenen bloklar, kontrol edilecekler
 #   csf_autogroup.sh --lookup IP [--json] bu IP kim? (sahip, ad, listeler); --json --fast ile yalnız karar alanları;
 #                                         IPv6 adresi: yalnız CSF dosyalarındaki durumu (csf.deny, geçici liste, izin, yoksayma)
+#                                         IPv6 aralığı (2001:db8::/48): kendi satırları, onu kapsayan geniş satırlar ve içindeki kayıtlar
 #   csf_autogroup.sh --events latest|after|before [T] [N] [Q]   olay kaydından bir sayfa JSON (Geçmiş sekmesi; Q: arama)
 #   csf_autogroup.sh --inside A.B.0.0/16|A.B.C.0/24 [--json]  elle banın neyi kapsayacağı
 #   csf_autogroup.sh --action ban16|ban24 HEDEF            elle ban; içindeki banlar ve izlemeler olduğu gibi kalır
@@ -177,7 +179,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.10" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.11" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -1051,7 +1053,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_S_NONE="yok"; M_S_DAYSLEFT="%s gün kaldı"; M_S_TTL="geçici ban · %s kaldı"
   M_L_HOST="Hostname"; M_L_FWD="ad bu IP'ye geri çözülüyor (doğrulandı)"; M_L_NOFWD="ad bu IP'ye geri çözülmüyor (doğrulanamadı)"
   M_L_OWNER="Sahip"; M_L_PREFIX="Duyurulan aralık"; M_L_REG="Kayıt kurumu"; M_L_DENY="csf.deny"
-  M_L_TEMP="Geçici liste"; M_L_WL="İzin listesi"; M_L_CLOUD="Kiralık liste"; M_L_BKL="Blok listesi"; M_AB_LINE="puan %s/100 · %s · son rapor %s · %s"; M_AB_REP="%s rapor (%s kişi%s)"; M_AB_WIN=", son %s günde"; M_AB_NONE="rapor yok"; M_AB_NONE_W="son %s günde rapor yok"; M_AB_LIM="bugünkü sorgu sınırı doldu (%s/%s)"; M_AB_ERR="sorgulanamadı (HTTP %s): %s"; M_AB_BAD="AbuseIPDB anahtarı yalnız harf ve rakam olmalı (20–200 karakter)"; M_L_PENDING="İzleniyor"; M_L_IGN="Susturuldu"; M_L_ACCT="Denemeler"
+  M_L_TEMP="Geçici liste"; M_L_WL="İzin listesi"; M_L_CLOUD="Kiralık liste"; M_L_BKL="Blok listesi"; M_AB_LINE="puan %s/100 · %s · son rapor %s · %s"; M_AB_REP="%s rapor (%s kişi%s)"; M_AB_WIN=", son %s günde"; M_AB_NONE="rapor yok"; M_AB_NONE_W="son %s günde rapor yok"; M_AB_LIM="bugünkü sorgu sınırı doldu (%s/%s)"; M_AB_ERR="sorgulanamadı (HTTP %s): %s"; M_AB_BAD="AbuseIPDB anahtarı yalnız harf ve rakam olmalı (20–200 karakter)"; M_L_PENDING="İzleniyor"; M_L_IGN="Susturuldu"; M_L_ACCT="Denemeler"; M_L_IN6="İçindeki kayıtlar"; M_L_COV6="Kapsayan kayıtlar"
   M_BKL_BAD="Liste adı ya da işlem geçersiz (beklenen: AD on|off)"; M_BKL_NONE="%s listesi csf.blocklists dosyasında yok"; M_BKL_NOTMINE="%s listesini eklenti etkinleştirmedi; elle etkinleştirilen listeyi eklenti devre dışı bırakmaz (csf.blocklists dosyasından kaldırılır)"; M_BKL_ON="%s blok listesi etkinleştirildi; csf ve lfd yeniden başladı, lfd listeyi indiriyor"; M_BKL_OFF="%s blok listesi devre dışı bırakıldı; csf ve lfd yeniden başladı"
   M_NB_BAD="İşlem geçersiz (beklenen: on ya da off; csf.conf'ta LF_NETBLOCK satırı olmalı)"; M_NB_NOTMINE="lfd'nin ağ banını (LF_NETBLOCK) eklenti kapatmadı; eklenti yalnız kendi kapattığını geri açar"
   M_NB_OFF="lfd'nin ağ banı (LF_NETBLOCK) devre dışı bırakıldı; lfd yeniden başladı"; M_NB_ON="lfd'nin ağ banı (LF_NETBLOCK) yeniden etkinleştirildi; lfd yeniden başladı"
@@ -1407,7 +1409,7 @@ else
   M_S_NONE="none"; M_S_DAYSLEFT="%s days left"; M_S_TTL="temp ban · %s left"
   M_L_HOST="Hostname"; M_L_FWD="the name resolves back to this IP (confirmed)"; M_L_NOFWD="the name does not resolve back to this IP (not confirmed)"
   M_L_OWNER="Owner"; M_L_PREFIX="Announced range"; M_L_REG="Registry"; M_L_DENY="csf.deny"
-  M_L_TEMP="Temp list"; M_L_WL="Allow list"; M_L_CLOUD="Rented-server list"; M_L_BKL="Blocklist"; M_AB_LINE="score %s/100 · %s · last report %s · %s"; M_AB_REP="%s reports (%s users%s)"; M_AB_WIN=", last %s days"; M_AB_NONE="no reports"; M_AB_NONE_W="no reports in the last %s days"; M_AB_LIM="daily query limit reached (%s/%s)"; M_AB_ERR="could not query (HTTP %s): %s"; M_AB_BAD="The AbuseIPDB key must be letters and digits only (20–200 characters)"; M_L_PENDING="Watched"; M_L_IGN="Muted"; M_L_ACCT="Attempts"
+  M_L_TEMP="Temp list"; M_L_WL="Allow list"; M_L_CLOUD="Rented-server list"; M_L_BKL="Blocklist"; M_AB_LINE="score %s/100 · %s · last report %s · %s"; M_AB_REP="%s reports (%s users%s)"; M_AB_WIN=", last %s days"; M_AB_NONE="no reports"; M_AB_NONE_W="no reports in the last %s days"; M_AB_LIM="daily query limit reached (%s/%s)"; M_AB_ERR="could not query (HTTP %s): %s"; M_AB_BAD="The AbuseIPDB key must be letters and digits only (20–200 characters)"; M_L_PENDING="Watched"; M_L_IGN="Muted"; M_L_ACCT="Attempts"; M_L_IN6="Records inside"; M_L_COV6="Covering records"
   M_BKL_BAD="Invalid list name or action (expected: NAME on|off)"; M_BKL_NONE="List %s is not in csf.blocklists"; M_BKL_NOTMINE="List %s was not turned on by the plugin; the plugin does not turn off a list turned on by hand (turn it off in csf.blocklists)"; M_BKL_ON="Blocklist %s turned on; csf and lfd restarted, lfd is downloading the list"; M_BKL_OFF="Blocklist %s turned off; csf and lfd restarted"
   M_NB_BAD="Invalid action (expected: on or off; csf.conf must have an LF_NETBLOCK line)"; M_NB_NOTMINE="lfd's network ban (LF_NETBLOCK) was not turned off by the plugin; the plugin only turns back on what it turned off"
   M_NB_OFF="lfd's network ban (LF_NETBLOCK) turned off; lfd restarted"; M_NB_ON="lfd's network ban (LF_NETBLOCK) turned back on; lfd restarted"
@@ -6232,7 +6234,7 @@ do_status() {
         FILENAME == evf {
             if (!match($0, /"t":[0-9]+/)) next; t = substr($0, RSTART + 4, RLENGTH - 4) + 0; if (t < s) next
             if (!match($0, /"type":"[a-z0-9_]+"/)) next; ty = substr($0, RSTART + 8, RLENGTH - 9)
-            c = ""; if (match($0, /"cidr":"[0-9.\/]+"/)) c = substr($0, RSTART + 8, RLENGTH - 9)
+            c = ""; if (match($0, /"cidr":"[0-9a-fA-F.:\/]+"/)) c = substr($0, RSTART + 8, RLENGTH - 9)
             L = evcls(ty, c)
             if (L != "") put(L, c, int((t - s) / 86400))
             next
@@ -7383,8 +7385,27 @@ v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağ
 # "rows": [{t, a, m, tcp, udp, end, src, cm, k, ts}], "inc": [{f, n}]} — en çok V6_ROWS_MAX satır (n toplamı söyler). Adres tek yazımla
 # (ip6_text). 1.19.8'den beri panel bu satırları Aktif banlar ve Elle izinler listelerine ayrı çiziciyle ekler (IPv4 dizilerine karışmaz)
 V6_ROWS_MAX=500
+# IPv6 satırının JSON nesnesi — TEK KURUCU (V6b-4, 1.19.11): durum çıktısının listesi (v6_json) ve aralık kartının satırları (do_lookup6r) aynı
+# alanlarla. Girdi v6_scan'in alanları (tür, adres, kip, tcp, udp, bitiş, kaynak metni, ham satır / not, zaman)
+v6_rowj() {      # T A M TC UD EN X1 X2 TS → REPLY
+    local t="$1" a="$2" m="$3" tc="$4" ud="$5" en="$6" x1="$7" x2="$8" ts="$9" src cm k ja js jc
+    if [[ "$a" == */* ]]; then cidr6_range "$a" && { ip6_text "$R6_LO" "$R6_BITS"; a="$REPLY"; }   # aralık ağ adresiyle (do_lookup6 ile aynı)
+    elif ip6_hex "$a"; then ip6_text "$REPLY"; a="$REPLY"; fi
+    src=""; cm="$x2"
+    case "$t" in
+        ip|cidr|port) if [[ "$x2" == *"#"* ]]; then cm="${x2#*#}"; cm="${cm# }"; else cm=""; fi ;;
+        allow|tallow|lign) src="${x1%: *}" ;;
+    esac
+    # kaydı kim koydu (V6b-1, 1.19.8): "manual" eklentinin kendi satırı (yorumda "csf_autogroup:"; IPv4 listelerinin ölçütü), "lfd"
+    # lfd'nin ("lfd:" / "lfd -" ile başlayan yorum), "ext" öbürü. "ts" kaydın zamanı: csf.deny / csf.allow satırının sonundaki CSF
+    # tarihi (deny_t), geçici listede 1. alan; yoksa 0. Panelin Aktif banlar / Elle izinler listeleri hangi IPv6 satırını alacağına
+    # bununla karar verir (alan adı "t" değil: "t" satırın türü)
+    case "$cm" in *csf_autogroup:*) k=manual ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
+    jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
+    REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")}"
+}
 v6_json() {      # → REPLY
-    local now i t a m tc ud en x1 x2 ts s src cm k rows="" inc="" n=0 csf6=0 ja js jc IFS=$' \t\n'
+    local now i t a m tc ud en x1 x2 ts s rows="" inc="" n=0 csf6=0 IFS=$' \t\n'
     local -A INC=(); local -a INO=()
     printf -v now '%(%s)T' -1
     [ "$(conf_val IPV6)" = 1 ] && csf6=1
@@ -7396,20 +7417,7 @@ v6_json() {      # → REPLY
         case "$t" in allow|lign) s="${x1%: *}"; s="${s%% (*}"
             case "$s" in csf.allow|csf.ignore) ;; *) [ -n "${INC[$s]+x}" ] || INO+=("$s"); INC["$s"]=$(( ${INC[$s]:-0} + 1 )); continue ;; esac ;; esac
         n=$(( n + 1 )); [ "$n" -le "$V6_ROWS_MAX" ] || continue
-        if [[ "$a" == */* ]]; then cidr6_range "$a" && { ip6_text "$R6_LO" "$R6_BITS"; a="$REPLY"; }   # aralık ağ adresiyle (do_lookup6 ile aynı)
-        elif ip6_hex "$a"; then ip6_text "$REPLY"; a="$REPLY"; fi
-        src=""; cm="$x2"
-        case "$t" in
-            ip|cidr|port) if [[ "$x2" == *"#"* ]]; then cm="${x2#*#}"; cm="${cm# }"; else cm=""; fi ;;
-            allow|tallow|lign) src="${x1%: *}" ;;
-        esac
-        # kaydı kim koydu (V6b-1, 1.19.8): "manual" eklentinin kendi satırı (yorumda "csf_autogroup:"; IPv4 listelerinin ölçütü), "lfd"
-        # lfd'nin ("lfd:" / "lfd -" ile başlayan yorum), "ext" öbürü. "ts" kaydın zamanı: csf.deny / csf.allow satırının sonundaki CSF
-        # tarihi (deny_t), geçici listede 1. alan; yoksa 0. Panelin Aktif banlar / Elle izinler listeleri hangi IPv6 satırını alacağına
-        # bununla karar verir (alan adı "t" değil: "t" satırın türü)
-        case "$cm" in *csf_autogroup:*) k=manual ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
-        jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
-        rows+="${rows:+,}{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")}"
+        v6_rowj "$t" "$a" "$m" "$tc" "$ud" "$en" "$x1" "$x2" "$ts"; rows+="${rows:+,}$REPLY"
     done < <(v6_scan "" "$now")
     for s in "${INO[@]}"; do jstr "$s"; inc+="${inc:+,}{\"f\":$REPLY,\"n\":${INC[$s]}}"; done
     REPLY="{\"csf6\":$csf6,\"n\":$n,\"rows\":[$rows],\"inc\":[$inc]}"
@@ -7512,9 +7520,88 @@ do_lookup6() {
     fi
     return 0
 }
+# ── IPv6 ARALIK KARTI (V6b-4, 1.19.11) ───────────────────────────────────────────────────────────────────────────────────────────────
+# --lookup <IPv6 önek> (/1–/127): aralığın KENDİ satırları (own: aralığı birebir yazan csf.deny / port / geçici / izin satırı), onu bütünüyle
+# KAPSAYAN daha geniş satırlar (cov) ve İÇİNDEKİ kayıtlar (in: tek adresler ve daha dar aralıklar; en çok V6_IN_MAX, in_n toplam). Satırlar
+# IPv6 satırlarının tek okuyucusundan (v6_scan, bir geçiş) ve durum çıktısının satır biçimiyle (v6_rowj); durum (st) do_lookup6'nın kuralıyla:
+# tam ban > kısmi > yok, bütün portlara izin "alw", sunucunun adresi içerideyse "self". CSF'te IPV6 kapalıyken csf.deny / csf.allow satırı
+# kural değildir (ölçüldü 2026-12-21): listelere ve duruma girmez, ham satırı deny / wl metninde kalır; geçici liste sayılır. Ban geçmişi
+# yok: banlog6 yalnız tek adres tutar (bl6_load kaynaklarında aralık satırı atlanır). IPv4'ün do_inside / do_lookup yoluna girilmez
+V6_IN_MAX=200
+do_lookup6r() {
+    local q="$1" a="${1%%/*}" b="${1##*/}" lo hi bits txt now csf6=0 i t m tc ud en x1 x2 ts s x
+    local own="" cov="" inr="" inn=0 deny="" temp="" wl="" wfull=0 lig="" self=false FU=0 PA=0 AF=-1 AS="" ks="" IFS=$' \t\n'
+    if ! [[ "$b" =~ ^[0-9]{1,3}$ ]] || [ "$b" -lt 1 ] || [ "$b" -gt 127 ] || ! cidr6_range "$a/$b"; then
+        if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$q")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$q"; echo; fi
+        return 2
+    fi
+    lo="$R6_LO"; hi="$R6_HI"; bits="$R6_BITS"; ip6_text "$lo" "$bits"; txt="$REPLY"; printf -v now '%(%s)T' -1
+    [ "$(conf_val IPV6)" = 1 ] && csf6=1
+    while read -r x; do ip6_hex "${x%%/*}" || continue          # sunucunun kendi IPv6 adreslerinden biri aralığın içinde mi (ban sunulmaz)
+        [[ ! "$REPLY" < "$lo" && ! "$REPLY" > "$hi" ]] && { self=true; break; }
+    done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    v6_files
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
+        cidr6_range "$a" || continue
+        # ilişki: aynı aralık (own), daha geniş kapsayan (cov), içinde (in); çakışmayan satır atlanır (CIDR'de kısmi çakışma olmaz)
+        if [ "$R6_LO" = "$lo" ] && [ "$R6_HI" = "$hi" ]; then s=own
+        elif [[ ! "$R6_LO" > "$lo" && ! "$R6_HI" < "$hi" ]]; then s=cov
+        elif [[ ! "$R6_LO" < "$lo" && ! "$R6_HI" > "$hi" ]]; then s=in
+        else continue; fi
+        if [ "$csf6" = 0 ]; then
+            case "$t" in
+                ip|cidr|port) [ "$s" = own ] && [ -z "$deny" ] && deny="$x2"; continue ;;
+                allow) [ "$s" != in ] && [ -z "$wl" ] && wl="$x1${x2:+ ($x2)}"; continue ;;
+            esac
+        fi
+        v6_rowj "$t" "$a" "$m" "$tc" "$ud" "$en" "$x1" "$x2" "$ts"
+        if [ "$s" = in ]; then inn=$(( inn + 1 )); [ "$inn" -le "$V6_IN_MAX" ] && inr+="${inr:+,}$REPLY"; continue; fi
+        if [ "$s" = own ]; then own+="${own:+,}$REPLY"; else cov+="${cov:+,}$REPLY"; fi
+        a="${REPLY#*\"a\":\"}"; a="${a%%\"*}"          # tek yazım (v6_rowj)
+        case "$t" in
+            ip|cidr|port|temp)
+                ks+="${ks:+,}{\"t\":\"$t\",\"a\":\"$a\",\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")}"
+                [ "$m" = all ] && FU=1 || PA=1
+                if [ "$s" = own ]; then
+                    case "$t" in
+                        cidr|port) [ -n "$deny" ] || deny="$x2" ;;
+                        temp) if [ -z "$temp" ]; then
+                                  if [ "$(num "$en")" -gt "$now" ]; then x=$(m "$M_TMIN_LEFT" "$(dur_text $(( en - now )))"); else x="$M_TMIN_GONE"; fi
+                                  temp="$a · $x · $x2"; fi ;;
+                    esac
+                fi ;;
+            allow|tallow)
+                [ "$m" = all ] && x=1 || x=0
+                if [ "$x" -gt "$AF" ]; then AF=$x; AS="$x1"; fi
+                if [ -z "$wl" ] || { [ "$x" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$x; fi ;;
+            lign) [ -n "$lig" ] || lig="$x1" ;;
+        esac
+    done < <(v6_scan "" "$now")
+    local e=none o
+    [ "$PA" = 1 ] && e=part; [ "$FU" = 1 ] && e=ban; [ "$AF" = 1 ] && e=alw
+    o="{\"e\":\"$e\",\"k\":[$ks]"
+    if [ "$AF" -ge 0 ]; then jstr "$AS"; o+=",\"al\":{\"ff\":$AF,\"src\":$REPLY}"; fi
+    [ "$self" = true ] && o+=",\"self\":1"
+    o+="}"
+    if [ "$JSON" = 1 ]; then
+        local jd jt jw jl
+        jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"
+        printf '%s\n' "{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"bits\":$bits,\"self\":$self,\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wfull\":$wfull,\"lig\":$jl,\"st\":$o,\"own\":[$own],\"cov\":[$cov],\"in\":[$inr],\"in_n\":$inn,\"csf6\":$csf6}"
+    else
+        echo "$txt"
+        [ -n "$deny" ] && lk_row "$M_L_DENY" "$deny"
+        [ -n "$temp" ] && lk_row "$M_L_TEMP" "$temp"
+        [ -n "$wl" ]   && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
+        [ -n "$lig" ]  && lk_row "$M_L_WL" "$lig"
+        [ -n "$cov" ]  && lk_row "$M_L_COV6" "$(printf '%s' "$cov" | grep -oE '"a":"[^"]*"' | cut -d'"' -f4 | sort -u | paste -sd' ')"
+        lk_row "$M_L_IN6" "$inn"
+    fi
+    return 0
+}
 do_lookup() {
     local ip="$1" n host="" fwd=false txt asn="" pfx="" cc="" reg="" alloc="" asname="" a b c d i
     local deny="" temp="" tlsec="" tdir="" wl="" rig="" pend="" ign="" line t tip port dir to note now
+    if [[ "$ip" == *:*/* ]]; then do_lookup6r "$ip"; return; fi   # IPv6 aralığı: aralık kartı (V6b-4); aşağısı tek adres ve IPv4
     if [[ "$ip" == *:* ]]; then do_lookup6 "$ip"; return; fi     # IPv6: ayrı yol (V1); aşağısı yalnız IPv4
     if ! [[ "$ip" =~ $IPV4_RE ]] || ! cidr_range "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP" "$ip"; echo; fi
@@ -12183,7 +12270,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
             match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0 } t < s { next }
             match($0, /"type":"[a-z0-9_]+"/) { ty = substr($0, RSTART + 8, RLENGTH - 9)
                 # blok olayları grafikteki gibi sayılır: sınıf + adres + gün bir kez (evcls)
-                cd = ""; if (match($0, /"cidr":"[0-9.\/]+"/)) cd = substr($0, RSTART + 8, RLENGTH - 9)
+                cd = ""; if (match($0, /"cidr":"[0-9a-fA-F.:\/]+"/)) cd = substr($0, RSTART + 8, RLENGTH - 9)
                 L = evcls(ty, cd)
                 if (L != "") { dk = L SUBSEP cd SUBSEP int((t - d0) / 86400); if (!(dk in U)) { U[dk] = 1; g[substr(L, 1, 1)]++ } }
                 if (ty == "add24" || ty == "promote" || ty == "temp24" || ty == "warn16" || ty == "warn16t" || ty == "warnpfx" || ty == "skip_wl") next
@@ -12258,7 +12345,7 @@ digest_build() { # → DG_SUBJ, DG_BODY
             match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0 } t < s { next }
             /"type":"(add24|promote|manual_ban|lfd_netblock)"/ {
                 c = ""; o = ""
-                if (match($0, /"cidr":"[0-9.\/]+"/)) c = substr($0, RSTART + 8, RLENGTH - 9)
+                if (match($0, /"cidr":"[0-9a-fA-F.:\/]+"/)) c = substr($0, RSTART + 8, RLENGTH - 9)
                 if (match($0, /"type":"[a-z0-9_]+"/) && evcls(substr($0, RSTART + 8, RLENGTH - 9), c) == "") next     # sayımla aynı küme: elle tek IP banı blok banı değil
                 if (match($0, /"owner":"([^"\\]|\\.)*"/)) { o = substr($0, RSTART + 9, RLENGTH - 10); gsub(/\\"/, "\"", o) }
                 if (match($0, /"type":"[a-z0-9_]+"/)) ty = substr($0, RSTART + 8, RLENGTH - 9)

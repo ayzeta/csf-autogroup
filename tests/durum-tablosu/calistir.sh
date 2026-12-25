@@ -2247,8 +2247,8 @@ mcheck "IPv6 sorgu: csf.allow düz satır ve önek → izinli (kaynağı ve yoru
     "v6 2001:db8:8::1 | grep -q '\"wl\":\"csf.allow: 2001:db8:8::1 (izin tekil)\".*\"wfull\":1,\"st\":{\"e\":\"alw\",\"k\":\[\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:8::1\"}}' && v6 2001:db8:8:1::77 | grep -q '\"e\":\"alw\",\"k\":\[\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:8:1::/64\"}' && v6 2001:db8:9::1 | grep -q '\"al\":{\"ff\":1,\"src\":\"csf.tempallow: 2001:db8:9::1\"}' && v6 2001:db8:9::2 | grep -q '\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}'"
 mcheck "IPv6 sorgu: gelişmiş izin satırı tek portluk (tam izin değil), csf.ignore ayrı alanda (izin sayılmaz)" \
     "v6 2001:db8:a::1 | grep -q '\"wl\":\"csf.allow (tcp in 22): 2001:db8:a::1 (gelismis v6)\".*\"wfull\":0,\"st\":{\"e\":\"none\",\"k\":\[\],\"al\":{\"ff\":0,' && v6 2001:db8:b::1 | grep -q '\"lig\":\"csf.ignore: 2001:db8:b::1\".*\"st\":{\"e\":\"none\",\"k\":\[\]}'"
-mcheck "IPv6 sorgu: kaydı olmayan adres → none; bozuk adres ve önekli girdi reddedilir (çıkış 2, IPv6 sözüyle); düz metin satırları" \
-    "v6 2001:db8:ffff::1 | grep -q '\"deny\":\"\",\"temp\":\"\",\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}' && run --lookup '2001:db8:::1' --json 2>/dev/null | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && ! run --lookup '2001:db8::1/64' >/dev/null 2>&1 && run --lookup 2001:db8:5::abcd 2>/dev/null | grep -q '^  csf.deny  *2001:db8:5::/64 # test onek'"
+mcheck "IPv6 sorgu: kaydı olmayan adres → none; bozuk adres reddedilir (çıkış 2, IPv6 sözüyle); önekli girdi aralık kartının cevabı (1.19.11, ağ adresiyle); düz metin satırları" \
+    "v6 2001:db8:ffff::1 | grep -q '\"deny\":\"\",\"temp\":\"\",\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}' && run --lookup '2001:db8:::1' --json 2>/dev/null | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && v6 '2001:db8::1/64' | grep -q '^{\"ok\":true,\"ip\":\"2001:db8::/64\",\"fam\":6,\"bits\":64,' &&run --lookup 2001:db8:5::abcd 2>/dev/null | grep -q '^  csf.deny  *2001:db8:5::/64 # test onek'"
 mcheck "IPv6 satırları dururken IPv4 sorgusu ve durum çıktısı eskisi gibi (IPv4 tekili banlı; durum geçerli JSON, IPv6 satırı listelere girmez)" \
     "run --lookup 151.80.9.5 --json 2>/dev/null | grep -q '\"ip\":\"151.80.9.5\".*\"st\":{\"e\":\"ban\"' && run --status --json 2>/dev/null | python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if \"2001\" not in json.dumps(d.get(\"groups\", [])) else 1)'"
 # IPv6 WHMCS UCU (V3, 1.19.3): --ip-info <IPv6> aynı sözleşmeyle cevap verir; kaynak IPv6 sorgusunun kaydı. Okunmayan engel türü "gaps"e
@@ -2458,6 +2458,44 @@ mcheck "IPv6 süre: geçici kaydı olmayan (kod 1), CSF'in bulamadığı elle b�
 kok_on && sed -i 's/^IPV6 = "1"/IPV6 = "0"/' "$R/etc/csf/csf.conf"
 mcheck "IPv6 süre: CSF'te IPV6 kapalıyken süre değişmez (kod 1, sebebiyle); IPv4 adresinin süresi IPv4 yoluyla değişir" \
     "act6 chttl 2001:db8:1::5 --ttl 600 | grep -q '\"code\":1,\"message\":\"CSF.te IPv6 kapalı' && grep -q '|2001:db8:1::5||inout|7200|' '$T' && act6 chttl 151.80.9.7 --ttl 900 | grep -q '\"ok\":true' && grep -q '|151.80.9.7||in|900|ipv4 gecici' '$T'"
+# IPv6 ARALIK KARTI (V6b-4, 1.19.11): --lookup <IPv6 önek> ayrı yoldan (do_lookup6r) — aralığın kendi satırları (own), onu kapsayan geniş
+# satırlar (cov) ve içindekiler (in, en çok V6_IN_MAX, in_n toplam); satırlar durum çıktısının biçimiyle (v6_rowj), durum do_lookup6'nın
+# kuralıyla. Satır biçimleri gerçek CSF'in yazdığından (v6lk kökündekiyle aynı ölçüm); gerçek CSF'te ayrıca asn\v6-gercek-aralik.sh
+mk v6rg; TA6="$R/var/lib/csf/csf.tempallow"
+if kok_on; then
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"; single 151.80.9.5 sshd
+    printf '%s\n' '2001:db8:10::/48 # elle ag - Sun Dec 20 18:13:10 2026' '2001:db8:10:5::1 # tekil icerde' '2001:DB8:10:7::/64 # elle buyuk harf' \
+        'tcp|in|d=22|s=2001:db8:10:8::/64 # port icerde' '2001:db8::/32 # genis' '2001:db8:11::/48 # komsu' >> "$D"
+    for i in $(seq 1 205); do printf '2001:db8:20::%x # cok\n' "$i"; done >> "$D"
+    printf '%s\n' "$NOW|2001:db8:10::/48||inout|3000|gecici ayni" "$NOW|2001:db8:10:9::5||in|3000|gecici icerde" >> "$T"
+    printf '%s\n' "$NOW|2001:db8:10:a::1||inout|3000|izin icerde" > "$TA6"
+    printf '%s\n' '2001:db8:10:b::/64 # izin aralik icerde' '2001:db8:12::/48 # izin aralik' >> "$A"
+    echo '2001:db8:10:c::1 # yok say icerde' >> "$R/etc/csf/csf.ignore"
+    v6r() { run --lookup "$1" --json 2>/dev/null; }
+    v6r 2001:db8:10:0::7/48 > "$W/out/v6rg.48"; v6r 2001:DB8:10:7::/64 > "$W/out/v6rg.64"
+fi
+mcheck "IPv6 aralık: ağ adresiyle tek yazım; kendi kalıcı ve geçici banı + kapsayan /32 → ban; kendi satırları yorumuyla, kapsayan ayrı" \
+    "grep -q '^{\"ok\":true,\"ip\":\"2001:db8:10::/48\",\"fam\":6,\"bits\":48,\"self\":false,\"deny\":\"2001:db8:10::/48 # elle ag - Sun Dec 20 18:13:10 2026\",\"temp\":\"2001:db8:10::/48 · [0-9]* dk kaldı · gecici ayni\"' '$W/out/v6rg.48' && grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:10::/48\",\"m\":\"all\",\"end\":0},{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",\"m\":\"all\",\"end\":0},{\"t\":\"temp\",\"a\":\"2001:db8:10::/48\",\"m\":\"all\",\"end\":$(( NOW + 3000 ))}\]}' '$W/out/v6rg.48' && grep -q '\"own\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:10::/48\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"elle ag - Sun Dec 20 18:13:10 2026\",\"k\":\"ext\",\"ts\":[0-9]*},{\"t\":\"temp\",\"a\":\"2001:db8:10::/48\",.*\"cm\":\"gecici ayni\"' '$W/out/v6rg.48' && grep -q '\"cov\":\[{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",.*\"cm\":\"genis\",\"k\":\"ext\",\"ts\":0}\]' '$W/out/v6rg.48'"
+mcheck "IPv6 aralık: içindekiler (tekil, dar aralık — büyük harfli satır tek yazımla —, port satırı, geçici ban, geçici izin, izinli aralık, lfd yoksayması); komşu aralık yok" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); L = [(x[\"t\"], x[\"a\"]) for x in d[\"in\"]]; sys.exit(0 if L == [(\"ip\", \"2001:db8:10:5::1\"), (\"cidr\", \"2001:db8:10:7::/64\"), (\"port\", \"2001:db8:10:8::/64\"), (\"temp\", \"2001:db8:10:9::5\"), (\"tallow\", \"2001:db8:10:a::1\"), (\"allow\", \"2001:db8:10:b::/64\"), (\"lign\", \"2001:db8:10:c::1\")] and d[\"in_n\"] == 7 else 1)' '$W/out/v6rg.48' && ! grep -q '2001:db8:11::\|2001:db8:12::\|2001:db8:20::' '$W/out/v6rg.48'"
+mcheck "IPv6 aralık: dar aralığın kendi satırı (elle büyük harfli yazım, ham satırı) ve onu kapsayan /48 kalıcı + geçici, /32" \
+    "grep -q '^{\"ok\":true,\"ip\":\"2001:db8:10:7::/64\",\"fam\":6,\"bits\":64,\"self\":false,\"deny\":\"2001:DB8:10:7::/64 # elle buyuk harf\"' '$W/out/v6rg.64' && grep -q '\"own\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:10:7::/64\",.*\"cm\":\"elle buyuk harf\"' '$W/out/v6rg.64' && python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); sys.exit(0 if [(x[\"t\"], x[\"a\"]) for x in d[\"cov\"]] == [(\"cidr\", \"2001:db8:10::/48\"), (\"cidr\", \"2001:db8::/32\"), (\"temp\", \"2001:db8:10::/48\")] and d[\"in\"] == [] and d[\"in_n\"] == 0 else 1)' '$W/out/v6rg.64'"
+mcheck "IPv6 aralık: içindekiler en çok 200 satır, in_n toplamı söyler; kaydı olmayan aralık banlı değil, listeler boş" \
+    "python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if len(d[\"in\"]) == 200 and d[\"in_n\"] == 205 and d[\"st\"][\"e\"] == \"ban\" else 1)' < <(v6r 2001:db8:20::/48) && v6r 2001:db9::/48 | grep -q '\"st\":{\"e\":\"none\",\"k\":\[\]},\"own\":\[\],\"cov\":\[\],\"in\":\[\],\"in_n\":0,\"csf6\":1}\$'"
+mcheck "IPv6 aralık: izinli aralığın kendi izni → alw (kaynağıyla); sunucunun adresi içerideyse self; bozuk girdi, /0 ve /128 reddedilir (çıkış 2)" \
+    "v6r 2001:db8:12::/48 | grep -q '\"wl\":\"csf.allow: 2001:db8:12::/48 (izin aralik)\",\"wfull\":1,.*\"st\":{\"e\":\"alw\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",\"m\":\"all\",\"end\":0}\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:12::/48\"}}' && v6r 2001:db8:ff::/48 | grep -q '\"self\":true,.*\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",\"m\":\"all\",\"end\":0}\],\"self\":1}' && v6r '2001:db8:::/48' | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && ! run --lookup 2001:db8::/0 >/dev/null 2>&1 && ! run --lookup 2001:db8::1/128 >/dev/null 2>&1"
+mcheck "IPv6 aralık: düz metin (satırlar, kapsayanlar, içindeki kayıt sayısı); IPv4 sorgusu ve durum çıktısı eskisi gibi" \
+    "run --lookup 2001:db8:10::/48 2>/dev/null | grep -q '^2001:db8:10::/48\$' && run --lookup 2001:db8:10::/48 2>/dev/null | grep -q '^  İçindeki kayıtlar *7\$' && run --lookup 2001:db8:10::/48 2>/dev/null | grep -q '^  Kapsayan kayıtlar *2001:db8::/32\$' && run --lookup 151.80.9.5 --json 2>/dev/null | grep -q '\"st\":{\"e\":\"ban\"' && run --status --json 2>/dev/null | python3 -c 'import sys, json; json.load(sys.stdin)'"
+kok_on && echo 'IPV6 = "0"' >> "$R/etc/csf/csf.conf"
+mcheck "IPv6 aralık: CSF'te IPV6 kapalıyken csf.deny / csf.allow satırı ne listede ne durumda (ham satırı deny'de); geçici liste sayılır" \
+    "v6r 2001:db8:10::/48 | python3 -c 'import sys, json; d = json.load(sys.stdin); T = [x[\"t\"] for x in d[\"own\"] + d[\"cov\"] + d[\"in\"]]; sys.exit(0 if d[\"csf6\"] == 0 and d[\"deny\"].startswith(\"2001:db8:10::/48 # elle ag\") and T == [\"temp\", \"temp\", \"tallow\", \"lign\"] and d[\"st\"][\"k\"] == [{\"t\": \"temp\", \"a\": \"2001:db8:10::/48\", \"m\": \"all\", \"end\": d[\"own\"][0][\"end\"]}] and d[\"st\"][\"e\"] == \"ban\" else 1)'"
+# ETKİNLİK GRAFİĞİ / HAFTALIK ÖZET IPv6 (V6b-4, 1.19.11): IPv6 aralığının elle banı IPv4 kuralıyla blok banı sayılır (sınıf + adres + gün bir
+# kez), IPv6 tek adres sayılmaz — grafik, özetin sayısı ve "Yeni banlar" listesi aynı okuyucu (önce olay adresi IPv4 deseniyle okunuyordu)
+mk v6gr; EV="$R/var/lib/csf_autogroup/events.jsonl"
+printf '{"t":%s,"type":"manual_ban","cidr":"2001:db8:e::/64","by":"root","kind":"net6","mode":"all","ttl":0}\n{"t":%s,"type":"manual_ban","cidr":"2001:db8:e::/64","by":"root","kind":"net6","mode":"all","ttl":0,"promoted":1}\n{"t":%s,"type":"manual_ban","cidr":"2001:db8:d::1","by":"root","kind":"ip6","mode":"all","ttl":0}\n{"t":%s,"type":"manual_ban","cidr":"151.80.9.0/24","by":"root"}\n' $(( NOW - 40 )) $(( NOW - 30 )) $(( NOW - 20 )) $(( NOW - 10 )) >> "$EV"
+run --digest > "$W/out/v6gr.txt" 2>&1; run --status --json > "$W/out/v6gr.json" 2>/dev/null
+mcheck "Etkinlik grafiği: IPv6 aralığının elle banı blok banı sayılır (aynı gün aynı aralık bir kez), IPv6 tek adres sayılmaz — bugün 2" "grep -qE '\"A\":\[[0-9,]*,2\]' '$W/out/v6gr.json'"
+mcheck "haftalık özet: sayı grafikle aynı (2 blok / aralık banı), listede IPv6 aralığı var, IPv6 tek adres yok" "grep -q '2 blok / aralık banı' '$W/out/v6gr.txt' && grep -q '2001:db8:e::/64' '$W/out/v6gr.txt' && ! grep -q '2001:db8:d::1' '$W/out/v6gr.txt'"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi
