@@ -49,6 +49,7 @@
 #   csf_autogroup.sh --action NAME TARGET [DAYS] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
 #        forget KEY | rewatch KEY                    stop / restart watching a block (A.B.C) or a watched range (CIDR)
+#                                                    (forget also takes a watched IPv6 block: 2001:db8:1:2::/64)
 #        expire DAYS                                 lift automatic block bans older than DAYS (must equal BLOCK_EXPIRE_DAYS)
 #        ignore CIDR [DAYS] | unignore CIDR          mute / unmute an IP or range on the review list
 #   csf_autogroup.sh --config get|test-mail|test-slack [--json]
@@ -125,6 +126,7 @@
 #   csf_autogroup.sh --action AD HEDEF [GÜN] [--force] [--json]
 #        ban16 A.B | ban24 A.B.C | unban CIDR
 #        forget ANAHTAR | rewatch ANAHTAR            bir bloğun (A.B.C) ya da izlenen aralığın (CIDR) izlenmesini bitirir / yeniden başlatır
+#                                                    (forget izlenen IPv6 bloğunu da alır: 2001:db8:1:2::/64)
 #        expire GÜN                                  GÜN'den eski otomatik blok banlarını kaldırır (BLOCK_EXPIRE_DAYS'e eşit olmalı)
 #        ignore CIDR [GÜN] | unignore CIDR           kontrol listesinde bir IP'yi ya da aralığı susturur / susturmayı bitirir
 #   csf_autogroup.sh --config get|test-mail|test-slack [--json]
@@ -179,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.11" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.12" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -414,6 +416,19 @@ CFG_SCHEMA=(
     'RULE_WID_SLOW_WATCH|7-730|180|t'
     'RULE_WID_SLOW_REP|o:0,2,3,4,5,6,8,10|0|t'
     'RULE_WID_SLOW_DND|o:1,0|0|t'
+    # IPv6 KURALLARI (V7a, 1.19.12; tasarım devir-ipv6-tasarim.md madde 4 / 4b): AYRI aile, ad kalıbı RULE6_<SEVİYE>_<YOL>_<ALAN>, alanlar
+    # IPv4 hücresininkiler. Seviye B64 = IPv6 blok (/64: bir alt ağ; ev sahibi adresini /64 içinde değiştirir), yol ALL = tekil banlar
+    # türü fark etmeden. N sayılan dönem (WIN, gün) içinde banı başlamış FARKLI adres; eşik 3 (tek makinenin iki adresi ban sebebi
+    # olmasın). Yalnız CSF'te IPV6 = "1" ve sunucunun genel IPv6 adresi varken çalışır (v6_gate); yoksa hiçbir satırı koşmaz
+    'RULE6_B64_ALL_ON|o:1,0|1|t'
+    'RULE6_B64_ALL_N|2-50|3|t'
+    'RULE6_B64_ALL_WIN|1-365|7|t'
+    'RULE6_B64_ALL_ACT|o:warn,ban|ban|t'
+    'RULE6_B64_ALL_BAN|o:temp,perm|temp|t'
+    'RULE6_B64_ALL_DUR|o:csf,1,2,3,6,12,24,48,72,168|csf|t'
+    'RULE6_B64_ALL_WATCH|7-730|180|t'
+    'RULE6_B64_ALL_REP|o:0,2,3,4,5,6,8,10|2|t'
+    'RULE6_B64_ALL_DND|o:1,0|1|t'
     # genel izleme süresi: kural dışı izlemeler (kalıcı banı eklenti dışında kalkan blok, "İzlemeyi yeniden başlat"); sayaçtaki öteki
     # günlük işaretlerin saklaması da bu
     'WATCH_DAYS|7-730|180|t'
@@ -499,6 +514,9 @@ CFG_SCHEMA=(
 # Kural modelinin sırası — TEK TANIM (panel --config get "rule" alanından okur; bir hücrede hangi alanın olduğu şemadaki anahtarlardan):
 # seviyeler aşağıdan yukarı, yollar, alanlar (Ban kuralları tablosunun satır sırası)
 RULE_LV="B24 PFX N16 WID"; RULE_PT="PERM SAME SLOW ALL"; RULE_FD="ON N SUB WIN ACT BAN DUR WATCH REP DND DNDN"
+# IPv6 kurallarının sırası (V7a, 1.19.12; --config get "rule6"): seviyeler ve yollar — kod bu listeleri dolaşır, alanlar RULE_FD'nin aynısı
+# (bir hücrede hangi alanın olduğu şemadan). Sonraki dilimler (S56, N48, duyurulan aralık) buraya ve şemaya satır ekler
+RULE6_LV="B64"; RULE6_PT="ALL"
 SVC_SOURCES_SET="${SVC_SOURCES+x}"      # izinli servis kaynakları hiç kaydedilmiş mi (varsayılan uygulanmadan önce; "auto" kararı)
 [ -n "${IE_SOURCE+x}" ] || [ -z "${IE_RUN:-}" ] || IE_SOURCE="$IE_RUN"     # kaynak sorunlarının sınıfı (1.16.18) eski ayarı devralır
 [ -n "${IC_SOURCE+x}" ] || [ -z "${IC_RUN:-}" ] || IC_SOURCE="$IC_RUN"
@@ -607,6 +625,8 @@ function wcutof(p,   d, i, s) { d = wdaysof(p); i = index(wcds, " " d "="); if (
 IGNORE_FILE="${IGNORE_FILE:-$(dirname "$SAYAC_FILE")/ignored}"       # "yoksay" denen /16 ve /24'ler
 BANLOG_FILE="${BANLOG_FILE:-$(dirname "$SAYAC_FILE")/banlog}"
 BANLOG6_FILE="${BANLOG6_FILE:-$(dirname "$SAYAC_FILE")/banlog6}"       # IPv6 adreslerinin ban geçmişi (aynı biçim; adres 32 haneli yazımla)
+WATCH6_FILE="${WATCH6_FILE:-$(dirname "$SAYAC_FILE")/watch6}"         # izlenen IPv6 birimleri (V7a): "32hane/bit başlangıç gün" (IPv4 sayacına girmez)
+SEEN6_FILE="${SEEN6_FILE:-$(dirname "$SAYAC_FILE")/v6.seen}"          # IPv6 birimlerinin günde bir bildirim işareti (V7a): "TÜR CIDR gün"
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
 NET_DIR="${NET_DIR:-$(dirname "$SAYAC_FILE")/net}"                  # yerel ağ verisi dizinleri (tools/net-data.sh; 1.18.0)
@@ -799,7 +819,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_LV_PFX="aralık"
   M_LV_NET="ağ"
   M_LV_WID="geniş ağ"
-  M_LV_BLK="blok"
+  M_LV_BLK="blok"; M_LV_B64="IPv6 blok (/64)"
   M_CNT_PERM="%s kalıcı tekil ban"
   M_CNT_SAME="%s geçici tekil ban (aynı anda)"
   M_CNT_SLOW="%s farklı IP %s içinde geçici banlandı (aynı anda değil)"
@@ -830,6 +850,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WARNB24_B="%s -> %s"
   M_MAILB24W_SUBJ="%s şüpheli blok"
   M_MAILB24W_BODY="Aşağıdaki bloklarda (/24) tekil ban eşiği aşıldı. Ban kuralları'nda o yol için \"Bildir\" seçili olduğundan (ya da ban konamadığından) blok banlanmadı; elle bakılması önerilir:"
+  M_WARNB64="ŞÜPHELİ IPv6 BLOK: %s - %s - elle bakılmalı"; M_MAILB64W_SUBJ="%s şüpheli IPv6 blok"
+  M_MAILB64W_BODY="Aşağıdaki IPv6 bloklarında (/64) tekil ban eşiği aşıldı. Ban kuralları'nda \"Bildir\" seçili olduğundan blok banlanmadı; elle bakılması önerilir:"
   M_WARNPFX_B="%s -> %s"
   M_MAILPFX_SUBJ="%s şüpheli aralık"
   M_RNG_FAIL="HATA: %s banlanamadı (csf); bildirildi"
@@ -1159,7 +1181,7 @@ else
   M_LV_PFX="range"
   M_LV_NET="network"
   M_LV_WID="wide network"
-  M_LV_BLK="block"
+  M_LV_BLK="block"; M_LV_B64="IPv6 block (/64)"
   M_CNT_PERM="%s permanent single bans"
   M_CNT_SAME="%s temp single bans (at the same time)"
   M_CNT_SLOW="%s different IPs temp-banned within %s (not at the same time)"
@@ -1190,6 +1212,8 @@ else
   M_WARNB24_B="%s -> %s"
   M_MAILB24W_SUBJ="%s suspicious block(s)"
   M_MAILB24W_BODY="In the following blocks (/24) the single-ban threshold was reached. Because that path is set to \"Report\" under Ban rules (or the ban could not be placed), the block was not banned; a manual review is recommended:"
+  M_WARNB64="SUSPICIOUS IPv6 BLOCK: %s - %s - review manually"; M_MAILB64W_SUBJ="%s suspicious IPv6 block(s)"
+  M_MAILB64W_BODY="In the following IPv6 blocks (/64) the single-ban threshold was reached. Because \"Report\" is selected under Ban rules, the block was not banned; a manual review is recommended:"
   M_WARNPFX_B="%s -> %s"
   M_MAILPFX_SUBJ="%s suspicious range(s)"
   M_RNG_FAIL="ERROR: %s could not be banned (csf); reported instead"
@@ -1726,6 +1750,11 @@ cfg_cross_init() {
     done
     # "son karardan beri yeni tekil" denetimi birimin olaylarına bakar: olay kaydı dönemden kısa tutulursa eski tekiller yeniden banlatır
     for L in $RULE_LV; do for W in PERM ALL; do CFG_CROSS+=("ge|EVENTS_DAYS|RULE_${L}_${W}_WIN|RULE_${L}_${W}_ON=1,RULE_${L}_${W}_ACT=ban,RULE_${L}_${W}_BAN=temp|evwin"); done; done
+    # IPv6 hücreleri (V7a, 1.19.12): aynı iki kural (geçici ban izlemeden kısa; olay kaydı dönemden uzun)
+    for L in $RULE6_LV; do for P in $RULE6_PT; do
+        CFG_CROSS+=("durw|RULE6_${L}_${P}_DUR|RULE6_${L}_${P}_WATCH|RULE6_${L}_${P}_ON=1,RULE6_${L}_${P}_ACT=ban,RULE6_${L}_${P}_BAN=temp,RULE6_${L}_${P}_REP!=0|rep")
+        CFG_CROSS+=("ge|EVENTS_DAYS|RULE6_${L}_${P}_WIN|RULE6_${L}_${P}_ON=1,RULE6_${L}_${P}_ACT=ban,RULE6_${L}_${P}_BAN=temp|evwin")
+    done; done
 }
 cfg_cross_init
 declare -A CX_NEW=()
@@ -3330,6 +3359,29 @@ short_reason() { # "# lfd: (sshd) Failed SSH login from IP (CC/..): 5 in ... - S
     # sebep kesilmez (1.15.150, kullanıcı: "hiç kesmeyelim"; önce 100 karakterde "..." — panel, mail ve Slack aynı metni gösteriyor)
     REPLY="$r${rn:+ - $rn}"
 }
+# Satırın SEBEP SÖZÜ — TEK YER (ip_line ve IPv6 satırı ip6_lines, V7a): panelin IP tablosuyla aynı sırada (ipWhyCell): servis · sebep.
+# Servis motorun tek sınıflandırıcısından (AWK_CLS; panelin svcOfReason'ı ile aynı kurallar, tests/senaryo/siniflama.sh). Önce mailde servis
+# adı yoktu. why_svc IP KISA_SEBEP → REPLY; WS_PB = PERMBLOCK satırında önceki geçici banın servisi (biliniyorsa), yoksa boş
+why_svc() {
+    local why="$2" sv svt
+    WS_PB=""
+    sv=$(LC_ALL=C awk -v r="$why" "$AWK_CLS"' BEGIN { print cls(r) }')
+    # panelin ipWhyCell kurali (1.16.70): sebebi olmayan satir "diger" degil "sebebi kayitli degil"; eklentinin elle tekil bani
+    # ("csf_autogroup: elle …") "diger" degil "elle ban". Once bildirimde ikisi de "diger" yaziyordu
+    [ -n "$why" ] || sv=norec
+    [[ "$why" == csf_autogroup:* ]] && [ "${sv:-other}" = other ] && sv=manual
+    svc_names "${sv:-other}"; svt="$REPLY"
+    # PERMBLOCK: önceki geçici banın servisi (lfd günlüğünden, biliniyorsa) servisin yanında (panel: "tekrar banlanan · önceki ban: SSH")
+    if [[ "$why" == *PERMBLOCK* ]] && [ -n "${PERM_CLS[$1]+x}" ] && [ -n "${PERM_CLS[$1]}" ]; then
+        svc_names "${PERM_CLS[$1]}"; svt+=" · $(m "$M_PB_SVC" "$REPLY")"; WS_PB="${PERM_CLS[$1]}"
+    fi
+    # tekrar banda sebep "Tekrar ban (PERMBLOCK): …" diye başlar, servis adı zaten "tekrar banlanan": yalnız devamı yazılır (panelin
+    # ipWhyCell'i ile aynı; olay kaydındaki metin değişmez — panel tekrar banı o sözcükle tanır)
+    local wd="$why"; [ "$sv" = repeat ] && [[ "$wd" =~ ^(Tekrar\ ban|Repeat\ ban)\ \(PERMBLOCK\)[[:space:]]*[:–-]?[[:space:]]*(.*)$ ]] && wd="${BASH_REMATCH[2]}"
+    # eklentinin kendi yorumu panelin whyText'i gibi gosterilir: "csf_autogroup: " on eki ve " - do not delete" eki yazilmaz
+    if [[ "$wd" == csf_autogroup:* ]]; then wd="${wd#csf_autogroup:}"; wd="${wd#"${wd%%[![:space:]]*}"}"; wd="${wd% - do not delete}"; wd="${wd% - DO NOT DELETE}"; fi
+    [ -n "$wd" ] && REPLY="$svt · $wd" || REPLY="$svt"
+}
 ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN CC]  sebep"
     local host="-" why out
     ptr_lookup "$1"; [ -n "$REPLY" ] && host="$REPLY"
@@ -3352,26 +3404,8 @@ ip_line() {      # IP NOTE WITH_OWNER(0|1) → REPLY = "   - IP  hostname  [ASN 
         fi
         jstr "$OWN_LONG"; IPJ+=",\"owner\":$REPLY,\"asn\":\"$OWN_ASN\",\"cc\":\"$OWN_CC\",\"pfx\":\"${OWN_P[$q]}\""
     fi
-    # Satır panelin IP tablosuyla aynı sırada (ipWhyCell): servis · sebep · denenen hesaplar. Servis motorun tek sınıflandırıcısından
-    # (AWK_CLS; panelin svcOfReason'ı ile aynı kurallar, tests/senaryo/siniflama.sh). Önce mailde servis adı yoktu.
-    local sv svt
-    sv=$(LC_ALL=C awk -v r="$why" "$AWK_CLS"' BEGIN { print cls(r) }')
-    # panelin ipWhyCell kurali (1.16.70): sebebi olmayan satir "diger" degil "sebebi kayitli degil"; eklentinin elle tekil bani
-    # ("csf_autogroup: elle …") "diger" degil "elle ban". Once bildirimde ikisi de "diger" yaziyordu
-    [ -n "$why" ] || sv=norec
-    [[ "$why" == csf_autogroup:* ]] && [ "${sv:-other}" = other ] && sv=manual
-    svc_names "${sv:-other}"; svt="$REPLY"
-    # PERMBLOCK: önceki geçici banın servisi (lfd günlüğünden, biliniyorsa) servisin yanında (panel: "tekrar banlanan · önceki ban: SSH")
-    if [[ "$why" == *PERMBLOCK* ]] && [ -n "${PERM_CLS[$1]+x}" ] && [ -n "${PERM_CLS[$1]}" ]; then
-        svc_names "${PERM_CLS[$1]}"; svt+=" · $(m "$M_PB_SVC" "$REPLY")"
-        IPJ+=",\"svc\":\"${PERM_CLS[$1]}\""      # panel aynı bilgiyi gösterir (önce yalnız mail metnindeydi)
-    fi
-    # tekrar banda sebep "Tekrar ban (PERMBLOCK): …" diye başlar, servis adı zaten "tekrar banlanan": yalnız devamı yazılır (panelin
-    # ipWhyCell'i ile aynı; olay kaydındaki metin değişmez — panel tekrar banı o sözcükle tanır)
-    local wd="$why"; [ "$sv" = repeat ] && [[ "$wd" =~ ^(Tekrar\ ban|Repeat\ ban)\ \(PERMBLOCK\)[[:space:]]*[:–-]?[[:space:]]*(.*)$ ]] && wd="${BASH_REMATCH[2]}"
-    # eklentinin kendi yorumu panelin whyText'i gibi gosterilir: "csf_autogroup: " on eki ve " - do not delete" eki yazilmaz
-    if [[ "$wd" == csf_autogroup:* ]]; then wd="${wd#csf_autogroup:}"; wd="${wd#"${wd%%[![:space:]]*}"}"; wd="${wd% - do not delete}"; wd="${wd% - DO NOT DELETE}"; fi
-    [ -n "$wd" ] && why="$svt · $wd" || why="$svt"
+    why_svc "$1" "$why"; why="$REPLY"
+    [ -n "$WS_PB" ] && IPJ+=",\"svc\":\"$WS_PB\""      # PERMBLOCK'un önceki servisi: panel aynı bilgiyi gösterir (önce yalnız mail metnindeydi)
     acct_text "$1" "$why" "$ACCT_ROW"; [ -n "$REPLY" ] && why+="${why:+ · }$REPLY"
     [ -n "${ACCTM[$1]}" ] && IPJ+=",\"acct\":${ACCTM[$1]}"
     IPJ+="}"
@@ -4383,6 +4417,8 @@ bl6_load() {     # → BLV6 (satırlar "32 hane|k|başlangıç|bitiş|sebep|ası
     printf -v now '%(%s)T' -1; BL6_NOW=$now
     mark=$(cat "$BL6_FILE_MARK" 2>/dev/null); [[ "$mark" =~ ^[0-9]+$ ]] && [ -r "$BANLOG6_FILE" ] || mark=""
     win_max; keep=$BANLOG_DAYS; [ "$keep" -lt "$REPLY" ] 2>/dev/null && keep=$REPLY
+    # IPv6 kuralının sayılan dönemi (V7a): saklama en az o kadar (IPv4'ün win_max'ına girmez: OLD_SGL ölçütü değişmesin)
+    [ "$keep" -lt "$(num "${RULE6_B64_ALL_WIN:-0}")" ] 2>/dev/null && keep=$(num "$RULE6_B64_ALL_WIN")
     if [ -n "$LFD_LOG" ]; then
         if [ -n "$mark" ]; then
             while IFS= read -r f; do [ -r "$f" ] && files+=("$f"); done < <(find "$(dirname "$LFD_LOG")" -maxdepth 1 -name "$(basename "$LFD_LOG")*" -newermt "@$(( mark - 300 ))" 2>/dev/null | sort)
@@ -4967,12 +5003,13 @@ declare -A TURN_B24=()   # bu turda banlanan bloklar (add24, promote, temp24): a
 # Olayda "lv" alanı türü taşır; alan yoksa (elle ban, eski kayıt, sayaç satırı) genişlikten bulunur. Metinlerde birimin adı unit_word'den
 # gelir: "blok" sözcüğü yalnız blok için yazılır. Önce metinler ve okuyucular bloku sabit varsayıyordu (aralık kalıcıya alınınca "izlenen
 # blok", grafikte "blok banı", liste sınırı denetimi yalnız /24 …)
-unit_lv() {      # CIDR [LV] → REPLY = b24 | pfx | n16 | wid
-    case "${2:-}" in b24|pfx|n16|wid) REPLY="$2"; return 0 ;; esac
+unit_lv() {      # CIDR [LV] → REPLY = b24 | pfx | n16 | wid | b64 (IPv6 blok, V7a: adreste ":" ve /64)
+    case "${2:-}" in b24|pfx|n16|wid|b64) REPLY="$2"; return 0 ;; esac
+    [[ "$1" == *:* ]] && [ "${1#*/}" = 64 ] && { REPLY=b64; return 0; }
     case "${1#*/}" in 24) REPLY=b24 ;; 16) REPLY=n16 ;; 8|9|1[0-5]) REPLY=wid ;; *) REPLY=pfx ;; esac
 }
-unit_word() {    # LV (b24|pfx|n16|wid; büyük harfle de) → REPLY = birimin adı (günlük ve bildirim dilinde)
-    case "${1,,}" in b24) REPLY="$M_LV_BLK" ;; n16) REPLY="$M_LV_NET" ;; wid) REPLY="$M_LV_WID" ;; *) REPLY="$M_LV_PFX" ;; esac
+unit_word() {    # LV (b24|pfx|n16|wid|b64; büyük harfle de) → REPLY = birimin adı (günlük ve bildirim dilinde)
+    case "${1,,}" in b24) REPLY="$M_LV_BLK" ;; n16) REPLY="$M_LV_NET" ;; wid) REPLY="$M_LV_WID" ;; b64) REPLY="$M_LV_B64" ;; *) REPLY="$M_LV_PFX" ;; esac
 }
 watch_key() {    # CIDR → REPLY = izleme (sayaç) anahtarı: blokta "a.b.c", öteki birimlerde CIDR'in kendisi
     if [[ "$1" == *.0/24 ]]; then REPLY="${1%.0/24}"; else REPLY="$1"; fi
@@ -7400,7 +7437,8 @@ v6_rowj() {      # T A M TC UD EN X1 X2 TS → REPLY
     # lfd'nin ("lfd:" / "lfd -" ile başlayan yorum), "ext" öbürü. "ts" kaydın zamanı: csf.deny / csf.allow satırının sonundaki CSF
     # tarihi (deny_t), geçici listede 1. alan; yoksa 0. Panelin Aktif banlar / Elle izinler listeleri hangi IPv6 satırını alacağına
     # bununla karar verir (alan adı "t" değil: "t" satırın türü)
-    case "$cm" in *csf_autogroup:*) k=manual ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
+    # "auto" (V7a, 1.19.12): eklentinin otomatik banı ("Auto-grouped …"; IPv4 listelerinin ölçütü) — Aktif banlar'da türü otomatik
+    case "$cm" in *csf_autogroup:*) k=manual ;; Auto-grouped*) k=auto ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
     jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
     REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")}"
 }
@@ -7420,7 +7458,284 @@ v6_json() {      # → REPLY
         v6_rowj "$t" "$a" "$m" "$tc" "$ud" "$en" "$x1" "$x2" "$ts"; rows+="${rows:+,}$REPLY"
     done < <(v6_scan "" "$now")
     for s in "${INO[@]}"; do jstr "$s"; inc+="${inc:+,}{\"f\":$REPLY,\"n\":${INC[$s]}}"; done
-    REPLY="{\"csf6\":$csf6,\"n\":$n,\"rows\":[$rows],\"inc\":[$inc]}"
+    v6_watch_json; s="$REPLY"           # izlenen IPv6 birimleri (V7a, 1.19.12): nesnenin sonunda
+    REPLY="{\"csf6\":$csf6,\"n\":$n,\"rows\":[$rows],\"inc\":[$inc]$s}"
+}
+# ── IPv6 OTOMATİK KARAR (V7a, 1.19.12; tasarım devir-ipv6-tasarim.md madde 4, 4b, 9) ─────────────────────────────────────────────────
+# IPv6 YENİ YOL: IPv4'ün sayım ve karar işlevlerine (net_count, b24_hit, range_auto, level_warn …) IPv6 verilmez. Birim B64 = IPv6 blok
+# (/64), yol ALL. Ayarlar RULE6_B64_ALL_* (şema). Kapı (v6_gate): CSF'te IPV6 = "1" VE sunucunun genel (global) IPv6 adresi var; değilse
+# hiçbir satır koşmaz. TEK SAYIM v6_b64: tur, adres / aralık kartı ve bildirim aynı işlevden. Karar sırası range_auto'nunki: birim zaten
+# banlıysa (kendisi ya da kapsayan kalıcı / geçici tam ban) sessiz; son karardan (EV_DECIDE_TYPES) beri banlanmış yeni adres yoksa sessiz;
+# eşik aşılınca "Bildir" (warnpfx, lv b64; günde bir, yeni adres yoksa yinelenmez) ya da ban: sunucunun kendi adresi birimdeyse ya da ban
+# izinli bir adresi KESECEKSE atlanır ve bildirilir (skip_wl); kesmeyen izinler (csf.allow düz satırı, csf -ta geçici izni, gelişmiş çift
+# satır) banı engellemez, olayda / bildirimde "wlp" ile söylenir. ÖLÇÜLDÜ (asn\v7a-izin.sh, WSL CSF 16.33 IPV6=1, gerçek trafik,
+# 2026-12-26): /64 geçici ve kalıcı banı altında csf.allow düz adres, csf -ta, gelişmiş çift satır GEÇER; tek yönlü gelişmiş satır ve
+# yalnız csf.ignore KESİLİR (IPv4'teki wl_cut ölçümüyle aynı). Olay türleri IPv4'ünkiler (temp24 / add24 / promote / warnpfx / skip_wl,
+# "lv":"b64"); izleme ayrı dosyada (watch6), günde bir işareti ayrı dosyada (v6.seen) — IPv4 sayacına IPv6 anahtarı yazılmaz
+declare -A B6_N=() B6_NP=() B6_NT=() B6_IPS=() B6_COV=() B6_SELF=() B6_CUT=() B6_PASS=() B6_PN=() B6_T=() B6_R=() V6D_T=() V6D_K=() W6_S=() W6_D=()
+B6U=(); SRV6_HEX=(); SRV6_G=0
+srv6_load() {    # → SRV6_HEX (sunucunun IPv6 adresleri, 32 hane; her kapsam), SRV6_G (genel kapsamlı adres sayısı). Süreçte bir kez — sunucu
+    # adresinin TEK okuyucusu (kart, eylem, kapı ve karar aynı listeden)
+    [ -n "${SRV6_OK:-}" ] && return 0; SRV6_OK=1; SRV6_HEX=(); SRV6_G=0
+    local a sc IFS=$' \t\n'
+    while read -r a sc; do
+        [ -n "$a" ] && ip6_hex "${a%%/*}" || continue
+        SRV6_HEX+=("$REPLY"); [ "$sc" = global ] && SRV6_G=$(( SRV6_G + 1 ))
+    done < <(ip -6 -o addr show 2>/dev/null | awk '{ s = ""; for (i = 5; i < NF; i++) if ($i == "scope") { s = $(i + 1); break }; print $4, s }')
+    return 0
+}
+v6_gate() {      # → 0 = IPv6 otomatik kararı çalışabilir. V6G_CSF (CSF'te IPV6 = "1"), V6G_ADDR (sunucunun genel IPv6 adresi var): 0 | 1
+    srv6_load; V6G_CSF=0; V6G_ADDR=0
+    [ "$(conf_val IPV6)" = 1 ] && V6G_CSF=1
+    [ "$SRV6_G" -gt 0 ] && V6G_ADDR=1
+    [ "$V6G_CSF" = 1 ] && [ "$V6G_ADDR" = 1 ]
+}
+v6_cell() {      # SEVİYE YOL → IPv6 hücresinin sonucu: cell_res'in kendisi (TEK YER), RULE6_* değerleriyle → REPLY 1 bildir / 2 geçici / 3 kalıcı, CELL_BAN
+    local ak="RULE6_$1_$2_ACT" bk="RULE6_$1_$2_BAN"
+    local "RULE_V6C_X_ACT=${!ak:-}" "RULE_V6C_X_BAN=${!bk:-}"
+    cell_res V6C X
+}
+# TEK SAYIM — v6_b64 [32 HANE] → B6U (eşiği aşan birimler; HANE verilirse onun /64'ü her durumda), birim (ilk 16 hane) başına B6_N sayı, B6_NP
+# şu an kalıcı banlı, B6_NT öteki (geçici ya da bitmiş), B6_IPS adresler (en yeni ban önce), B6_COV birimi bütünüyle kapsayan tam ban (yazım;
+# kendi satırı da), B6_SELF birimdeki sunucu adresi (32 hane), B6_CUT banın keseceği ilk izin kaydı, B6_PASS banı geçen izinler (" · ",
+# en çok 10), B6_PN geçenlerin sayısı; adres başına B6_T (dönemdeki en yeni banın başlangıcı; 0 = tarihsiz satır) ve B6_R (sebebi).
+# Sayılan: ban BAŞLANGICI son RULE6_B64_ALL_WIN gün içinde olan farklı adres — kalıcı ya da geçici, bitmiş olsa da (ban geçmişi bl6_load:
+# banlog6 + lfd günlüğü + şu anki csf.tempban / csf.deny tek adresleri); tarihsiz kalıcı satır sayılır (IPv4'teki kural). Sayılmayan: bütün
+# portlara izinli adres (csf.allow düz satırı, portsuz geçici izin, tcp 1:65535 gelişmiş çift satır — IPv4'ün ff ölçütü): banı işlemez.
+# Eklentinin elle koyduğu tek adres banı SAYILIR: IPv4'te de blok sayımına girer (parse_deny / temp_elig yoruma bakmaz; durum tablosu v7elle).
+# Tek awk geçişi; izin kayıtları /32 kovalarında (ilk 8 hane), /32'den geniş olanlar ayrı listede (iç içe tarama yok)
+v6_b64() {
+    local want="${1:-}" now cut thr ty u f1 f2 f3 f4 f5 f6 f7 f8 h IFS=$' \t\n'
+    B6_N=(); B6_NP=(); B6_NT=(); B6_IPS=(); B6_COV=(); B6_SELF=(); B6_CUT=(); B6_PASS=(); B6_PN=(); B6_T=(); B6_R=(); B6U=()
+    printf -v now '%(%s)T' -1
+    cut=$(( now - $(num "$RULE6_B64_ALL_WIN") * 86400 )); thr=$(num "$RULE6_B64_ALL_N")
+    srv6_load; bl6_load; v6_files
+    while IFS=$'\037' read -r ty u f1 f2 f3 f4 f5 f6 f7 f8; do
+        case "$ty" in
+            U) B6U+=("$u"); B6_N[$u]=$f1; B6_NP[$u]=$f2; B6_NT[$u]=$f3; B6_COV[$u]="$f4"; B6_SELF[$u]="$f5"; B6_CUT[$u]="$f6"; B6_PASS[$u]="$f7"; B6_PN[$u]=$f8 ;;
+            I) B6_IPS[$u]+="${B6_IPS[$u]:+ }$f1"; B6_T[$f1]=$f2; B6_R[$f1]="$f4" ;;
+        esac
+    done < <({ for h in "${SRV6_HEX[@]}"; do printf 'S\037%s\n' "$h"; done
+               v6_scan "" "$now" | sed 's/^/A\x1f/'
+               [ -n "$BLV6" ] && printf '%s\n' "$BLV6" | sed 's/^/B|/'; } | LC_ALL=C awk -F'\037' -v cut="$cut" -v thr="$thr" -v want="${want:0:16}" "$AWK_A6"'
+        function sp(a,   q, n, b, x) { n = split(a, q, "/"); b = (n > 1 ? q[2] + 0 : 128); x = a6hex(q[1]); if (x == "" || b < 1 || b > 128) return 0
+            a6span(x, b); return 1 }
+        function put(i,   k) { k = substr(RL[i], 1, 8); if (k != substr(RH[i], 1, 8)) WIDE[++nw] = i; else BK[k] = BK[k] " " i }
+        function full(h,   k, m, q, j, i) { k = substr(h, 1, 8); m = split(BK[k], q, " "); for (j = 0; j <= m + nw; j++) {
+                i = (j < m ? q[j + 1] : WIDE[j - m + 1]); if (i == "") continue
+                if (RL[i] "" <= h "" && RH[i] "" >= h "" && (RF[i] || RX[i])) return 1 }
+            return 0 }
+        $1 == "S" { SV[++ns] = $2; next }
+        $1 == "A" { t = $3; m = $5; if (!sp($4)) next
+            if (t == "cidr" || t == "temp") { if (m == "all") { nc++; CL[nc] = A6LO; CH[nc] = A6HI; CT[nc] = tolower($4) } next }
+            if (t != "allow" && t != "tallow" && t != "lign") next
+            na++; RL[na] = A6LO; RH[na] = A6HI; RK[na] = t; TXA[na] = $9 ($10 != "" ? " (" $10 ")" : ""); RF[na] = (m == "all" && t != "lign")
+            # gelişmiş izin satırı "kaynak (tcp in PORT): adres": çift arayışı (karşı yön, aynı port ve adres; s= / d= ayrımı metinde yok —
+            # IPv4 wl_pair_txt ile aynı kural). 1:65535 çifti bütün portlara izin (sayımdan düşer)
+            if (t == "allow" && m != "all" && match($9, /\((tcp|udp) (in|out) [^)]*\)/)) { split(substr($9, RSTART + 1, RLENGTH - 2), q, " ")
+                RV[na] = q[1] SUBSEP q[2] SUBSEP q[3] SUBSEP A6LO; ADV[RV[na]]++; RP[na] = q[1] SUBSEP (q[2] == "in" ? "out" : "in") SUBSEP q[3] SUBSEP A6LO
+                RW[na] = (q[1] == "tcp" && q[3] ~ /^[01][:_]65535$/) }
+            put(na); next }
+        { n = split($0, F, "|"); if (n < 5 || F[1] != "B") next
+          h = F[2]; s = F[4] + 0; if (length(h) != 32 || (s != 0 && s < cut + 0)) next
+          if (!(h in HS) || s > HS[h]) { HS[h] = s; HR[h] = F[6] }
+          if (F[3] == "p" && F[5] + 0 == 0) HP[h] = 1 }
+        END {
+            for (i = 1; i <= na; i++) if (RW[i] && ADV[RP[i]]) RX[i] = 1     # tcp 1:65535 çift satırı: bütün portlara izin
+            for (h in HS) { if (full(h)) continue
+                u = substr(h, 1, 16); N[u]++; L[u] = L[u] " " h; if (HP[h]) NP[u]++ }
+            if (want != "" && !(want in N)) N[want] = 0
+            for (u in N) { if (N[u] < thr + 0 && u != want) continue
+                lo = u "0000000000000000"; hi = u "ffffffffffffffff"; cov = ""; self = ""; cx = ""; pass = ""; pn = 0
+                for (i = 1; i <= nc; i++) if (CL[i] "" <= lo && CH[i] "" >= hi) { cov = CT[i]; break }
+                for (i = 1; i <= ns; i++) if (substr(SV[i], 1, 16) == u) { self = SV[i]; break }
+                k = substr(u, 1, 8); m = split(BK[k], q, " ")
+                for (j = 0; j < m + nw; j++) { i = (j < m ? q[j + 1] : WIDE[j - m + 1]); if (i == "" || RL[i] "" > hi || RH[i] "" < lo) continue
+                    if (RK[i] == "lign") ok = 0                                         # yalnız lfd yoksayması: ban keser
+                    else if (RF[i]) ok = !(RL[i] "" <= lo && RH[i] "" >= hi)           # birimin tamamına izin: ban anlamsız, atlanır
+                    else ok = (RV[i] != "" && ADV[RP[i]] > 0)                           # gelişmiş satır: yalnız çifti varsa geçer
+                    if (!ok) { cx = TXA[i]; break }
+                    pn++; if (pn <= 10) pass = pass (pass != "" ? " · " : "") TXA[i] }
+                printf "U\037%s\037%d\037%d\037%d\037%s\037%s\037%s\037%s\037%d\n", u, N[u], NP[u], N[u] - NP[u], cov, self, cx, pass, pn
+                c = split(substr(L[u], 2), A, " ")
+                for (i = 2; i <= c; i++) { x = A[i]; for (j = i - 1; j >= 1 && HS[A[j]] < HS[x]; j--) A[j + 1] = A[j]; A[j + 1] = x }   # en yeni ban önce
+                for (i = 1; i <= c; i++) { x = A[i]; gsub(/\037/, " ", HR[x]); printf "I\037%s\037%s\037%d\037%s\037%s\n", u, x, HS[x], (HP[x] ? "p" : "t"), HR[x] } }
+        }')
+}
+v6_dec() {       # " CIDR CIDR … " → V6D_T[CIDR] birimin son kararının anı (EV_DECIDE_TYPES; yoksa 0), V6D_K[CIDR] izlemedeki otomatik geçici ban zinciri
+    # (rng_chain kuralı: ardışık iki temp24 arası izleme süresini aşmadıkça sürer; kalıcı ban — add24, promote — ve İzlemeden çıkar sıfırlar).
+    # IPv6 olay satırının TEK küçük okuyucusu (IPv4'ün rng_chain_awk'ı "cidr" alanında yalnız IPv4 tanır)
+    V6D_T=(); V6D_K=()
+    local c lt k IFS=$' \t\n'
+    [ -r "$EVENTS_FILE" ] || return 0
+    while IFS=$'\t' read -r c lt k; do [ -n "$c" ] && { V6D_T[$c]=$lt; V6D_K[$c]=$k; }; done < <(grep -aE '"cidr":"[0-9a-f:]+/64"' "$EVENTS_FILE" 2>/dev/null |
+        LC_ALL=C awk -v want="$1" -v dt="^($EV_DECIDE_TYPES)\$" -v wd="$(num "$RULE6_B64_ALL_WATCH")" -v now="$(date +%s)" '
+        { if (!match($0, /"cidr":"[0-9a-f:]+\/64"/)) next; c = substr($0, RSTART + 8, RLENGTH - 9); if (!index(want, " " c " ")) next
+          if (!match($0, /"t":[0-9]+/)) next; t = substr($0, RSTART + 4, RLENGTH - 4) + 0
+          if (!match($0, /"type":"[a-z0-9_]+"/)) next; ty = substr($0, RSTART + 8, RLENGTH - 9)
+          if (ty ~ dt && t > LT[c] + 0) LT[c] = t
+          if (ty == "promote" || ty == "add24" || ty == "manual_forget") { N[c] = 0; L[c] = 0; next }
+          if (ty == "temp24") { if (L[c] && t - L[c] > wd * 86400) N[c] = 0; N[c]++; L[c] = t } }
+        END { k = split(want, q, " "); for (i = 1; i <= k; i++) { c = q[i]; n = N[c] + 0; if (L[c] && now - L[c] > wd * 86400) n = 0; print c "\t" (LT[c] + 0) "\t" n } }')
+}
+# İZLEME (watch6): satır "32hane/64 başlangıç gün"; satırın süresi (başlangıç + gün) geçmemişse birim izleniyor. Tek yazan: tur (otomatik geçici
+# ban; kalıcı ban siler) ve İzlemeden çıkar (do_action6r forget). Süre birimi geçici banlayan hücrenin RULE6_*_WATCH'ı (IPv4'teki watch_mark)
+v6_watch_load() { # → W6_S[anahtar] başlangıç (epoch), W6_D[anahtar] gün — yalnız süresi geçmemiş satırlar
+    W6_S=(); W6_D=()
+    local k s d now IFS=$' \t\n'; printf -v now '%(%s)T' -1
+    [ -r "$WATCH6_FILE" ] || return 0
+    while read -r k s d; do
+        [[ "$k" =~ ^[0-9a-f]{32}/64$ && "$s" =~ ^[0-9]+$ && "$d" =~ ^[0-9]+$ ]] || continue
+        [ $(( s + d * 86400 )) -gt "$now" ] && { W6_S[$k]=$s; W6_D[$k]=$d; }
+    done < "$WATCH6_FILE"
+}
+v6_watch_put() { # ANAHTAR GÜN (GÜN boşsa satır silinir) — DRY yazmaz; süresi geçmiş satırlar da düşer (budama)
+    [ "$DRY" = 1 ] && return 0
+    local k now; printf -v now '%(%s)T' -1
+    v6_watch_load
+    if [ -n "$1" ]; then if [ -n "$2" ]; then W6_S[$1]=$now; W6_D[$1]=$2; else unset 'W6_S[$1]' 'W6_D[$1]'; fi; fi
+    { for k in "${!W6_S[@]}"; do printf '%s %s %s\n' "$k" "${W6_S[$k]}" "${W6_D[$k]}"; done; } > "$WATCH6_FILE.tmp.$$" 2>/dev/null &&
+        mv -f "$WATCH6_FILE.tmp.$$" "$WATCH6_FILE" 2>/dev/null || rm -f "$WATCH6_FILE.tmp.$$"
+}
+v6_seen() { [ -r "$SEEN6_FILE" ] && grep -qxF "$1 $2 $TODAY" "$SEEN6_FILE"; }              # TÜR CIDR → 0 = bugün bildirildi
+v6_seen_add() { [ "$DRY" = 1 ] || echo "$1 $2 $TODAY" >> "$SEEN6_FILE" 2>/dev/null; }
+# IPv6 adres satırları (bildirim) ve olayın "ips" alanı — IPv4'ün ip_lines'ı ile aynı biçim: "   - ADRES  -  servis · sebep", ilk 40, fazlası
+# "(+N)", olaya 256'ya kadar {ip, host, why}. Sebep sözü ip_line'ınkiyle aynı işlevden (why_svc). Sahip ve ters DNS yok (adres kartı da göstermez)
+ip6_lines() {    # "HANE HANE …" (v6_b64'ün B6_R'si dolu) → REPLY, IPS_J, IPS_TOTAL
+    local h n=0 total out="" js="" a why jw x IFS=$' \t\n'
+    total=$(wc -w <<< "$1")
+    for h in $1; do
+        [ "$n" -ge 256 ] && break; n=$((n + 1))
+        ip6_text "$h"; a="$REPLY"; short_reason "${B6_R[$h]:-}" "$a"; why="$REPLY"; jstr "$why"; jw="$REPLY"
+        if [ "$n" -le 40 ]; then why_svc "$a" "$why"; printf -v x '   - %-15s  %s  %s' "$a" "-" "$REPLY"; out+="$x$NL"; js+="${js:+,}{\"ip\":\"$a\",\"host\":\"\",\"why\":$jw}"
+        else js+="${js:+,}{\"ip\":\"$a\",\"why\":$jw}"; fi
+    done
+    [ "$total" -gt 40 ] && out+="   (+$((total - 40)))$NL"
+    IPS_J="[$js]"; IPS_TOTAL="$total"; REPLY="$out"
+}
+# izlenen birimin kuralı (İzlenenler satırı, kart): IPv4 bekleyen satırının alanlarıyla ({lv, path, rep, dnd, auto, k}; panel watchRuleR)
+v6_wrule() {     # CIDR → REPLY = ',"lv":"b64","path":"all","rep":…,"dnd":…,"auto":…,"k":…' (V6D_K önceden v6_dec ile). auto: hücre hâlâ
+    # otomatik geçici banlıyor mu (IPv4 bekleyen satırının kuralı: etkin ve sonucu geçici ban)
+    local r; v6_cell B64 ALL; r=$REPLY
+    REPLY=",\"lv\":\"b64\",\"path\":\"all\",\"rep\":$(num "$RULE6_B64_ALL_REP"),\"dnd\":$([ "${RULE6_B64_ALL_DND:-0}" != 0 ] && echo true || echo false)"
+    REPLY+=",\"auto\":$([ "${RULE6_B64_ALL_ON:-0}" != 0 ] && [ "$r" = 2 ] && echo true || echo false),\"k\":${V6D_K[$1]:-0}"
+}
+v6_watch_json() { # → REPLY = ',"watch":[{cidr, since, days_left, w, lv, path, rep, dnd, auto, k}]' — durum çıktısının "v6" nesnesinin sonunda
+    local k c want=" " o="" now s d left IFS=$' \t\n'
+    v6_watch_load; printf -v now '%(%s)T' -1
+    for k in "${!W6_S[@]}"; do ip6_text "${k%/*}" 64; want+="$REPLY "; done
+    [ "$want" = " " ] || v6_dec "$want"
+    for k in $(printf '%s\n' "${!W6_S[@]}" | sort); do
+        ip6_text "${k%/*}" 64; c="$REPLY"; s=${W6_S[$k]}; d=${W6_D[$k]}; left=$(( (s + d * 86400 - now) / 86400 ))
+        v6_wrule "$c"
+        o+="${o:+,}{\"cidr\":\"$c\",\"since\":$s,\"days_left\":$left,\"w\":$d$REPLY}"
+    done
+    REPLY=",\"watch\":[$o]"
+}
+# kartın kural sayımı (adres kartının /64 satırı, /64 aralık kartı): turla aynı sayım (v6_b64) ve karar sözü — IPv4 kartının lv_pp biçimi
+# ([{p, n, t, r, hit}]; panel lvPaths) + izleme. Kapı kapalıysa alan yazılmaz
+v6_card() {      # 32 HANE → REPLY = ',"b64":{"u","on","pp":[…],"win","watch":{…}|null}' ya da boş
+    REPLY=""; v6_gate || return 0
+    local u="${1:0:16}" c n t r hit=0 on=0 x="" k w="null" now IFS=$' \t\n'
+    v6_b64 "$1"; ip6_text "${u}0000000000000000" 64; c="$REPLY"
+    n=${B6_N[$u]:-0}; t=$(num "$RULE6_B64_ALL_N"); [ "${RULE6_B64_ALL_ON:-0}" != 0 ] && on=1
+    v6_cell B64 ALL; r=$REPLY
+    [ "$on" = 1 ] && [ "$n" -ge "$t" ] && [ -z "${B6_COV[$u]:-}" ] && hit=1
+    [ "$on" = 1 ] && x="{\"p\":\"all\",\"n\":$n,\"t\":$t,\"r\":$r$([ "$hit" = 1 ] && echo ',"hit":1')}"
+    k="${u}0000000000000000/64"; v6_watch_load; printf -v now '%(%s)T' -1
+    if [ -n "${W6_S[$k]:-}" ]; then
+        v6_dec " $c "; v6_wrule "$c"
+        w="{\"since\":${W6_S[$k]},\"days_left\":$(( (W6_S[$k] + W6_D[$k] * 86400 - now) / 86400 )),\"w\":${W6_D[$k]}$REPLY}"
+    fi
+    REPLY=",\"b64\":{\"u\":\"$c\",\"on\":$on,\"pp\":[$x],\"win\":$(num "$RULE6_B64_ALL_WIN"),\"watch\":$w}"
+}
+# TUR: eşiği aşan her IPv6 bloğunun kararı (yukarıdaki sıra). Bildirim satırları IPv4'ün üç ban bölümüne (rng_body / rngt_body / rngp_body;
+# sayaçlar rngban / rngtemp / rngprom), atlananlar wl_skip_body'ye, bildirimler kendi bölümüne (warnb64_body; tur kaydında warnb24'e sayılır)
+warnb64=0; warnb64_body=""
+v6_auto() {
+    local IFS=$' \t\n' u c n np nt lt fresh h ips res kind cnt word secs txt k rep rk dnd dc dt de lo hi tok lwl lips ev_t sk
+    local -a tkv=() wlpkv=()
+    [ "${RULE6_B64_ALL_ON:-0}" != 0 ] || return 0
+    v6_gate || return 0
+    if [ "$DRY" != 1 ] && [ -s "$SEEN6_FILE" ]; then      # günde bir işareti: yalnız bugünkü satırlar kalır
+        grep -F " $TODAY" "$SEEN6_FILE" > "$SEEN6_FILE.tmp.$$" 2>/dev/null; mv -f "$SEEN6_FILE.tmp.$$" "$SEEN6_FILE" 2>/dev/null
+    fi
+    [ "$DRY" = 1 ] || { [ -s "$WATCH6_FILE" ] && v6_watch_put "" ""; }     # süresi geçmiş izleme satırları düşer
+    v6_b64 ""
+    [ "${#B6U[@]}" -gt 0 ] || return 0
+    local want=" "; for u in "${B6U[@]}"; do ip6_text "${u}0000000000000000" 64; want+="$REPLY "; done
+    v6_dec "$want"; v6_watch_load
+    unit_word B64; word="$REPLY"
+    for u in $(printf '%s\n' "${B6U[@]}" | sort); do
+        ip6_text "${u}0000000000000000" 64; c="$REPLY"; k="${u}0000000000000000/64"; cidr6_range "$c"; lo="$R6_LO"; hi="$R6_HI"
+        n=${B6_N[$u]}; np=${B6_NP[$u]}; nt=${B6_NT[$u]}; ips="${B6_IPS[$u]}"; tkv=(); wlpkv=()
+        [ -n "${B6_COV[$u]}" ] && continue                         # birim zaten banlı (kendisi ya da kapsayan tam ban): sessiz
+        lt="${V6D_T[$c]:-0}"
+        if [ "$lt" -gt 0 ]; then
+            fresh=0; for h in $ips; do [ "${B6_T[$h]:-0}" -gt "$lt" ] && { fresh=1; break; }; done
+            [ "$fresh" = 1 ] || { logr "$(m "$M_RNG_OLD" "$c")"; continue; }
+        fi
+        v6_cell B64 ALL; res=$REPLY; kind="$CELL_BAN"
+        cnt_text B64 ALL "$n" "$np" "$nt"; cnt="$REPLY"
+        if [ "$res" = 1 ]; then          # yalnız bildir (level_warn'ın kuralı: son bildirimden beri yeni adres yoksa ve günde bir)
+            lwl=$(grep -aF "\"type\":\"warnpfx\",\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | tail -n 1)
+            if [ -n "$lwl" ]; then
+                lips=" $(grep -oE '"ip":"[0-9a-f:]+"' <<< "$lwl" | cut -d'"' -f4 | tr '\n' ' ')"; fresh=0
+                for h in $ips; do ip6_text "$h"; [[ "$lips" == *" $REPLY "* ]] || { fresh=1; break; }; done
+                [ "$fresh" = 1 ] || { logr "$(m "$M_SAME16" "$word" "$c")"; continue; }
+            fi
+            v6_seen WARN "$c" && { logr "$(m "$M_SKIP16" "$word" "$c")"; continue; }
+            log "$(m "$M_WARNB64" "$c" "$cnt")"; ip6_lines "$ips"
+            warnb64_body+="$(m "$M_WARNB24_B" "$c" "$cnt")$NL$REPLY"; warnb64=$((warnb64 + 1)); v6_seen_add WARN "$c"
+            ev warnpfx "$c" "n=$n" "perm=$np" "temp=$nt" "total=$IPS_TOTAL" "ips=$IPS_J" "lv=\"b64\"" "path=\"all\""
+            continue
+        fi
+        # sunucunun kendi adresi ya da banın keseceği izin: atlanır ve bildirilir (günde bir; IPv4'ün wl_report'u)
+        WL_HIT=""; sk=temp; [ "$kind" = perm ] && sk=perm
+        if [ -n "${B6_SELF[$u]}" ]; then ip6_text "${B6_SELF[$u]}"; WL_HIT="$M_WL_SELF: $REPLY"; elif [ -n "${B6_CUT[$u]}" ]; then WL_HIT="${B6_CUT[$u]}"; fi
+        if [ -n "$WL_HIT" ]; then
+            if v6_seen WLSKIP "$c"; then logr "$(m "$M_WL_SKIPD" "$c" "$WL_HIT")"; continue; fi
+            log "$(m "$M_WL_SKIP" "$c" "$WL_HIT")"; v6_seen_add WLSKIP "$c"
+            wl_short "$WL_HIT"; wl_skip_body+="$(m "$M_WL_B" "$c ($word)" "$n" "$REPLY")$NL"
+            ip6_lines "$ips"; wl_skip_body+="$REPLY"; wl_skipped=$((wl_skipped + 1))
+            jstr "$WL_HIT"; ev skip_wl "$c" "n=$n" "wl=$REPLY" "kind=\"$sk\"" "total=$IPS_TOTAL" "ips=$IPS_J" "lv=\"b64\"" "path=\"all\""
+            continue
+        fi
+        [ -n "${B6_PASS[$u]}" ] && { jstr "${B6_PASS[$u]}"; wlpkv=("wlp=$REPLY"); }
+        # izlenen birimde RULE6_.._REP. otomatik geçici banda kalıcıya alma (zincir olay kaydından; izleme elle yeniden başlatıldıysa en az 2.)
+        rep=$(num "$RULE6_B64_ALL_REP"); rk=0
+        if [ "$kind" != perm ] && [ "$rep" -gt 0 ] && [ -n "${W6_S[$k]:-}" ]; then
+            rk=$(( (${V6D_K[$c]:-0} > 0 ? ${V6D_K[$c]:-0} : 1) + 1 )); [ "$rk" -ge "$rep" ] && kind=promo
+        fi
+        dnd="${RULE6_B64_ALL_DND:-0}"; dc=""; dt=""; de=false; [ "$dnd" != 0 ] && { dc=" - do not delete"; dt=" [do not delete]"; de=true; }
+        if [ "$kind" = perm ] || [ "$kind" = promo ]; then
+            if [ "$kind" = promo ]; then csf_run -d "$c" "$(m "$M_RNG_PC" 64 "$cnt" "$rk" "$dc")"
+            else csf_run -d "$c" "$(m "$M_RNG_C" 64 "$cnt")$dc"; fi
+            if [ "$DRY" != 1 ]; then       # csf -d başarısızken de 0 döner: dosyadan doğrulanır
+                v6_rng "$lo" "$hi"; [ -n "$V6R_DENY" ] || { log "$(m "$M_RNG_FAIL" "$c")"; continue; }
+                while IFS= read -r tok; do [ -n "$tok" ] && csf_run -trd "$tok"; done <<< "$V6R_TTOK"     # geçici katman kendi yazımıyla kalkar
+            fi
+            v6_watch_put "$k" ""                                      # kalıcı ban: izleme bitti
+            if [ "$kind" = promo ]; then
+                log "$(m "$M_RNG_POK" "$word" "$c" "$cnt" "$rk" "$dt")"
+                RA_BODY="$(m "$M_RNG_PB" "$c" "$word" "$cnt" "$rk" "$dt")$NL"; ev_t=promote; tkv=("rk=$rk" "dnd=$de"); rngprom=$((rngprom + 1))
+            else
+                log "$(m "$M_RNG_OK" "$word" "$c" "$cnt")$dt"
+                RA_BODY="$(m "$M_RNG_B" "$c" "$word" "$cnt")$dt$NL"; ev_t=add24; tkv=("dnd=$de"); rngban=$((rngban + 1))
+            fi
+        else
+            local RULE_V6_DUR="$RULE6_B64_ALL_DUR"; temp_block_sec V6; secs="$REPLY"; txt=$(dur_text "$secs")
+            csf_run -td "$c" "$secs" -d inout "$(m "$M_RNG_TC" 64 "$cnt" "$txt")"
+            if [ "$DRY" != 1 ]; then v6_rng "$lo" "$hi"; [ -n "$V6R_TEMP" ] || { log "$(m "$M_RNG_FAIL" "$c")"; continue; }; fi
+            v6_watch_put "$k" "$(num "$RULE6_B64_ALL_WATCH")"
+            log "$(m "$M_RNG_TOK" "$word" "$c" "$cnt" "$txt")"
+            RA_BODY="$(m "$M_RNG_TB" "$c" "$word" "$cnt" "$txt" "$(num "$RULE6_B64_ALL_WATCH")")$NL"; ev_t=temp24; tkv=("ttl=$secs"); rngtemp=$((rngtemp + 1))
+        fi
+        [ -n "${B6_PASS[$u]}" ] && { wl_short "${B6_PASS[$u]}"; RA_BODY+="$(m "$M_WLP" "$REPLY")$NL"; }
+        ip6_lines "$ips"; RA_BODY+="$REPLY"
+        case "$ev_t" in add24) rng_body+="$RA_BODY" ;; temp24) rngt_body+="$RA_BODY" ;; *) rngp_body+="$RA_BODY" ;; esac
+        ev "$ev_t" "$c" "n=$n" "lv=\"b64\"" "path=\"all\"" "perm=$np" "temp=$nt" "${tkv[@]}" "${wlpkv[@]}" "total=$IPS_TOTAL" "ips=$IPS_J"
+    done
 }
 declare -A L6_CM=()
 do_lookup6() {
@@ -7436,9 +7751,10 @@ do_lookup6() {
     # birimler ve sunucunun kendi adresleri: adresin kendisi (self) ve birimin içinde sunucu adresi var mı (SU; birim banlanamaz, 1.19.9)
     local -a SU=(0 0 0 0 0) ULO=() UHI=(); local j
     for i in 64 56 48; do ip6_unit "$txt" "$i"; UN+=("$REPLY"); ULO+=("$R6_LO"); UHI+=("$R6_HI"); done
-    while read -r a; do ip6_hex "${a%%/*}" || continue; [ "$REPLY" = "$h" ] && self=true
-        for j in 0 1 2; do [[ ! "$REPLY" < "${ULO[j]}" && ! "$REPLY" > "${UHI[j]}" ]] && SU[j+2]=1; done
-    done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    srv6_load                 # sunucunun IPv6 adresleri: tek okuyucu (V7a)
+    for a in "${SRV6_HEX[@]}"; do [ "$a" = "$h" ] && self=true
+        for j in 0 1 2; do [[ ! "$a" < "${ULO[j]}" && ! "$a" > "${UHI[j]}" ]] && SU[j+2]=1; done
+    done
     v6_files                  # izin dosyalarının listesi (csf.allow, Include edilenler, csf.ignore …); IPv6 satırlarını v6_scan okur
     while IFS=$'\037' read -r i t a m tc ud en x1 x2; do      # ayraç \037: sekme IFS boşluğudur, ardışık boş alanları birleştirir
         [[ "$i" =~ ^[1-4]$ ]] || continue
@@ -7508,6 +7824,7 @@ do_lookup6() {
         o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6"
         if [ -n "$al_l" ]; then jstr "$al_l"; o+=",\"alw\":{\"k\":\"perm\",\"line\":$REPLY}"
         elif [[ "$al_t" =~ ^[0-9]+$ ]]; then o+=",\"alw\":{\"k\":\"temp\",\"left\":$al_t}"; fi
+        v6_card "$h"; o+="$REPLY"     # /64'ün kural sayımı ve izlemesi (V7a; kapı kapalıysa yok): nesnenin sonunda
         o+="}"
         printf '%s\n' "$o"
     else
@@ -7537,9 +7854,8 @@ do_lookup6r() {
     fi
     lo="$R6_LO"; hi="$R6_HI"; bits="$R6_BITS"; ip6_text "$lo" "$bits"; txt="$REPLY"; printf -v now '%(%s)T' -1
     [ "$(conf_val IPV6)" = 1 ] && csf6=1
-    while read -r x; do ip6_hex "${x%%/*}" || continue          # sunucunun kendi IPv6 adreslerinden biri aralığın içinde mi (ban sunulmaz)
-        [[ ! "$REPLY" < "$lo" && ! "$REPLY" > "$hi" ]] && { self=true; break; }
-    done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    srv6_load                 # sunucunun kendi IPv6 adreslerinden biri aralığın içinde mi (ban sunulmaz); tek okuyucu (V7a)
+    for x in "${SRV6_HEX[@]}"; do [[ ! "$x" < "$lo" && ! "$x" > "$hi" ]] && { self=true; break; }; done
     v6_files
     while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
         cidr6_range "$a" || continue
@@ -7586,7 +7902,8 @@ do_lookup6r() {
     if [ "$JSON" = 1 ]; then
         local jd jt jw jl
         jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"
-        printf '%s\n' "{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"bits\":$bits,\"self\":$self,\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wfull\":$wfull,\"lig\":$jl,\"st\":$o,\"own\":[$own],\"cov\":[$cov],\"in\":[$inr],\"in_n\":$inn,\"csf6\":$csf6}"
+        REPLY=""; [ "$bits" = 64 ] && v6_card "$lo"      # IPv6 blok (/64): kural sayımı ve izleme (V7a; kapı kapalıysa yok), nesnenin sonunda
+        printf '%s\n' "{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"bits\":$bits,\"self\":$self,\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wfull\":$wfull,\"lig\":$jl,\"st\":$o,\"own\":[$own],\"cov\":[$cov],\"in\":[$inr],\"in_n\":$inn,\"csf6\":$csf6$REPLY}"
     else
         echo "$txt"
         [ -n "$deny" ] && lk_row "$M_L_DENY" "$deny"
@@ -10714,7 +11031,7 @@ v6_own() {       # HEX → adresin KENDİ kayıtları ve onu kapsayanlar (v6_sca
 do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
     local name="$1" t h txt a cm self=0 jn nt="" re_bad='[#|\"`$;<>'"'"']'
     # önek (aralık) hedefi: banpfx ve aralığın unban'ı kendi işlevinde (V6b-2, 1.19.9); banpfx yalnız önekle
-    case "$name:$2" in banpfx:*|unban:*/*|chttl:*/*) do_action6r "$name" "$2"; return ;; esac
+    case "$name:$2" in banpfx:*|unban:*/*|chttl:*/*|forget:*) do_action6r "$name" "$2"; return ;; esac
     if [[ "$2" == */* ]] || ! ip6_hex "$2"; then act_out 2 "$(m "$M_BAD_IP6" "$2")"; return; fi
     h="$REPLY"; ip6_text "$h"; txt="$REPLY"; t="$txt"
     # içine IPv4 gömülü yazım (::ffff:a.b.c.d): lfd o istemciyi IPv4 adresiyle banlar (ölçüldü) → IPv6 eylemi yok
@@ -10723,7 +11040,7 @@ do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
     [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
     # süreyi değiştir (V6b-3, 1.19.10): adresin kendi geçici banı ya da (--layer allow) geçici izni; ayrıntı v6_chttl
     [ "$name" = chttl ] && { v6_chttl "$t" "$h" "$h" ip6; return; }
-    while read -r a; do ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && self=1; done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+    srv6_load; for a in "${SRV6_HEX[@]}"; do [ "$a" = "$h" ] && self=1; done       # sunucunun IPv6 adresleri: tek okuyucu (V7a)
     v6_own "$h"
     case "$name" in
         ban1)
@@ -10861,6 +11178,14 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
         unban)  [ "$bits" -lt 128 ] || { act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return; } ;;
         # süreyi değiştir (V6b-3, 1.19.10): her genişlikte aralığın kendi geçici banı; geçici izin yalnız tek adreste (aralığa izin yok)
         chttl)  { [ "$bits" -lt 128 ] && [ "$BLAYER" != allow ]; } || { act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return; } ;;
+        # İzlemeden çıkar (V7a, 1.19.12): izlenen IPv6 bloğu (/64; watch6 satırı silinir, zincir sıfırlanır — olay manual_forget). CSF'e komut
+        # gitmez: IPv6 kapalıyken de yapılır
+        forget) [ "$bits" = 64 ] || { act_out 2 "$(m "$M_BAD_TARGET" "$2")"; return; }
+                v6_watch_load; [ -n "${W6_S[$lo/64]:-}" ] || { act_out 1 "$(m "$M_A_NOREC" "$t")"; return; }
+                v6_watch_put "$lo/64" ""
+                log "$(m "$M_A_LOG" "$AG_BY" "$(m "$M_A_FORGOT" "$t")")"
+                ev manual_forget "$t" "by=\"$AG_BY\"" "kind=\"net6\""
+                act_out 0 "$(m "$M_A_FORGOT" "$t")"; return ;;
     esac
     [ "$(conf_val IPV6)" = 1 ] || { act_out 1 "$(m "$M_A6_OFF" "$t")"; return; }
     [[ "$BTTL" =~ ^[0-9]{1,8}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BTTL")"; return; }
@@ -10870,9 +11195,8 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
         banpfx)
             [ "$BMODE" = all ] || { act_out 2 "$M_A6_MODE"; return; }
             # sunucunun kendi IPv6 adreslerinden biri aralığın içindeyse ban yok ("yine de banla" ile de geçilmez; IPv4'teki self_overlap)
-            while read -r x; do ip6_hex "${x%%/*}" || continue
-                [[ ! "$REPLY" < "$lo" && ! "$REPLY" > "$hi" ]] && { ip6_text "$REPLY"; self="$REPLY"; break; }
-            done < <(ip -6 -o addr show 2>/dev/null | awk '{ print $4 }')
+            srv6_load                 # tek okuyucu (V7a)
+            for x in "${SRV6_HEX[@]}"; do [[ ! "$x" < "$lo" && ! "$x" > "$hi" ]] && { ip6_text "$x"; self="$REPLY"; break; }; done
             [ -n "$self" ] && { act_out 1 "$(m "$M_A_SELF" "$t" "$self")"; return; }
             local tpr=0
             if [ "$REPLACE" = 1 ] && [ "$BTTL" = 0 ] && [ -n "$V6R_TEMP" ] && [ -z "$V6R_DENY$V6R_PORT" ]; then tpr=1   # Kalıcıya al
@@ -10985,7 +11309,7 @@ do_action() {    # NAME TARGET [DAYS]
     [ -z "$BSVC" ] || [[ "$BSVC" =~ ^[a-z]+(,[a-z]+){0,9}$ ]] || { act_out 2 "$(m "$M_BAD_TARGET" "$BSVC")"; return 2; }
     take_lock || { act_out 3 "$M_BUSY"; return 3; }
     # IPv6 adresi: kendi yolu (V6a); IPv4 okuyucuları (parse_deny) hiç çalışmaz
-    if [[ "$t" == *:* ]]; then case "$name" in ban1|unban|allow1|unallow1|banpfx|chttl) do_action6 "$name" "$t"; return ;; esac; fi
+    if [[ "$t" == *:* ]]; then case "$name" in ban1|unban|allow1|unallow1|banpfx|chttl|forget) do_action6 "$name" "$t"; return ;; esac; fi
     parse_deny "$DENY_FILE" 1
     case "$name" in
         ban1)
@@ -12624,7 +12948,12 @@ do_config() {
                     dp+="${dp:+,}{\"k\":\"$dk\",\"s\":\"$ds\"}"
                 done
                 o+=",\"deps\":[$dp]"
-                o+=",\"dns_tool\":$([ -n "$DIG_BIN$HOST_BIN" ] && echo true || echo false),\"crontab\":$(command -v crontab >/dev/null 2>&1 && echo true || echo false)}"
+                o+=",\"dns_tool\":$([ -n "$DIG_BIN$HOST_BIN" ] && echo true || echo false),\"crontab\":$(command -v crontab >/dev/null 2>&1 && echo true || echo false)"
+                # IPv6 kuralları (V7a, 1.19.12; nesnenin sonunda): kapı açık mı (on = CSF'te IPV6 ve sunucunun genel IPv6 adresi), ikisi ayrı (csf6,
+                # addr), seviye ve yol sırası (RULE6_LV / RULE6_PT; alanlar "rule".fd), "CSF ile aynı" sürenin karşılığı. Kapı kapalıyken panel
+                # IPv6 kural bölümünü çizmez
+                local g6=0; v6_gate && g6=1; local RULE_V6_DUR="${RULE6_B64_ALL_DUR:-csf}"; temp_block_sec V6
+                o+=",\"rule6\":{\"on\":$g6,\"csf6\":$V6G_CSF,\"addr\":$V6G_ADDR,\"lv\":[\"${RULE6_LV// /\",\"}\"],\"pt\":[\"${RULE6_PT// /\",\"}\"],\"tb\":$REPLY,\"tbsrc\":\"$TB_SRC\"}}"
                 echo "$o"
             else
                 for k in $CFG_KEYS; do printf '%-24s %s\n' "$k" "$(cfg_value "$k")"; done
@@ -13291,11 +13620,14 @@ for prefix in $(printf '%s\n' "${!NO_KEYS[@]}" | sed 's/^[A-Z]*://' | sort -uV);
 pa "t16 · /16"
 for c in $(printf '%s\n' "${!NW_N[@]}" | sed 's/^[A-Z]*://' | sort -uV); do lv_unit WID "$c" "$c"; done
 pa "t16 · geniş ağ"
+v6_auto               # IPv6 blok (/64) kararı (V7a, 1.19.12): kendi yolunda; kapı kapalıysa hiçbir satırı koşmaz
+pa "t16 · IPv6 blok"
 # otomatik banların bildirimi: seviyeden bağımsız üç bölüm (birimin türü satırında); sayılar blok + üst seviyeler
 [ "$(( added24 + rngban ))" -gt 0 ] && mail_add "$(m "$M_MAILRNG_SUBJ" "$(( added24 + rngban ))")" "$M_MAILRNG_BODY$NL$NL$rng_body"
 [ "$(( temp_added24 + rngtemp ))" -gt 0 ] && mail_add "$(m "$M_MAILRNGT_SUBJ" "$(( temp_added24 + rngtemp ))")" "$M_MAILRNGT_BODY$NL$NL$rngt_body"
 [ "$(( temp_perm_added24 + rngprom ))" -gt 0 ] && mail_add "$(m "$M_MAILRNGP_SUBJ" "$(( temp_perm_added24 + rngprom ))")" "$M_MAILRNGP_BODY$NL$NL$rngp_body"
 [ "$warnb24" -gt 0 ] && mail_add "$(m "$M_MAILB24W_SUBJ" "$warnb24")" "$M_MAILB24W_BODY$NL$NL$warnb_body"
+[ "$warnb64" -gt 0 ] && mail_add "$(m "$M_MAILB64W_SUBJ" "$warnb64")" "$M_MAILB64W_BODY$NL$NL$warnb64_body"     # IPv6 blok bildirimi (V7a): kendi bölümü (metni /24 değil)
 if [ "$warnpfx" -gt 0 ]; then
     mail_add "$(m "$M_MAILPFX_SUBJ" "$warnpfx")" "$(printf '%b' "$(m "$M_MAILPFX_BODY")")$NL$NL$warnp_body"
 fi
@@ -13404,11 +13736,12 @@ if [ "$DRY" != 1 ] && [ -f "$EVENTS_FILE" ]; then
     ev_keep=$(mktemp) || ev_keep=/dev/null
     { awk '{ l = $0; sub(/[ \t]*#.*/, "", l); n = split(l, f, "|"); for (i = 1; i <= n; i++) { x = f[i]; sub(/^[sd]=/, "", x); if (x ~ /^[0-9.]+\/[0-9]+$/) print x } }' "$DENY_FILE" 2>/dev/null
       tb_reset; tb_load; for x in "${TB_RI[@]}"; do echo "${TB_A[x]}"; done      # turda konan geçici blok banları dahil
-      awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 ".0/24" } $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { print $1 }' "$SAYAC_FILE" 2>/dev/null; } > "$ev_keep"
+      awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $1 ".0/24" } $1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+$/ { print $1 }' "$SAYAC_FILE" 2>/dev/null
+      v6_watch_load; for x in "${!W6_S[@]}"; do ip6_text "${x%/*}" 64; echo "$REPLY"; done; } > "$ev_keep"   # izlenen IPv6 blokları (V7a)
     EV_TRIM='FILENAME == ARGV[1] { K[$0] = 1; next }
         { old = 0 }
         match($0, /^\{"t":[0-9]+/) { t = substr($0, 6, RLENGTH - 5) + 0; old = t < (index($0, "\"type\":\"run\"") ? cr : co)
-            if (old && match($0, /"cidr":"[0-9.\/]+"/) && (substr($0, RSTART + 8, RLENGTH - 9) in K)) old = 0 }'
+            if (old && match($0, /"cidr":"[0-9a-f.:\/]+"/) && (substr($0, RSTART + 8, RLENGTH - 9) in K)) old = 0 }'
     if awk -v cr=$(( ev_now - (RUN_DAYS + 1) * 86400 )) -v co=$(( ev_now - (EVENTS_DAYS + 1) * 86400 )) "$EV_TRIM"'
            old { f = 1; exit } END { exit !f }' "$ev_keep" "$EVENTS_FILE"; then
         awk -v cr=$(( ev_now - RUN_DAYS * 86400 )) -v co=$(( ev_now - EVENTS_DAYS * 86400 )) "$EV_TRIM"'
@@ -13454,7 +13787,7 @@ ev run "" "v=\"$VERSION\"" "dur=$(( $(date +%s) - RUN_T0 ))" "added=$added24" "w
     "perm_used=$(num "$current_count")" "perm_limit=$(num "$limit")" "temp_used=$(num "$temp_current")" "temp_limit=$(num "$temp_limit")" \
     "jobs=\"$RF_JOBS\"" "steps=\"$RF_STEPS\"" "csfr=$(num "${CSF_TN[-r]:-0}")" "csfr_ms=$(num "${CSF_TMS[-r]:-0}")" "lfdr=$(num "$LFD_RN")" \
     "csfr_t=$(num "$(tail -c +$(( RUN_LB + 1 )) "$LOG_FILE" 2>/dev/null | grep -cE 'services-allow: csf -r (çalıştı|ran)')")" \
-    "warnwid=${warnwid:-0}" "warnb24=${warnb24:-0}" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
+    "warnwid=${warnwid:-0}" "warnb24=$(( ${warnb24:-0} + ${warnb64:-0} ))" "rng_added=${rngban:-0}" "rng_temp=${rngtemp:-0}" "rng_promoted=${rngprom:-0}"   # turu uzatan işler (Tur süresi ipucu); csfr_t: izinli servis aracının kendi csf -r'si (günlüğünden)
 RUN_DUR=$(( $(date +%s) - RUN_T0 ))
 if [ "$EVENTFUL" = 0 ] && [ "$DRY" != 1 ] && [ "$LOG_MODE" = tee ]; then
     printf '[%(%Y-%m-%d %H:%M:%S)T] %s\n' -1 "$(m "$M_END_T" "$RUN_DUR")"          # ekrana her zamanki gibi

@@ -22,13 +22,15 @@ const AG = globalThis.__AG;
 let F = 0, N = 0;
 const chk = (ad, ok, det) => { N++; if (!ok) { F++; console.log(`  ✗ ${ad}${det ? ' → ' + det : ''}`); } };
 if (!AG.uLv || !AG.uW || !AG.kindTip || !AG.evTip || !AG.watchRuleR) { console.log('DÜŞTÜ: birim türü işlevleri yok (uLv / uW / kindTip / evTip / watchRuleR)'); process.exit(1); }
-const U = [{ c: '198.51.100.0/24', lv: 'b24' }, { c: '198.18.16.0/20', lv: 'pfx' }, { c: '198.18.0.0/16', lv: 'n16' }, { c: '198.16.0.0/12', lv: 'wid' }];
+// b64 (1.19.12, V7a): IPv6 blok (/64) — kendi adıyla ("IPv6 blok"); bir blok olduğu için "blok" sözcüğü serbest, /24 bloğun metni değil (/64 der)
+const U = [{ c: '198.51.100.0/24', lv: 'b24' }, { c: '198.18.16.0/20', lv: 'pfx' }, { c: '198.18.0.0/16', lv: 'n16' }, { c: '198.16.0.0/12', lv: 'wid' }, { c: '2001:db8:5:1::/64', lv: 'b64' }];
+const ISBLK = lv => lv === 'b24' || lv === 'b64';
 // "blok" bir BİRİM olarak (blok banı, izlenen blok, the block …): aralık metninde geçmemeli. "bloktan / blocks" (alt birim sayımı) serbest
 const BLK = { tr: /blok banı|izlenen blok|blok kalıcı|blok izlen|blokta \(/i, en: /block ban|watched block|the block /i };
 for (const lang of ['tr', 'en']) {
   AG.set({ config: { widb: 12 }, groups: [], pending: [], review: [], ignored: [] }, lang);
   const W = {}; U.forEach(u => { W[u.lv] = AG.uW(u.lv); });
-  chk(`${lang}: dört birimin adı ayrı ve dolu`, new Set(Object.values(W)).size === 4 && Object.values(W).every(x => x && !/^u_/.test(x)), JSON.stringify(W));
+  chk(`${lang}: ${U.length} birimin adı ayrı ve dolu`, new Set(Object.values(W)).size === U.length && Object.values(W).every(x => x && !/^u_/.test(x)), JSON.stringify(W));
   for (const u of U) {
     chk(`${lang}: tür genişlikten de bulunur (${u.c})`, AG.uLv(u.c) === u.lv && AG.uLv(u.c, u.lv) === u.lv, AG.uLv(u.c));
     for (const ty of ['add24', 'temp24', 'promote']) {
@@ -36,17 +38,21 @@ for (const lang of ['tr', 'en']) {
       const k = AG.evKey(e), nm = AG.evName(e), tip = AG.evTip(k, e);
       chk(`${lang}: ${ty} × ${u.lv}: rozet adı var`, nm && !/^ev_/.test(nm), nm);
       chk(`${lang}: ${ty} × ${u.lv}: ipucu var, yer tutucusuz`, tip && !/\{\d\}/.test(tip), tip);
-      if (u.lv !== 'b24') {
-        chk(`${lang}: ${ty} × ${u.lv}: ipucu birimin adını taşır`, tip.includes(W[u.lv]), tip);
-        chk(`${lang}: ${ty} × ${u.lv}: ipucu "blok"u birim diye anmaz`, !BLK[lang].test(tip), tip);
-      }
+      if (u.lv !== 'b24') chk(`${lang}: ${ty} × ${u.lv}: ipucu birimin adını taşır`, tip.includes(W[u.lv]), tip);
+      if (!ISBLK(u.lv)) chk(`${lang}: ${ty} × ${u.lv}: ipucu "blok"u birim diye anmaz`, !BLK[lang].test(tip), tip);
+      if (u.lv === 'b64') chk(`${lang}: ${ty} × b64: ipucu /24 demez, rozet /24 bloğunkiyle aynı değil`, !/\/24/.test(tip) && (ty === 'promote' || nm !== AG.evName({ type: ty, cidr: '198.51.100.0/24' })), nm + ' | ' + tip);
     }
     for (const kind of ['perm', 'temp', 'promoted']) {
       const tip = AG.kindTip({ cidr: u.c, kind });
       chk(`${lang}: ban türü ${kind} × ${u.lv}: ipucu var`, tip && !/^kind_/.test(tip) && !/\{\d\}/.test(tip), tip);
-      if (u.lv !== 'b24') chk(`${lang}: ban türü ${kind} × ${u.lv}: birimin adı, "blok" yok`, tip.includes(W[u.lv]) && !BLK[lang].test(tip), tip);
+      if (u.lv !== 'b24') chk(`${lang}: ban türü ${kind} × ${u.lv}: birimin adı`, tip.includes(W[u.lv]), tip);
+      if (!ISBLK(u.lv)) chk(`${lang}: ban türü ${kind} × ${u.lv}: "blok" yok`, !BLK[lang].test(tip), tip);
+      if (u.lv === 'b64') chk(`${lang}: ban türü ${kind} × b64: /24 demez, aralık banı demez`, !/\/24|aralık banı|range ban/i.test(tip), tip);
     }
   }
+  { const w6 = AG.evName({ type: 'warnpfx', cidr: '2001:db8:5:1::/64', lv: 'b64' }), w60 = AG.evName({ type: 'warnpfx', cidr: '2001:db8:5:1::/64' }), w4 = AG.evName({ type: 'warnpfx', cidr: '198.51.100.0/24', lv: 'b24' });
+    const tp = AG.evTip(AG.evKey({ type: 'warnpfx', cidr: '2001:db8:5:1::/64', lv: 'b64' }), { type: 'warnpfx', cidr: '2001:db8:5:1::/64', lv: 'b64' });
+    chk(`${lang}: IPv6 blok bildirimi kendi adıyla (lv'siz de), /24 bloğunkinden ayrı; ipucu birimin adıyla, /24 demez`, w6 && w6 === w60 && w6 !== w4 && !/^ev_/.test(w6) && tp.includes(W.b64) && !/\/24/.test(tp), w6 + ' | ' + w4 + ' | ' + tp); }
   // geniş ağ bildirimi: lv ile de, lv'siz (sayaçtan gelen eski satır; genişlikten) de kendi adıyla — rozet ve Kontrol edilecekler etiketi aynı
   const ww = AG.evName({ type: 'warnpfx', cidr: '198.16.0.0/12', lv: 'wid' }), w0 = AG.evName({ type: 'warnpfx', cidr: '198.16.0.0/12' }), wp = AG.evName({ type: 'warnpfx', cidr: '198.18.16.0/20', lv: 'pfx' });
   chk(`${lang}: geniş ağ bildirimi kendi adıyla (lv'siz de), aralık bildiriminden ayrı`, ww === w0 && ww !== wp && AG.rvLabel({ type: 'warnpfx', cidr: '198.16.0.0/12' }) === ww, `${ww} | ${w0} | ${wp}`);

@@ -4,7 +4,7 @@
 //   node tests/metin/sozluk.js whm/assets/ag.js
 const fs = require('fs');
 const src = fs.readFileSync(process.argv[2], 'utf8');
-const ETIKET = ['ab_b', 'ab_i', 'ab_y', 'ab_s', 'ab_g', 'po', 'ev_under_ban', 'rep_n', 'ev_warn16', 'ev_warnpfx', 'ev_warnb24', 'ev_skip_wl', 'kind_perm', 'kind_temp', 'kind_promoted',
+const ETIKET = ['ab_b', 'ab_i', 'ab_y', 'ab_s', 'ab_g', 'po', 'ev_under_ban', 'rep_n', 'ev_warn16', 'ev_warnpfx', 'ev_warnb24', 'ev_warnb64', 'u_b64', 'ev_skip_wl', 'kind_perm', 'kind_temp', 'kind_promoted',
   'kind_manual', 'kind_partial', 'kind_lfdnet', 'kind_ext', 'dnd_s', 'f_old', 'ev_health_fail', 'ev_health_ok'];
 // Bir maddenin birden çok rozeti açıkladığı yerler (1.16.27): rozet madde gövdesinde «etiket» olarak geçer. Madde adı TR / EN
 const GRUP = { ev_svc_fail: 'Yenilenemeyen kaynak|Source not refreshing', ev_cloud_fail: 'Yenilenemeyen kaynak|Source not refreshing',

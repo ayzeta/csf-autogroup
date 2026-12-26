@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.19.12
+
+- Automatic decision for IPv6 blocks (eleventh slice of IPv6 support): a separate rule family for IPv6 (`RULE6_*`,
+  Settings → Ban rules → *IPv6 block (/64)*, the same table as the IPv4 levels). When at least `RULE6_B64_ALL_N`
+  (default 3) different IPv6 addresses of one `/64` had a ban that started within the last `RULE6_B64_ALL_WIN` days
+  (default 7; permanent or temporary, ended or not), the `/64` is temp-banned (both directions, for
+  `RULE6_B64_ALL_DUR`, default same as CSF) and watched; banned again while watched, it is made permanent (do not
+  delete). It can be set to report only or to ban permanently at once. Addresses allowed on every port do not count;
+  a block that is already banned, has no new address since its last decision, holds one of the server's addresses
+  or whose ban would cut an allowed address (`csf.ignore`, a one-way advanced allow line) is left alone, the last two
+  reported as skipped. A plain `csf.allow` line, a temporary allow and a paired advanced line keep passing under the
+  ban. The rule only runs while CSF's `IPV6` setting is on and the server has a global IPv6 address.
+- These bans appear in History (*IPv6 block ban*, *Temp IPv6 block ban*, *Made permanent*, *Suspicious IPv6 block*,
+  *Skipped*), in *Active bans* as automatic bans, in *Watched* with *Stop watching*, and in the email / Slack
+  notifications in the same sections and line format as IPv4 block bans. The IPv6 address card's `/64` row and the
+  `/64` range card show the rule count (count / threshold, what happens when it is reached) and the watch. From the
+  command line: `--action forget <IPv6 /64>`. A dry run shows the decision; `--dry-run --set RULE6_…` tries a value.
+
 ## 1.19.11
 
 - IPv6 range card (tenth slice of IPv6 support): an IPv6 range typed into *IP lookup* (`2001:db8::/48`, any width

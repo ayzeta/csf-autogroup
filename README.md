@@ -307,7 +307,9 @@ settings, with no prompts. `config.env` is left untouched.
   addresses cannot be banned; a range that overlaps an allow entry asks for an
   extra confirmation (the allowed addresses keep passing). A range ban also cuts
   the connections this server opens to that range; single-address bans inside it
-  stay in place. Owner, rule counts, bans by service and allows for an IPv6
+  stay in place. The `/64` row also shows the IPv6 rule's count and, when the
+  block is watched, its watch (see [How grouping works](#how-grouping-works)).
+  Owner, rule counts above the `/64`, bans by service and allows for an IPv6
   range are IPv4 only so far.
   IPv6 lines of the CSF files appear in the overview's lists by the same rule
   as IPv4 lines: *Active bans* shows every IPv6 range ban (permanent, temporary,
@@ -637,6 +639,29 @@ history period (default 90 days, at least the counted period of permanent single
 temp threshold, the provider ranking, the service behind a PERMBLOCK, the IP
 card's *Ban history* and the range card's IP table all read it. The first run
 fills it from lfd's log archives.
+
+**IPv6 blocks.** IPv6 has its own rule family (`RULE6_*`, Settings → Ban rules →
+*IPv6 block (/64)*). A `/64` is the subnet of one home or server: the same
+machine can change its address inside it, so banning single addresses does not
+stop it. When at least `RULE6_B64_ALL_N` (default 3) different IPv6 addresses
+of one `/64` had a ban that started within the last `RULE6_B64_ALL_WIN` days
+(default 7; permanent or temporary, ended or not, from the IPv6 ban history),
+the `/64` is temp-banned for `RULE6_B64_ALL_DUR` (both directions) and
+watched for `RULE6_B64_ALL_WATCH` days; when it is temp-banned again while
+watched (the `RULE6_B64_ALL_REP`th time, default 2nd) it is banned
+permanently with `do not delete`. `RULE6_B64_ALL_ACT=warn` only reports it,
+`RULE6_B64_ALL_BAN=perm` bans it permanently at once. Addresses allowed on
+every port do not count. A `/64` that is already banned (by itself or a wider
+range), that has no new address banned since its last decision, that holds one
+of this server's addresses or whose ban would cut an allowed address
+(`csf.ignore`, a one-way advanced allow line) is left alone, the last two
+reported as skipped; a plain `csf.allow` line, a temporary allow and a paired
+advanced allow line keep passing under the ban and are named in the
+notification. The rule only runs while CSF's `IPV6` setting is on and the
+server has a global IPv6 address; otherwise the IPv6 section is not shown in
+Settings. History, *Active bans*, *Watched*, the notifications and the IPv6
+cards show these bans like IPv4 block bans; the IPv6 address card's `/64` row
+and the `/64` range card show the rule count and the watch.
 
 Watch records expire after the watch period (that of the path that temp-banned the
 block last, `RULE_B24_SAME_WATCH` / `RULE_B24_SLOW_WATCH`; `WATCH_DAYS` for watches
@@ -1066,6 +1091,7 @@ Cannot be rebuilt (back these up):
 | `banlog` | ban history of every IP (`BANLOG_DAYS`) |
 | `banlog6` | the same for IPv6 addresses |
 | `counter` | watched blocks and ranges, the rule counters and the once-a-day marks |
+| `watch6`, `v6.seen` | watched IPv6 blocks (`/64`) and the once-a-day marks of the IPv6 rule |
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
 | `restore/` | the single bans a manual range ban removed, offered back when that ban is removed |

@@ -1663,3 +1663,5 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-ip-t th.ag-ipt-now { white-space: nowrap; }   /* IP tablosunun Şu an sütunu (1.16.30) */
 /* 1.16.55: hücre sarar (sözcük ortasından değil): "geçici banlı · 11 sa 53 dk kaldı" tek satırda tabloyu kartın sağından taşırıyordu */
 .ag-ip-t td.ag-ipt-now { white-space: normal; overflow-wrap: normal; min-width: 6em; }
+/* 1.19.12: IPv6 satırında sözdeki aralık adresi ("geçici aralık banı 2001:db8:…/64") 390 px'te tek sözcük olarak hücreden taşıyordu */
+.ag-ip-t td.ag-ipt-now.ag-ipt-now6 { overflow-wrap: anywhere; }

@@ -2292,7 +2292,7 @@ if kok_on; then
     v6() { run --lookup "$1" --json 2>/dev/null; }
 fi
 mcheck "IPv6 listesi: durum çıktısı geçerli JSON, \"v6\" nesnenin sonunda (CSF ayarı, toplam, satırlar dosya sırasıyla); IPv4 listelerinde IPv6 yok; Include edilen dosyanın satırları listede değil, dosya başına sayıda (sorguda yine izin)" \
-    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); v = d[\"v6\"]; sys.exit(0 if v[\"csf6\"] == 1 and v[\"n\"] == 10 and len(v[\"rows\"]) == 10 and \"2001\" not in json.dumps(d.get(\"groups\", [])) + json.dumps(d.get(\"allows\", [])) else 1)' '$W/out/v6st.st' && grep -q ',\"v6\":{\"csf6\":1,\"n\":10,\"rows\":\[{\"t\":\"ip\",\"a\":\"2001:db8::1\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"test tekil - Sun Dec 20 18:13:09 2026\",\"k\":\"ext\",\"ts\":$(date -d 'Sun Dec 20 18:13:09 2026' +%s)},{\"t\":\"cidr\",\"a\":\"2001:db8:5::/64\",.*}\],\"inc\":\[{\"f\":\"altyapi.allow\",\"n\":2}\]}}\$' '$W/out/v6st.st' && ! grep -q '2001:db8:e:' '$W/out/v6st.st' && v6 2001:db8:e::1 | grep -q '\"e\":\"alw\"'"
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); v = d[\"v6\"]; sys.exit(0 if v[\"csf6\"] == 1 and v[\"n\"] == 10 and len(v[\"rows\"]) == 10 and \"2001\" not in json.dumps(d.get(\"groups\", [])) + json.dumps(d.get(\"allows\", [])) else 1)' '$W/out/v6st.st' && grep -q ',\"v6\":{\"csf6\":1,\"n\":10,\"rows\":\[{\"t\":\"ip\",\"a\":\"2001:db8::1\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"test tekil - Sun Dec 20 18:13:09 2026\",\"k\":\"ext\",\"ts\":$(date -d 'Sun Dec 20 18:13:09 2026' +%s)},{\"t\":\"cidr\",\"a\":\"2001:db8:5::/64\",.*}\],\"inc\":\[{\"f\":\"altyapi.allow\",\"n\":2}\],\"watch\":\[\]}}\$' '$W/out/v6st.st' && ! grep -q '2001:db8:e:' '$W/out/v6st.st' && v6 2001:db8:e::1 | grep -q '\"e\":\"alw\"'"
 mcheck "IPv6 listesi: elle yazılmış uzun satır tek yazımla, kısmi ban portlarıyla, geçici ban bitişiyle" \
     "grep -q '{\"t\":\"ip\",\"a\":\"2001:db8::99\",\"m\":\"all\",\"end\":0,\"src\":\"\",\"cm\":\"elle yazilmis\",\"k\":\"ext\",\"ts\":0}' '$W/out/v6st.st' && grep -q '{\"t\":\"port\",\"a\":\"2001:db8:c::/64\",\"m\":\"ports\",\"tcp\":\"80,443\",\"end\":0,\"src\":\"\",\"cm\":\"kismi\",\"k\":\"ext\",\"ts\":0}' '$W/out/v6st.st' && grep -q '{\"t\":\"temp\",\"a\":\"2001:db8:6::7\",\"m\":\"all\",\"end\":$(( NOW + 3000 )),\"src\":\"\",\"cm\":\"gecici tekil\",\"k\":\"ext\",\"ts\":$NOW},{\"t\":\"temp\",\"a\":\"2001:db8:7::/64\",\"m\":\"ports\",\"tcp\":\"22\",\"end\":$(( NOW + 3000 )),' '$W/out/v6st.st'"
 mcheck "IPv6 listesi: izinler kaynağıyla (düz, gelişmiş tek portluk, geçici; süresi dolmuş geçici izin yok), lfd yoksayması ayrı türde" \
@@ -2378,7 +2378,7 @@ mcheck "IPv6 eylem: Banı kaldır — kalıcı satır (do not delete olan ve ell
     "! grep -q -i -e '^2001:db8:1::1 ' -e '^2001:0DB8:0:0:0:0:0:77' '$D' && ! grep -q '|2001:db8:1::4|' '$T' && grep -q '^2001:db8:5::/64 ' '$D' && grep -q '^151.80.9.5 ' '$D' && grep -q '\"type\":\"manual_unban\",\"cidr\":\"2001:db8::77\".*\"kind\":\"ip6\".*\"layer\":\"perm\"' \"\$(EVF)\" && grep -q '\"type\":\"manual_unban\",\"cidr\":\"2001:db8:1::4\".*\"layer\":\"temp\"' \"\$(EVF)\" && act6 unban 2001:db8:1::1 | grep -q '\"code\":1'"
 kok_on && { quiet --action allow1 2001:db8:2::1 --note ofis; quiet --action allow1 2001:db8:2::2 --ttl 600; }
 mcheck "IPv6 eylem: izin — süresiz csf.allow satırı notuyla, süreli geçici izin iki yönlü; sorgu adresin kendi iznini verir (İzni kaldır için)" \
-    "grep -q '^2001:db8:2::1 # csf_autogroup: elle izin (root) - ofis' '$A' && grep -q '|2001:db8:2::2||inout|600|csf_autogroup: elle geçici izin (root)' '$TA6' && v6 2001:db8:2::1 | grep -q '\"csf6\":1,\"alw\":{\"k\":\"perm\",\"line\":\"2001:db8:2::1 # ' && v6 2001:db8:2::2 | grep -q '\"alw\":{\"k\":\"temp\",\"left\":[0-9]*}}\$' && grep -q '\"type\":\"manual_allow\",\"cidr\":\"2001:db8:2::1\".*\"note\":\"ofis\".*\"kind\":\"ip6\"' \"\$(EVF)\""
+    "grep -q '^2001:db8:2::1 # csf_autogroup: elle izin (root) - ofis' '$A' && grep -q '|2001:db8:2::2||inout|600|csf_autogroup: elle geçici izin (root)' '$TA6' && v6 2001:db8:2::1 | grep -q '\"csf6\":1,\"alw\":{\"k\":\"perm\",\"line\":\"2001:db8:2::1 # ' && v6 2001:db8:2::2 | grep -q '\"alw\":{\"k\":\"temp\",\"left\":[0-9]*}\(,\"b64\":{.*}\)\?}\$' && grep -q '\"type\":\"manual_allow\",\"cidr\":\"2001:db8:2::1\".*\"note\":\"ofis\".*\"kind\":\"ip6\"' \"\$(EVF)\""
 mcheck "IPv6 eylem: izinli adrese (kendi satırı ya da izinli önek) ikinci izin verilmez (kod 1), onaysız ban konmaz (kod 4); önekten gelen izin için sorguda kendi izni yok" \
     "act6 allow1 2001:db8:2::1 | grep -q '\"code\":1' && act6 allow1 2001:db8:8:1::5 | grep -q '\"code\":1' && act6 ban1 2001:db8:2::1 | grep -q '\"code\":4' && act6 ban1 2001:db8:8:1::5 | grep -q '\"code\":4' && ! v6 2001:db8:8:1::5 | grep -q '\"alw\":' && ! grep -q -e '^2001:db8:2::1 ' -e '^2001:db8:8:1::5 ' '$D'"
 kok_on && { quiet --action unallow1 2001:db8:2::1; quiet --action unallow1 2001:db8:2::2; }
@@ -2496,6 +2496,105 @@ printf '{"t":%s,"type":"manual_ban","cidr":"2001:db8:e::/64","by":"root","kind":
 run --digest > "$W/out/v6gr.txt" 2>&1; run --status --json > "$W/out/v6gr.json" 2>/dev/null
 mcheck "Etkinlik grafiği: IPv6 aralığının elle banı blok banı sayılır (aynı gün aynı aralık bir kez), IPv6 tek adres sayılmaz — bugün 2" "grep -qE '\"A\":\[[0-9,]*,2\]' '$W/out/v6gr.json'"
 mcheck "haftalık özet: sayı grafikle aynı (2 blok / aralık banı), listede IPv6 aralığı var, IPv6 tek adres yok" "grep -q '2 blok / aralık banı' '$W/out/v6gr.txt' && grep -q '2001:db8:e::/64' '$W/out/v6gr.txt' && ! grep -q '2001:db8:d::1' '$W/out/v6gr.txt'"
+# IPv6 OTOMATİK KARAR (V7a, 1.19.12): IPv6 blok (/64), yol "türü fark etmeden" (RULE6_B64_ALL_*). Sayım TEK işlev (v6_b64): ban BAŞLANGICI son
+# RULE6_B64_ALL_WIN gün içinde olan farklı adres (ban geçmişi: lfd günlüğü + csf.tempban + csf.deny tek adresleri), bütün portlara izinli adres
+# sayılmaz. Kapı: CSF'te IPV6 = "1" ve sunucunun genel IPv6 adresi (taklit ip: 2001:db8:ff::10 scope global). Satır biçimleri gerçek CSF /
+# lfd'nin yazdığından (v6bl kökündeki ölçüm); izin kararı gerçek CSF'te gerçek trafikle ölçüldü (asn\v7a-izin.sh, 2026-12-26). Gerçek CSF +
+# gerçek lfd ile ayrıca asn\v7a-gercek.sh
+v6s() { printf '%s\n' "$1 # lfd: (sshd) Failed SSH login from $1 (Unknown): 10 in the last 3600 secs - ${2:-$DT}" >> "$D"; }   # csf.deny IPv6 tekili (lfd'nin satırı)
+v7mk() {     # ad [IE_RUN] → IPv6 açık, e-postası yakalanan kök
+    mkm "$1" "${2:-1}"; kok_on || return 0
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    v7j() { run --lookup "$1" --json 2>/dev/null; }
+}
+DT7=$(LC_ALL=C date -d '-40 days' '+%a %b %d %H:%M:%S %Y'); DTF=$(LC_ALL=C date -d '+2 min' '+%a %b %d %H:%M:%S %Y')
+v7mk v7c 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:5:1::$x; done                       # eşik (3) dolu blok
+    for x in a b; do v6s 2001:db8:6:1::$x; done                         # eşik altı
+    v6s 2001:db8:7:1::a "$DT7"; for x in b c; do v6s 2001:db8:7:1::$x; done   # biri dönem (7 gün) dışında: 2 sayılır
+    printf '%s\n' "$NOW|2001:db8:5:1::1||inout|3600|lfd - (sshd) Failed SSH login from 2001:db8:5:1::1 (Unknown): 10 in the last 3600 secs" >> "$T"
+    quiet
+fi
+mcheck "IPv6 karar: eşiği dolu /64 geçici banlanır (iki yönlü, CSF ile aynı süre, Auto-grouped yorumu sayım sözüyle); eşik altı ve dönem dışı adresli birim banlanmaz" \
+    "grep -q '|2001:db8:5:1::/64||inout|[0-9]*|Auto-grouped temp /64: 4 tekil ban (3 kalıcı, 1 geçici) (' '$T' && ! grep -q -e '2001:db8:6:1::/64' -e '2001:db8:7:1::/64' '$T' '$D'"
+mcheck "IPv6 karar: olay temp24 (cidr kısa yazım, lv b64, path all, sayılar, süre, adresler sebepleriyle), izleme ayrı dosyada (IPv4 sayacında IPv6 yok)" \
+    "grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:5:1::/64\",\"n\":4,\"lv\":\"b64\",\"path\":\"all\",\"perm\":3,\"temp\":1,\"ttl\":[0-9]*,\"total\":4,\"ips\":\[{\"ip\":\"2001:db8:5:1::' \"\$(EVF)\" && grep -q '^20010db8000500010000000000000000/64 [0-9]* 180\$' '$R/var/lib/csf_autogroup/watch6' && ! grep -q ':' '$C'"
+mcheck "IPv6 karar: bildirim geçici ban bölümünde, IPv4 satır biçimiyle (birim adı, sayım sözü, süre, izleme; adresler sebepleriyle)" \
+    "mtext | grep -q '^2001:db8:5:1::/64 (IPv6 blok (/64)) -> 4 tekil ban (3 kalıcı, 1 geçici): geçici ban: .*; 180 gün izlenir' && mtext | grep -q '^   - 2001:db8:5:1::a  *-  SSH · (sshd) Failed SSH login'"
+mcheck "IPv6 karar: durum çıktısında izlenen blok (v6.watch: kural alanlarıyla), Aktif banlar satırı otomatik (k auto); tur kaydında rng_temp" \
+    "run --status --json 2>/dev/null | python3 -c 'import sys, json; d = json.load(sys.stdin); w = d[\"v6\"][\"watch\"]; r = [x for x in d[\"v6\"][\"rows\"] if x[\"a\"] == \"2001:db8:5:1::/64\"]; sys.exit(0 if len(w) == 1 and w[0][\"cidr\"] == \"2001:db8:5:1::/64\" and w[0][\"days_left\"] >= 179 and w[0][\"lv\"] == \"b64\" and w[0][\"auto\"] is True and w[0][\"k\"] == 1 and w[0][\"rep\"] == 2 and r and r[0][\"k\"] == \"auto\" and r[0][\"t\"] == \"temp\" else 1)' && grep -q '\"type\":\"run\".*\"rng_temp\":1' \"\$(EVF)\""
+mcheck "IPv6 kart: adresin /64'ü ve /64 aralık kartı kural sayımını turla aynı işlevden verir (sayı / eşik / sonuç; banlı birimde eşik doldu işareti yok) ve izlemeyi" \
+    "v7j 2001:db8:5:1::a | grep -q '\"b64\":{\"u\":\"2001:db8:5:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":4,\"t\":3,\"r\":2}\],\"win\":7,\"watch\":{\"since\":[0-9]*,\"days_left\":179,\"w\":180,\"lv\":\"b64\",\"path\":\"all\",\"rep\":2,\"dnd\":true,\"auto\":true,\"k\":1}}}\$' && v7j 2001:db8:5:1::/64 | grep -q '\"b64\":{\"u\":\"2001:db8:5:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":4,' && v7j 2001:db8:6:1::a | grep -q '\"pp\":\[{\"p\":\"all\",\"n\":2,\"t\":3,\"r\":2}\],\"win\":7,\"watch\":null}}\$' && ! v7j 2001:db8:5::/48 | grep -q '\"b64\"'"
+kok_on && { : > "$T"; quiet; }
+mcheck "IPv6 karar: geçici ban kalkınca son karardan beri yeni adres yoksa yeniden banlanmaz (günlükte sebebiyle)" \
+    "! grep -q '2001:db8:5:1::/64' '$T' '$D' && [ \$(grep -c '\"type\":\"temp24\",\"cidr\":\"2001:db8:5:1::/64\"' \"\$(EVF)\") = 1 ] && grep -q 'ATLANDI aralık banı: 2001:db8:5:1::/64 son karardan beri yeni tekil ban yok' '$R/autogroup.log'"
+kok_on && { v6s 2001:db8:5:1::d "$DTF"; quiet; }
+mcheck "IPv6 karar: izlenirken yeni adresle ikinci geçici ban → kalıcıya alınır (do not delete; olay promote rk 2), izleme biter" \
+    "grep -q '^2001:db8:5:1::/64 # Auto-grouped from temp /64: 5 tekil ban (4 kalıcı, 1 geçici), izlemede 2. geçici ban - kalıcı ban - do not delete' '$D' && ! grep -q '2001:db8:5:1::/64' '$T' && grep -q '\"type\":\"promote\",\"cidr\":\"2001:db8:5:1::/64\",\"n\":5,\"lv\":\"b64\",\"path\":\"all\",\"perm\":4,\"temp\":1,\"rk\":2,\"dnd\":true' \"\$(EVF)\" && ! grep -q '^20010db800050001' '$R/var/lib/csf_autogroup/watch6'"
+v7mk v7w 1
+if kok_on; then
+    printf '%s\n' "RULE6_B64_ALL_ACT=warn" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet; mv "$R/mails" "$R/mails1"; quiet
+fi
+mcheck "IPv6 karar: Bildir seçiliyken ban yok, olay warnpfx (lv b64) ve kendi bildirim bölümü; ikinci turda yeni adres yoksa yinelenmez" \
+    "! grep -q '2001:db8:5:1::/64' '$T' '$D' && [ \$(grep -c '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\",\"n\":3,\"perm\":3,\"temp\":0,\"total\":3,\"ips\":\[.*\],\"lv\":\"b64\",\"path\":\"all\"}' \"\$(EVF)\") = 1 ] && awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' '$R/mails1/01.eml' | base64 -d 2>/dev/null | grep -q 'IPv6 bloklarında (/64)' && grep -q '\"warnb24\":1' \"\$(EVF)\""
+v7mk v7s 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:ff::$x; done                                       # sunucunun kendi /64'ü
+    for x in a b c; do v6s 2001:db8:8:1::$x; done; echo '2001:db8:8:1::99 # lfd yoksayar' >> "$R/etc/csf/csf.ignore"   # yalnız csf.ignore: ban keser
+    for x in a b c; do v6s 2001:db8:9:1::$x; done; echo '2001:db8:9:1::99 # ofis' >> "$A"   # düz izin: ban geçer
+    printf '%s\n' "tcp|in|d=22|s=2001:db8:b:1::99 # tek yonlu" >> "$A"; for x in a b c; do v6s 2001:db8:b:1::$x; done   # tek yönlü gelişmiş satır: keser
+    echo '2001:db8:a:1::a # izinli' >> "$A"; for x in a b c; do v6s 2001:db8:a:1::$x; done   # izinli adresin banı sayılmaz: 2
+    printf '%s\n' "tcp|in|d=22|s=2001:db8:c:1::99 # cift" "tcp|out|s=22|d=2001:db8:c:1::99 # cift" >> "$A"; for x in a b c; do v6s 2001:db8:c:1::$x; done   # gelişmiş çift: geçer
+    printf '%s\n' "tcp|in|d=1:65535|s=2001:db8:d:1::a # tam" "tcp|out|d=1:65535|d=2001:db8:d:1::a # tam" >> "$A"; for x in a b c; do v6s 2001:db8:d:1::$x; done   # 1:65535 çifti: sayılmaz, 2
+    quiet
+fi
+mcheck "IPv6 karar: gelişmiş çift satır banı engellemez (wlp); tcp 1:65535 çiftli adresin banı sayılmaz" \
+    "grep -q '|2001:db8:c:1::/64||inout|' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:c:1::/64\",.*\"wlp\":\"csf.allow (tcp in 22): 2001:db8:c:1::99 (cift) · csf.allow (tcp out 22): 2001:db8:c:1::99 (cift)\"' \"\$(EVF)\" && ! grep -q '2001:db8:d:1::/64' '$T' '$D'"
+mcheck "IPv6 karar: sunucunun kendi adresi, yalnız csf.ignore ve tek yönlü gelişmiş satır olan blok banlanmaz, atlandı olarak bildirilir (skip_wl lv b64)" \
+    "! grep -q -e '2001:db8:ff::/64' -e '2001:db8:8:1::/64' -e '2001:db8:b:1::/64' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/64\",\"n\":3,\"wl\":\"sunucu IP.si: 2001:db8:ff::10\",\"kind\":\"temp\"' \"\$(EVF)\" && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:8:1::/64\",\"n\":3,\"wl\":\"csf.ignore: 2001:db8:8:1::99' \"\$(EVF)\" && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:b:1::/64\",.*\"lv\":\"b64\",\"path\":\"all\"' \"\$(EVF)\" && mtext | grep -q '2001:db8:8:1::/64 (IPv6 blok (/64)) -> 3 tekil ban, banlanmadı'"
+mcheck "IPv6 karar: düz izinli adres banı engellemez (ban konur, olayda ve bildirimde wlp); izinli adresin banı sayılmaz" \
+    "grep -q '|2001:db8:9:1::/64||inout|' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:9:1::/64\",.*\"wlp\":\"csf.allow: 2001:db8:9:1::99 (ofis)\"' \"\$(EVF)\" && mtext | grep -q 'İzinli, geçmeye devam eder: csf.allow: 2001:db8:9:1::99' && ! grep -q '2001:db8:a:1::/64' '$T' '$D'"
+v7mk v7p 1
+if kok_on; then
+    printf '%s\n' "RULE6_B64_ALL_BAN=perm" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:5:1::$x; done
+    echo '2001:db8:6::/48 # elle genis' >> "$D"; for x in a b c; do v6s 2001:db8:6:1::$x; done   # zaten kapsanan: sessiz
+    quiet
+fi
+mcheck "IPv6 karar: kalıcı ban seçiliyken doğrudan csf.deny (do not delete; olay add24 dnd); kapsayan kalıcı banın içindeki blok sessiz" \
+    "grep -q '^2001:db8:5:1::/64 # Auto-grouped /64: 3 tekil ban (3 kalıcı, 0 geçici) - kalıcı ban - do not delete' '$D' && grep -q '\"type\":\"add24\",\"cidr\":\"2001:db8:5:1::/64\",.*\"lv\":\"b64\",.*\"dnd\":true' \"\$(EVF)\" && ! grep -q '2001:db8:6:1::/64' '$D' '$T' \"\$(EVF)\" && [ ! -s '$R/var/lib/csf_autogroup/watch6' ]"
+v7mk v7d 1
+if kok_on; then for x in a b c; do v6s 2001:db8:5:1::$x; done; run --dry-run > "$W/out/v7d.txt" 2>&1; run --dry-run --set RULE6_B64_ALL_N=4 > "$W/out/v7d4.txt" 2>&1; fi
+mcheck "IPv6 karar: deneme turu kararı gösterir, hiçbir şey yazmaz (geçici liste, olay, izleme); --set RULE6_* ile eşik denenir" \
+    "grep -q '\[dry-run\] csf -td 2001:db8:5:1::/64 [0-9]* -d inout' '$W/out/v7d.txt' && ! grep -q '2001:db8' '$T' && ! grep -q 'temp24' \"\$(EVF)\" 2>/dev/null && [ ! -e '$R/var/lib/csf_autogroup/watch6' ] && ! grep -q 'csf -td 2001:db8:5:1::/64' '$W/out/v7d4.txt'"
+v7mk v7g 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:5:1::$x; done; sed -i 's/^IPV6 = "1"/IPV6 = "0"/' "$R/etc/csf/csf.conf"; quiet
+    sed -i 's/^IPV6 = "0"/IPV6 = "1"/' "$R/etc/csf/csf.conf"; env SIM_ROOT="$R" PATH="$R/bin:$W/bin:/usr/bin:/bin" AG_BY=root NO_SELF_IP=1 bash "$R/app/csf_autogroup.sh" >/dev/null 2>&1
+fi
+mcheck "IPv6 kapı: CSF'te IPV6 kapalıyken ya da sunucunun genel IPv6 adresi yokken hiçbir şey olmaz; ayar ekranı kapıyı söyler, kartta sayım yok" \
+    "! grep -q '2001:db8' '$T' && ! grep -q '\"lv\":\"b64\"' \"\$(EVF)\" && [ ! -e '$R/var/lib/csf_autogroup/watch6' ] && env SIM_ROOT='$R' PATH='$W/bin:/usr/bin:/bin' NO_SELF_IP=1 bash '$R/app/csf_autogroup.sh' --config get --json 2>/dev/null | grep -q '\"rule6\":{\"on\":0,\"csf6\":1,\"addr\":0,\"lv\":\[\"B64\"\],\"pt\":\[\"ALL\"\],' && run --config get --json 2>/dev/null | grep -q '\"rule6\":{\"on\":1,\"csf6\":1,\"addr\":1,' && env SIM_ROOT='$R' PATH='$W/bin:/usr/bin:/bin' NO_SELF_IP=1 bash '$R/app/csf_autogroup.sh' --lookup 2001:db8:5:1::a --json 2>/dev/null | grep -qv '\"b64\"'"
+v7mk v7f 1
+if kok_on; then for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.1" 2>/dev/null; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.2" 2>/dev/null; run --action forget 2001:db8:5:1::/56 --json > "$W/out/v7f.3" 2>/dev/null; fi
+mcheck "IPv6 İzlemeden çıkar: izleme satırı silinir, olay manual_forget (kind net6); izlenmeyen blok kod 1, /64 dışı kod 2; geçici ban yerinde" \
+    "grep -q '\"ok\":true' '$W/out/v7f.1' && [ ! -s '$R/var/lib/csf_autogroup/watch6' ] && grep -q '\"type\":\"manual_forget\",\"cidr\":\"2001:db8:5:1::/64\",\"by\":\"root\",\"kind\":\"net6\"' \"\$(EVF)\" && grep -q '\"code\":1' '$W/out/v7f.2' && grep -q '\"code\":2' '$W/out/v7f.3' && grep -q '|2001:db8:5:1::/64||inout|' '$T'"
+# Eklentinin ELLE koyduğu tek adres banı sayılır mı — IPv4'te ÖLÇÜLDÜ (bu kök): csf.deny'deki "csf_autogroup: elle tekil ban" satırları blok
+# sayımına girer (parse_deny yoruma bakmaz), blok banlanır. IPv6 aynısını yapar (v6_b64 yoruma bakmaz)
+v7mk v7elle 1
+if kok_on; then
+    for x in 1 2 3; do printf '%s\n' "151.80.7.$x # csf_autogroup: elle tekil ban (root) - do not delete - $DT" >> "$D"; done
+    for x in a b c; do printf '%s\n' "2001:db8:5:2::$x # csf_autogroup: elle tekil ban (root) - do not delete - $DT" >> "$D"; done
+    quiet
+fi
+mcheck "elle tek adres banları: IPv4'te blok sayımına girer (ölçüm) ve IPv6'da da /64 sayımına girer (aynı kural)" \
+    "grep -q '\"type\":\"add24\",\"cidr\":\"151.80.7.0/24\"' \"\$(EVF)\" && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:5:2::/64\",\"n\":3,' \"\$(EVF)\""
+v7mk v7ev 1
+if kok_on; then
+    for x in 1 2 3 4 5 6; do single 151.80.7.$x sshd; done; for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet
+    run --status --json > "$W/out/v7ev.st" 2>/dev/null; run --events latest 0 50 > "$W/out/v7ev.ev" 2>/dev/null; run --lookup 151.80.7.9 --json > "$W/out/v7ev.lk" 2>/dev/null
+fi
+mcheck "IPv6 otomatik olayları dururken IPv4 eskisi gibi: IPv4 blok banı ve olayı yerinde; durum / olay listesi / IPv4 sorgusu geçerli JSON; IPv4 listelerinde IPv6 yok" \
+    "grep -q '\"type\":\"add24\",\"cidr\":\"151.80.7.0/24\"' \"\$(EVF)\" && python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); json.load(open(sys.argv[2])); json.load(open(sys.argv[3])); sys.exit(0 if \"2001\" not in json.dumps(d.get(\"groups\", [])) + json.dumps(d.get(\"pending\", [])) + json.dumps(d.get(\"review\", [])) and d[\"v6\"][\"watch\"][0][\"cidr\"] == \"2001:db8:5:1::/64\" else 1)' '$W/out/v7ev.st' '$W/out/v7ev.ev' '$W/out/v7ev.lk'"
 # süre CDN_REFRESH_DAYS (önce sabit 1 gün); "Şimdi yenile" (--refresh cdn) süreyi beklemez; bilinmeyen kaynak hiçbir şey çalıştırmaz
 ckur cdnd; if kok_on; then touch "$R/var/lib/csf_autogroup/cdn_sites.ok"; printf '%s\n' "CDN_REFRESH_DAYS=3" "REFRESH_HOUR=off" >> "$R/app/config.env"
     printf '#t|%s\n' $(( NOW - 2 * 86400 )) > "$R/var/lib/csf_autogroup/cdn_sites"; quiet; fi
