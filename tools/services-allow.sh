@@ -18,6 +18,10 @@
 #   services-allow.sh --check    yalnız göster: kaynak başına adres sayısı, değişecek mi
 #   services-allow.sh --remove   Include satırını ve listeyi kaldır
 #
+# IPv6 (1.19.14): kaynakların IPv6 aralıkları da ayıklanır (CACHE/<ad>.txt6, durum satırının 8. alanı sayıları). Dosyaya yalnız IPv6 kapısı
+# açıkken girer (tools/allow-list.sh ag_v6_gate: CSF'te IPV6 = "1" ve sunucunun genel IPv6 adresi); kapalıyken dosya eskisiyle aynı.
+# EXCEPT ve dışa verilen birleşik liste (SVC_EXPORT) IPv4 kalır.
+#
 # Kendi kaynaklarınız: EXTRA dosyasına "ad|https://adres" satırları (her biri IP ya da CIDR listesi döndüren
 # bir adres, JSON ya da düz metin). Tek tek adres: "ad|1.2.3.4" ya da "ad|1.2.3.0/24".
 set -u
@@ -83,7 +87,21 @@ live_apply() {    # ESKİ_DOSYA YENİ_DOSYA → 0: fark kümeye uygulandı
     d=$(comm -23 <(ents "$1") <(ents "$2") | comm -23 - <(printf '%s\n' "$oth" | sed '/^$/d'))
     for x in $a; do ipset add chain_ALLOW "$x" -exist 2>/dev/null || return 1; na=$((na + 1)); done
     for x in $d; do ipset del chain_ALLOW "$x" -exist 2>/dev/null || return 1; nd=$((nd + 1)); done
+    # IPv6 satırları (V8a): CSF Include edilen dosyanın IPv6 satırını chain_6_ALLOW kümesine koyar (ölçüldü 2026-12-27, CSF 16.33 IPV6=1).
+    # Fark yoksa kümeye bakılmaz (kapı kapalıyken dosyada IPv6 satırı yok: IPv4 yolu eskisiyle aynı); fark varken küme yoksa 1 → csf -r
+    a=$(LC_ALL=C comm -13 <(ents6 "$1") <(ents6 "$2"))
+    d=$(LC_ALL=C comm -23 <(ents6 "$1") <(ents6 "$2") | LC_ALL=C comm -23 - <(other_allow6))
+    if [ -n "$a$d" ]; then
+        ipset list -n chain_6_ALLOW >/dev/null 2>&1 || return 1
+        for x in $a; do ipset add chain_6_ALLOW "$x" -exist 2>/dev/null || return 1; na=$((na + 1)); done
+        for x in $d; do ipset del chain_6_ALLOW "$x" -exist 2>/dev/null || return 1; nd=$((nd + 1)); done
+    fi
     LIVE_MSG="+$na −$nd"
+}
+# IPv6 izin satırları (V8a), tek yazımla (elle yazılmış uzun / büyük harfli satır da kısa yazıma döner: karşılaştırma doğru olsun)
+ents6() { [ -r "$1" ] && LC_ALL=C awk "$A6_AWK"'{ sub(/#.*/, ""); sub(/^[ \t]+/, ""); sub(/[ \t].*/, "") } index($0, ":") && !index($0, "|") { x = a6net($0); if (x != "") print x }' "$1" | LC_ALL=C sort -u; }
+other_allow6() {  # csf.allow ve (bu dosya dışındaki) Include'larının IPv6 kayıtları
+    local f; { ents6 "$ALLOW"; for f in $(awk '$1 == "Include" { print $2 }' "$ALLOW" 2>/dev/null); do [ "$f" = "$OUT" ] || ents6 "$f"; done; } | LC_ALL=C sort -u
 }
 
 if [ "${1:-}" = "--remove" ]; then
@@ -123,14 +141,15 @@ for s in "${SOURCES[@]}"; do
         if [ -n "$lnk" ]; then           # sayfada desene uyan ilk bağlantı
             if page_link "$src" "$lnk"; then src="$REPLY"; else src=""; FETCH_ERR="$(tx "sayfada bağlantı bulunamadı" "no matching link on the page")"; FETCH_CODE="nolink"; fi
         fi
-        raw="$CACHE/$name.dl.$$"; new=""
+        raw="$CACHE/$name.dl.$$"; new=""; new6=""
         if [[ "$src" == https://* ]] && fetch_to "$raw" "$src" 60 "$UA"; then
             if [ -n "$flt" ] && [ "$flt" != "-" ]; then new=$(perl "$(dirname "$0")/src-filter.pl" "$flt" < "$raw" | ipv4_list "$mn")
-            else new=$(ipv4_list "$mn" < "$raw"); fi
+                new6=$(SRCF_FAM=6 perl "$(dirname "$0")/src-filter.pl" "$flt" < "$raw" | ipv6_list 29)
+            else new=$(ipv4_list "$mn" < "$raw"); new6=$(ipv6_list 29 < "$raw"); fi
         fi
         rm -f "$raw"
     else
-        new=$(printf '%s\n' "$src" | ipv4_list)
+        new=$(printf '%s\n' "$src" | ipv4_list); new6=$(printf '%s\n' "$src" | ipv6_list 29)
     fi
     n=$(printf '%s' "$new" | grep -c .)
     wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
@@ -139,18 +158,23 @@ for s in "${SOURCES[@]}"; do
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
         log "$(txf "%s: geçerli adres alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: no valid addresses received or fewer than expected (%s%s, previous %s; %s); keeping the previous list" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"
-        new=$(cat "$old" 2>/dev/null); n=$prev; err="$FETCH_CODE"
+        new=$(cat "$old" 2>/dev/null); n=$prev; err="$FETCH_CODE"; new6=$(cat "${old}6" 2>/dev/null)
         # ilk başarısızlık anı (bildirim 3 günü buradan sayar; hiç başarılı indirme olmasa da)
         [ "$CHECK" = 0 ] && [ ! -s "$CACHE/$name.fail" ] && date +%s > "$CACHE/$name.fail"
     elif [ "$CHECK" = 0 ]; then
         # geçici dosyaya yaz, sonra yer değiştir: başka bir okuyucu (dışarıdan bu listeyi okuyan araç) yarım ya da boş dosya görmesin
         printf '%s\n' "$new" > "$old.tmp.$$" && mv -f "$old.tmp.$$" "$old" || rm -f "$old.tmp.$$"
+        # IPv6 listesi (V8a) IPv4'ün kabul kuralına bağlı: kaynak kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
+        printf '%s' "$new6${new6:+$'\n'}" > "${old}6.tmp.$$" && mv -f "${old}6.tmp.$$" "${old}6" || rm -f "${old}6.tmp.$$"
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
-    st+="$name|$n|$ot|$err|$ff|$wd|$mn"$'\n'     # 6. alan: sınırdan geniş olduğu için alınmayan aralık, 7. alan: sınır (/16; Microsoft 365 /12)
+    n6=$(printf '%s' "$new6" | grep -c .)
+    st+="$name|$n|$ot|$err|$ff|$wd|$mn|$n6"$'\n'     # 6. alan: sınırdan geniş olduğu için alınmayan aralık, 7. alan: sınır (/16; Microsoft 365 /12), 8. alan: IPv6 aralık sayısı
     printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
+    # IPv6 aralıkları (V8a): yalnız IPv6 kapısı açıkken dosyaya girer (kapalıyken dosya eskisiyle aynı). EXCEPT IPv4'tür, IPv6'ya uygulanmaz
+    [ "$n" -gt 0 ] && [ "$n6" -gt 0 ] && ag_v6_gate && body+="$(printf '%s\n' "$new6" | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
     total=$(( total + n ))
 done
 

@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.13" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.14" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -6430,7 +6430,9 @@ do_status() {
             # sıralamalardan çıkarılan, CSF'te banlı sağlayıcılar (panel listenin altında gösterir)
             local bj="" ba bn
             asn_banned
-            for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bnn="$REPLY"; cl_pol "as$ba"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$bnn,\"tcp\":\"$CP_T\",\"udp\":\"$CP_U\"}"; done
+            # n6 (1.19.14): sağlayıcı listesinin IPv6 aralık sayısı (aracın .txt6 dosyası; Sağlayıcılar sekmesinin satırıyla aynı sayı), nesnenin SONUNDA
+            local bn6
+            for ba in "${ASB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bn="$REPLY"; asn_setn "AS$ba"; bnn="$REPLY"; cl_pol "as$ba"; bn6=0; [ -r "$CLOUD_DIR/as$ba.txt6" ] && bn6=$(grep -c . "$CLOUD_DIR/as$ba.txt6" 2>/dev/null); bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$bn,\"how\":\"${ASB[$ba]}\",\"n\":$bnn,\"tcp\":\"$CP_T\",\"udp\":\"$CP_U\",\"n6\":$(num "$bn6")}"; done
             for ba in "${CLB_A[@]}"; do asn_name "AS$ba"; jstr "$REPLY"; bj+="${bj:+,}{\"asn\":\"$ba\",\"name\":$REPLY,\"how\":\"cloud\",\"src\":\"${CLB_S[$ba]}\",\"n\":-1}"; done
             prof "asn_banned_json (banlı sağlayıcılar)"
             local prj; prov_json; prj="$REPLY"
@@ -7431,9 +7433,10 @@ do_ip_info() {
     pa "ii · tamlık (dosyalar)"; health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık (güvenlik duvarı durumu)"   # tek işlevden (missing | off | testing | norules | unknown)
     if [ "$v6" = 1 ]; then
         # IPv6'da OKUNMAYANLAR (her biri yalnız o engel türü sunucuda varsa): CSF'in IPv6 ülke / sağlayıcı kümeleri (yalnız CC6_LOOKUPS
-        # açıkken kurulur: csf 2315, 2619), CSF blok listeleri, Imunify360 listeleri. Eklentinin kendi kuralları (kiralık liste,
-        # sağlayıcı kuralı, ban koruması) IPv4 kümeleridir: IPv6 adresini kapatmaz. CSF'te IPV6 kapalıyken dosyadaki IPv6 satırının
-        # kurala dönüşüp dönüşmediği ölçülmedi → o da boşluk
+        # açıkken kurulur: csf 2315, 2619), CSF blok listeleri, Imunify360 listeleri. Eklentinin kiralık liste ve sağlayıcı kuralının
+        # IPv6 ikizi (V8a, 1.19.14) OKUNUR (do_lookup6 → v6_cl_cover: "cl" / "asn" öğeleri, by'da cloud_list / asn); ban koruması
+        # (AG_GUARD) IPv6'da yok — o kural yeni bir engel değil, CSF'in banını Imunify'dan önce uygular (boşluk sayılmaz). CSF'te IPV6
+        # kapalıyken dosyadaki IPv6 satırının kurala dönüşüp dönüşmediği ölçülmedi → o da boşluk
         [ "$L6_CSF6" = 1 ] || gaps+="${gaps:+,}\"csf_ipv6_off\""
         [ "$(conf_val CC6_LOOKUPS)" = 1 ] && [ -n "$(conf_val CC_DENY)$(conf_val CC_DENY_PORTS)" ] && gaps+="${gaps:+,}\"v6_geo\""
         bkl_load; [ -n "${BKL_NAMES// /}" ] && gaps+="${gaps:+,}\"v6_blocklist\""
@@ -7612,6 +7615,50 @@ v6_gate() {      # → 0 = IPv6 otomatik kararı çalışabilir. V6G_CSF (CSF'te
     [ "$(conf_val IPV6)" = 1 ] && V6G_CSF=1
     [ "$SRV6_G" -gt 0 ] && V6G_ADDR=1
     [ "$V6G_CSF" = 1 ] && [ "$V6G_ADDR" = 1 ]
+}
+# ── IPv6 KİRALIK LİSTE / SAĞLAYICI ÜYELİĞİ — TEK OKUYUCU (V8a, 1.19.14) ─────────────────────────────────────────────────────────────────
+# Kural aracı (tools/cloud-ban.sh) her listenin IPv6 aralıklarını CLOUD_DIR/<ad>.txt6'ya yazar ve kapı açıkken (aracın ag_v6_gate'i: bu
+# v6_gate'le aynı ölçüt + ip6tables) ip6tables mangle'da aynı politikayla uygular (kümeler ag6_cloud / ag6_cl<N>). IPv6 YENİ YOL: IPv4'ün
+# cloud_cover / cloud_ranges / AWK_ST yoluna IPv6 verilmez. Bir adres ya da aralık BİRDEN ÇOK listede olabilir: her kapsayan liste kendi
+# kuralıyla (cl_pol); kiralık listeler etkin sırayla, sonra kuralı uygulanmış sağlayıcılar (asn_banned, "as<N>"). Kapı kapalıyken, kural
+# yüklü değilken (ipset varken ag6_cloud kümesi yok) ya da liste dosyası yokken kapsama yok: kural yoksa kart da kural göstermez
+ag6_cloud_set() {
+    case "${AGC6_SET:-}" in 1) return 0 ;; 0) return 1 ;; esac
+    ! command -v ipset >/dev/null 2>&1 || ipset list -n ag6_cloud >/dev/null 2>&1
+}
+v6_cl_cover() {  # "ALT:ÜST"… (32 hane) → V6CL[i] (1'den, sorgu sırasıyla) = sorguyu BÜTÜNÜYLE içine alan listeler (boşlukla); yoksa boş
+    local IFS=$' \t\n' q="" x i=0 nm=() fs=()
+    V6CL=(); for x in "$@"; do i=$(( i + 1 )); V6CL[i]=""; q+=" $x"; done
+    v6_gate && ag6_cloud_set || return 0
+    [ "$CLOUD_ON" = 1 ] && for x in $CLOUD_ACTIVE; do nm+=("$x"); done
+    asn_banned; for x in "${ASB_A[@]}"; do nm+=("as$x"); done
+    for x in "${nm[@]}"; do [ -s "$CLOUD_DIR/$x.txt6" ] && fs+=("$CLOUD_DIR/$x.txt6"); done
+    [ ${#fs[@]} -gt 0 ] || return 0
+    # tek geçiş: her liste satırı her sorguyla (sorgu en çok birkaç tane: adres ve birimleri ya da aralık)
+    while read -r i x; do [[ "$i" =~ ^[0-9]+$ ]] && V6CL[i]="${x//,/ }"; done < <(LC_ALL=C awk -v q="$q" "$AWK_A6"'
+        BEGIN { nq = split(q, Q, " "); for (i = 1; i <= nq; i++) { split(Q[i], y, ":"); QL[i] = y[1]; QH[i] = y[2] } }
+        FNR == 1 { f = FILENAME; sub(/.*\//, "", f); sub(/[.]txt6$/, "", f); nf++; NMS[nf] = f }
+        { s = $1; b = 128; p = index(s, "/"); if (p) { b = substr(s, p + 1) + 0; s = substr(s, 1, p - 1) }
+          h = a6hex(s); if (h == "" || b < 1 || b > 128) next; a6span(h, b)
+          for (i = 1; i <= nq; i++) if (!((i, nf) in HIT) && (A6LO "") <= (QL[i] "") && (A6HI "") >= (QH[i] "")) HIT[i, nf] = 1 }
+        END { for (i = 1; i <= nq; i++) { o = ""; for (k = 1; k <= nf; k++) if ((i, k) in HIT) o = o (o == "" ? "" : ",") NMS[k]; if (o != "") print i, o } }' "${fs[@]}")
+}
+v6_cl_k() {      # LİSTELER → REPLY = durum kaydının kapatan öğeleri (IPv4 AWK_ST'nin addk biçimi: kiralık liste "cl", sağlayıcı "asn" + "AS<N>";
+    # hariç kuralında port listesi "exc:" önekli), V6CL_F (her şeyi kapatan var: 1), V6CL_P (yalnız bazı portları kapatan var: 1),
+    # V6CL_C = sorgunun "covers" öğeleri (IPv4 sorgusunun biçimi: kiralık liste kind cloud + cl_desc; sağlayıcı kind asn ya da ccport)
+    local IFS=$' \t\n' x t a m tc ud o=""; V6CL_F=0; V6CL_P=0; V6CL_C=""
+    for x in $1; do
+        cl_pol "$x"; [ "$CP_K" = none ] && continue
+        if [[ "$x" =~ ^as([0-9]+)$ ]]; then t=asn; a="AS${BASH_REMATCH[1]}"; else t=cl; a="$x"; fi
+        [ "$CP_K" = all ] && m=all || m=ports
+        tc="$CP_T"; ud="$CP_U"; [ "$CP_K" = exc ] && { tc="exc:$tc"; ud="exc:$ud"; }
+        o+="${o:+,}{\"t\":\"$t\",\"a\":\"$a\",\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":0}"
+        [ "$m" = all ] && V6CL_F=1 || V6CL_P=1
+        if [ "$t" = cl ]; then cl_desc "$x"; V6CL_C+="${V6CL_C:+,}{\"kind\":\"cloud\",\"what\":\"$x\",$REPLY}"
+        elif [ "$CP_K" = all ]; then V6CL_C+="${V6CL_C:+,}{\"kind\":\"asn\",\"what\":\"$a\"}"
+        else V6CL_C+="${V6CL_C:+,}{\"kind\":\"ccport\",\"what\":\"$a\",\"tcp\":\"$CP_T\",\"udp\":\"$CP_U\"$([ "$CP_K" = exc ] && echo ',"exc":1')}"; fi
+    done
+    REPLY="$o"
 }
 v6_cell() {      # SEVİYE YOL → IPv6 hücresinin sonucu: cell_res'in kendisi (TEK YER), RULE6_* değerleriyle → REPLY 1 bildir / 2 geçici / 3 kalıcı, CELL_BAN
     local ak="RULE6_$1_$2_ACT" bk="RULE6_$1_$2_BAN"
@@ -8011,7 +8058,7 @@ v6_up() {
 declare -A L6_CM=()
 do_lookup6() {
     local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t=""
-    L6_CM=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0
+    L6_CM=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0; L6_CL=""
     local -a KS=("" "" "" "" "") FU=(0 0 0 0 0) PA=(0 0 0 0 0) AF=(-1 -1 -1 -1 -1) AS=("" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$ip"; echo; fi
@@ -8070,6 +8117,19 @@ do_lookup6() {
             lign) [ "$i" = 1 ] && [ -z "$lig" ] && lig="$x1" ;;
         esac
     done < <(v6_scan "$h" "$now")
+    # kiralık liste / sağlayıcı kuralı (V8a): adresi (1) ve birimlerini (2–4) BÜTÜNÜYLE içine alan listeler durum kaydının kapatanlarına
+    # (IPv4 durum kaydının "cl" / "asn" öğeleri); sorgunun "covers"ı yalnız adresin kendisi için ve kümede nomatch değilse (IPv4 sorgusu
+    # cloud_has'ta kümeye sorar: izinli adres ve sunucunun adresi listede sayılmaz)
+    local cvj6="" j6
+    v6_cl_cover "$h:$h" "${ULO[0]}:${UHI[0]}" "${ULO[1]}:${UHI[1]}" "${ULO[2]}:${UHI[2]}"
+    for j6 in 1 2 3 4; do
+        [ -n "${V6CL[j6]}" ] || continue
+        v6_cl_k "${V6CL[j6]}"; [ -n "$REPLY" ] || continue
+        KS[j6]+="${KS[j6]:+,}$REPLY"; [ "$V6CL_F" = 1 ] && FU[j6]=1; [ "$V6CL_P" = 1 ] && PA[j6]=1
+        if [ "$j6" = 1 ]; then cvj6="$V6CL_C"; L6_CL="${V6CL[1]}"
+            [ -z "${AGC6_SET:-}" ] && command -v ipset >/dev/null 2>&1 && ! ipset -q test ag6_cloud "$txt" 2>/dev/null && { cvj6=""; L6_CL=""; }
+        fi
+    done
     # durum: tam ban > kısmi > yok; bütün portlara izin (düz satır, portsuz geçici izin) "alw". Sunucunun kendi adresi de izinli sayılır
     st6() { local j="$1" e=none o
         [ "${PA[j]}" = 1 ] && e=part; [ "${FU[j]}" = 1 ] && e=ban; [ "${AF[j]}" = 1 ] && e=alw
@@ -8092,7 +8152,7 @@ do_lookup6() {
         st6 1; o="{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"self\":$self,\"host\":\"\",\"asname\":\"\",\"pfx\":\"\",\"cc\":\"\",\"reg\":\"\",\"alloc\":\"\",\"asrc\":\"\",\"csrc\":\"\",\"serr\":\"\",\"psrc\":\"\""
         o+=",\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wle\":\"\",\"rig\":\"\",\"lig\":$jl,\"pend\":\"\",\"ign\":\"\",\"ign_by\":\"\",\"wfull\":$wfull,\"st\":$REPLY"
         for i in 2 3 4; do st6 "$i"; lv+="${lv:+,}\"${UN[i-2]}\":$REPLY"; done
-        o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6"
+        o+=",\"lvs\":{$lv},\"bl\":[$blj],\"att\":{},\"try\":{},\"covers\":[$cvj6],\"asn\":\"\",\"fwd\":false,\"lookup\":false,\"csf6\":$csf6"
         if [ -n "$al_l" ]; then jstr "$al_l"; o+=",\"alw\":{\"k\":\"perm\",\"line\":$REPLY}"
         elif [[ "$al_t" =~ ^[0-9]+$ ]]; then o+=",\"alw\":{\"k\":\"temp\",\"left\":$al_t}"; fi
         v6_card "$h"; o+="$REPLY"     # /64'ün kural sayımı ve izlemesi (V7a) + site / ağ satırları (V7b; kapı kapalıysa yok): nesnenin sonunda
@@ -8106,9 +8166,19 @@ do_lookup6() {
         [ -n "$temp" ] && lk_row "$M_L_TEMP" "$temp"
         [ -n "$wl" ]   && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
         [ -n "$lig" ]  && lk_row "$M_L_WL" "$lig"
+        v6_cl_rows "$L6_CL"
         v6_ign_row "$h" "$h"
     fi
     return 0
+}
+v6_cl_rows() {   # LİSTELER → düz metin sorgunun kiralık liste / sağlayıcı satırları (IPv4 sorgusunun sözüyle: "AWS · kapalı: Web",
+    # "sağlayıcı banı AS1 · her şey kapalı")
+    local IFS=$' \t\n' x
+    for x in $1; do
+        cl_pol "$x"; [ "$CP_K" = none ] && continue
+        if [[ "$x" =~ ^as([0-9]+)$ ]]; then cl_text "$x"; lk_row "$M_L_ASN" "$(m "$M_UK_asn" "AS${BASH_REMATCH[1]}") · $REPLY"
+        else cloud_label "$x"; local cln="$REPLY"; cl_text "$x"; lk_row "$M_L_CLOUD" "$cln · $REPLY"; fi
+    done
 }
 v6_ignj() {      # LO HI → REPLY = ',"ign6":{"cidr","until","by","since"}' (hedefi bütünüyle içine alan susturma) ya da ',"ign6":null' (V7b). Alan
     # adı "ign6": IPv6 adres sorgusunda IPv4 kartıyla ortak "ign" alanı (boş dizgi) zaten var; JSON'da aynı ad iki kez olamaz
@@ -8178,6 +8248,12 @@ do_lookup6r() {
             lign) [ -n "$lig" ] || lig="$x1" ;;
         esac
     done < <(v6_scan "" "$now")
+    # kiralık liste / sağlayıcı kuralı (V8a): aralığı BÜTÜNÜYLE içine alan listeler (adres kartıyla aynı okuyucu)
+    local cvj6="" cl6=""
+    v6_cl_cover "$lo:$hi"
+    if [ -n "${V6CL[1]}" ]; then v6_cl_k "${V6CL[1]}"
+        [ -n "$REPLY" ] && { ks+="${ks:+,}$REPLY"; [ "$V6CL_F" = 1 ] && FU=1; [ "$V6CL_P" = 1 ] && PA=1; cvj6="$V6CL_C"; cl6="${V6CL[1]}"; }
+    fi
     local e=none o
     [ "$PA" = 1 ] && e=part; [ "$FU" = 1 ] && e=ban; [ "$AF" = 1 ] && e=alw
     o="{\"e\":\"$e\",\"k\":[$ks]"
@@ -8189,7 +8265,7 @@ do_lookup6r() {
         jstr "$deny"; jd="$REPLY"; jstr "$temp"; jt="$REPLY"; jstr "$wl"; jw="$REPLY"; jstr "$lig"; jl="$REPLY"
         REPLY=""; [ "$bits" -le 64 ] && v6_card "$lo" "$bits"      # IPv6 blok (/64): kural sayımı ve izleme (V7a); site / ağ / duyurulan aralık (V7b); kapı kapalıysa yok
         local cj="$REPLY"; v6_ignj "$lo" "$hi"; cj+="$REPLY"        # susturma (V7b): aralığın kendisi ya da onu içine alan önek
-        printf '%s\n' "{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"bits\":$bits,\"self\":$self,\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wfull\":$wfull,\"lig\":$jl,\"st\":$o,\"own\":[$own],\"cov\":[$cov],\"in\":[$inr],\"in_n\":$inn,\"csf6\":$csf6$cj}"
+        printf '%s\n' "{\"ok\":true,\"ip\":\"$txt\",\"fam\":6,\"bits\":$bits,\"self\":$self,\"deny\":$jd,\"temp\":$jt,\"wl\":$jw,\"wfull\":$wfull,\"lig\":$jl,\"st\":$o,\"own\":[$own],\"cov\":[$cov],\"in\":[$inr],\"in_n\":$inn,\"csf6\":$csf6$cj,\"covers\":[$cvj6]}"
     else
         echo "$txt"
         [ -n "$deny" ] && lk_row "$M_L_DENY" "$deny"
@@ -8198,6 +8274,7 @@ do_lookup6r() {
         [ -n "$lig" ]  && lk_row "$M_L_WL" "$lig"
         [ -n "$cov" ]  && lk_row "$M_L_COV6" "$(printf '%s' "$cov" | grep -oE '"a":"[^"]*"' | cut -d'"' -f4 | sort -u | paste -sd' ')"
         lk_row "$M_L_IN6" "$inn"
+        v6_cl_rows "$cl6"
         v6_ign_row "$lo" "$hi"
     fi
     return 0
@@ -10457,9 +10534,9 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     local nm o s="" n c t e a sets="" gt=0 cache
     cache="$(dirname "$SAYAC_FILE")/services"
     if [ -r "$cache/status" ]; then
-        while IFS='|' read -r n c t e f w wm; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45)
+        while IFS='|' read -r n c t e f w wm c6 _; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45); c6: IPv6 aralık sayısı (1.19.14)
             [[ "$n" =~ ^[A-Za-z0-9._|-]+$ ]] || continue
-            jstr "$n"; s+="${s:+,}{\"n\":$REPLY,\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f")"; jstr "$e"; s+=",\"e\":$REPLY,\"w\":$(num "$w"),\"wm\":$(num "$wm")}"
+            jstr "$n"; s+="${s:+,}{\"n\":$REPLY,\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f")"; jstr "$e"; s+=",\"e\":$REPLY,\"w\":$(num "$w"),\"wm\":$(num "$wm"),\"c6\":$(num "$c6")}"
         done < "$cache/status"
     fi
     prof prov_svc
@@ -10484,7 +10561,9 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
         c="${SN[$a]}"
         local clp="" cls=""
         [ -n "${PCP[$a]}" ] && read -r clp cls <<< "${PCP[$a]}"
-        asn_name "$a"; jstr "$REPLY"; sets+="${sets:+,}{\"a\":\"$a\",\"n\":$c,\"d\":$REPLY,\"cl\":$(num "$clp"),\"cls\":\"$cls\"}"     # n -1: ipset yok, bilinmiyor
+        # n6: sağlayıcı listesinin IPv6 aralık sayısı (1.19.14; aracın .txt6 dosyası; yoksa 0)
+        local n6=0; [[ "$a" =~ ^[Aa][Ss]([0-9]+)$ ]] && [ -r "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt6" ] && n6=$(grep -c . "$CLOUD_DIR/as${BASH_REMATCH[1]}.txt6" 2>/dev/null)
+        asn_name "$a"; jstr "$REPLY"; sets+="${sets:+,}{\"a\":\"$a\",\"n\":$c,\"d\":$REPLY,\"cl\":$(num "$clp"),\"cls\":\"$cls\",\"n6\":$(num "$n6")}"     # n -1: ipset yok, bilinmiyor
     done
     prof prov_names
     asn_ris && gt=$(stat -c %Y "$REPLY" 2>/dev/null || echo 0)       # sağlayıcı listelerinin kurulduğu verinin anı
@@ -10494,9 +10573,9 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     # bulut listeleri: kaynak başına sayı / son indirme, CSF zincirindeki küme boyutu
     local cs="" ccat="" cn=-1 cx
     if [ -r "$CLOUD_DIR/status" ]; then
-        while IFS='|' read -r n c t e f w wm; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45)
+        while IFS='|' read -r n c t e f w wm c6 _; do   # w: sınırdan (wm) geniş olduğu için alınmayan aralık (1.16.45); c6: IPv6 aralık sayısı (1.19.14)
             [[ "$n" =~ ^[a-z0-9-]+$ ]] || continue
-            cs+="${cs:+,}{\"n\":\"$n\",\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f"),\"e\":\"${e//[^a-z0-9:]/}\",\"w\":$(num "$w"),\"wm\":$(num "$wm")}"
+            cs+="${cs:+,}{\"n\":\"$n\",\"c\":$(num "$c"),\"t\":$(num "$t"),\"f\":$(num "$f"),\"e\":\"${e//[^a-z0-9:]/}\",\"w\":$(num "$w"),\"wm\":$(num "$wm"),\"c6\":$(num "$c6")}"
         done < <(cl_st)
     fi
     local cflt=""
@@ -10521,7 +10600,7 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     local cpot; cloud_pot; cpot="$REPLY"
     prof prov_cloudpot
     local CL_SSH CL_FTP; ssh_ports; CL_SSH="$REPLY"; ftp_passive; CL_FTP="$REPLY"   # kip penceresinin servis çipleri (SSH portu, FTP pasif aralığı)
-    jstr "$CLOUD_EXTRA"; o+=",\"cloud\":{\"extra\":$REPLY,\"pot\":$cpot,\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"sources\":\"$CLOUD_SOURCES\",\"tcp\":\"$CLOUD_TCP\",\"udp\":\"$CLOUD_UDP\",\"modes\":\"$CLOUD_MODES\",\"ssh\":\"$CL_SSH\",\"ftp_pasv\":\"$CL_FTP\",\"urls\":\"$CLOUD_URLS\",\"src\":[$cs],\"cat\":{$ccat},\"fcat\":{$cflt},\"lcat\":{$clnk},\"n\":$cn}"
+    jstr "$CLOUD_EXTRA"; o+=",\"cloud\":{\"extra\":$REPLY,\"pot\":$cpot,\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"sources\":\"$CLOUD_SOURCES\",\"tcp\":\"$CLOUD_TCP\",\"udp\":\"$CLOUD_UDP\",\"modes\":\"$CLOUD_MODES\",\"ssh\":\"$CL_SSH\",\"ftp_pasv\":\"$CL_FTP\",\"urls\":\"$CLOUD_URLS\",\"src\":[$cs],\"cat\":{$ccat},\"fcat\":{$cflt},\"lcat\":{$clnk},\"n\":$cn,\"g6\":$(v6_gate && echo 1 || echo 0)}"   # g6: IPv6 kapısı (1.19.14; kural IPv6'ya da uygulanıyor mu)
     # ülke banı (1.16.34, salt okunur: ülke kodunu CSF'in ayarında kullanıcı yazar, eklenti dokunmaz): CC_DENY (her şey) ve
     # CC_DENY_PORTS (port listesi) içindeki iki harfli kodlar; n = CSF'in yüklediği aralık (cc_xx kümesi; -1 bilinmiyor), z = bölge
     # dosyasındaki aralık (-1 dosya yok: lfd henüz indirmedi)

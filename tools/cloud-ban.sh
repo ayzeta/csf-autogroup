@@ -19,6 +19,7 @@
 #   cloud-ban.sh --remove   kuralı, ipset'i ve csfpost.sh satırını kaldır
 # Durum dosyaları CACHE altında: active (kaynak adları), ports (liste başına "p AD KİP TCP UDP"; eski biçim tcp=… / udp=… bütün
 # listeler için), self (sunucu IP'leri), <ad>.txt, groups (uygulanan küme başına "küme kip tcp udp üye"; üye cl / as / mix; tools/ban-leak.sh okur).
+# IPv6 (1.19.14): <ad>.txt6 (listenin IPv6 aralıkları, aynı dosyadan), groups6 (IPv6 kümeleri); durum satırının 8. alanı IPv6 aralık sayısı.
 # Kipler: svc = yalnız seçilen portlarda yeni bağlantı düşer · all = her yeni bağlantı düşer · exc = seçilen portlar dışında her yeni
 # bağlantı düşer. Aynı politikadaki listeler tek kümede; politika tekse küme ag_cloud, birden çoksa ag_cl1, ag_cl2 … (ag_cloud her
 # zaman bütün listelerin birleşimi: eklentinin sayım ve "bu IP listede mi" sorusu ondan okur)
@@ -50,6 +51,11 @@ log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "cloud-ban: $1" >> "$L
 FILTER="$(dirname "$SELF_PATH")/src-filter.pl"
 pick() {         # [SÜZGEÇ] → stdin süzülür
     if [ -n "${1:-}" ] && [ "$1" != "-" ]; then perl "$FILTER" "$1" | ipv4_list 10; else ipv4_list 10; fi
+}
+# IPv6 ikizi (V8a): aynı indirilen dosyadan, aynı süzgeçle IPv6 önekleri. Sınır /19: gerçek listelerde en geniş önek /32 (AWS, Linode;
+# ölçüldü 2026-12-27: Google Cloud /44, Azure AzureCloud /36, Oracle /35, Vultr /38, DigitalOcean /48)
+pick6() {        # [SÜZGEÇ] → stdin süzülür
+    if [ -n "${1:-}" ] && [ "$1" != "-" ]; then SRCF_FAM=6 perl "$FILTER" "$1" | ipv6_list 19; else ipv6_list 19; fi
 }
 fetch() {        # DOSYA ADRES [DESEN] → 0 = tam liste DOSYA'da (FETCH_ERR'e bak). Desen varsa adres bir sayfadır: sayfada desene uyan ilk
     # bağlantı indirilir (Microsoft Service Tags her hafta yeni adla yayımlanır; sabit olan indirme sayfası — hazır Azure kutusu da böyle)
@@ -95,7 +101,122 @@ rules_del() {
     local x; for x in $(ipset list -n 2>/dev/null | grep -E '^ag_cl[0-9]+(_t)?$'); do ipset destroy "$x" 2>/dev/null; done
     xchains_del
     rm -f "$CACHE/groups"
+    rules6_del
     return 0
+}
+# ── IPv6 İKİZİ (V8a, 1.19.14) ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Aynı listelerin IPv6 aralıkları (CACHE/<ad>.txt6) aynı politikayla ip6tables mangle PREROUTING'te: zincir ve alt zincir adları IPv4'teki
+# (AG_CLOUD, AG_CLX<n>), kümeler ag6_cloud (birleşim) ve ag6_cl<n> (politika grubu; n IPv4'teki grup numarası). Yalnız IPv6 kapısı açıkken
+# (ag_v6_gate: CSF'te IPV6 = "1", sunucunun genel IPv6 adresi, ip6tables); kapalıyken ikiz kurulmaz, varsa kaldırılır — IPv4 kuralı aynı.
+# Muafiyetler IPv4'tekinin aynısı: izin listesinin IPv6 kayıtları (ag_allow_entries6) ve sunucunun IPv6 adresleri kümede nomatch, tek portluk
+# izin zincirde RETURN, CSF'in IPv6 CC_ALLOW kümeleri (cc_6_<kod>) RETURN. Ban koruması (ban-guard.sh) ve sayaç (block-hits.sh) IPv6'da yok:
+# atlama PREROUTING'in başına. CSF her yeniden yüklemede IPv6 mangle tablosunu da siler (ölçüldü); csfpost.sh'taki aynı --apply satırı
+# ikisini birlikte geri kurar (yeni satır yok). groups6: IPv6 kümeleri, groups'la aynı biçim (ban-leak.sh groups'u okur, ona dokunulmaz)
+SET6=ag6_cloud
+I6() { ip6tables -t mangle "$@"; }
+rules6_del() {   # IPv6 ikizinin hepsi: atlama, zincir, alt zincirler, kümeler. ip6tables / küme yoksa bir şey yapılmaz
+    local x
+    if command -v ip6tables >/dev/null 2>&1; then
+        while I6 -D PREROUTING ! -i lo -j "$CHAIN" 2>/dev/null; do :; done
+        I6 -F "$CHAIN" 2>/dev/null; I6 -X "$CHAIN" 2>/dev/null
+        for x in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do I6 -F "$x" 2>/dev/null; I6 -X "$x" 2>/dev/null; done
+    fi
+    for x in $(ipset list -n 2>/dev/null | grep -E '^ag6_(cloud|cl[0-9]+)(_t)?$'); do ipset destroy "$x" 2>/dev/null; done
+    rm -f "$CACHE/groups6"
+    return 0
+}
+order6_ok() {    # 0: IPv6 atlaması mangle PREROUTING'te tek, önünde yalnız eklentinin zincirleri
+    local s n
+    s=$(I6 -S PREROUTING 2>/dev/null | grep -- '^-A PREROUTING ' | sed 's/[[:space:]]*$//')
+    n=$(printf '%s\n' "$s" | grep -n -- "-j $CHAIN\$" | cut -d: -f1)
+    [ -n "$n" ] && [ "$(printf '%s\n' "$n" | grep -c .)" -eq 1 ] || return 1
+    ! { [ "$n" -gt 1 ] && printf '%s\n' "$s" | head -n $(( n - 1 )) | grep -vqE -- '-j (AG_GUARD|AG_CLOUD)$|--match-set ag_hits src$'; }
+}
+order6_fix() {
+    I6 -L "$CHAIN" -n >/dev/null 2>&1 || return 1
+    order6_ok && return 0
+    XT_IPT=ip6tables ag_jump_place "$CHAIN" 1 || { log "$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
+    log "$(tx "IPv6 kuralı mangle PREROUTING zincirinin başına alındı" "IPv6 rule moved to the top of the mangle PREROUTING chain")"
+}
+check6() {       # --check'in IPv6 payı: kapı açık ve ikiz kuruluysa yerinde mi; kapı kapalıyken ikiz duruyorsa 1 (--sync kaldırır)
+    if ag_v6_gate; then
+        [ -s "$CACHE/groups6" ] || return 0
+        order6_fix; return
+    fi
+    command -v ip6tables >/dev/null 2>&1 && I6 -L "$CHAIN" -n >/dev/null 2>&1 && return 1
+    ipset list -n 2>/dev/null | grep -qE '^ag6_(cloud|cl[0-9]+)$' && return 1
+    return 0
+}
+apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenleriyle): IPv6 kümeleri ve kuralları. Hiçbir listede IPv6 aralığı
+    # yoksa ikiz kaldırılır
+    ag_v6_gate || { rules6_del; return 0; }
+    local g x s S X pk pt pu pr pa pp ents6 nom6 alf gon="" any=0 wide6=0 ct6="" cu6=""
+    local -a GS6=() XC6=()
+    if [ ${#GK[@]} -eq 1 ]; then GS6=("$SET6"); else for g in "${!GK[@]}"; do GS6+=("ag6_cl$((g + 1))"); done; fi
+    for g in "${!GK[@]}"; do for x in ${GL[g]}; do [ -s "$CACHE/$x.txt6" ] && { gon+=" $((g + 1)) "; any=1; break; }; done; done
+    [ "$any" = 1 ] || { rules6_del; return 0; }
+    command -v ipset >/dev/null 2>&1 || return 1
+    ents6=$(ag_allow_entries6)
+    nom6=$( { ag_self6; printf '%s\n' "$ents6" | awk '$1 == "F" { print $2 }'; } | LC_ALL=C sort -u | sed '/^$/d')
+    # izinli aralıklar başlangıca göre sıralı ("alt üst", 32 hane; dizgi sırası sayı sırası): izinli bir aralığın tamamen içinde kalan liste
+    # aralığı hiç eklenmez, izinli adres daha darsa nomatch (IPv4'teki al_cut kuralı; ikili arama)
+    alf=$(mktemp) || return 1
+    printf '%s\n' "$ents6" | LC_ALL=C awk "$A6_AWK"'$1 == "F" && a6net($2) != "" { print A6LO, A6HI }' | LC_ALL=C sort > "$alf"
+    for x in $all_l; do awk -v n="$x" 'index($0, ":") { print n, $1 }' "$CACHE/$x.txt6" 2>/dev/null; done |
+        LC_ALL=C awk -v gmap="$gmap" -v ng="${#GK[@]}" -v gon="$gon" -v un="$SET6" -v nom="$nom6" -v alf="$alf" "$A6_AWK"'
+            function head(s) { print "create " s " hash:net family inet6 hashsize 4096 maxelem 262144 -exist"
+                               print "create " s "_t hash:net family inet6 hashsize 4096 maxelem 262144 -exist"; print "flush " s "_t" }
+            function tail(s,   i) { for (i = 1; i <= nn; i++) print "add " s "_t " NM[i] " nomatch -exist"; print "swap " s "_t " s; print "destroy " s "_t" }
+            BEGIN { k = split(gmap, a, " "); for (i = 1; i <= k; i++) { split(a[i], b, "="); G[b[1]] = b[2] }
+                    nn = split(nom, NM, "\n"); if (nn == 1 && NM[1] == "") nn = 0
+                    while ((getline l < alf) > 0) { split(l, x, " ")
+                        if (an && (x[1] "") <= (AH[an] "")) { if ((x[2] "") > (AH[an] "")) AH[an] = x[2] } else { an++; AL[an] = x[1]; AH[an] = x[2] } } }
+            { g = G[$1]; if (g == "") next; e = a6net($2); if (e == "") next; lo = A6LO; hi = A6HI
+              q = 1; z = an; j = 0; while (q <= z) { c = int((q + z) / 2); if ((AL[c] "") <= (lo "")) { j = c; q = c + 1 } else z = c - 1 }
+              if (j && (AH[j] "") >= (hi "")) next
+              if (!((g, e) in SG)) { SG[g, e] = 1; C[g]++; E[g, C[g]] = e }
+              if (!(e in SU)) { SU[e] = 1; U[++cu] = e } }
+            END { if (ng > 1) for (g = 1; g <= ng; g++) { if (!index(gon, " " g " ")) continue
+                      s = "ag6_cl" g; head(s); for (i = 1; i <= C[g]; i++) print "add " s "_t " E[g, i] " -exist"; tail(s) }
+                  head(un); for (i = 1; i <= cu; i++) print "add " un "_t " U[i] " -exist"; tail(un) }' |
+        ipset restore -exist || { rm -f "$alf"; log "$(tx "IPv6 kümesi doldurulamadı" "could not fill the IPv6 set")"; return 1; }
+    rm -f "$alf"
+    ag_chain_new
+    for g in "${!GK[@]}"; do read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""
+        case "$pk" in svc) ct6+="${ct6:+,}$pt"; cu6+="${cu6:+,}$pu" ;; *) wide6=1 ;; esac; done
+    while read -r _ pr pa pp; do
+        [ -n "$pa" ] || continue
+        if [ "$pp" = all ]; then ag_rule ! "$CHAIN" -p "$pr" -s "$pa" -j RETURN; continue; fi
+        if [ "$wide6" = 0 ]; then case "$pr" in tcp) ag_port_hit "$pp" "$ct6" || continue ;; udp) ag_port_hit "$pp" "$cu6" || continue ;; esac; fi
+        ag_rule ! "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN
+    done < <(printf '%s\n' "$ents6" | grep '^P ')
+    for s in $(ag_allow_sets6); do ag_rule ! "$CHAIN" -m set --match-set "$s" src -j RETURN; done
+    : > "$CACHE/groups6.tmp.$$"
+    for g in "${!GK[@]}"; do
+        [[ "$gon" == *" $((g + 1)) "* ]] || continue
+        read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""; S="${GS6[g]}"
+        case "$pk" in
+            svc) for s in ${pt//,/ }; do ag_rule ! "$CHAIN" -p tcp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP; done
+                 for s in ${pu//,/ }; do ag_rule ! "$CHAIN" -p udp --dport "$s" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP; done ;;
+            all) ag_rule ! "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j DROP ;;
+            exc) X="AG_CLX$((g + 1))"; XC6+=("$X")
+                 for s in ${pt//,/ }; do ag_rule ! "$X" -p tcp --dport "$s" -j RETURN; done
+                 for s in ${pu//,/ }; do ag_rule ! "$X" -p udp --dport "$s" -j RETURN; done
+                 ag_rule ! "$X" -j DROP
+                 ag_rule ! "$CHAIN" -m conntrack --ctstate NEW -m set --match-set "$S" src -j "$X" ;;
+        esac
+        local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
+        printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups6.tmp.$$"
+    done
+    XT_IPT=ip6tables ag_chain_load "${XC6[@]}" "$CHAIN" || { rm -f "$CACHE/groups6.tmp.$$"; log "$(tx "IPv6 kuralları yüklenemedi" "could not load the IPv6 rules")"; return 1; }
+    for s in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do
+        printf '%s\n' "${XC6[@]}" | grep -qx "$s" || { I6 -F "$s" 2>/dev/null; I6 -X "$s" 2>/dev/null; }
+    done
+    mv -f "$CACHE/groups6.tmp.$$" "$CACHE/groups6"
+    for s in $(ipset list -n 2>/dev/null | grep -E '^ag6_cl[0-9]+$'); do
+        [ ${#GK[@]} -gt 1 ] && [[ "$gon" == *" ${s#ag6_cl} "* ]] || ipset destroy "$s" 2>/dev/null
+    done
+    order6_fix
 }
 xchains_del() {  # "hariç" kiplerinin alt zincirleri (AG_CLX1 …); ana zincirden atlama kalmamış olmalı
     local x; for x in $(M -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do M -F "$x" 2>/dev/null; M -X "$x" 2>/dev/null; done
@@ -240,6 +361,7 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     # artık kullanılmayan grup kümeleri (politika sayısı azaldı)
     for s in $(ipset list -n 2>/dev/null | grep -E '^ag_cl[0-9]+$'); do printf '%s\n' "${GS[@]}" | grep -qx "$s" || ipset destroy "$s" 2>/dev/null; done
     order_fix || return 1
+    apply6 || return 1                       # IPv6 ikizi (kapı kapalıysa ya da IPv6 aralığı yoksa kaldırılır)
     allow_sum > "$CACHE/.allowsum" 2>/dev/null
     return 0
 }
@@ -249,7 +371,7 @@ case "${1:-}" in
     --apply) date +%s >> "$(dirname "$CACHE")/csfpost.times" 2>/dev/null; apply; exit $? ;;
     # her turda (eklenti): kural yerinde ve Imunify'dan önce mi; sıra bozulmuşsa düzelt. csf.allow değiştiyse 3 döner
     # (muafiyetler yeniden kurulmalı: --sync)
-    --check) M -L "$CHAIN" -n >/dev/null 2>&1 || exit 1; order_fix || exit 1
+    --check) M -L "$CHAIN" -n >/dev/null 2>&1 || exit 1; order_fix || exit 1; check6 || exit 1
              [ "$(cat "$CACHE/.allowsum" 2>/dev/null)" = "$(allow_sum)" ] || exit 3; exit 0 ;;
     --sync) hook_add; apply; exit $? ;;          # eklenti: indirmeden csfpost satırı + kural (portlar ya da kaynak seçimi değişti)
     --remove) rules_del; hook_del; rm -f "$CACHE/status" "$CACHE/active"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
@@ -272,13 +394,14 @@ while IFS= read -r s; do
     [[ "$flt" == *"|"* ]] && { lnk="${flt#*|}"; flt="${flt%%|*}"; }; [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old")
-    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"
+    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"; new6=""
     if [[ "$src" =~ ^asn:([0-9]{1,10})$ ]]; then
         # sağlayıcı (ASN): aralıklar indirilmez, yerel ağ verisinden üretilmiş listeden alınır (tools/asn-cidr.pl; motor bu
         # araçtan önce çalıştırır). Liste yoksa / boşsa "nodata": önceki liste korunur (kabul kuralı aşağıda, öteki kaynaklarla aynı)
         af="${ASN_DIR:-$(dirname "$CACHE")/asn}/lists/as${BASH_REMATCH[1]}.txt"
         if [ -s "$af" ]; then new=$(pick "" < "$af"); else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ağ verisinde bu sağlayıcının duyurduğu aralık yok" "the network data has no announced range for this provider")"; fi
-    elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); else new=""; fi
+        [ -s "${af}6" ] && new6=$(pick6 "" < "${af}6")       # IPv6 ikizi aynı araçtan (asn-cidr.pl .txt6; IPv6 dizini yoksa dosya yok)
+    elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); new6=$(pick6 "$flt" < "$raw"); else new=""; fi
     rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
@@ -291,14 +414,18 @@ while IFS= read -r s; do
     else
         # geçici dosyaya yaz, sonra yer değiştir: başka bir okuyucu (csfpost.sh'taki --apply, dışarıdan okuyan araç) yarım dosya görmesin
         printf '%s\n' "$new" > "$old.tmp.$$" && mv -f "$old.tmp.$$" "$old" || rm -f "$old.tmp.$$"
+        # IPv6 listesi IPv4'ün kabul kuralına bağlı (V8a): kaynak kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
+        printf '%s' "$new6${new6:+$'\n'}" > "${old}6.tmp.$$" && mv -f "${old}6.tmp.$$" "${old}6" || rm -f "${old}6.tmp.$$"
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
-    st+="$name|$n|$ot|$err|$ff|$wd|10"$'\n'     # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır
+    n6=$(grep -c . "${old}6" 2>/dev/null); [[ "$n6" =~ ^[0-9]+$ ]] || n6=0
+    st+="$name|$n|$ot|$err|$ff|$wd|10|$n6"$'\n'     # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır, 8. alan: IPv6 aralık sayısı
 done <<< "${SRC:-}"
 printf '%s' "$st" > "$CACHE/status.tmp.$$" && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
 [ "${NOAPPLY:-0}" = 1 ] && exit 0          # yalnız indir (eklentinin yoklaması: seçili olmayan listeler, CSF'e yazılmaz)
 hook_add
 apply || exit 1
 log "$(txf "uygulandı: %s aralık" "applied: %s ranges" "$(ipset list -t "$SET" 2>/dev/null | awk -F': ' '/^Number of entries/ { print $2 }')")"
+[ -s "$CACHE/groups6" ] && log "$(txf "IPv6 uygulandı: %s aralık" "IPv6 applied: %s ranges" "$(ipset list -t "$SET6" 2>/dev/null | awk -F': ' '/^Number of entries/ { print $2 }')")"
 exit 0

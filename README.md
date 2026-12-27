@@ -311,7 +311,9 @@ settings, with no prompts. `config.env` is left untouched.
   count and, when the block is watched, its watch (see
   [How grouping works](#how-grouping-works)); an address or range can be muted
   from its card. Owner, bans by service and allows for an IPv6 range are IPv4
-  only so far.
+  only so far. When a rented-server list or a provider rule covers an IPv6
+  address or range (the rules apply to IPv6 too, see Rented-server lists), the
+  card shows it in the same rows as the IPv4 card, with its rule.
   IPv6 lines of the CSF files appear in the overview's lists by the same rule
   as IPv4 lines: *Active bans* shows every IPv6 range ban (permanent, temporary,
   by port) and the single IPv6 addresses banned from the panel, with their
@@ -1082,8 +1084,8 @@ tab. Key options:
   the server's own).
 - Local network data (the `local` owner source): `NET_FILES` — the files
   downloaded (`ris` announced ranges from RIPE RIS, `ris6` the same for IPv6:
-  a provider's IPv6 range list is built from it, but the firewall rule covers
-  IPv4 only so far, `nro` allocation records:
+  a provider's IPv6 range list is built from it and the provider rule covers it
+  when IPv6 is on (see Rented-server lists), `nro` allocation records:
   registry, country and allocation date, `names` AS names; leave one out to stop
   downloading it, its index is deleted). The files are downloaded at the refresh
   hour every `NET_REFRESH_DAYS` days (default 1) and turned into indexes in the
@@ -1124,7 +1126,7 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/`, `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
+`denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, and `groups6`), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
@@ -1207,8 +1209,8 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   connections coming from the provider: connections this server opens to the
   provider (backups, APIs, outgoing mail) keep working with every rule.
 - **Where the addresses come from:** the announced ranges of the local network
-  data (`NET_FILES` includes `ris`, the default; `ris6` for a list's IPv6 twin, which is
-  built but not applied yet: the rule covers IPv4 only) — the same data that answers "whose address is this" on the IP card,
+  data (`NET_FILES` includes `ris`, the default; `ris6` for the list's IPv6 twin, applied
+  with the same rule while IPv6 is on, see Rented-server lists) — the same data that answers "whose address is this" on the IP card,
   and the same rule: an address belongs to the provider that announces the
   narrowest range containing it, so a range another provider announces inside a
   wider one stays out of the list. The data is downloaded once a day by default
@@ -1425,6 +1427,25 @@ exists, since CSF then runs only that one). If a service you rely on runs in one
 and calls your sites, allow its address. `tools/cloud-ban.sh` does the work;
 the plugin runs it.
 
+**IPv6.** The same lists and provider rules apply to IPv6 traffic while CSF's
+`IPV6` setting is on and the server has a global IPv6 address (checked on every
+apply; otherwise no IPv6 rule is set and an existing one is removed, the IPv4
+rule stays as it is). The IPv6 ranges come from the same download and the same
+filter as the IPv4 ones (a provider's from the network data's `ris6` file) and
+follow the IPv4 list: when the download is accepted the IPv6 list is replaced,
+when it is rejected the previous one stays. There is no separate IPv6 setting:
+each list's rule (everything, selected services, everything except) is the
+same, again only for new incoming connections. The exemptions are the same:
+IPv6 entries of the allow list and of the allowed services, this server's IPv6
+addresses, single-port allow lines on their port, CSF's IPv6 `CC_ALLOW` sets.
+The rule sits in the IPv6 `mangle` table's `PREROUTING` with the same chain
+names; the sets are `ag6_cloud` and `ag6_cl1`, `ag6_cl2` … (`csf -g` shows an
+address in them as `IPSET: Set:ag6_cloud Match:…`). The same `csfpost.sh` line
+puts both back after a CSF restart. The Providers tab shows a list's and a
+provider's IPv6 range count next to the IPv4 one while the IPv6 rule applies.
+Ranges wider than `/19` (rented-server lists) or `/29` (allowed services) are
+not taken. The ban guard and the block counter do not cover IPv6 yet.
+
 **Boxes (rented servers and allowed services).** Both cards show their lists as
 boxes, built-in or your own alike. The built-in boxes are only a starting set:
 a box holds one or more sources (download addresses), shown as chips when there
@@ -1520,8 +1541,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   files; what it does not read is named in `gaps` only where the server has
   it: `csf_ipv6_off` (CSF's IPV6 setting is off), `v6_geo` (CSF's IPv6 country
   or provider sets), `v6_blocklist` (CSF block lists), `v6_imunify`
-  (Imunify360). The plugin's own rules (rented-server lists, provider rules)
-  cover IPv4 only and do not block an IPv6 address. While CSF's IPV6 setting
+  (Imunify360). The plugin's rented-server lists and provider rules apply to
+  IPv6 too (since 1.19.14) and are read like for IPv4 (`cloud_list`, `asn`,
+  `asn_ports`); the ban guard is IPv4 only (it adds no block of its own). While CSF's IPV6 setting
   is off, an IPv6 line in csf.deny or csf.allow is not reported as a block or
   an allow (CSF does not load it); temporary entries are still reported.
 - On an error the answer is `{"ok":false,…}` with HTTP 500; the caller should

@@ -169,7 +169,7 @@ mcheck "sağlayıcı banı: devralınan kural CSF'tekiyle aynı (CC_DENY → her
 mcheck "sağlayıcı banı: uygulanan durum kaydı yeni biçimde, olaylar devralma + taşıma + uygulanan liste" \
     "grep -q '^v=2' '$R/var/lib/csf_autogroup/provider' && grep -q '\"type\":\"provider\".*\"op\":\"take\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\".*\"op\":\"migrate\"' '$R/var/lib/csf_autogroup/events.jsonl' && grep -q '\"type\":\"provider\",\"asn\":\"AS396982\",\"all\":\"AS14061\",\"mode\":\"own\"' '$R/var/lib/csf_autogroup/events.jsonl'"
 mcheck "sağlayıcı banı: durum çıktısında banlı sağlayıcı kendi kuralıyla (how, aralık sayısı, portlar sonda)" \
-    "run --status --json 2>/dev/null > '$W/out/prov.st.json'; grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"80,443\",\"udp\":\"443\"}' '$W/out/prov.st.json' && grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\",\"n\":1,\"tcp\":\"\",\"udp\":\"\"}' '$W/out/prov.st.json'"
+    "run --status --json 2>/dev/null > '$W/out/prov.st.json'; grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"80,443\",\"udp\":\"443\",\"n6\":0}' '$W/out/prov.st.json' && grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\",\"n\":1,\"tcp\":\"\",\"udp\":\"\",\"n6\":0}' '$W/out/prov.st.json'"
 # sağlayıcının listesi aracın durum dosyasında satırdır ama KİRALIK LİSTE değildir: panelin kiralık liste kaynakları (cloud.src) onu taşımaz
 # (önce katmanın "son indirme" saati ve alınamayan liste sayısı sağlayıcı listelerini de sayıyordu; haftalık özet ve yenileme tablosu da)
 mcheck "sağlayıcı banı: sağlayıcının listesi kiralık liste kaynağı sayılmaz (durum dosyasında var, cloud.src'de yok)" \
@@ -190,7 +190,7 @@ mk prov3;      printf '%s\n' 'CC_DENY = "AS14061"' 'CC_DENY_PORTS = "AS396982"' 
 before=$(kok_on && grep '^CC_DENY' "$R/etc/csf/csf.conf"); quiet
 mcheck "sağlayıcı banı: ipset yoksa devralma yapılmaz (CSF'in ayarı ve config.env aynı)" "[ \"\$(grep '^CC_DENY' '$R/etc/csf/csf.conf')\" = \"\$before\" ] && ! grep -q '^ASN_LIST=' '$R/app/config.env'"
 mcheck "sağlayıcı banı: CSF'in ayarında duran kod banlı görünür (CSF'in kuralıyla: her şey / port listesi)" \
-    "run --status --json 2>/dev/null > '$W/out/prov3.st.json'; grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\"' '$W/out/prov3.st.json' && grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":[-0-9]*,\"tcp\":\"80,443\",\"udp\":\"443\"}' '$W/out/prov3.st.json'"
+    "run --status --json 2>/dev/null > '$W/out/prov3.st.json'; grep -q '\"asn\":\"14061\",\"name\":\"[^\"]*\",\"how\":\"all\"' '$W/out/prov3.st.json' && grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":[-0-9]*,\"tcp\":\"80,443\",\"udp\":\"443\",\"n6\":0}' '$W/out/prov3.st.json'"
 # sağlayıcı banı kapalıyken (kaydedilmiş 0) elle yazılmış koda dokunulmaz
 provkur prov4; printf '%s\n' 'CC_DENY_PORTS = "AS396982"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' >> "$R/etc/csf/csf.conf"
 kok_on && printf '%s\n' ASN_BAN=0 >> "$R/app/config.env"
@@ -200,7 +200,7 @@ before=$(kok_on && grep '^CC_DENY' "$R/etc/csf/csf.conf"); quiet
 provkur prov5; kok_on && printf '%s\n' ASN_BAN=1 ASN_LIST=AS396982 'CLOUD_MODES="aws=svc:web: as396982=svc::2222"' >> "$R/app/config.env"
 quiet
 mcheck "sağlayıcı banı: durum çıktısı ve IP sorgusu sağlayıcının kayıtlı kuralını aynı söyler (port 2222; varsayılan web değil)" \
-    "run --status --json 2>/dev/null | grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"2222\",\"udp\":\"\"}' && run --lookup 34.64.1.1 --json 2>/dev/null | grep -q '\"kind\":\"ccport\",\"what\":\"AS396982\",\"tcp\":\"2222\",\"udp\":\"\"}'"
+    "run --status --json 2>/dev/null | grep -q '\"asn\":\"396982\",\"name\":\"[^\"]*\",\"how\":\"ports\",\"n\":1,\"tcp\":\"2222\",\"udp\":\"\",\"n6\":0}' && run --lookup 34.64.1.1 --json 2>/dev/null | grep -q '\"kind\":\"ccport\",\"what\":\"AS396982\",\"tcp\":\"2222\",\"udp\":\"\"}'"
 R="$W/roots/prov4"
 mcheck "sağlayıcı banı kapalıyken CSF'e elle yazılmış koda dokunulmaz" "[ \"\$(grep '^CC_DENY' '$R/etc/csf/csf.conf')\" = \"\$before\" ] && ! [ -s '$R/var/lib/csf_autogroup/cloud/active' ]"
 
@@ -2481,7 +2481,7 @@ mcheck "IPv6 aralık: içindekiler (tekil, dar aralık — büyük harfli satır
 mcheck "IPv6 aralık: dar aralığın kendi satırı (elle büyük harfli yazım, ham satırı) ve onu kapsayan /48 kalıcı + geçici, /32" \
     "grep -q '^{\"ok\":true,\"ip\":\"2001:db8:10:7::/64\",\"fam\":6,\"bits\":64,\"self\":false,\"deny\":\"2001:DB8:10:7::/64 # elle buyuk harf\"' '$W/out/v6rg.64' && grep -q '\"own\":\[{\"t\":\"cidr\",\"a\":\"2001:db8:10:7::/64\",.*\"cm\":\"elle buyuk harf\"' '$W/out/v6rg.64' && python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); sys.exit(0 if [(x[\"t\"], x[\"a\"]) for x in d[\"cov\"]] == [(\"cidr\", \"2001:db8:10::/48\"), (\"cidr\", \"2001:db8::/32\"), (\"temp\", \"2001:db8:10::/48\")] and d[\"in\"] == [] and d[\"in_n\"] == 0 else 1)' '$W/out/v6rg.64'"
 mcheck "IPv6 aralık: içindekiler en çok 200 satır, in_n toplamı söyler; kaydı olmayan aralık banlı değil, listeler boş" \
-    "python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if len(d[\"in\"]) == 200 and d[\"in_n\"] == 205 and d[\"st\"][\"e\"] == \"ban\" else 1)' < <(v6r 2001:db8:20::/48) && v6r 2001:db9::/48 | grep -q '\"st\":{\"e\":\"none\",\"k\":\[\]},\"own\":\[\],\"cov\":\[\],\"in\":\[\],\"in_n\":0,\"csf6\":1\(,\"up6\":\[.*\]\)\?,\"ign6\":null}\$'"
+    "python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if len(d[\"in\"]) == 200 and d[\"in_n\"] == 205 and d[\"st\"][\"e\"] == \"ban\" else 1)' < <(v6r 2001:db8:20::/48) && v6r 2001:db9::/48 | grep -q '\"st\":{\"e\":\"none\",\"k\":\[\]},\"own\":\[\],\"cov\":\[\],\"in\":\[\],\"in_n\":0,\"csf6\":1\(,\"up6\":\[.*\]\)\?,\"ign6\":null,\"covers\":\[\]}\$'"
 mcheck "IPv6 aralık: izinli aralığın kendi izni → alw (kaynağıyla); sunucunun adresi içerideyse self; bozuk girdi, /0 ve /128 reddedilir (çıkış 2)" \
     "v6r 2001:db8:12::/48 | grep -q '\"wl\":\"csf.allow: 2001:db8:12::/48 (izin aralik)\",\"wfull\":1,.*\"st\":{\"e\":\"alw\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",\"m\":\"all\",\"end\":0}\],\"al\":{\"ff\":1,\"src\":\"csf.allow: 2001:db8:12::/48\"}}' && v6r 2001:db8:ff::/48 | grep -q '\"self\":true,.*\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cidr\",\"a\":\"2001:db8::/32\",\"m\":\"all\",\"end\":0}\],\"self\":1}' && v6r '2001:db8:::/48' | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && ! run --lookup 2001:db8::/0 >/dev/null 2>&1 && ! run --lookup 2001:db8::1/128 >/dev/null 2>&1"
 mcheck "IPv6 aralık: düz metin (satırlar, kapsayanlar, içindeki kayıt sayısı); IPv4 sorgusu ve durum çıktısı eskisi gibi" \
@@ -3093,6 +3093,48 @@ v7mk v7bf 1
 if kok_on; then for x in 1 2 3; do v6s 2001:db8:20:$x::a; done; quiet; echo '2001:db8:20::/56 # elle' >> "$D"; quiet; run --status --json > "$W/out/v7bf.st" 2>/dev/null; fi
 mcheck "IPv6 site (/56): Kontrol satırı birim sonradan bütünüyle banlanınca düşer; banlı birim yeniden bildirilmez" \
     "[ \$(grep -c '\"type\":\"warnpfx\"' \"\$(EVF)\") = 1 ] && python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); sys.exit(0 if d[\"v6\"][\"rv\"] == [] else 1)' '$W/out/v7bf.st'"
+# ── KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (V8a, 1.19.14) ──────────────────────────────────────────────────────────────────────
+# Aracın yazdığı .txt6 dosyalarından üyelik (v6_cl_cover): IPv6 adres / aralık kartı, düz metin sorgu, ip_info ve durum çıktısının sayıları.
+# İki liste aynı adresi kapsar (oracle her şey, vultr web), sağlayıcı AS64777 hariç kuralıyla; taklit ipset 2001:db8:70::5'i kümede nomatch
+# sayar (izinli / sunucunun adresi gibi): kapsama durum kaydında kalır, sorgunun covers'ına girmez (IPv4'ün cloud_has kuralı). Kapı kapalı
+# (CSF IPV6=0) kökte aynı dosyalar kural sayılmaz. Gerçek CSF + gerçek trafik: scratchpad asn\v8a-gercek.sh
+v8mk() {     # ad IPV6
+    mkm "$1" 1; kok_on || return 0
+    [ "$2" = 1 ] && echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    local C8="$R/var/lib/csf_autogroup/cloud"; mkdir -p "$C8"
+    printf '151.70.1.0/24\n' > "$C8/oracle.txt"; printf '2001:db8:70::/48\n' > "$C8/oracle.txt6"
+    printf '45.32.0.0/16\n' > "$C8/vultr.txt"; printf '2001:db8:70::/44\n' > "$C8/vultr.txt6"
+    printf '198.18.0.0/16\n' > "$C8/as64777.txt"; printf '2001:db8:9000::/40\n' > "$C8/as64777.txt6"
+    printf 'oracle vultr as64777\n' > "$C8/active"; printf '%s\n' "p oracle all - -" "p vultr svc 80,443 443" "p as64777 exc 22 -" > "$C8/ports"
+    printf '%s\n' "oracle|1|$NOW||0|0|10|1" "vultr|1|$NOW||0|0|10|1" "as64777|1|$NOW||0|0|10|1" > "$C8/status"
+    printf '%s\n' CLOUD_BAN=1 CLOUD_SOURCES=oracle,vultr 'CLOUD_MODES="oracle=all:: vultr=svc:web: as64777=exc:ssh:"' ASN_BAN=1 ASN_LIST=AS64777 >> "$R/app/config.env"
+    mkdir -p "$R/bin"; printf '#!/bin/bash\ncase "$*" in "list -n ag_cloud"|"list -n ag6_cloud"|"test ag_cloud"*) exit 0 ;; "-q test ag6_cloud 2001:db8:70::5") exit 1 ;; "-q test ag6_cloud "*) exit 0 ;; esac\nexit 1\n' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
+}
+v8mk v8a 1
+if kok_on; then
+    run --lookup 2001:db8:70::1 --json > "$W/out/v8a.1" 2>/dev/null; run --lookup 2001:db8:71::1 --json > "$W/out/v8a.2" 2>/dev/null
+    run --lookup 2001:db8:9000::1 --json > "$W/out/v8a.3" 2>/dev/null; run --lookup 2001:db8:70::5 --json > "$W/out/v8a.4" 2>/dev/null
+    run --lookup 2001:db8:70::1 > "$W/out/v8a.t" 2>/dev/null; run --lookup 2001:db8:70::/48 --json > "$W/out/v8a.r" 2>/dev/null; run --lookup 2001:db8:70::/48 > "$W/out/v8a.rt" 2>/dev/null
+    run --ip-info 2001:db8:70::1 > "$W/out/v8a.ii" 2>/dev/null; run --status --json > "$W/out/v8a.st" 2>/dev/null
+fi
+mcheck "IPv6 adresi iki kiralık listede: covers ikisi kendi kuralıyla, durum kaydında cl öğeleri, tam ban (her şey kipi önde)" \
+    "grep -q '\"covers\":\[{\"kind\":\"cloud\",\"what\":\"oracle\",\"mode\":\"all\",\"tcp\":\"\",\"udp\":\"\"},{\"kind\":\"cloud\",\"what\":\"vultr\",\"mode\":\"svc\",\"tcp\":\"80,443\",\"udp\":\"443\"}\]' '$W/out/v8a.1' && grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"cl\",\"a\":\"oracle\",\"m\":\"all\",\"end\":0},{\"t\":\"cl\",\"a\":\"vultr\",\"m\":\"ports\",\"tcp\":\"80,443\",\"udp\":\"443\",\"end\":0}\]' '$W/out/v8a.1'"
+mcheck "IPv6 birimleri (/64, /56, /48): birimi BÜTÜNÜYLE kapsayan listeler; yalnız geniş listedeki adres kısmi" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); L = d[\"lvs\"]; f = lambda u: [k[\"a\"] for k in L[u][\"k\"]]; sys.exit(0 if f(\"2001:db8:70::/64\") == [\"oracle\", \"vultr\"] and f(\"2001:db8:70::/48\") == [\"oracle\", \"vultr\"] and L[\"2001:db8:70::/56\"][\"e\"] == \"ban\" else 1)' '$W/out/v8a.1' && grep -q '\"st\":{\"e\":\"part\",\"k\":\[{\"t\":\"cl\",\"a\":\"vultr\"' '$W/out/v8a.2'"
+mcheck "IPv6 sağlayıcı kuralı (hariç kipi): covers ccport + exc, durum kaydında asn öğesi exc: önekli" \
+    "grep -q '\"covers\":\[{\"kind\":\"ccport\",\"what\":\"AS64777\",\"tcp\":\"22\",\"udp\":\"\",\"exc\":1}\]' '$W/out/v8a.3' && grep -q '{\"t\":\"asn\",\"a\":\"AS64777\",\"m\":\"ports\",\"tcp\":\"exc:22\",\"udp\":\"exc:\",\"end\":0}' '$W/out/v8a.3'"
+mcheck "kümede nomatch adres (izinli / sunucunun adresi): covers boş, kapsama durum kaydında" \
+    "grep -q '\"covers\":\[\]' '$W/out/v8a.4' && grep -q '\"t\":\"cl\",\"a\":\"oracle\"' '$W/out/v8a.4'"
+mcheck "düz metin sorgu ve aralık kartı: kiralık liste satırları IPv4 sorgusunun sözüyle; aralık kartı covers nesnenin sonunda" \
+    "grep -q 'Oracle Cloud · her şey kapalı' '$W/out/v8a.t' && grep -q 'Vultr · kapalı: ' '$W/out/v8a.t' && grep -q '\"covers\":\[{\"kind\":\"cloud\",\"what\":\"oracle\".*}\]}\$' '$W/out/v8a.r' && grep -q '\"st\":{\"e\":\"ban\"' '$W/out/v8a.r' && grep -q 'Oracle Cloud' '$W/out/v8a.rt'"
+mcheck "ip_info IPv6: kiralık liste kapatanı by'da (cloud_list, listenin adıyla), blocked" \
+    "grep -q '\"blocked\":true' '$W/out/v8a.ii' && grep -q '{\"kind\":\"cloud_list\",\"entry\":\"oracle\",\"rule\":\"all\",\"until\":0,\"source\":\"plugin\",\"auto\":true,\"lists\":\[\"Oracle Cloud\"\]}' '$W/out/v8a.ii'"
+mcheck "durum çıktısı: liste ve sağlayıcı nesnelerinin SONUNDA IPv6 sayısı (c6 / n6), kapı g6" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1]))[\"prov\"]; c = {s[\"n\"]: s for s in d[\"cloud\"][\"src\"]}; a = {s[\"a\"]: s for s in d[\"asn\"][\"sets\"]}; sys.exit(0 if c[\"oracle\"][\"c6\"] == 1 and list(c[\"oracle\"])[-1] == \"c6\" and d[\"cloud\"][\"g6\"] == 1 and list(d[\"cloud\"])[-1] == \"g6\" and a[\"AS64777\"][\"n6\"] == 1 and list(a[\"AS64777\"])[-1] == \"n6\" and [x for x in json.load(open(sys.argv[1]))[\"asn_banned\"] if x[\"asn\"] == \"64777\"][0][\"n6\"] == 1 else 1)' '$W/out/v8a.st'"
+v8mk v8k 0
+if kok_on; then run --lookup 2001:db8:70::1 --json > "$W/out/v8k.1" 2>/dev/null; run --status --json > "$W/out/v8k.st" 2>/dev/null; fi
+mcheck "kapı kapalı (CSF IPV6=0): aynı IPv6 dosyaları kural sayılmaz (covers boş, durum kaydında liste yok), g6 0" \
+    "grep -q '\"covers\":\[\]' '$W/out/v8k.1' && ! grep -q '\"t\":\"cl\"' '$W/out/v8k.1' && python3 -c 'import sys, json; sys.exit(0 if json.load(open(sys.argv[1]))[\"prov\"][\"cloud\"][\"g6\"] == 0 else 1)' '$W/out/v8k.st'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

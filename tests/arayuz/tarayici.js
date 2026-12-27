@@ -2291,6 +2291,45 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.unroute('**/api.php', r9);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     }
+    // KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (1.19.14, V8a): IPv6 adres kartının "Üst seviyeler" tablosunda ve aralık kartında kapsayan
+    // kiralık liste / sağlayıcı satırları IPv4 kartının satırıyla (Kiralık liste · ad · "bu IP listede · kural", Sağlayıcı · AS · "sağlayıcı banı ·
+    // kural" + sağlayıcının eylemleri), Şu an çipi kapsayan listeyi adıyla söyler. Veri motorun gerçek cevabının biçimiyle (durum tablosu v8a kökü)
+    {
+      const A10 = '2001:db8:70::1', R10 = '2001:db8:70::/48';
+      const CV10 = [{ kind: 'cloud', what: 'oracle', mode: 'all', tcp: '', udp: '' }, { kind: 'ccport', what: 'AS64777', tcp: '22', udp: '', exc: 1 }];
+      const K10 = [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }, { t: 'asn', a: 'AS64777', m: 'ports', tcp: 'exc:22', udp: 'exc:', end: 0 }];
+      const LK10 = Object.assign({}, V6B, { ip: A10, deny: '', temp: '', wl: '', lig: '', wfull: 0, st: { e: 'ban', k: K10 }, covers: CV10,
+        lvs: { '2001:db8:70::/64': { e: 'ban', k: K10 }, '2001:db8:70::/56': { e: 'ban', k: K10 }, [R10]: { e: 'ban', k: K10 } } });
+      const LR10 = { ok: true, ip: R10, fam: 6, bits: 48, self: false, deny: '', temp: '', wl: '', wfull: 0, lig: '', st: { e: 'ban', k: K10 }, own: [], cov: [], in: [], in_n: 0, csf6: 1, ign6: null, covers: CV10 };
+      const r10 = async (route) => { const pd = route.request().postData() || '', pdd = decodeURIComponent(pd.replace(/\+/g, ' '));
+        const ip = (/(?:^|&)ip=([^&]+)/.exec(pdd) || [])[1] || '';
+        if (/^a=lookup/.test(pd) && ip === A10) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LK10) });
+        if (/^a=lookup/.test(pd) && ip === R10) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LR10) });
+        return route.fallback(); };
+      await page.route('**/api.php', r10);
+      const k10 = await v6ac(A10);
+      const g10 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
+        const R = Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).filter(tr => /^(Kiralık liste|Sağlayıcı)$/.test(tr.cells[0].textContent.trim()));
+        return R.map(tr => ({ l: tr.cells[0].textContent.trim(), n: tr.cells[1].textContent.replace(/\s+/g, ' ').trim(), s: (tr.cells[2].querySelector('.ag-lv-st') || {}).textContent || '',
+          st: (tr.cells[2].querySelector('[data-st]') || { getAttribute() { return ''; } }).getAttribute('data-st') || '', acts: Array.from(tr.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act')).join(',') })); });
+      check('IPv6 adres kartı · kiralık liste / sağlayıcı kuralı: Üst seviyeler tablosunda birimlerden sonra IPv4 kartının satırıyla (ad, kural sözü, eylem); Şu an çipi kapsayan listeyi adıyla söyler',
+        !!k10 && !!g10 && g10.length === 2 && g10[0].l === 'Kiralık liste' && /Oracle Cloud/.test(g10[0].n) && /bu IP listede · her şey kapalı/.test(g10[0].s) && g10[0].acts === 'tab' &&
+        g10[1].l === 'Sağlayıcı' && /AS64777/.test(g10[1].n) && /sağlayıcı banı · her şey kapalı, açık: SSH/.test(g10[1].s) && g10[1].st === 'part' && /^asn/.test(g10[1].acts) &&
+        k10.rows.slice(0, 3).map(r => r.l).join() === 'Blok,Site,Ağ' && k10.chipSt === 'perm' && /Oracle Cloud/.test(k10.chip), JSON.stringify({ chip: k10 && k10.chip, chipSt: k10 && k10.chipSt, g10 }));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-liste', w); await shot('ipv6-kart-liste-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate((x) => { const l = document.querySelector('.ag-drawer[data-fam="6"] .ag-lv-t .ag-cidr[data-ip="' + x + '"]'); if (l) l.click(); }, R10);
+      await page.waitForFunction((x) => { const d = document.querySelector('.ag-drawer[data-v6r="1"]'); return d && !d.querySelector('.ag-skel') && (d.querySelector('h3') || {}).textContent === x; }, R10, { timeout: 30000 }).catch(() => {});
+      const rr10 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-v6r="1"]'); if (!d) return null;
+        return Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).map(tr => tr.cells[0].textContent.trim() + ' | ' + tr.cells[1].textContent.replace(/\s+/g, ' ').trim() + ' | ' + ((tr.cells[2].querySelector('.ag-lv-st') || {}).textContent || '')); });
+      check('IPv6 aralık kartı · kiralık liste / sağlayıcı kuralı: Üst seviyeler başlığı altında aynı satırlar ("bu aralık listede")',
+        !!rr10 && rr10.length === 2 && /^Kiralık liste \| Oracle Cloud \| bu aralık listede · her şey kapalı$/.test(rr10[0]) && /^Sağlayıcı \| .*AS64777/.test(rr10[1]), JSON.stringify(rr10));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-aralik-liste', w); await shot('ipv6-aralik-liste-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate(() => { document.querySelectorAll('.ag-drawer [data-dr="x"]').forEach(x => x.click()); });
+      await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+      await page.unroute('**/api.php', r10);
+    }
     // CSF'te IPV6 kapalı: csf.deny / csf.allow satırı kural değildir (ölçüldü, CSF 16.33) → listelerde yok; geçici liste kalır, eylem yok.
     // 1.19.10: aynı yüklemede satır sınırı aşılmış (v6.n satırlardan çok) → Aktif banlar listenin altında "ilk N" sözü bir kez
     V6CSF = 0; V6N = 600; await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);

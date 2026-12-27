@@ -10,7 +10,8 @@ src = src.replace(/function menu\(key, items\) \{/, m => m + ' if (globalThis.__
 const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l, nw) { S = s; LANG = l || 'tr'; NOWST = nw || {}; NOWST_T = Date.now(); }, review: review, groupRows: groupRows,
   pending: pending, itemState: itemState, itemMenu: itemMenu, drActs: drActs, coverBits: coverBits, UI: UI, lvBanOf: typeof lvBanOf === 'function' ? lvBanOf : null,
-  ltSort: ltSort, G_SORT: G_SORT, evDetail: evDetail, ownerOf: ownerOf, ownerHtml: ownerHtml };\n` + src.slice(tail);
+  ltSort: ltSort, G_SORT: G_SORT, evDetail: evDetail, ownerOf: ownerOf, ownerHtml: ownerHtml,
+  v6Cnt: typeof v6Cnt === 'function' ? v6Cnt : null, lv6Geo: typeof lv6Geo === 'function' ? lv6Geo : null };\n` + src.slice(tail);
 
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -227,6 +228,30 @@ for (const s of scen) {
   if (o.asn !== '64500' || o.mix) bad(`IP'siz, blokları tek sağlayıcıya ait aralık: sahip o (asn ${o.asn}, mix ${o.mix})`);
   o = AG.ownerOf('129.121.0.0/24', [{ ip: '129.121.74.149' }]);
   if (o.asn !== '46606') bad(`/24 kendi bloğunun sahibiyle (asn ${o.asn})`);
+}
+// K14: KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (1.19.14, V8a): (a) listenin ve sağlayıcının IPv6 aralık sayısı (motorun c6 / n6) var olan
+// sayının yanında yalnız sayı > 0 ve IPv6 kapısı açıkken (prov.cloud.g6) yazılır — kapı kapalıyken sayı kuralın kapsamı değildir; (b) IPv6
+// kartlarının kiralık liste / sağlayıcı satırları motorun covers'ından, IPv4 kartının satır sözüyle (aralık kartında "bu aralık listede")
+{
+  const bad = (m) => { fails++; lines.push('  ✗ K14: ' + m); };
+  const strip = h => String(h).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!AG.v6Cnt || !AG.lv6Geo) bad('IPv6 sayı / satır çizicisi yok (v6Cnt, lv6Geo)');
+  else {
+    AG.set({ prov: { cloud: { g6: 1, src: [] }, asn: { sets: [] } }, owners: {} }, 'tr', {});
+    if (!/IPv6: 5 aralık/.test(strip(AG.v6Cnt(5)))) bad(`kapı açık, sayı 5: "IPv6: 5 aralık" yazılmalı (${strip(AG.v6Cnt(5))})`);
+    if (AG.v6Cnt(0) !== '') bad('sayı 0: yazılmamalı');
+    AG.set({ prov: { cloud: { g6: 0, src: [] }, asn: { sets: [] } }, owners: {} }, 'tr', {});
+    if (AG.v6Cnt(5) !== '') bad('kapı kapalı: sayı yazılmamalı');
+    // servis → port haritası durum çıktısından (motorun svcp / svclu; panelde sabit port yok)
+    AG.set({ prov: { cloud: { g6: 1, src: [] }, asn: { sets: [] } }, owners: {}, svcp: { web: '80,443', ssh: '22' }, svclu: { web: '443' }, svcpu: { web: '443' } }, 'tr', {});
+    const cv = [{ kind: 'cloud', what: 'oracle', mode: 'all', tcp: '', udp: '' }, { kind: 'cloud', what: 'vultr', mode: 'svc', tcp: '80,443', udp: '443' }, { kind: 'ccport', what: 'AS64777', tcp: '22', udp: '', exc: 1 }];
+    const a = AG.lv6Geo({ covers: cv }), r = AG.lv6Geo({ covers: cv }, true);
+    const tx = a.map(x => x[0] + ' | ' + strip(x[1]) + ' | ' + x[2].s).join(' || ');
+    if (a.length !== 3 || a[0][0] !== 'Kiralık liste' || !/Oracle Cloud/.test(strip(a[0][1])) || !/bu IP listede · her şey kapalı/.test(a[0][2].s) || !/kapalı: Web/.test(a[1][2].s) ||
+        a[2][0] !== 'Sağlayıcı' || !/AS64777/.test(strip(a[2][1])) || !/sağlayıcı banı · her şey kapalı, açık: SSH/.test(a[2][2].s) || a[2][2].k !== 'part') bad(`adres kartı satırları (${tx})`);
+    if (!/bu aralık listede/.test(r[0][2].s)) bad(`aralık kartı satırı "bu aralık listede" demeli (${r[0][2].s})`);
+    if (AG.lv6Geo({ covers: [] }).length) bad('covers boşken (kural yok) satır yok');
+  }
 }
 console.log((QUIET ? lines.filter(l => l.startsWith('  ✗')) : lines).join('\n'));
 console.log('\n' + (fails ? fails + ' kural ihlali' : 'Bütün kurallar geçti'));

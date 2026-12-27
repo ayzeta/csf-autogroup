@@ -1,0 +1,52 @@
+{
+ "changeNumber": 432,
+ "cloud": "Public",
+ "values": [
+  {
+   "name": "AzureCloud",
+   "id": "AzureCloud",
+   "properties": {
+    "changeNumber": 326,
+    "region": "",
+    "regionId": 0,
+    "platform": "Azure",
+    "systemService": "",
+    "addressPrefixes": [
+     "4.144.0.0/12",
+     "4.160.0.0/11",
+     "2602:fd5e:1::/63",
+     "2602:fd5e:1:2::/64",
+     "2602:fd5e:2::/48"
+    ],
+    "networkFeatures": [
+     "API",
+     "NSG"
+    ]
+   }
+  },
+  {
+   "name": "ActionGroup",
+   "id": "ActionGroup",
+   "properties": {
+    "changeNumber": 60,
+    "region": "",
+    "regionId": 0,
+    "platform": "Azure",
+    "systemService": "ActionGroup",
+    "addressPrefixes": [
+     "4.145.74.52/30",
+     "4.149.254.68/30",
+     "2603:1000:4::10c/126",
+     "2603:1000:4:402::178/125",
+     "2603:1000:104:3::1ec/126"
+    ],
+    "networkFeatures": [
+     "API",
+     "NSG",
+     "UDR",
+     "FW"
+    ]
+   }
+  }
+ ]
+}

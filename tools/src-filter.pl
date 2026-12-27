@@ -25,8 +25,12 @@ require JSON::PP;
 my $d = do { local $/; my $raw = <STDIN>; eval { JSON::PP->new->decode($raw) } };
 exit 2 unless ref $d;
 my %out;
+# SRCF_FAM=6 (V8a, 1.19.14): aynı nesnelerin IPv6 adres / önekleri (en az iki ":"; doğrulama ve tek yazım aracın ipv6_list'inde). Ortam
+# değişkeni yoksa çıktı eskisiyle aynı (yalnız IPv4)
+my $v6 = ($ENV{SRCF_FAM} // '') eq '6';
 sub ips { my $x = shift;
     if (ref $x eq 'HASH') { ips($_) for values %$x } elsif (ref $x eq 'ARRAY') { ips($_) for @$x }
+    elsif (defined $x && !ref $x && $v6) { $out{$1} = 1 while $x =~ m{(?<![0-9A-Fa-f:.])([0-9A-Fa-f:.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(?:/\d{1,3})?)}g }
     elsif (defined $x && !ref $x) { $out{$1} = 1 while $x =~ m{(?<![\d.])((?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?)(?![\d.])}g } }
 # bir koşul nesnenin kendisinde ya da onu içeren bir üst nesnede sağlanırsa sayılır: Oracle'da "region" bölge nesnesinde, "tags"
 # her aralığın kendi nesnesinde ("region=eu-frankfurt-1&tags=OCI" ikisi birden; önce aynı nesnede aranıyor, 0 veriyordu)

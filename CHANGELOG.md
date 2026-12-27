@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.19.14
+
+- Rented-server lists and provider rules apply to IPv6 (thirteenth slice of IPv6 support): while CSF's `IPV6`
+  setting is on and the server has a global IPv6 address, the same rule is set in the IPv6 `mangle` table
+  (`PREROUTING`, chain `AG_CLOUD`, sets `ag6_cloud` / `ag6_cl<N>`) with each list's own policy and only for new
+  incoming connections. When IPv6 is off or the server has no global IPv6 address no IPv6 rule is set and an existing
+  one is removed; the IPv4 rule does not change. The same `csfpost.sh` line restores both after a CSF restart.
+- Each list's IPv6 ranges are taken from the same download and filter (a provider's from the network data's IPv6
+  file) and follow the IPv4 list's acceptance: an accepted download replaces them, a rejected one keeps the previous
+  ones. Ranges wider than `/19` are not taken.
+- IPv6 exemptions match IPv4: IPv6 allow entries (plain, temporary, advanced single-port lines on their port), this
+  server's IPv6 addresses and CSF's IPv6 `CC_ALLOW` sets pass the rule.
+- Allowed services: the sources' IPv6 ranges are written to the allow file while IPv6 is on (ranges wider than
+  `/29` are not taken); a change is applied to CSF's IPv6 allow set without `csf -r`. The exception list and the
+  exported combined file stay IPv4.
+- The IPv6 address and range cards, the plain lookup and `ip_info` show a rented-server list or provider rule that
+  covers the address; the Providers tab shows the IPv6 range count of a list and a provider next to the IPv4 one.
+
 ## 1.19.13
 
 - IPv6 sites, networks and announced ranges (twelfth slice of IPv6 support): above the IPv6 block the rule only

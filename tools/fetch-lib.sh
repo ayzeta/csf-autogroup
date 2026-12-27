@@ -16,6 +16,21 @@ ipv4_list() {     # [EN GENİŞ ÖNEK, varsayılan 16] — kiralık listeler 10,
             if (ok && NF == 5 && $5 < mn) { ok = 0; if (!($0 in WS)) { WS[$0] = 1; w++ } }
             if (ok) print } END { if (wf != "") print w + 0 > wf }' | sort -u
 }
+# IPv6 öneklerinin ikizi (V8a, 1.19.14): metindeki IPv6 adres ve önekleri (en az iki ":"), kısaltılmış ya da tam yazım; ağ adresine
+# indirilir, tek yazıma (RFC 5952) çevrilir, sıralı ve tekil. EN GENİŞ ÖNEK'ten geniş önek alınmaz; IPV6_WIDE_F verilmişse sayısı oraya
+# yazılır (ipv4_list'in kuralı). Geçersiz yazım (saat "12:34:56", MAC adresi) a6hex'ten geçmez
+type ag_v6_gate >/dev/null 2>&1 || . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/allow-list.sh"   # A6_AWK (adres katmanı), ag_v6_gate
+ipv6_list() {     # [EN GENİŞ ÖNEK, varsayılan 32]
+    local mn="${1:-32}"
+    grep -oE '[0-9A-Fa-f:.]*:[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*(/[0-9]{1,3})?' | LC_ALL=C awk -v mn="$mn" -v wf="${IPV6_WIDE_F:-}" "$A6_AWK"'
+        { x = a6net($0); if (x == "") next
+          # yayımlanmış listede anlamı olmayan adresler: ilk 80 bit sıfır (::, ::1, IPv4 eşlemeli ::ffff:a.b.c.d — CSF onu IPv4 olarak
+          # banlar, ölçüldü 2026-12-22), bağlantı yerel fe80::/10, çoklu yayın ff00::/8 (ölçüldü: "fe80::1%eth0" yazımından "fe80::1" çıkıyordu)
+          if (A6LO ~ /^00000000000000000000/ || A6LO ~ /^fe[89ab]/ || A6LO ~ /^ff/) next
+          if (A6B < mn) { if (!(x in WS)) { WS[x] = 1; w++ }; next }
+          print x }
+        END { if (wf != "") print w + 0 > wf }' | LC_ALL=C sort -u
+}
 link_re() {      # DESEN (harf, rakam, . _ ~ / : - ve * her şey) → REPLY = bağlantıyı bulan genişletilmiş düzenli ifade: https:// ile başlar, desendeki
     # metin harfi harfine aranır, * tırnak, boşluk ve köşeli ayraç dışında her şey
     local d="$1" r="" c i
