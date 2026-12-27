@@ -438,7 +438,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
   .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c, .ag-thead:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i) .ag-num-c { display: none; }
 }
 /* kontrol edilecekler: ağ · durum · neden · sahip · işaretlendi · öneri düğmesi · menü */
-.ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 150px 172px 132px minmax(0, 1fr) minmax(0, 1.2fr) 112px 36px; }   /* Şu an sütunu 132 px (Faz B) */   /* İşaretlendi başlığı 98 px + sıralama oku 12 px (ölçüldü; 1.16.55) */
+.ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 156px 172px 132px minmax(0, 1fr) minmax(0, 1.2fr) 112px 36px; }   /* adres 156 px (1.19.13: Aktif banlar ile aynı; IPv6 /64 + yeni noktası 150'ye sığmıyordu) */   /* Şu an sütunu 132 px (Faz B) */   /* İşaretlendi başlığı 98 px + sıralama oku 12 px (ölçüldü; 1.16.55) */
 .ag-tr.ag-tr-r { padding-top: 9px; padding-bottom: 4px; min-height: 40px; }
 .ag-tr-r .ag-td-why { min-width: 0; overflow-wrap: anywhere; }
 /* satırın notları: Durum sütunu hizasından başlar (18 + 150 + 12 px), satırla aynı zemin */
@@ -462,7 +462,7 @@ html:has(body > .ag-scrim), body:has(> .ag-scrim) { overflow: hidden; }
 .ag-tr-r .ag-td-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
 /* dar kart (sağ sütunun yanında): sahip sütunu kalkar, not satırının başına geçer */
 @container agtbl (max-width: 860px) {
-  .ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 140px 172px 124px minmax(0, 1fr) 112px 32px; gap: 10px; }
+  .ag-thead.ag-tr-r, .ag-tr.ag-tr-r { grid-template-columns: 156px 172px 124px minmax(0, 1fr) 112px 32px; gap: 10px; }
   .ag-tr-r .ag-td-own { display: none; }
   .ag-tr-note { padding-left: 168px; }
   .ag-own-n { display: flex; align-items: center; gap: 6px; color: var(--ag-text-2); margin-bottom: 2px; }

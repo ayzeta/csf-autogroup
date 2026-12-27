@@ -3,13 +3,15 @@
 #   net-lookup.pl DİZİN        stdin'den satır başına bir soru, stdout'a satır başına bir cevap (tamponsuz):
 #     a.b.c.d   → "AS[,AS…]|ÖNEK|EŞ|KURUM|ÜLKE|TARİH|DURUM|AD"   bilinmeyen alan boş; AS'ler en çok görülenden başlar; AD ilk AS'nin adı
 #     ASnnn     → "AD"                                             (bilinmiyorsa boş satır)
+#     6:HANE/N  → "AS[,AS…]|ÖNEK|UZUNLUK"  IPv6 (V7b, 1.19.13): HANE 32 onaltılık basamak, N 16–128; aralığı (HANE/N) bütünüyle içeren EN DAR
+#                 duyurulan önek (ris6.idx; uzunluk N'den /16'ya aranır). ÖNEK 32 onaltılık basamak. Bulunamazsa "||"
 # Dizinler sabit genişlikli, sıralı satırlar: dosya belleğe alınmaz, seek ile ikili arama yapılır (ölçüldü 2026-12-16: tek adres süreç
 # açılışıyla ~40 ms, aynı süreçte adres başına ~6 ms). Duyurulan aralık = adresi içeren EN DAR önek: /32'den /8'e her uzunlukta
 # (adres & maske, uzunluk) anahtarı aranır. Satır genişlikleri net-data.sh ile aynı (RIS_W, NRO_W, NAMES_W).
 use strict; use warnings;
 $| = 1;
 my $dir = shift // '';
-my %W = (ris => 48, nro => 40, names => 96);
+my %W = (ris => 48, ris6 => 88, nro => 40, names => 96);
 my (%F, %N);
 for my $k (keys %W) { my $p = "$dir/$k.idx"; if (open(my $fh, '<', $p)) { my $sz = -s $p; if ($sz && $sz % $W{$k} == 0) { $F{$k} = $fh; $N{$k} = $sz / $W{$k} } } }
 sub rec { my ($k, $i) = @_; my $b = ''; seek($F{$k}, $i * $W{$k}, 0); read($F{$k}, $b, $W{$k}); return $b }
@@ -32,6 +34,17 @@ sub ris {        # adres (sayı) → (AS listesi, önek, eş)
     }
     return ('', '', '');
 }
+sub ris6 {       # 32 hane, uzunluk → (AS listesi, önek (32 hane), uzunluk); net-data.sh'ın RIS6_W satırı: anahtar 32 + 2 onaltılık basamak
+    my ($h, $n) = @_; return ('', '', '') unless $F{ris6};
+    my $b = unpack('B128', pack('H32', $h));
+    for (my $l = $n; $l >= 16; $l--) {
+        my $x = unpack('H32', pack('B128', substr($b, 0, $l) . ('0' x (128 - $l))));
+        my $r = find('ris6', $x . sprintf('%02x', $l), 34); next unless $r;
+        my (undef, undef, $as) = split ' ', $r;
+        return ($as // '', $x, $l);
+    }
+    return ('', '', '');
+}
 sub nro {        # adres (sayı) → (kurum, ülke, tarih YYYY-AA-GG, durum harfi)
     my $v = shift; return ('', '', '', '') unless $F{nro};
     my ($lo, $hi, $best) = (0, $N{nro} - 1, -1);
@@ -45,6 +58,7 @@ sub nro {        # adres (sayı) → (kurum, ülke, tarih YYYY-AA-GG, durum harf
 while (my $q = <STDIN>) {
     chomp $q; $q =~ s/\s+//g;
     if ($q =~ /^AS(\d{1,10})$/i) { print name($1), "\n"; next }
+    if ($q =~ /^6:([0-9a-f]{32})\/(\d{1,3})$/i) { my ($h, $n) = (lc $1, $2); if ($n < 16 || $n > 128) { print "||\n"; next } print join('|', ris6($h, $n)), "\n"; next }
     unless ($q =~ /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/ && $1 < 256 && $2 < 256 && $3 < 256 && $4 < 256) { print "|||||||\n"; next }
     my $v = n($q); my ($as, $pfx, $c) = ris($v); my ($reg, $cc, $d, $st) = nro($v);
     my $first = $as; $first =~ s/,.*//;

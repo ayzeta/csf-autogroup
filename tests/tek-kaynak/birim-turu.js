@@ -120,5 +120,33 @@ for (const lang of ['tr', 'en']) {
     chk(`${lang}: izlenen bloğun kuralı da satırın hücresinden (seviye · yol adı, tekrar sayısı, zincir)`, /5/.test(wb) && /3/.test(wb) && wb.includes(AG.t('rl_B24')) && wb.includes(AG.t('rp_SLOW')), wb);
   }
 })();
+// IPv6 ÜST SEVİYELER (1.19.13, V7b): site (/56), ağ (/48), duyurulan aralık — yalnız bildirir. Her birinin adı ayrı (IPv4 aralığından ve IPv6
+// bloktan da), tür genişlikten de bulunur, bildirim rozeti kendi adıyla ve ipucu birimin adını taşır; kural cümlesi (ACT ayarı yok) "bildirilir"
+// der, ban demez; panelin seviye kimliği PFX6 motorun RULE6_PFX_* ayarına çevrilir (IPv4'ün RULE_PFX_*'i ile karışmaz)
+(function () {
+  const U6 = [{ c: '2001:db8:20::/56', lv: 's56' }, { c: '2001:db8:20::/48', lv: 'n48' }, { c: '2001:db8::/32', lv: 'pfx6' }];
+  for (const lang of ['tr', 'en']) {
+    AG.set({ config: {}, groups: [], pending: [], review: [], ignored: [] }, lang);
+    const names = U6.map(u => AG.uW(u.lv)).concat([AG.uW('pfx'), AG.uW('b64'), AG.uW('n16')]);
+    chk(`${lang}: IPv6 üst birimlerin adı ayrı ve dolu`, new Set(names).size === names.length && names.every(x => x && !/^u_/.test(x)), JSON.stringify(names));
+    for (const u of U6) {
+      chk(`${lang}: IPv6 tür genişlikten de bulunur (${u.c})`, AG.uLv(u.c) === u.lv && AG.uLv(u.c, u.lv) === u.lv, AG.uLv(u.c));
+      const e = { type: 'warnpfx', cidr: u.c, lv: u.lv, path: 'all', n: 3, u: 2 }, k = AG.evKey(e), nm = AG.evName(e), tip = AG.evTip(k, e);
+      chk(`${lang}: şüpheli ${u.lv}: rozet kendi adıyla (IPv4 aralığınınkinden ve IPv6 bloğunkinden ayrı), ipucu birimin adıyla`, nm && !/^ev_/.test(nm) &&
+        nm !== AG.evName({ type: 'warnpfx', cidr: '198.18.16.0/20', lv: 'pfx' }) && nm !== AG.evName({ type: 'warnpfx', cidr: '2001:db8:5:1::/64', lv: 'b64' }) &&
+        tip && tip.includes(AG.uW(u.lv)) && !/\{\d\}/.test(tip) && !/\/24/.test(tip), nm + ' | ' + tip);
+    }
+    if (!AG.rSentence || !AG.cfg) continue;
+    const sch = {}, val = {}, LV6 = ['S56', 'N48', 'PFX'];
+    for (const L of LV6) for (const F of ['ON', 'N', 'SUB', 'WIN']) { sch['RULE6_' + L + '_ALL_' + F] = { t: 1 }; val['RULE6_' + L + '_ALL_' + F] = { ON: '1', N: '3', SUB: '2', WIN: '7' }[F]; }
+    sch.RULE_PFX_ALL_ON = { t: 1 }; val.RULE_PFX_ALL_ON = '0';
+    AG.cfg({ schema: sch, values: val, defaults: val, rule: { lv: ['PFX'], pt: ['ALL'], fd: ['ON', 'N', 'SUB', 'WIN', 'ACT', 'BAN', 'DUR', 'WATCH', 'REP', 'DND', 'DNDN'] }, rule6: { on: 1, lv: ['B64'].concat(LV6), pt: ['ALL'] }, tblk: {} });
+    const WARN = AG.t('sm_r_warn'), TEMP = AG.t('sm_r_temp', 'X').replace(/<[^>]+>/g, '').replace('X', '').trim();
+    for (const L of ['S56', 'N48', 'PFX6']) {
+      const x = AG.rSentence(L, 'ALL').replace(/<[^>]+>/g, '');
+      chk(`${lang}: IPv6 ${L} kural cümlesi: dolu, "bildirilir", ban demez`, x.length > 20 && !/\{\d\}|undefined|^sm_/.test(x) && x.includes(WARN) && !x.includes(TEMP), x);
+    }
+  }
+})();
 console.log(F ? `DÜŞTÜ: birim türü ${F} / ${N} denetimde eksik ya da yanlış` : `GEÇTİ: birim türü ${N} denetim (4 tür × olay, ban türü, menü, izleme kuralı; TR + EN)`);
 process.exit(F ? 1 : 0);

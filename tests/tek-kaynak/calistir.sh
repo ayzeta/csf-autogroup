@@ -742,7 +742,7 @@ ya=$(awk '/^do_action6\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF"
 yr=$(awk '/^do_action6r\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
 yt=$(awk '/^v6_chttl\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF"; awk '/^v6_tlines\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
 yb=$(printf '%s\n%s\n%s\n' "$ya" "$yr" "$yt" | grep -cE '(^|[^a-z_0-9])(ip2int|cidr_range|parse_deny|tb_load|tb_present|deny_has|perm_covers|obj_state1?|wl_overlap|self_overlap|load_whitelist|cloud_enforce|guard_update)( |$|;)')
-yc=$(awk '/^do_action\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*banpfx\|chttl\|forget\) do_action6 "\$name" "\$t"; return/) { print n; exit } if (/parse_deny "\$DENY_FILE" 1/) { print "0"; exit } }' "$SHF")
+yc=$(awk '/^do_action\(\) \{/ { p = 1; n = 0 } p { n++; if (/\*:\*.*banpfx\|chttl\|forget(\|ignore\|unignore)?\) (V6_DAYS="\$days"; )?do_action6 "\$name" "\$t"; return/) { print n; exit } if (/parse_deny "\$DENY_FILE" 1/) { print "0"; exit } }' "$SHF")
 yd=$(awk '/^v6_own\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"\)/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
 yd2=$(awk '/^v6_rng\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
 yd3=$(awk '/^v6_tlines\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
@@ -757,20 +757,40 @@ yl=$(grep -cE "nowChip\((e|x)\.cidr, null, v6Now\((e|x)\.cidr\)\)|mi(tems)? = (v
 if [ -z "$ya" ] || [ -z "$yr" ] || [ -z "$yt" ] || [ "$yb" != 0 ] || [ "${yc:-0}" = 0 ] || [ "$yd" != 1 ] || [ "$yd2" != 1 ] || [ "$yd3" != 1 ] || [ "$yg" != 1 ] || [ "$yj" != 2 ] || [ "$ye" != 0 ] || [ "$yh" -lt 2 ] || [ "$yf" -lt 3 ] || [ "$yi" -lt 3 ] || [ "$yk" -lt 5 ] || [ "$yl" -lt 3 ]; then
     echo "DÜŞTÜ: IPv6 eylemleri ayrı yol değil (do_action6 $([ -n "$ya" ] && echo var || echo yok), do_action6r $([ -n "$yr" ] && echo var || echo yok), v6_chttl / v6_tlines $([ -n "$yt" ] && echo var || echo yok), içinde IPv4 işlevi $yb satır, do_action kapısı parse_deny'den önce (banpfx ve chttl dahil): ${yc:-yok}, v6_own tek okuyucudan $yd, v6_rng tek okuyucudan $yd2, v6_tlines tek okuyucudan $yd3, önek kapısı $yg, süre kapısı $yj / 2, IPv4 olay türü $ye, net6 olayı $yh / 2, kart kararı tek kaynaktan $yf / 3, birim düğmeleri MI'den $yi / 3 satır, süre öğesi MI'den $yk / 5, Geçmiş IPv6 satırı S.v6'dan $yl / 3)"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 eylemleri ayrı yolda (adres ve önek, süreyi değiştir dahil; IPv4 okuyucularına girmez; durum tek okuyucudan; kart kararı, birim düğmeleri ve süre öğesi tek kaynaktan; Geçmiş IPv6 satırı S.v6'dan)"; fi
-# IPv6 SAYIMI TEK İŞLEV (V7a, 1.19.12): IPv6 bloğun (/64) sayımı yalnız v6_b64'te (tek awk geçişi); tur (v6_auto) ve kart (v6_card) onu
+# IPv6 SAYIMI TEK İŞLEV (V7a, 1.19.12; V7b 1.19.13 bütün seviyeler: v6_count): IPv6 blok (/64), site (/56), ağ (/48) ve duyurulan aralığın
+# sayımı yalnız v6_count'ta (tek awk geçişi); tur (v6_auto) ve kart (v6_card) onu
 # çağırır, adres sorgusu ve aralık kartı v6_card'ı — ikisi ayrı sayarsa kartın "3 / 3"ü turun kararından ayrışır. Karar IPv4'ün sayım ve
 # karar işlevlerine (net_count, b24_hit, lv_pick, range_auto, level_warn …) ve IPv4 temel işlevlerine girmez; hücrenin sonucu (cell_res),
 # sayım sözü (cnt_text) ve geçici ban süresi (temp_block_sec) IPv4'ün TEK yerlerinden. Sunucunun IPv6 adresleri tek okuyucudan (srv6_load)
-sa=$(grep -c '^v6_b64() {' "$SHF"); sb=$(grep -c 'function full(h,' "$SHF")
-sc=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /(^|[^a-z_0-9])v6_b64 "/ { print fn }' "$SHF" | sort | paste -sd' ' -)
+sa=$(grep -c '^v6_count() {' "$SHF"); sb=$(grep -c 'function full(h,' "$SHF")
+sc=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /(^|[^a-z_0-9])v6_(b64|count) "/ { print fn }' "$SHF" | sort | paste -sd' ' -)
 sd=$(awk '/^v6_auto\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
 se=$(printf '%s\n' "$sd" | grep -cE '(^|[^a-z_0-9])(net_count|b24_hit|lv_pick|lv_unit|range_auto|level_warn|wl_cut|wl_range16|wl_check|self_overlap|perm_covers|tb_present|ip2int|cidr_range|parse_deny|cnt_add|cnt_watched|watch_mark|rng_chain)( |$|;)')
 sf=$(printf '%s\n' "$sd" | grep -cE 'v6_cell B64 ALL|cnt_text B64 ALL|temp_block_sec V6')
 sg=$(awk '/^v6_cell\(\) \{/ { p = 1 } p && /cell_res V6C X/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
-sh=$(grep -c 'ip -6 -o addr show' "$SHF"); si=$(grep -cE '^ +v6_card "\$h"; o\+=|\[ "\$bits" = 64 \] && v6_card "\$lo"' "$SHF")
+sh=$(grep -c 'ip -6 -o addr show' "$SHF"); si=$(grep -cE '^ +v6_card "\$h"; o\+=|\[ "\$bits" (=|-le) 64 \] && v6_card "\$lo"' "$SHF")
 if [ "$sa" != 1 ] || [ "$sb" != 1 ] || [ "$sc" != "v6_auto v6_card" ] || [ -z "$sd" ] || [ "$se" != 0 ] || [ "$sf" -lt 3 ] || [ "$sg" != 1 ] || [ "$sh" != 1 ] || [ "$si" != 2 ]; then
-    echo "DÜŞTÜ: IPv6 sayımı tek işlev değil (v6_b64 tanımı $sa, sayım programı $sb, çağıranlar «$sc» (v6_auto v6_card olmalı), turda IPv4 karar / sayım işlevi $se satır, ortak söz / sonuç / süre $sf / 3, v6_cell → cell_res $sg, sunucu adresi okuyucusu $sh / 1, kartlar v6_card'dan $si / 2)"; F=$((F + 1))
-else echo "GEÇTİ: IPv6 sayımı tek işlev (v6_b64: tur ve kart; karar IPv4 işlevlerine girmez, sonuç / söz / süre IPv4'ün tek yerlerinden; sunucu adresi tek okuyucudan)"; fi
+    echo "DÜŞTÜ: IPv6 sayımı tek işlev değil (v6_count tanımı $sa, sayım programı $sb, çağıranlar «$sc» (v6_auto v6_card olmalı), turda IPv4 karar / sayım işlevi $se satır, ortak söz / sonuç / süre $sf / 3, v6_cell → cell_res $sg, sunucu adresi okuyucusu $sh / 1, kartlar v6_card'dan $si / 2)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 sayımı tek işlev (v6_count, bütün seviyeler: tur ve kart; karar IPv4 işlevlerine girmez, sonuç / söz / süre IPv4'ün tek yerlerinden; sunucu adresi tek okuyucudan)"; fi
+# ÜST SEVİYELER AYRI YOLDA (V7b, 1.19.13): IPv6 site / ağ / duyurulan aralığın bildirimi (v6_up) IPv4'ün bildirim ve karar işlevlerine
+# (level_warn, range_auto, lv_pick, net_count …) girmez; sayım sözü IPv4'ün tek yerinden (cnt_text), önek tek arama yardımcısından (net_q →
+# tools/net-lookup.pl "6:"); sayımın hiyerarşisi (alt seviyede tutan birimin adresleri) v6_count'un içinde (EX)
+uu=$(awk '/^v6_up\(\) \{/ { p = 1 } p { print } p && /^}$/ { exit }' "$SHF")
+ua1=$(printf '%s\n' "$uu" | grep -cE '(^|[^a-z_0-9])(level_warn|range_auto|lv_pick|lv_unit|net_count|pfx_hit|net_hit16|wid_hit|ign_covers|ign_until)( |$|;)')
+ua2=$(printf '%s\n' "$uu" | grep -c 'cnt_text "\${lw^^}" ALL'); ua3=$(grep -c "net_q \"6:" "$SHF"); ua4=$(grep -c '\^6:(\[0-9a-f\]{32})' "$D/tools/net-lookup.pl")
+ua5=$(awk '/^v6_count\(\) \{/ { p = 1 } p && /EX\[A\[i\]\] = 1/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+if [ -z "$uu" ] || [ "$ua1" != 0 ] || [ "$ua2" != 1 ] || [ "$ua3" != 1 ] || [ "$ua4" != 1 ] || [ "$ua5" != 2 ]; then
+    echo "DÜŞTÜ: IPv6 üst seviyeleri ayrı yolda değil (v6_up $([ -n "$uu" ] && echo var || echo yok), IPv4 işlevi $ua1, ortak söz $ua2/1, önek sorusu $ua3/1, yardımcıda IPv6 sorusu $ua4/1, hiyerarşi sayımda $ua5/2: blok bildirimi + üst seviye)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 üst seviyeleri ayrı yolda (v6_up; söz cnt_text'ten, önek tek arama yardımcısından, hiyerarşi v6_count'ta)"; fi
+# IPv6 SUSTURMA TEK OKUYUCU (V7b, 1.19.13): ignored6 dosyasını yalnız ign6_load okur (yazanlar v6_ign ve tur budaması); IPv4'ün ign_* işlevleri
+# IPv6'yı bilmez, IPv6 yolları (v6_auto, v6_up, v6_rv, kartlar) IPv4'ün ign_covers'ını çağırmaz. Panel: S.v6.ign'ı yalnız ig6Of ve i6All okur
+ia=$(grep -c '< "\$IGNORE6_FILE"' "$SHF"); ib=$(awk '/^ign6_load\(\) \{/ { p = 1 } p && /< "\$IGNORE6_FILE"/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+ic=$(awk '/^(ign_load|ign_covers|ign_until|ign_since)\(\) \{/ { p = 1 } p && /IGNORE6|ign6|IGN6/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
+id=$(awk '/^(v6_auto|v6_up|v6_rv|v6_ignj|v6_ign_row|do_lookup6|do_lookup6r)\(\) \{/ { p = 1 } p && /(^|[^a-z_0-9])ign_(covers|until|load)( |$|;)/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
+ie=$(grep -cE '\(S\.v6 \|\| \{\}\)\.ign\b|S\.v6\.ign\b' "$J"); ig=$(grep -cE '^  function (ig6Of|i6All)\(' "$J")
+if [ "$ia" != 1 ] || [ "$ib" != 1 ] || [ "$ic" != 0 ] || [ "$id" != 0 ] || [ "$ie" != 2 ] || [ "$ig" != 2 ]; then
+    echo "DÜŞTÜ: IPv6 susturma tek okuyucuda değil (dosyayı okuyan $ia/1, ign6_load'da $ib/1, IPv4 ign_* içinde IPv6 $ic, IPv6 yolunda IPv4 ign_* $id, panelde S.v6.ign okuyan $ie/2, ig6Of / i6All $ig/2)"; F=$((F + 1))
+else echo "GEÇTİ: IPv6 susturma tek okuyucuda (ign6_load; IPv4 ign_* IPv6 bilmez; panel ig6Of / i6All)"; fi
 # BİRİM ADI b64 TEK TANIM (V7a, 1.19.12): IPv6 bloğun adı motorda yalnız unit_word'de (M_LV_B64), panelde yalnız uW'de (u_b64 → t('u_' + lv));
 # türü motorda unit_lv, panelde uLv bulur (adreste ":" ve /64). Metne elle "IPv6 blok (/64)" yazılırsa iki yer ayrışır
 ua=$(grep -v '^[[:space:]]*M_' "$SHF" | grep -v '^[[:space:]]*#' | grep -c 'M_LV_B64'); ub=$(awk '/^unit_word\(\) \{/ { p = 1 } p && /M_LV_B64/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")

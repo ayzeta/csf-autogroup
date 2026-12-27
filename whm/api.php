@@ -307,16 +307,18 @@ switch ($a) {
         ];
         // IPv6 adresi (1.19.7): tek adres için banla / banı kaldır / izin ver / izni kaldır; motorun ayrı yolu (yalnız "Her şey" banı)
         // süreyi değiştir (1.19.10): IPv6 adresi de (geçici ban ya da geçici izin)
-        $v6 = in_array($name, ['ban1', 'unban', 'allow1', 'unallow1', 'chttl'], true) && strpos($target, ':') !== false && ag_ip6_bin($target) !== null;
+        // sustur / susturmayı bitir (1.19.13, V7b): IPv6 adresi de
+        $v6 = in_array($name, ['ban1', 'unban', 'allow1', 'unallow1', 'chttl', 'ignore', 'unignore'], true) && strpos($target, ':') !== false && ag_ip6_bin($target) !== null;
         // IPv6 öneki (1.19.9): banpfx yalnız birim genişliğinde (/48 ağ, /56 site, /64 blok), unban her genişlikte (/1–/127; dosyada birebir
         // o aralığın satırı varsa). Adres ag_ip6_bin ile, genişlik sayıyla denetlenir; ağ adresine indirmeyi ve kalan denetimleri motor yapar.
         // chttl (1.19.10) unban gibi her genişlikte; aralığın geçici izni yok (layer allow yalnız tek adres)
         $v6r = false;
         // forget (1.19.12, V7a): izlenen IPv6 bloğu — yalnız /64 (otomatik kararın birimi)
-        if (in_array($name, ['banpfx', 'unban', 'chttl', 'forget'], true) && strpos($target, ':') !== false && preg_match('/^([^\/]+)\/([0-9]{1,3})$/', $target, $m6)
+        // sustur / susturmayı bitir (1.19.13, V7b): IPv6 öneki /16–/127 (motorun IPv6 susturma kuralı)
+        if (in_array($name, ['banpfx', 'unban', 'chttl', 'forget', 'ignore', 'unignore'], true) && strpos($target, ':') !== false && preg_match('/^([^\/]+)\/([0-9]{1,3})$/', $target, $m6)
             && ag_ip6_bin($m6[1]) !== null) {
             $b6 = (int) $m6[2];
-            $v6r = $name === 'banpfx' ? in_array($b6, [48, 56, 64], true) : ($name === 'forget' ? $b6 === 64 : ($b6 >= 1 && $b6 <= 127));
+            $v6r = $name === 'banpfx' ? in_array($b6, [48, 56, 64], true) : ($name === 'forget' ? $b6 === 64 : (in_array($name, ['ignore', 'unignore'], true) ? ($b6 >= 16 && $b6 <= 127) : ($b6 >= 1 && $b6 <= 127)));
             if ($name === 'chttl' && ($_POST['layer'] ?? '') === 'allow') { $v6r = false; }
         }
         if (!$v6 && !$v6r && (!isset($re[$name]) || !ag_valid($re[$name], $target))) {

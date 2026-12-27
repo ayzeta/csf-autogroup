@@ -307,10 +307,11 @@ settings, with no prompts. `config.env` is left untouched.
   addresses cannot be banned; a range that overlaps an allow entry asks for an
   extra confirmation (the allowed addresses keep passing). A range ban also cuts
   the connections this server opens to that range; single-address bans inside it
-  stay in place. The `/64` row also shows the IPv6 rule's count and, when the
-  block is watched, its watch (see [How grouping works](#how-grouping-works)).
-  Owner, rule counts above the `/64`, bans by service and allows for an IPv6
-  range are IPv4 only so far.
+  stay in place. The `/64`, `/56` and `/48` rows also show the IPv6 rule's
+  count and, when the block is watched, its watch (see
+  [How grouping works](#how-grouping-works)); an address or range can be muted
+  from its card. Owner, bans by service and allows for an IPv6 range are IPv4
+  only so far.
   IPv6 lines of the CSF files appear in the overview's lists by the same rule
   as IPv4 lines: *Active bans* shows every IPv6 range ban (permanent, temporary,
   by port) and the single IPv6 addresses banned from the panel, with their
@@ -662,6 +663,28 @@ server has a global IPv6 address; otherwise the IPv6 section is not shown in
 Settings. History, *Active bans*, *Watched*, the notifications and the IPv6
 cards show these bans like IPv4 block bans; the IPv6 address card's `/64` row
 and the `/64` range card show the rule count and the watch.
+
+**IPv6 sites, networks and announced ranges.** Above the block the IPv6 rule
+only reports, it never bans: a *site* (`/56`, one home or small business
+connection; `RULE6_S56_ALL_*`, default 3 addresses from at least 2 different
+`/64`s), a *network* (`/48`, the whole connection of an organisation;
+`RULE6_N48_ALL_*`, default 4 addresses from at least 2 different `/56`s) and an
+*announced range* (`RULE6_PFX_ALL_*`: an IPv6 prefix wider than `/48` in the
+downloaded network data, default 5 addresses from at least 2 different `/48`s;
+not counted when the network data has no IPv6 file). Addresses are counted as
+for the block, within the level's own period (`WIN`, days). The addresses of a
+unit that reached its own threshold are not counted again on the level above;
+addresses of banned blocks are. A unit already banned as a whole is not
+reported; a unit is reported once a day at most and not again without a new
+address. Reports go to History (*Suspicious IPv6 site / network / range*), to
+*Needs review* (for the review period) and to email / Slack in their own
+section.
+
+**Muting IPv6.** An IPv6 address or prefix (`/16`–`/127`) can be muted like an
+IPv4 one (cards, *Needs review*, History, *Muted* list; `--action ignore
+<IPv6>[/n] DAYS`, `--action unignore`). As for IPv4, a muted unit (or one inside
+a muted prefix) is not reported and not shown in *Needs review*; the automatic
+block ban does not look at muting.
 
 Watch records expire after the watch period (that of the path that temp-banned the
 block last, `RULE_B24_SAME_WATCH` / `RULE_B24_SLOW_WATCH`; `WATCH_DAYS` for watches
@@ -1092,6 +1115,7 @@ Cannot be rebuilt (back these up):
 | `banlog6` | the same for IPv6 addresses |
 | `counter` | watched blocks and ranges, the rule counters and the once-a-day marks |
 | `watch6`, `v6.seen` | watched IPv6 blocks (`/64`) and the once-a-day marks of the IPv6 rule |
+| `ignored6` | muted IPv6 addresses and prefixes, with their end dates |
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
 | `restore/` | the single bans a manual range ban removed, offered back when that ban is removed |

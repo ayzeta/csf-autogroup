@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.19.13
+
+- IPv6 sites, networks and announced ranges (twelfth slice of IPv6 support): above the IPv6 block the rule only
+  reports, it never bans. A site (`/56`, `RULE6_S56_ALL_*`), a network (`/48`, `RULE6_N48_ALL_*`) and an announced
+  range (an IPv6 prefix wider than `/48` in the downloaded network data, `RULE6_PFX_ALL_*`) are reported when enough
+  different addresses from enough different sub-units had a ban within the level's period. The addresses of a unit
+  that reached its own threshold are not counted again on the level above; addresses of banned blocks are. Reports go
+  to History (*Suspicious IPv6 site / network / range*), to *Needs review* and to email / Slack in their own section;
+  once a day at most and not again without a new address. Settings → Ban rules has a tab per level; the IPv6 address
+  card's `/56` and `/48` rows and the range card show the rule count.
+- *Needs review* now also lists suspicious IPv6 units and skipped IPv6 blocks (including the `/64` reports of
+  1.19.12), for the review period.
+- IPv6 muting: an IPv6 address or prefix (`/16`–`/127`) can be muted, its mute changed or ended from the cards, the
+  *Muted* list, *Needs review* and History (`--action ignore <IPv6>[/n] DAYS`, `--action unignore`). As for IPv4 it
+  stops the reports and the *Needs review* rows of what it covers; the automatic block ban does not look at it.
+- History's menu on an IPv6 row now offers banning an unbanned block, site or network, muting and the card.
+- The email footer explains the IPv6 unit sizes when an IPv6 unit is in the message.
+
 ## 1.19.12
 
 - Automatic decision for IPv6 blocks (eleventh slice of IPv6 support): a separate rule family for IPv6 (`RULE6_*`,

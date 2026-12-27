@@ -173,6 +173,16 @@ if [ -f csf_autogroup.sh ] && grep -q "case 'abuse_key'" "$W/api.php"; then
     ok "events: 64 karakterden uzun arama reddedilir" "printf '%s' \"\$BODY\" | grep -q '\"error\":\"bad_input\"'"
     post "a=events&m=latest&t=0&n=10&q=T%C3%BCrk%20Telekom&csrf=$TOK"
     ok "events: boşluklu / Türkçe harfli arama motora gider" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true'"
+    # IPv6 susturma (1.19.13, V7b): sustur / susturmayı bitir IPv6 adresi ve öneki (/16–/127) kabul eder, motorun ayrı dosyasına yazar
+    # (ignored6); /16'dan geniş önek motora gitmeden reddedilir
+    post "a=action&name=ignore&target=2001:db8:50::/48&confirm=2001:db8:50::/48&days=30&csrf=$TOK"
+    ok "action ignore: IPv6 öneki motora gider, ayrı dosyaya yazılır" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true' && grep -q '^20010db8005000000000000000000000/48 ' '$W/st/ignored6' && [ ! -s '$W/st/ignored' ]"
+    post "a=action&name=ignore&target=2001:db8:51::a&confirm=2001:db8:51::a&days=0&csrf=$TOK"
+    ok "action ignore: IPv6 adresi (süresiz)" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true' && grep -q '^20010db800510000000000000000000a/128 9999-12-31 ' '$W/st/ignored6'"
+    post "a=action&name=unignore&target=2001:db8:50::/48&confirm=2001:db8:50::/48&csrf=$TOK"
+    ok "action unignore: IPv6 öneki" "printf '%s' \"\$BODY\" | grep -q '\"ok\":true' && ! grep -q '^20010db80050' '$W/st/ignored6'"
+    post "a=action&name=ignore&target=2001:db8::/8&confirm=2001:db8::/8&days=30&csrf=$TOK"
+    ok "action ignore: /16'dan geniş IPv6 öneki reddedilir (motora gitmez)" "printf '%s' \"\$BODY\" | grep -q '\"bad_target\"'"
     # runstate (1.15.156): motorun tur işaretini (PID başlangıç) okur; kilit almaz, motoru çağırmaz. PID yaşamıyorsa ya da süreç
     # csf_autogroup değilse çalışmıyor. Yaşayan "csf_autogroup" süreci: exec -a ile adlandırılmış sleep
     rpost() {
