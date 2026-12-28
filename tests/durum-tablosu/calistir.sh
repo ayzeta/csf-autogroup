@@ -1054,6 +1054,14 @@ imk imr2 's/^-A imunify360_log_bl -j NFLOG/-A imunify360_log_bl -m mark --mark 0
 run --obj-state 151.80.21.5 > "$W/out/imr2.txt" 2>/dev/null
 mcheck "Imunify kuralları: adresle ilgisi olmayan koşullu kural (-m mark … -j ACCEPT) karar sayılmaz — kara listedeki adres izinli değil engelli" \
     "awk -F'\t' '\$1 == \"151.80.21.5\" && \$2 == \"ban\" && \$3 ~ /\"t\":\"imu\"/ && \$3 !~ /Imunify360:/ { a = 1 } END { exit !a }' '$W/out/imr2.txt'"
+# PORTSUZ PROTOKOL KURALI (1.19.16, H21): adrese özgü "-p tcp … -j DROP" (portsuz) o protokolün bütün portlarını kapatır → kısmi ban (tcp / udp
+# 1:65535), tam ban da değil "banlı değil" de değil; aynı koşulla ACCEPT izin sayılmaz. Önce bu kurallar hiç okunmuyordu (-p yalnız --dport ile)
+imk imr3 's/^$//' '-A INPUT_imunify360 -p tcp -s 151.80.30.5/32 -j DROP' '-A INPUT_imunify360 -p udp -s 151.80.31.5/32 -j REJECT --reject-with icmp-port-unreachable' \
+    '-A INPUT_imunify360 -p tcp -s 151.80.32.5/32 -j ACCEPT' '-A INPUT_imunify360 -p tcp -s 151.80.21.5/32 -j DROP'
+run --obj-state 151.80.30.5 151.80.31.5 151.80.32.5 151.80.21.5 > "$W/out/imr3.txt" 2>/dev/null
+kok_on && run --ip-info 151.80.30.5 > "$W/out/imr3.ii" 2>/dev/null
+mcheck "Imunify portsuz -p tcp / -p udp DROP / REJECT → kısmi ban (yalnız o protokol, 1:65535); -p tcp ACCEPT izin sayılmaz; tam ban (kara liste) önde kalır; ip_info kara liste türü, kural tcp:1:65535" \
+    "awk -F'\t' '\$1 == \"151.80.30.5\" && \$2 == \"part\" && \$3 ~ /\"t\":\"imu\",\"a\":\"151.80.30.5\\/32\",\"m\":\"ports\",\"tcp\":\"1:65535\",\"end\":0}/ { a = 1 } \$1 == \"151.80.31.5\" && \$2 == \"part\" && \$3 ~ /\"m\":\"ports\",\"udp\":\"1:65535\",\"end\":0}/ { b = 1 } \$1 == \"151.80.32.5\" && \$2 == \"none\" && \$3 !~ /imu|Imunify/ { c = 1 } \$1 == \"151.80.21.5\" && \$2 == \"ban\" && \$3 ~ /\"a\":\"i360.ipv4.blacklist\",\"m\":\"all\"/ { d = 1 } END { exit !(a && b && c && d) }' '$W/out/imr3.txt' && grep -q '\"kind\":\"i360_black\",\"entry\":\"151.80.30.5/32\",\"rule\":\"tcp:1:65535\"' '$W/out/imr3.ii'"
 mk st2; printf 'CC_DENY = "AS16276"\nCC_DENY_PORTS = "FR"\nCC_DENY_PORTS_TCP = "22"\n' >> "$R/etc/csf/csf.conf"
 mcheck "tek durum: sağlayıcı banı (CC_DENY) → engelli; ülke port listesi (CC_DENY_PORTS) kısmi kapatan olarak aynı kayıtta" "run --obj-state 151.80.7.9 2>/dev/null | grep -qE '	ban	.*\"t\":\"asn\",\"a\":\"AS16276\",\"m\":\"all\".*\"t\":\"cc\",\"a\":\"FR\",\"m\":\"ports\",\"tcp\":\"22\"'"
 # 1.16.75: sayfanın "Şu an" kayıtları (durum çıktısının sts alanı) aynı kaydı taşır. Durum çıktısı IFS=, ile çalışırken st_prep kod
@@ -2560,15 +2568,24 @@ if kok_on; then
     printf '%s\n' "RULE6_B64_ALL_ACT=warn" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:ff::$x; v6s 2001:db8:5:1::$x; done; quiet
 fi
 mcheck "IPv6 Bildir: sunucunun kendi /64'ü bildirilmez (olay yok, günlükte sebebiyle), öteki eşiği dolu blok bildirilir" \
-    "! grep -q '\"cidr\":\"2001:db8:ff::/64\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli IPv6 blok: 2001:db8:ff::/64 sunucunun kendi adresini içeriyor (2001:db8:ff::10)' '$R/autogroup.log' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\"' \"\$(EVF)\" && ! mtext | grep -q '2001:db8:ff::/64'"
+    "! grep -q '\"cidr\":\"2001:db8:ff::/64\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli IPv6 blok (/64): 2001:db8:ff::/64 sunucunun kendi adresini içeriyor (2001:db8:ff::10)' '$R/autogroup.log' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\"' \"\$(EVF)\" && ! mtext | grep -q '2001:db8:ff::/64'"
 mcheck "IPv6 bildirimi taşıyan e-postanın alt notu blok genişliğini iki aile için yan yana söyler (önce yalnız 'blok = /24' ile başlıyordu)" \
     "mtext | grep -q 'blok = /24, IPv6.da /64 · site = /56' && ! mtext | grep -q 'blok = /24 · aralık'"
-# IPv4 KARŞILIĞI ÖLÇÜLDÜ (1.19.15, bu kök; IPv4 değiştirilmedi): blok yolu "Bildir"deyken sunucunun kendi /24'ü (taklit ip 203.0.113.10)
-# bildirilir — level_warn kendi adrese bakmaz, bildirim izin notunu ("sunucu IP'si") taşır
-mkm b9wself 1; kok_on && { for x in 1 2 3; do single 203.0.113.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet; }
-mcheck "ölçüm (IPv4, değişmedi): Bildir seçiliyken sunucunun kendi /24'ü şüpheli blok olarak bildirilir, olay ve bildirim izin notuyla" \
-    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"203.0.113.0/24\"' \"\$(EVF)\" && mtext | grep -q '203.0.113.0/24 -> 3 kalıcı tekil ban'"
+# IPv4 KARŞILIĞI (1.19.16, H22): 1.19.15'te ölçüldü — blok yolu "Bildir"deyken sunucunun kendi /24'ü (taklit ip 203.0.113.10) izin notuyla
+# bildiriliyordu. Artık IPv6 ile aynı: bildirilmez (olay, Kontrol satırı, e-posta yok), günlükte sebebiyle aynı sözle; öteki blok bildirilir.
+# Eski sürümün bıraktığı bildirim kaydı da Kontrol edilecekler'de satır açmaz (aşağıda elle eklenen olay)
+mkm b9wself 1; kok_on && { for x in 1 2 3; do single 203.0.113.$x sshd "$DT"; single 198.51.100.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet; }
+mcheck "IPv4 Bildir: sunucunun kendi /24'ü bildirilmez (olay ve e-posta yok, günlükte IPv6 ile aynı sözle), öteki eşiği dolu blok bildirilir" \
+    "! grep -q '\"cidr\":\"203.0.113.0/24\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli blok: 203.0.113.0/24 sunucunun kendi adresini içeriyor (203.0.113.10), bildirilmez' '$R/autogroup.log' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"198.51.100.0/24\"' \"\$(EVF)\" && mtext | grep -q '198.51.100.0/24 -> 3 kalıcı tekil ban' && ! mtext | grep -q '203.0.113'"
 mcheck "IPv4 e-postasının alt notu değişmedi (blok = /24, IPv6 sözü yok)" "mtext | grep -q 'tekil = tek IP banı · blok = /24 · aralık' && ! mtext | grep -q 'IPv6'"
+mcheck "IPv4: sunucunun kendi /24'ünün eski bildirim kaydı Kontrol edilecekler'de satır açmaz, öteki bloğunki açar" \
+    "printf '{\"t\":%s,\"type\":\"warnpfx\",\"cidr\":\"203.0.113.0/24\",\"n\":3,\"perm\":3,\"temp\":0,\"subnets\":1,\"wl\":\"\",\"total\":3,\"ips\":[],\"lv\":\"b24\",\"path\":\"perm\"}\n' \"\$(date +%s)\" >> \"\$(EVF)\" && [ -z \"\$(rvrow 203.0.113.0/24)\" ] && [ -n \"\$(rvrow 198.51.100.0/24)\" ]"
+# üst seviyede de (H22): ağ (/16) varsayılan "Bildir"; sunucunun adresi 203.0.113.10 olan /16 bildirilmez, öteki /16 bildirilir. Blok eşiği
+# yüksek: tekiller blok seviyesinde tutmasın, ikisi de yalnız ağ seviyesine gelsin. Tekiller sunucunun /24'ünün DIŞINDA (203.0.114 / 115): kendi
+# /24'ündeki tekiller ağ sayımına zaten girmiyor (ölçüldü: --lookup net n 3, u 1); ağ yine sunucunun adresini içerir
+mkm b9wn16 1; kok_on && { for x in 1 2; do single 203.0.115.$x sshd "$DT"; single 198.51.100.$x sshd "$DT"; done; for x in 1 2 3; do single 203.0.114.$x sshd "$DT"; single 198.51.101.$x sshd "$DT"; done; echo "RULE_B24_PERM_N=10" >> "$R/app/config.env"; quiet; }
+mcheck "IPv4 üst seviye (ağ /16, Bildir): sunucunun kendi adresini içeren ağ bildirilmez, günlükte sebebiyle; öteki ağ bildirilir" \
+    "! grep -q '\"cidr\":\"203.0.0.0/16\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli ağ: 203.0.0.0/16 sunucunun kendi adresini içeriyor (203.0.113.10), bildirilmez' '$R/autogroup.log' && grep -q '\"type\":\"warn16\",\"cidr\":\"198.51.0.0/16\"' \"\$(EVF)\""
 v7mk v7s 1
 if kok_on; then
     for x in a b c; do v6s 2001:db8:ff::$x; done                                       # sunucunun kendi /64'ü
@@ -2824,7 +2841,9 @@ hrk hrimr
 if kok_on; then
     sed 's/INPUT_imunify360/i360_giris/g; s/imunify360_/i360_/g' "$REPO/tests/durum-tablosu/imunify-kurallar.txt" > "$R/imr"
     printf '#!/bin/bash\n[ "$1" = -S ] && [ -z "$2" ] && { cat "%s"; exit 0; }\n[ "$1" = -S ] && [ "$2" = LOCALINPUT ] && { echo "-N LOCALINPUT"; exit 0; }\nexit 1\n' "$R/imr" > "$R/bin/iptables"
-    printf '%s\n' '#!/bin/bash' '[ "$1 $2" = "list tables" ] && { echo "table inet csf"; echo "table inet imunify360"; exit 0; }' 'exit 1' > "$R/bin/nft"; chmod +x "$R/bin/iptables" "$R/bin/nft"
+    # taklit nft: gerçek "nft list tables" biçimi (1.19.16, H19; WSL AlmaLinux 9 nftables 1.0.9, CSF 16.33 iptables-nft üstünde ölçüldü:
+    # "table AİLE AD" satırları, CSF'in tabloları ip / ip6 ailesinde) + Imunify'ın inet tablosu
+    printf '%s\n' '#!/bin/bash' '[ "$1 $2" = "list tables" ] && { printf "%s\n" "table ip filter" "table ip nat" "table ip raw" "table ip mangle" "table ip6 mangle" "table ip6 filter" "table ip6 nat" "table ip6 raw" "table inet imunify360"; exit 0; }' 'exit 1' > "$R/bin/nft"; chmod +x "$R/bin/iptables" "$R/bin/nft"
     quiet; hfe ImuRules > "$W/out/hrimr.1"; quiet; run --ip-info 151.80.9.1 > "$W/out/hrimr.ii" 2>/dev/null
 fi
 mcheck "Imunify kurulu ama kuralları okunamıyor: art arda iki turda Geçmiş olayı (ImuRules) ve e-posta; gövde nftables tablosunu adıyla söyler" \
@@ -3098,14 +3117,24 @@ v7mk v7bw 1
 if kok_on; then printf '%s\n' "RULE6_B64_ALL_ACT=warn" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:23:1::$x; done; v6s 2001:db8:23:2::a; quiet; fi
 mcheck "IPv6 blok Bildir kipinde: bildirilen bloğun adresleri sitede yeniden sayılmaz (blok bildirimi var, site bildirimi yok)" \
     "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:23:1::/64\",.*\"lv\":\"b64\"' \"\$(EVF)\" && ! grep -q '\"cidr\":\"2001:db8:23::/56\"' \"\$(EVF)\""
+# önek sunucunun adresini (taklit ip 2001:db8:ff::10) içermesin: 2001:db9::/32 (kendi adresini içeren önek v7bps'te)
 v7mk v7bp 1
 if kok_on; then
-    ris6kur 20010db8000000000000000000000000 32 64500
-    for x in 41 42 43; do v6s 2001:db8:$x::a; v6s 2001:db8:$x:100::a; done   # üç /48'de ikişer adres (ağ eşiği 4 dolmaz): duyurulan aralık 6 adres, 3 ağ
+    ris6kur 20010db9000000000000000000000000 32 64500
+    for x in 41 42 43; do v6s 2001:db9:$x::a; v6s 2001:db9:$x:100::a; done   # üç /48'de ikişer adres (ağ eşiği 4 dolmaz): duyurulan aralık 6 adres, 3 ağ
     quiet
 fi
-mcheck "IPv6 duyurulan aralık: ağ verisindeki /48'den geniş önekte (2001:db8::/32) üç ağdan altı adres → bildirim (lv pfx6, u 3); önek tek arama yardımcısından" \
-    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8::/32\",\"n\":6,.*\"lv\":\"pfx6\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && mtext | grep -q '^2001:db8::/32 (IPv6 duyurulan aralık) -> 6 tekil ban (6 kalıcı, 0 geçici), 3 farklı IPv6 ağdan (/48)\$' && grep -q '\"type\":\"run\".*\"warnwid\":1,' \"\$(EVF)\" && run --lookup 2001:db8::/32 --json 2>/dev/null | grep -q '\"up6\":\[{\"lv\":\"pfx6\",\"u\":\"2001:db8::/32\",'"
+mcheck "IPv6 duyurulan aralık: ağ verisindeki /48'den geniş önekte (2001:db9::/32) üç ağdan altı adres → bildirim (lv pfx6, u 3); önek tek arama yardımcısından" \
+    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db9::/32\",\"n\":6,.*\"lv\":\"pfx6\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && mtext | grep -q '^2001:db9::/32 (IPv6 duyurulan aralık) -> 6 tekil ban (6 kalıcı, 0 geçici), 3 farklı IPv6 ağdan (/48)\$' && grep -q '\"type\":\"run\".*\"warnwid\":1,' \"\$(EVF)\" && run --lookup 2001:db9::/32 --json 2>/dev/null | grep -q '\"up6\":\[{\"lv\":\"pfx6\",\"u\":\"2001:db9::/32\",'"
+# sunucunun kendi adresini içeren duyurulan aralık bildirilmez (1.19.16, H22; IPv4 level_warn ve IPv6 blok ile aynı söz): olay yok, deneme turu sebebi yazar
+v7mk v7bps 1
+if kok_on; then
+    ris6kur 20010db8000000000000000000000000 32 64500
+    for x in 41 42 43; do v6s 2001:db8:$x::a; v6s 2001:db8:$x:100::a; done
+    run --dry-run > "$W/out/v7bps.dr" 2>&1; quiet
+fi
+mcheck "IPv6 duyurulan aralık sunucunun adresini içeriyorsa bildirilmez (olay yok), deneme turu sebebi aynı sözle yazar" \
+    "! grep -q '\"lv\":\"pfx6\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli IPv6 duyurulan aralık: 2001:db8::/32 sunucunun kendi adresini içeriyor (2001:db8:ff::10), bildirilmez' '$W/out/v7bps.dr'"
 v7mk v7bp0 1
 if kok_on; then for x in 41 42 43; do v6s 2001:db8:$x::a; v6s 2001:db8:$x:100::a; done; quiet; run --dry-run > "$W/out/v7bp0.txt" 2>&1; fi
 mcheck "IPv6 duyurulan aralık: ağ verisinin IPv6 dizini yoksa seviye sayılmaz, günlüğe bir satır (sessiz turda tur özeti gibi düşer; deneme turu gösterir)" \
@@ -3177,11 +3206,39 @@ mcheck "düz metin sorgu ve aralık kartı: kiralık liste satırları IPv4 sorg
 mcheck "ip_info IPv6: kiralık liste kapatanı by'da (cloud_list, listenin adıyla), blocked" \
     "grep -q '\"blocked\":true' '$W/out/v8a.ii' && grep -q '{\"kind\":\"cloud_list\",\"entry\":\"oracle\",\"rule\":\"all\",\"until\":0,\"source\":\"plugin\",\"auto\":true,\"lists\":\[\"Oracle Cloud\"\]}' '$W/out/v8a.ii'"
 mcheck "durum çıktısı: liste ve sağlayıcı nesnelerinin SONUNDA IPv6 sayısı (c6 / n6), kapı g6" \
-    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1]))[\"prov\"]; c = {s[\"n\"]: s for s in d[\"cloud\"][\"src\"]}; a = {s[\"a\"]: s for s in d[\"asn\"][\"sets\"]}; sys.exit(0 if c[\"oracle\"][\"c6\"] == 1 and list(c[\"oracle\"])[-1] == \"c6\" and d[\"cloud\"][\"g6\"] == 1 and list(d[\"cloud\"])[-1] == \"g6\" and a[\"AS64777\"][\"n6\"] == 1 and list(a[\"AS64777\"])[-1] == \"n6\" and [x for x in json.load(open(sys.argv[1]))[\"asn_banned\"] if x[\"asn\"] == \"64777\"][0][\"n6\"] == 1 else 1)' '$W/out/v8a.st'"
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1]))[\"prov\"]; c = {s[\"n\"]: s for s in d[\"cloud\"][\"src\"]}; a = {s[\"a\"]: s for s in d[\"asn\"][\"sets\"]}; sys.exit(0 if c[\"oracle\"][\"c6\"] == 1 and list(c[\"oracle\"])[-3:] == [\"c6\", \"w6\", \"wm6\"] and d[\"cloud\"][\"g6\"] == 1 and list(d[\"cloud\"])[-1] == \"g6\" and a[\"AS64777\"][\"n6\"] == 1 and list(a[\"AS64777\"])[-1] == \"n6\" and [x for x in json.load(open(sys.argv[1]))[\"asn_banned\"] if x[\"asn\"] == \"64777\"][0][\"n6\"] == 1 else 1)' '$W/out/v8a.st'"
 v8mk v8k 0
 if kok_on; then run --lookup 2001:db8:70::1 --json > "$W/out/v8k.1" 2>/dev/null; run --status --json > "$W/out/v8k.st" 2>/dev/null; fi
 mcheck "kapı kapalı (CSF IPV6=0): aynı IPv6 dosyaları kural sayılmaz (covers boş, durum kaydında liste yok), g6 0" \
     "grep -q '\"covers\":\[\]' '$W/out/v8k.1' && ! grep -q '\"t\":\"cl\"' '$W/out/v8k.1' && python3 -c 'import sys, json; sys.exit(0 if json.load(open(sys.argv[1]))[\"prov\"][\"cloud\"][\"g6\"] == 0 else 1)' '$W/out/v8k.st'"
+# OTOMATİK IPv6 KARARI KAPATAN LİSTEYE BAKAR (1.19.16, H11; IPv4'te cov_decide'ın geniş kapsama kuralı): kuralı "her şey" olan ya da banın servisini
+# kapatan listenin içindeki adres hiçbir seviyede sayılmaz; servisi kapatmayan liste sayımı değiştirmez. oracle her şey (2001:db8:70::/48), vultr
+# yalnız web (2001:db8:70::/44): 70:1 bloğunun SSH banları oracle'da (sayılmaz), 71:1'inki yalnız vultr'da (web kapalı, SSH açık → sayılır),
+# 71:2'nin ModSecurity (web) banları vultr'da (sayılmaz). Kapı kapalı kökte (v8k) liste kural değildir — orada sayım değişmez
+v6w() { printf '%s\n' "$1 # lfd: (mod_security) mod_security (id:1234) triggered by $1 (Unknown): 5 in the last 3600 secs - ${2:-$DT}" >> "$D"; }
+v8mk v8h 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:70:1::$x; v6s 2001:db8:71:1::$x; v6w 2001:db8:71:2::$x; done; quiet
+    run --lookup 2001:db8:70:1::a --json > "$W/out/v8h.1" 2>/dev/null; run --lookup 2001:db8:71:2::a --json > "$W/out/v8h.2" 2>/dev/null
+fi
+mcheck "IPv6 karar kapatan listeye bakar: 'her şey' listesindeki ve banın servisini (web) kapatan listedeki adresler sayılmaz, servisi kapatmayan listede sayılır; kart aynı sayım" \
+    "! grep -q -e '2001:db8:70:1::/64' -e '2001:db8:71:2::/64' '$T' '$D' && grep -q '|2001:db8:71:1::/64||inout|' '$T' && grep -q '\"b64\":{\"u\":\"2001:db8:70:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":0,' '$W/out/v8h.1' && grep -q '\"b64\":{\"u\":\"2001:db8:71:2::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":0,' '$W/out/v8h.2'"
+# KONTROL EDİLECEKLER'İN IPv6 SATIRI BUGÜNKÜ SAYIMLA YENİDEN SINANIR (1.19.16, H15; IPv4'te lv_pick_cidr): şüpheli blok ve atlanan blok satırı,
+# birim bugün eşiği tutmuyorsa (burada eşik yükseltildi) düşer
+v7mk v7rv 1
+if kok_on; then
+    printf '%s\n' "RULE6_B64_ALL_ACT=warn" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet
+    run --status --json > "$W/out/v7rv.1" 2>/dev/null; printf '%s\n' "RULE6_B64_ALL_N=10" >> "$R/app/config.env"; run --status --json > "$W/out/v7rv.2" 2>/dev/null
+fi
+mcheck "Kontrol edilecekler IPv6 şüpheli blok satırı: eşik tutarken durur, eşik artık tutmayınca düşer (olay kayıtta kalır)" \
+    "python3 -c 'import sys, json; f = lambda p: [x[\"cidr\"] for x in json.load(open(p))[\"v6\"][\"rv\"]]; sys.exit(0 if f(sys.argv[1]) == [\"2001:db8:5:1::/64\"] and f(sys.argv[2]) == [] else 1)' '$W/out/v7rv.1' '$W/out/v7rv.2' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\"' \"\$(EVF)\""
+v7mk v7rk 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:8:1::$x; done; echo '2001:db8:8:1::99 # lfd yoksayar' >> "$R/etc/csf/csf.ignore"; quiet
+    run --status --json > "$W/out/v7rk.1" 2>/dev/null; printf '%s\n' "RULE6_B64_ALL_N=10" >> "$R/app/config.env"; run --status --json > "$W/out/v7rk.2" 2>/dev/null
+fi
+mcheck "Kontrol edilecekler IPv6 atlanan blok satırı: eşik tutarken durur, eşik artık tutmayınca düşer" \
+    "python3 -c 'import sys, json; f = lambda p: [(x[\"type\"], x[\"cidr\"]) for x in json.load(open(p))[\"v6\"][\"rv\"]]; sys.exit(0 if f(sys.argv[1]) == [(\"skip_wl\", \"2001:db8:8:1::/64\")] and f(sys.argv[2]) == [] else 1)' '$W/out/v7rk.1' '$W/out/v7rk.2'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

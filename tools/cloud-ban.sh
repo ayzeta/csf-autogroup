@@ -400,7 +400,7 @@ while IFS= read -r s; do
     [[ "$flt" == *"|"* ]] && { lnk="${flt#*|}"; flt="${flt%%|*}"; }; [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[a-z0-9-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old")
-    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"; new6=""
+    raw="$CACHE/$name.dl.$$"; FETCH_ERR=""; FETCH_CODE=""; IPV4_WIDE_F="$CACHE/$name.wide.$$"; IPV6_WIDE_F="$CACHE/$name.wide6.$$"; rm -f "$IPV4_WIDE_F" "$IPV6_WIDE_F"; new6=""
     if [[ "$src" =~ ^asn:([0-9]{1,10})$ ]]; then
         # sağlayıcı (ASN): aralıklar indirilmez, yerel ağ verisinden üretilmiş listeden alınır (tools/asn-cidr.pl; motor bu
         # araçtan önce çalıştırır). Liste yoksa / boşsa "nodata": önceki liste korunur (kabul kuralı aşağıda, öteki kaynaklarla aynı)
@@ -410,6 +410,7 @@ while IFS= read -r s; do
         [ -s "${af}6" ] && new6=$(pick6 "" < "${af}6")       # IPv6 ikizi aynı araçtan (asn-cidr.pl .txt6; IPv6 dizini yoksa dosya yok)
     elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); new6=$(pick6 "$flt" < "$raw"); else new=""; fi
     rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
+    wd6=$(cat "$IPV6_WIDE_F" 2>/dev/null); [[ "$wd6" =~ ^[0-9]+$ ]] || wd6=0; rm -f "$IPV6_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
     if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6"; then
@@ -427,7 +428,9 @@ while IFS= read -r s; do
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
     n6=$(grep -c . "${old}6" 2>/dev/null); [[ "$n6" =~ ^[0-9]+$ ]] || n6=0
-    st+="$name|$n|$ot|$err|$ff|$wd|10|$n6"$'\n'     # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır, 8. alan: IPv6 aralık sayısı
+    # 6. alan: sınırdan (/10) geniş olduğu için alınmayan aralık, 7. alan: sınır, 8. alan: IPv6 aralık sayısı, 9. / 10. alan: IPv6'nın
+    # 6. / 7. alanı (1.19.16: sınırdan (/19, pick6) geniş olduğu için alınmayan IPv6 aralığı ve sınır)
+    st+="$name|$n|$ot|$err|$ff|$wd|10|$n6|$wd6|19"$'\n'
 done <<< "${SRC:-}"
 printf '%s' "$st" > "$CACHE/status.tmp.$$" && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
 [ "${NOAPPLY:-0}" = 1 ] && exit 0          # yalnız indir (eklentinin yoklaması: seçili olmayan listeler, CSF'e yazılmaz)

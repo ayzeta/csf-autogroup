@@ -712,13 +712,13 @@ be=$(grep -c 'function lfd_ip6(' "$SHF")
 if [ "$ba" != 2 ] || [ "$bb" != 1 ] || [ "$bc" != 1 ] || [ "$bd" != 0 ] || [ "$be" != 1 ]; then
     echo "DÜŞTÜ: ban geçmişi birleştirmesi tek tanım değil (AWK_BLM kullanımı $ba / 2, tanımı $bb, birleştirme gövdesi $bc, IPv6 yolunda IPv4 görünümü $bd satır, lfd_ip6 $be)"; F=$((F + 1))
 else echo "GEÇTİ: ban geçmişi birleştirmesi tek tanım (IPv4 ve IPv6 aynı kural; IPv6 kendi dosyasında)"; fi
-# KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (V8a, 1.19.14): (a) listelerin IPv6 dosyası (.txt6) motorda yalnız v6_cl_cover'da okunur
+# KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (V8a, 1.19.14): (a) listelerin IPv6 dosyası (.txt6) motorda yalnız v6_cl_files'ta bulunur (1.19.16; önce v6_cl_cover'da; üyelik v6_cl_cover, sayım v6_count ondan)
 # (üyelik; adres kartı, aralık kartı, ip_info ve düz metin sorgu aynı okuyucudan) — prov_json ve do_status yalnız satır sayar, asn_lists yalnız yeniliğine
 # bakar; (b) IPv4 üyelik yolu (cloud_cover, cloud_prefill, cloud_has, cloud_ranges) IPv6 sorgusundan çağrılmaz; (c) araçlarda IPv6 kapısı
 # tek tanım: csf.conf'un IPV6 satırını yalnız ag_v6_gate okur, kuralı kuran / dosyaya yazan her yer ona sorar; (d) araçların a6hex / a6span'ı
 # motorun AWK_A6'sıyla harfi harfine aynı (araç motoru çağırmaz: ikiz kopya, burada eşitlenir)
 TD8="${TOOLS:-$D/tools}"
-va=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /txt6/ && !/^[[:space:]]*#/ && fn != "v6_cl_cover()" && fn != "prov_json()" && fn != "asn_lists()" && fn != "do_status()" { print FNR ": " fn }' "$SHF" | tr '\n' ' ')
+va=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /txt6/ && !/^[[:space:]]*#/ && fn != "v6_cl_files()" && fn != "prov_json()" && fn != "asn_lists()" && fn != "do_status()" { print FNR ": " fn }' "$SHF" | tr '\n' ' ')
 vb=$(awk '/^do_lookup6r?\(\) \{/ { p = 1 } p && /cloud_(cover|prefill|has|ranges)/ && !/^[[:space:]]*#/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
 vc=$(grep -c 'v6_cl_cover "' "$SHF")
 vd=$(for f in "$TD8"/*.sh; do awk -v F="${f##*/}" '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /IPV6/ && !/IPV6_WIDE/ && !/^[[:space:]]*#/ && fn != "ag_v6_gate()" { print F ":" FNR } /^}$/ { fn = "" }' "$f"; done | tr '\n' ' ')
@@ -727,7 +727,7 @@ vf=$(grep -cE '\bag_v6_gate\b' "$TD8/cloud-ban.sh" "$TD8/services-allow.sh" | aw
 fx() { awk -v n="$2" -v q="'" '$0 ~ "^function " n "[(]" { p = 1 } p && /^}/ { sub(q "$", ""); print; exit } p { print }' "$1"; }   # son işlevin kapanışı programın tırnağıyla biter
 vg=0; for fnm in a6hex a6span; do a1=$(fx "$SHF" "$fnm"); a2=$(fx "$TD8/allow-list.sh" "$fnm"); [ -n "$a1" ] && [ "$a1" = "$a2" ] || vg=$((vg + 1)); done
 if [ -n "$va" ] || [ "$vb" != 0 ] || [ "$vc" -lt 2 ] || [ -n "$vd" ] || [ "$ve" -lt 1 ] || [ "$vf" -lt 3 ] || [ "$vg" != 0 ]; then
-    echo "DÜŞTÜ: kiralık liste IPv6 ikizi tek kaynak değil (.txt6'yı v6_cl_cover dışında okuyan: ${va:-yok}; IPv6 sorgusunda IPv4 üyelik yolu $vb satır; v6_cl_cover çağrısı $vc / 2; araçlarda kapı dışında IPV6 okuyan: ${vd:-yok}; kapı tanımı $ve; kapıya soran $vf / 3; motordan ayrışan adres işlevi $vg)"; F=$((F + 1))
+    echo "DÜŞTÜ: kiralık liste IPv6 ikizi tek kaynak değil (.txt6'yı v6_cl_files dışında okuyan: ${va:-yok}; IPv6 sorgusunda IPv4 üyelik yolu $vb satır; v6_cl_cover çağrısı $vc / 2; araçlarda kapı dışında IPV6 okuyan: ${vd:-yok}; kapı tanımı $ve; kapıya soran $vf / 3; motordan ayrışan adres işlevi $vg)"; F=$((F + 1))
 else echo "GEÇTİ: kiralık liste IPv6 ikizi tek kaynak (üyelik tek okuyucu, IPv4 yoluna girmez; araçlarda kapı tek tanım; adres katmanı motorla aynı)"; fi
 # IPv6 SATIRLARI TEK OKUYUCU (V4, 1.19.4): CSF dosyalarındaki IPv6 satırını ayrıştıran awk programı yalnız v6_scan'de; adres sorgusu
 # (do_lookup6) ve durum çıktısının listesi (v6_json) onu çağırır — ikisi ayrı okursa liste ile kart aynı satıra ayrı karar verir. Panelin
@@ -792,8 +792,8 @@ se=$(printf '%s\n' "$sd" | grep -cE '(^|[^a-z_0-9])(net_count|b24_hit|lv_pick|lv
 sf=$(printf '%s\n' "$sd" | grep -cE 'v6_cell B64 ALL|cnt_text B64 ALL|temp_block_sec V6')
 sg=$(awk '/^v6_cell\(\) \{/ { p = 1 } p && /cell_res V6C X/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
 sh=$(grep -c 'ip -6 -o addr show' "$SHF"); si=$(grep -cE '^ +v6_card "\$h"; o\+=|\[ "\$bits" (=|-le) 64 \] && v6_card "\$lo"' "$SHF")
-if [ "$sa" != 1 ] || [ "$sb" != 1 ] || [ "$sc" != "v6_auto v6_card" ] || [ -z "$sd" ] || [ "$se" != 0 ] || [ "$sf" -lt 3 ] || [ "$sg" != 1 ] || [ "$sh" != 1 ] || [ "$si" != 2 ]; then
-    echo "DÜŞTÜ: IPv6 sayımı tek işlev değil (v6_count tanımı $sa, sayım programı $sb, çağıranlar «$sc» (v6_auto v6_card olmalı), turda IPv4 karar / sayım işlevi $se satır, ortak söz / sonuç / süre $sf / 3, v6_cell → cell_res $sg, sunucu adresi okuyucusu $sh / 1, kartlar v6_card'dan $si / 2)"; F=$((F + 1))
+if [ "$sa" != 1 ] || [ "$sb" != 1 ] || [ "$sc" != "v6_auto v6_card v6_rv" ] || [ -z "$sd" ] || [ "$se" != 0 ] || [ "$sf" -lt 3 ] || [ "$sg" != 1 ] || [ "$sh" != 1 ] || [ "$si" != 2 ]; then
+    echo "DÜŞTÜ: IPv6 sayımı tek işlev değil (v6_count tanımı $sa, sayım programı $sb, çağıranlar «$sc» (v6_auto v6_card v6_rv olmalı: tur, kart ve Kontrol satırının yeniden sınanması, 1.19.16), turda IPv4 karar / sayım işlevi $se satır, ortak söz / sonuç / süre $sf / 3, v6_cell → cell_res $sg, sunucu adresi okuyucusu $sh / 1, kartlar v6_card'dan $si / 2)"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 sayımı tek işlev (v6_count, bütün seviyeler: tur ve kart; karar IPv4 işlevlerine girmez, sonuç / söz / süre IPv4'ün tek yerlerinden; sunucu adresi tek okuyucudan)"; fi
 # ÜST SEVİYELER AYRI YOLDA (V7b, 1.19.13): IPv6 site / ağ / duyurulan aralığın bildirimi (v6_up) IPv4'ün bildirim ve karar işlevlerine
 # (level_warn, range_auto, lv_pick, net_count …) girmez; sayım sözü IPv4'ün tek yerinden (cnt_text), önek tek arama yardımcısından (net_q →

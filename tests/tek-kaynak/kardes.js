@@ -18,7 +18,7 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   asnItems: typeof asnItems === 'function' ? asnItems : null, asnEvs: typeof asnEvs === 'function' ? asnEvs : null, asnCardBody: asnCardBody,
   bannedAsn: bannedAsn, topAsn: topAsn, provLayers: provLayers, ui: function () { return UI; },
   srcCardHtml: typeof srcCardHtml === 'function' ? srcCardHtml : null, evName: typeof evName === 'function' ? evName : null, u6Items: typeof u6Items === 'function' ? u6Items : null, coverBits: typeof coverBits === 'function' ? coverBits : null,
-  hrLine: typeof hrLine === 'function' ? hrLine : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
+  hrLine: typeof hrLine === 'function' ? hrLine : null, stText: typeof stText === 'function' ? stText : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -143,8 +143,23 @@ for (const lang of ['tr', 'en']) {
     chk(`${lang}: yalnız IPv6 kaynak kutusu "boş / indirilmedi" demez, kapı kapalıyken etkin değil der, açıkken IPv6 sayısı; IPv4'lü kutu aynı`,
       off.indexOf(T('pv_src_v6only')) >= 0 && off.indexOf(T('pv_tile_none')) < 0 && on.indexOf(T('pv_src_t6')) >= 0 && v4.indexOf(T('pv_src_t')) >= 0 && v4.indexOf(T('pv_src_v6only')) < 0 && none.indexOf(T('pv_tile_wait')) >= 0,
       [off, on].map(h => (h.match(/<em[^>]*>[^<]*/) || [''])[0]).join(' | '));
+    // 1.19.16 (H12): sınırdan geniş IPv6 aralık sayısı IPv4'ünkiyle AYNI bileşen ve sözle (pv_src_wide), "IPv6 /19" sınırıyla; IPv6 kuralı
+    // etkin değilken yazılmaz (v6Cnt'in kapısı)
+    const cw = (g6) => { const s = JSON.parse(JSON.stringify(S0)); s.prov = { cloud: { g6: g6 } }; AG.set(s, lang); const c = cd(5, 3); c.wide = 2; c.wm = 10; c.wide6 = 4; c.wm6 = 19; return AG.srcCardHtml('cl', c, null); };
+    const w1 = cw(1), w0 = cw(0), ws = AG.t('pv_src_wide_h').slice(0, 20);
+    chk(`${lang}: sınırdan geniş IPv6 aralığı IPv4'ünkiyle aynı bileşen (iki not, ikisi aynı ipucuyla; IPv6 sınırı "IPv6 /19"), kapı kapalıyken yalnız IPv4 notu`,
+      w1.indexOf(AG.t('pv_src_wide', '4', 'IPv6 /19')) >= 0 && w1.indexOf(AG.t('pv_src_wide', '2', '/10')) >= 0 && w1.split(ws).length - 1 === 2 &&
+      w0.indexOf('IPv6 /19') < 0 && w0.indexOf(AG.t('pv_src_wide', '2', '/10')) >= 0, (w1.match(/<em[^>]*>[\s\S]*?<\/em>/) || [''])[0]);
     AG.set(JSON.parse(JSON.stringify(S0)), lang);
   } else chk(`${lang}: srcCardHtml dışa açık`, false);
+  // 1.19.16 (H21): Imunify'ın yalnız bir protokolü kapatan kuralı (motor m ports, tcp / udp "1:65535") kısmi ban sözüyle — kara liste ("Imunify kara
+  // listesinde", tam ban) diye yazılmaz; gri liste ve kara liste sözleri değişmez
+  if (AG.stText) {
+    const st = k => AG.stText({ e: k.m === 'all' ? 'ban' : 'part', k: [Object.assign({ t: 'imu', a: 'x', end: 0 }, k)] });
+    const p = st({ m: 'ports', tcp: '1:65535' }), u = st({ m: 'ports', udp: '1:65535' }), g = st({ m: 'ports', ws: 1 }), b = st({ m: 'all' });
+    chk(`${lang}: Imunify protokol kuralı kısmi ban sözüyle (TCP / UDP), gri ve kara liste sözü aynı`,
+      p === AG.t('im_st_imup', 'TCP') && u === AG.t('im_st_imup', 'UDP') && g === AG.t('im_st_imug') && b === AG.t('im_st_imu'), [p, u, g, b].join(' | '));
+  } else chk(`${lang}: stText dışa açık`, false);
 }
 // 1.16.29 (KARARLAR 7, bulgu 100): ayar geçmişi aranır (ortak ltSearch); Geçmiş'in grup satırı açılınca her adres Şu an ve menüsüyle
 {

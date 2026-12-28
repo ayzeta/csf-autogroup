@@ -133,7 +133,7 @@ for s in "${SOURCES[@]}"; do
     [ "$lnk" = "-" ] && lnk=""
     [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || continue
     old="$CACHE/$name.txt"; prev=0; [ -s "$old" ] && prev=$(grep -c . "$old"); FETCH_ERR=""; FETCH_CODE=""
-    mn=16; IPV4_WIDE_F="$CACHE/$name.wide.$$"; rm -f "$IPV4_WIDE_F"
+    mn=16; IPV4_WIDE_F="$CACHE/$name.wide.$$"; IPV6_WIDE_F="$CACHE/$name.wide6.$$"; rm -f "$IPV4_WIDE_F" "$IPV6_WIDE_F"
     if [[ "$src" == http* ]]; then
         # Microsoft 365 kendi posta sunucuları için /13'e kadar aralık yayımlıyor (40.96.0.0/13); yalnız bu kaynakta izin verilir
         [[ "$name" == microsoft365* ]] && mn=12
@@ -153,6 +153,7 @@ for s in "${SOURCES[@]}"; do
     fi
     n=$(printf '%s' "$new" | grep -c .)
     wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
+    wd6=$(cat "$IPV6_WIDE_F" 2>/dev/null); [[ "$wd6" =~ ^[0-9]+$ ]] || wd6=0; rm -f "$IPV6_WIDE_F"
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
     if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
@@ -170,7 +171,9 @@ for s in "${SOURCES[@]}"; do
     fi
     ff=$(cat "$CACHE/$name.fail" 2>/dev/null); [[ "$ff" =~ ^[0-9]+$ ]] || ff=0
     n6=$(printf '%s' "$new6" | grep -c .)
-    st+="$name|$n|$ot|$err|$ff|$wd|$mn|$n6"$'\n'     # 6. alan: sınırdan geniş olduğu için alınmayan aralık, 7. alan: sınır (/16; Microsoft 365 /12), 8. alan: IPv6 aralık sayısı
+    # 6. alan: sınırdan geniş olduğu için alınmayan aralık, 7. alan: sınır (/16; Microsoft 365 /12), 8. alan: IPv6 aralık sayısı, 9. / 10. alan:
+    # IPv6'nın 6. / 7. alanı (1.19.16: sınırdan (/29) geniş olduğu için alınmayan IPv6 aralığı ve sınır)
+    st+="$name|$n|$ot|$err|$ff|$wd|$mn|$n6|$wd6|29"$'\n'
     printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
     # IPv6 aralıkları (V8a): yalnız IPv6 kapısı açıkken dosyaya girer (kapalıyken dosya eskisiyle aynı). EXCEPT IPv4'tür, IPv6'ya uygulanmaz

@@ -287,7 +287,8 @@ settings, with no prompts. `config.env` is left untouched.
   neither allowed nor blocked, an accept for all ports is an allow, a drop is a
   block, and accepting only the WebShield ports before a drop (grey list,
   CAPTCHA) is a partial block — the address can only reach the verification
-  page.
+  page. A drop for all TCP (or all UDP) traffic of the address, without ports,
+  is a partial block of that protocol; an accept of that kind is not an allow.
 - **History actions** — every row has a **⋯** menu with what can be done with
   that item *now* (ban, change, remove, mute, show in Overview, IP card), and
   the newest row of each item has a **Now** field right after the event
@@ -661,7 +662,9 @@ watched for `RULE6_B64_ALL_WATCH` days; when it is temp-banned again while
 watched (the `RULE6_B64_ALL_REP`th time, default 2nd) it is banned
 permanently with `do not delete`. `RULE6_B64_ALL_ACT=warn` only reports it,
 `RULE6_B64_ALL_BAN=perm` bans it permanently at once. Addresses allowed on
-every port do not count. A `/64` that is already banned (by itself or a wider
+every port do not count, nor do addresses inside a rented-server list or
+provider rule that closes everything or the service of the ban (as for IPv4);
+this holds on every IPv6 level. A `/64` that is already banned (by itself or a wider
 range), that has no new address banned since its last decision, that holds one
 of this server's addresses or whose ban would cut an allowed address
 (`csf.ignore`, a one-way advanced allow line) is left alone, the last two
@@ -685,9 +688,10 @@ for the block, within the level's own period (`WIN`, days). The addresses of a
 unit that reached its own threshold are not counted again on the level above;
 addresses of banned blocks are. A unit already banned as a whole is not
 reported; a unit is reported once a day at most and not again without a new
-address. Reports go to History (*Suspicious IPv6 site / network / range*), to
-*Needs review* (for the review period) and to email / Slack in their own
-section.
+address. A unit that holds one of this server's addresses is not reported
+(only the run log names it). Reports go to History (*Suspicious IPv6 site /
+network / range*), to *Needs review* (for the review period, while the unit
+still reaches its threshold) and to email / Slack in their own section.
 
 **Muting IPv6.** An IPv6 address or prefix (`/16`–`/127`) can be muted like an
 IPv4 one (cards, *Needs review*, History, *Muted* list; `--action ignore
@@ -1060,7 +1064,8 @@ tab. Key options:
   paths; banned again only once a new single ban has arrived), the temp paths ban temporarily by
   default and can be set to ban permanently at once. Each block path also has `ACT`: `ban` (the
   default) or `warn`, which only reports the block (*Suspicious block* under Needs review, in the
-  email and in Slack) and bans nothing. The fourth block path, `ALL` (permanent singles
+  email and in Slack) and bans nothing. In `warn`, a block (or a wider unit on the levels
+  above) that contains one of the server's own IPs is not reported; the run log names it. The fourth block path, `ALL` (permanent singles
   and singles temp-banned right now, counted together), is off by default. `REP` counts the unit's
   automatic temp bans during its watch, whichever path placed them. Every path has its own settings;
   `config.env.example` lists them with their
@@ -1457,7 +1462,7 @@ address in them as `IPSET: Set:ag6_cloud Match:…`). The same `csfpost.sh` line
 puts both back after a CSF restart. The Providers tab shows a list's and a
 provider's IPv6 range count next to the IPv4 one while the IPv6 rule applies.
 Ranges wider than `/19` (rented-server lists) or `/29` (allowed services) are
-not taken. The ban guard and the block counter do not cover IPv6 yet.
+not taken; their number is shown on the box next to the IPv4 one. The ban guard and the block counter do not cover IPv6 yet.
 
 **Boxes (rented servers and allowed services).** Both cards show their lists as
 boxes, built-in or your own alike. The built-in boxes are only a starting set:

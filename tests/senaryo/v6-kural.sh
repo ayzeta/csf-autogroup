@@ -78,5 +78,12 @@ k "yalnız IPv6 kiralık liste: öncekinin yarısından küçük IPv6 listesi re
 s6() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s6 CSF_BIN=/bin/true SRC="g6|2001:db8:6::1,2001:db8:7::/64" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
 s6 $T/acik; s6 $T/kapali
 k "yalnız IPv6 izinli servis: kabul (hata yok, 8. alan 2); kapı açıkken başlık + IPv6 satırları dosyada, kapalıyken dosyaya girmez" "$(grep -q '^g6|0|[1-9][0-9]*||0|' $T/acik/s6/status && [ "$(cut -d'|' -f8 $T/acik/s6/status)" = 2 ] && grep -q '^# g6 (' $T/acik/csf/csf_autogroup.services.allow && grep -q '^2001:db8:7::/64 # csf_autogroup: service g6' $T/acik/csf/csf_autogroup.services.allow && grep -q '^g6|0|[1-9][0-9]*||0|' $T/kapali/s6/status && ! grep -q '^2001:db8:6' $T/kapali/csf/csf_autogroup.services.allow; echo $?)"
+# ── 5. SINIRDAN GENİŞ IPv6 ARALIK SAYISI (1.19.16, H12): IPv4'ün 6. / 7. alanının ikizi durum satırının 9. / 10. alanında (kiralık liste /19,
+#    izinli servis /29); önce ayıklayıcı sayıyordu ama araçlar dosyasını vermiyordu, geniş IPv6 aralığı sessizce düşüyordu
+printf '%s\n' '198.51.101.0/24' '2a05:d000::/16' '2001:db8:c::/48' '2001:db8:d::/48' > $T/genis.txt
+SRC="l5|file://$T/genis.txt" ONLY=l5 cb $T/acik
+s7() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s7 CSF_BIN=/bin/true SRC="g7|198.51.100.10,2001:db8:e::/24,2001:db8:f::/48" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
+s7 $T/acik
+k "sınırdan geniş IPv6 aralığı sayılır: kiralık listede 9. alan 1 / 10. alan 19, izinli serviste 1 / 29; alınanlar listede (2 ve 1)" "$([ "$(grep '^l5|' $T/acik/c/status | cut -d'|' -f9-10)" = '1|19' ] && [ "$(grep -c . $T/acik/c/l5.txt6)" = 2 ] && [ "$(cut -d'|' -f9-10 $T/acik/s7/status)" = '1|29' ] && [ "$(cut -d'|' -f8 $T/acik/s7/status)" = 1 ]; echo $?)"
 [ "$F" = 0 ] && echo "  ✓ kiralık liste kuralının IPv6 ikizi ve izinli servislerin IPv6 satırları (taklit, gerçek kesitler)"
 exit "$F"

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.19.16
+
+- A rule set to *Report* no longer reports a block or a wider unit that contains one of the server's own addresses
+  (IPv4 and IPv6, every level): it cannot be banned, so there is nothing to review. The run log names it with the
+  reason; an older report of such a unit no longer opens a *Needs review* row.
+- An Imunify360 rule that drops or rejects all TCP (or all UDP) traffic of an address without naming ports is read as a
+  partial ban (*Imunify360 partial ban · TCP closed*); before, it was ignored. An accept rule of that kind is not taken
+  as an allow.
+- IPv6 automatic decisions follow rented-server lists and provider rules: an address inside a list whose rule is
+  *everything*, or closes the service of the ban, is not counted towards an IPv6 block, site, network or announced
+  range (the IPv4 counting rule). A list that leaves the service open does not change the count.
+- *Needs review*: an IPv6 row is checked against today's count, like IPv4 rows; it leaves the list once the unit no
+  longer reaches its threshold (or the level is turned off).
+- Rented-server lists and allowed services report how many IPv6 ranges were not taken because they are wider than the
+  limit (/19 and /29), next to the IPv4 count, while the IPv6 rule is active.
+
 ## 1.19.15
 
 - Imunify360 rules are found by name, not by a fixed list: every chain whose name contains `imunify` (any case)
