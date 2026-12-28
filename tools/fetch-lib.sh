@@ -101,3 +101,17 @@ list_accept() {
     rm -f "$shr" 2>/dev/null
     [ "$n" -gt 0 ]
 }
+# Kaynağın kabul kararı — iki araçta tek işlev (1.19.15). IPv4 listesi list_accept'in kuralıyla; IPv4'ü boş kaynak (önceki IPv4 listesi de
+# yokken ve indirme hatasız) YALNIZ IPv6 YAYIMLIYORSA IPv6 listesi aynı kuralla kabul edilir: boş değil, öncekinin yarısından küçük değil
+# (aynı küçük sayı üst üste 3 kez gelirse kabul; sayaç DİZİN/AD.6.shrink). Önce böyle bir kaynak "empty" diye reddediliyordu (IPv6 listesi
+# IPv4'ün kabulüne bağlıydı). IPv4'ü olan kaynakta karar list_accept'inkiyle birebir aynı.
+# DİZİN AD N ÖNCEKİ YENİ_IPv6_LİSTESİ ÖNCEKİ_IPv6_DOSYASI [YAZMA] → 0 kabul, 1 ret (IPv6 listesi küçüldüyse FETCH_CODE "shrink:Y:Ö")
+list_accept46() {
+    local d="$1" nm="$2" n="$3" prev="$4" wr="${7:-1}" n6 p6=0
+    list_accept "$d" "$nm" "$n" "$prev" "$wr" && return 0
+    [ "$n" = 0 ] && [ "$prev" = 0 ] && [ -z "$FETCH_CODE" ] || return 1
+    n6=$(printf '%s' "$5" | grep -c .); [ -s "$6" ] && p6=$(grep -c . "$6")
+    list_accept "$d" "$nm.6" "$n6" "$p6" "$wr" && return 0
+    [ "$n6" -gt 0 ] && FETCH_CODE="shrink:$n6:$p6"
+    return 1
+}

@@ -37,6 +37,9 @@ ok "WHMCS: ip_info tür kümesi sabit (13 tür; yeni tür o eklentide düz metin
 # çıktı satırı), tempban_check tek işlevdedir; IPv6'da okunmayan engel türü "gaps"e yazılır (complete false)
 ok "WHMCS: IPv6 adresi iki uçta da kabul edilir (ag_ip6_bin), ip_info IPv6 cevabı aynı işlevin tek çıktı satırından" "printf '%s' \"\$FN\" | grep -q 'ag_ip6_bin(\$ip)' && grep -q \"ag_valid(AG_RE_IP, \\\$ip) && ag_ip6_bin(\\\$ip) === null\" $A && printf '%s' \"\$IIF\" | grep -q 'do_lookup6' && [ \"\$(printf '%s' \"\$IIF\" | grep -c 'echo \"{\\\\\"ok\\\\\":true')\" = 1 ]"
 ok "WHMCS: ip_info IPv6'da okunmayanlar gaps'te (csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify)" "( for g in csf_ipv6_off v6_geo v6_blocklist v6_imunify; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done )"
+# 1.19.15: gaps'e yeni ad imunify_rules (Imunify360 kurulu ama güvenlik duvarı kuralları okunamıyor; IPv4). Yeni ad sözleşmeyi bozmaz (o eklenti
+# complete false'ta kendi csf -g yoluna düşer, adı yalnız gösterir); var olan adlar değişmedi. Bütün gaps adları burada listelidir
+ok "WHMCS: ip_info gaps adları (deny_include, global_deny, fw_*, csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify, imunify_rules, csf_busy) ve yenisi imunify_rules yalnız Imunify kuralları okunamayınca" "( for g in deny_include global_deny fw_ csf_ipv6_off v6_geo v6_blocklist v6_imunify imunify_rules csf_busy; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done ) && printf '%s' \"\$IIF\" | grep -q 'imu_unread && gaps+=.*imunify_rules'"
 # 1b
 ok "WHMCS: eylemsiz sayaç kümesi ag_hits (kuralında hedef yok: -j geçmez)" "grep -qE '^SET=ag_hits( |\$)' tools/block-hits.sh && grep -q '^RULE=(PREROUTING ! -i lo -m set --match-set \"\$SET\" src)\$' tools/block-hits.sh"
 ok "WHMCS: koruma zinciri AG_GUARD" "grep -qE '^CHAIN=AG_GUARD( |\$)' tools/ban-guard.sh"

@@ -269,5 +269,5 @@ echo "$(tx "CSF'ten önce çalışan çeviri/kabul kuralları (CSF banlarını a
 iptables -t nat -S PREROUTING 2>/dev/null | grep -E 'DNAT|REDIRECT|-j [A-Za-z_]+' | grep -v '^-P' | sed 's/^/  nat  /'
 iptables -t nat -S 2>/dev/null | grep -E -- '-j (DNAT|REDIRECT)' | grep -vE 'remote_proxy' | awk '{ print "  nat  " $0 }' | head -n 20
 iptables -S INPUT 2>/dev/null | awk '/-j LOCALINPUT/ { exit } /^-A/ { print "  filter  " $0 }'
-iptables -S 2>/dev/null | grep -- '-j ACCEPT' | grep -E 'INPUT_imunify360 ' | sed 's/^/  filter  /' | head -n 20
+iptables -S 2>/dev/null | grep -- '-j ACCEPT' | grep -iE '^-A [^ ]*imunify[^ ]* ' | sed 's/^/  filter  /' | head -n 20   # adı imunify içeren her zincir (sabit ad değil; motorun imu_rules kuralı)
 echo; echo "$(txf "Rapor: %s" "Report: %s" "$OUT")"

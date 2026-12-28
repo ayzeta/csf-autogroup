@@ -1038,6 +1038,22 @@ run --obj-state 201.5.5.5 8.8.4.4 > "$W/out/st1w.txt" 2>/dev/null
 mcheck "tek durum: küme üyeleri kovayla — /8'den geniş üye başka sekizlideki anahtarı da kapatır, ilgisiz sekizlideki üye etkilemez" "awk -F'\t' '\$1 == \"201.5.5.5\" && \$2 == \"ban\" && /\"t\":\"imu\"/ { a = 1 } \$1 == \"8.8.4.4\" && \$2 == \"none\" { b = 1 } END { exit !(a && b) }' '$W/out/st1w.txt'"
 IN1=$(run --inside 151.80.10.0/24 --states 151.80.10.5 --json 2>/dev/null)
 mcheck "tek durum: aralık kartı (--inside) süreli aralık banını görür (kartın hükmü engelli) ve IP satırının kaydı tek durum kaydıyla aynı" "printf '%s' '$IN1' | grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"temp\",\"a\":\"151.80.10.0/24\"' && printf '%s' '$IN1' | grep -qF \"\\\"151.80.10.5\\\":\$(sto 151.80.10.5 | cut -f2)\" && run --inside 151.80.10.0/24 --states 'x;y' --json 2>/dev/null | grep -q bad_states"
+# IMUNIFY KURALLARI VERİDEN (1.19.15): giriş zincirleri sabit adla değil filtre tablosundan (INPUT'tan, ara zincir üzerinden de, adı imunify
+# içeren zincire atlama; büyük / küçük harf fark etmez) ve adres için değerlendirilemeyen koşullu kural (mark) karar sayılmaz. Kurallar
+# lin örneğinden (imunify-kurallar.txt) türetilir: zincir adları değişmiş + kara liste zincirinde DROP'tan önce mark ile ACCEPT
+imk() {   # ad SED_İFADESİ [EK_SATIR…] → lin kural örneğinden türetilmiş taklit iptables ve aynı kümeler (st1'in taklit ipset'i)
+    mk "$1"; kok_on || return 0; mkdir -p "$R/bin"; local e="$2"; shift 2
+    { sed "$e" "$REPO/tests/durum-tablosu/imunify-kurallar.txt"; [ $# -gt 0 ] && printf '%s\n' "$@"; } > "$R/imr"
+    printf '#!/bin/bash\n[ "$1" = -S ] && [ -z "$2" ] && { cat "%s"; exit 0; }\n[ "$1" = -S ] && [ "$2" = LOCALINPUT ] && { echo "-N LOCALINPUT"; exit 0; }\nexit 1\n' "$R/imr" > "$R/bin/iptables"
+    printf '#!/bin/bash\ncase "$1 $2" in\n "list -n") exit 1;;\n "list -o") case "$4" in\n  i360.ipv4.whitelist) echo "add $4 151.80.20.5";;\n  i360.ipv4.blacklist) echo "add $4 151.80.21.5"; echo "add $4 151.80.20.5";;\n  i360.ipv4.graylist) echo "add $4 151.80.22.5";;\n esac; exit 0;;\nesac\nexit 1\n' > "$R/bin/ipset"; chmod +x "$R/bin/iptables" "$R/bin/ipset"; }
+imk imr1 's/-A INPUT -j INPUT_imunify360/-A INPUT -j ARA_ZINCIR/; s/INPUT_imunify360/Imunify_Giris/g; s/imunify360_log_bl\b/IMUNIFY_kara/g' '-A ARA_ZINCIR -j Imunify_Giris'
+run --obj-state 151.80.20.5 151.80.21.5 151.80.22.5 > "$W/out/imr1.txt" 2>/dev/null
+mcheck "Imunify kuralları veriden: zincir adı değişse (büyük / küçük harf, ara zincir üzerinden giriş) beyaz liste RETURN, kara liste engelli, gri liste kısmi — lin örneğiyle aynı sonuç" \
+    "awk -F'\t' '\$1 == \"151.80.20.5\" && \$2 == \"none\" && \$3 !~ /imu/ { a = 1 } \$1 == \"151.80.21.5\" && \$2 == \"ban\" && \$3 ~ /\"t\":\"imu\",\"a\":\"i360.ipv4.blacklist\",\"m\":\"all\"/ { b = 1 } \$1 == \"151.80.22.5\" && \$2 == \"part\" && \$3 ~ /\"ws\":1/ { c = 1 } END { exit !(a && b && c) }' '$W/out/imr1.txt'"
+imk imr2 's/^-A imunify360_log_bl -j NFLOG/-A imunify360_log_bl -m mark --mark 0x10\/0x10 -j ACCEPT\n&/'
+run --obj-state 151.80.21.5 > "$W/out/imr2.txt" 2>/dev/null
+mcheck "Imunify kuralları: adresle ilgisi olmayan koşullu kural (-m mark … -j ACCEPT) karar sayılmaz — kara listedeki adres izinli değil engelli" \
+    "awk -F'\t' '\$1 == \"151.80.21.5\" && \$2 == \"ban\" && \$3 ~ /\"t\":\"imu\"/ && \$3 !~ /Imunify360:/ { a = 1 } END { exit !a }' '$W/out/imr2.txt'"
 mk st2; printf 'CC_DENY = "AS16276"\nCC_DENY_PORTS = "FR"\nCC_DENY_PORTS_TCP = "22"\n' >> "$R/etc/csf/csf.conf"
 mcheck "tek durum: sağlayıcı banı (CC_DENY) → engelli; ülke port listesi (CC_DENY_PORTS) kısmi kapatan olarak aynı kayıtta" "run --obj-state 151.80.7.9 2>/dev/null | grep -qE '	ban	.*\"t\":\"asn\",\"a\":\"AS16276\",\"m\":\"all\".*\"t\":\"cc\",\"a\":\"FR\",\"m\":\"ports\",\"tcp\":\"22\"'"
 # 1.16.75: sayfanın "Şu an" kayıtları (durum çıktısının sts alanı) aynı kaydı taşır. Durum çıktısı IFS=, ile çalışırken st_prep kod
@@ -2538,6 +2554,21 @@ if kok_on; then
 fi
 mcheck "IPv6 karar: Bildir seçiliyken ban yok, olay warnpfx (lv b64) ve kendi bildirim bölümü; ikinci turda yeni adres yoksa yinelenmez" \
     "! grep -q '2001:db8:5:1::/64' '$T' '$D' && [ \$(grep -c '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\",\"n\":3,\"perm\":3,\"temp\":0,\"total\":3,\"ips\":\[.*\],\"lv\":\"b64\",\"path\":\"all\"}' \"\$(EVF)\") = 1 ] && awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' '$R/mails1/01.eml' | base64 -d 2>/dev/null | grep -q 'IPv6 bloklarında (/64)' && grep -q '\"warnb24\":1' \"\$(EVF)\""
+# 1.19.15: Bildir seçiliyken sunucunun kendi /64'ü bildirilmez (banlanamaz; önce "Şüpheli IPv6 blok" diye bildiriliyordu), öteki blok yine
+v7mk v7ws 1
+if kok_on; then
+    printf '%s\n' "RULE6_B64_ALL_ACT=warn" >> "$R/app/config.env"; for x in a b c; do v6s 2001:db8:ff::$x; v6s 2001:db8:5:1::$x; done; quiet
+fi
+mcheck "IPv6 Bildir: sunucunun kendi /64'ü bildirilmez (olay yok, günlükte sebebiyle), öteki eşiği dolu blok bildirilir" \
+    "! grep -q '\"cidr\":\"2001:db8:ff::/64\"' \"\$(EVF)\" && grep -q 'ATLANDI şüpheli IPv6 blok: 2001:db8:ff::/64 sunucunun kendi adresini içeriyor (2001:db8:ff::10)' '$R/autogroup.log' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\"' \"\$(EVF)\" && ! mtext | grep -q '2001:db8:ff::/64'"
+mcheck "IPv6 bildirimi taşıyan e-postanın alt notu blok genişliğini iki aile için yan yana söyler (önce yalnız 'blok = /24' ile başlıyordu)" \
+    "mtext | grep -q 'blok = /24, IPv6.da /64 · site = /56' && ! mtext | grep -q 'blok = /24 · aralık'"
+# IPv4 KARŞILIĞI ÖLÇÜLDÜ (1.19.15, bu kök; IPv4 değiştirilmedi): blok yolu "Bildir"deyken sunucunun kendi /24'ü (taklit ip 203.0.113.10)
+# bildirilir — level_warn kendi adrese bakmaz, bildirim izin notunu ("sunucu IP'si") taşır
+mkm b9wself 1; kok_on && { for x in 1 2 3; do single 203.0.113.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet; }
+mcheck "ölçüm (IPv4, değişmedi): Bildir seçiliyken sunucunun kendi /24'ü şüpheli blok olarak bildirilir, olay ve bildirim izin notuyla" \
+    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"203.0.113.0/24\"' \"\$(EVF)\" && mtext | grep -q '203.0.113.0/24 -> 3 kalıcı tekil ban'"
+mcheck "IPv4 e-postasının alt notu değişmedi (blok = /24, IPv6 sözü yok)" "mtext | grep -q 'tekil = tek IP banı · blok = /24 · aralık' && ! mtext | grep -q 'IPv6'"
 v7mk v7s 1
 if kok_on; then
     for x in a b c; do v6s 2001:db8:ff::$x; done                                       # sunucunun kendi /64'ü
@@ -2786,6 +2817,22 @@ mcheck "sağlık kaydı: blok sayacı art arda iki turda kurulamıyor → Geçmi
     "[ \"\$(cat '$W/out/hrrules.1')\" = 0 ] && grep -q '\"type\":\"health_fail\",\"k\":\"RulesFail\".*\"what\":\"hits\"' \"\$(EVF)\" && hmt | grep -q 'Şu kurallar güvenlik duvarına uygulanamıyor: blok sayacı (ag_hits)'"
 kok_on && { printf '%s\n' '#!/bin/bash' 'exit 0' > "$R/app/tools/block-hits.sh"; quiet; }
 mcheck "sağlık kaydı: kural kurulunca health_ok ve 'Kurallar yeniden uygulanabiliyor'" "[ \$(hok RulesFail) = 1 ] && hmt | grep -q 'Kurallar yeniden uygulanabiliyor'"
+# Imunify360 kurulu ama kuralları okunamıyor (1.19.15): filtre tablosunda INPUT'tan adı imunify içeren zincire atlama yok (zincirler başka
+# adla; nftables'ta imunify tablosu) → sessizce "Imunify kuralı yok" denmez: art arda iki turda sağlık kaydı (ImuRules), gövde nftables
+# tablosunu adıyla söyler; WHMCS ucu (ip_info) gaps "imunify_rules" (complete false). Zincir geri gelince health_ok ve gaps'ten düşer
+hrk hrimr
+if kok_on; then
+    sed 's/INPUT_imunify360/i360_giris/g; s/imunify360_/i360_/g' "$REPO/tests/durum-tablosu/imunify-kurallar.txt" > "$R/imr"
+    printf '#!/bin/bash\n[ "$1" = -S ] && [ -z "$2" ] && { cat "%s"; exit 0; }\n[ "$1" = -S ] && [ "$2" = LOCALINPUT ] && { echo "-N LOCALINPUT"; exit 0; }\nexit 1\n' "$R/imr" > "$R/bin/iptables"
+    printf '%s\n' '#!/bin/bash' '[ "$1 $2" = "list tables" ] && { echo "table inet csf"; echo "table inet imunify360"; exit 0; }' 'exit 1' > "$R/bin/nft"; chmod +x "$R/bin/iptables" "$R/bin/nft"
+    quiet; hfe ImuRules > "$W/out/hrimr.1"; quiet; run --ip-info 151.80.9.1 > "$W/out/hrimr.ii" 2>/dev/null
+fi
+mcheck "Imunify kurulu ama kuralları okunamıyor: art arda iki turda Geçmiş olayı (ImuRules) ve e-posta; gövde nftables tablosunu adıyla söyler" \
+    "[ \"\$(cat '$W/out/hrimr.1')\" = 0 ] && [ \$(hfe ImuRules) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"ImuRules\",\"s\":\"warn\".*\"nft\":\"table inet imunify360\"' \"\$(EVF)\" && hmt | grep -q 'kuralları bu yüzden okunamıyor' && hmt | grep -q 'nft list tables çıktısında imunify geçen satır var (table inet imunify360).*Denetim: iptables -S'"
+mcheck "Imunify kuralları okunamıyor: WHMCS ucu (ip_info) gaps imunify_rules, complete false" "grep -q '\"complete\":false,\"gaps\":\[\"imunify_rules\"\]' '$W/out/hrimr.ii'"
+kok_on && { cp "$REPO/tests/durum-tablosu/imunify-kurallar.txt" "$R/imr"; quiet; run --ip-info 151.80.9.1 > "$W/out/hrimr.ii2" 2>/dev/null; }
+mcheck "Imunify kuralları yeniden okunabilince health_ok ve 'düzeldi' e-postası; ip_info gaps'ten düşer" \
+    "[ \$(hok ImuRules) = 1 ] && hmt | grep -q 'Imunify360 kuralları yeniden okunabiliyor' && grep -q '\"complete\":true,\"gaps\":\[\]' '$W/out/hrimr.ii2'"
 # kaynak sorunları kendi bildirim sınıfında (IE_SOURCE): yenilenemeyen kaynak düzelince de "düzeldi"
 ikur hrimu 4; quiet; kok_on && { rm -f "$R/var/lib/csf_autogroup/imunify.fail0"; quiet; }
 mcheck "kaynak sorunu (Imunify360 listesi) düzelince Geçmiş'e health_ok ve 'düzeldi' e-postası" "[ \$(hok ImuFail) = 1 ] && hmt | grep -q 'Imunify360 listesi yeniden alınabiliyor (sorun'"
@@ -3023,7 +3070,7 @@ fi
 mcheck "IPv6 site (/56): üç ayrı /64'ten üç adres → bildirim (warnpfx lv s56, u 3 sonda), ban yok; tek bloktaki üç adres siteyi tetiklemez (alt birim 1)" \
     "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:20::/56\",\"n\":3,\"perm\":3,\"temp\":0,\"total\":3,\"ips\":\[.*\],\"lv\":\"s56\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && ! grep -q '2001:db8:20::/' '$T' '$D' && ! grep -q '\"cidr\":\"2001:db8:21::/56\"' \"\$(EVF)\" && grep -q '|2001:db8:21:1::/64||inout|' '$T'"
 mcheck "IPv6 site (/56): bildirim kendi bölümünde (birim adı, sayım sözü alt birimle), alt not IPv6 birimlerini söyler; tur kaydında duyurulan aralık sayısına" \
-    "mtext | grep -q '^2001:db8:20::/56 (IPv6 site) -> 3 tekil ban (3 kalıcı, 0 geçici), 3 farklı IPv6 bloktan (/64)\$' && mtext | grep -q '^   - 2001:db8:20:1::a  *-  SSH' && mtext | grep -q 'IPv6: blok = /64 · site = /56 · ağ = /48' && grep -q '\"type\":\"run\".*\"warnpfx\":1,' \"\$(EVF)\""
+    "mtext | grep -q '^2001:db8:20::/56 (IPv6 site) -> 3 tekil ban (3 kalıcı, 0 geçici), 3 farklı IPv6 bloktan (/64)\$' && mtext | grep -q '^   - 2001:db8:20:1::a  *-  SSH' && mtext | grep -q 'blok = /24, IPv6.da /64 · site = /56 (yalnız IPv6)' && grep -q '\"type\":\"run\".*\"warnpfx\":1,' \"\$(EVF)\""
 mcheck "IPv6 site (/56): ağ seviyesi alt seviyenin eşiğini tutan sitenin adreslerini yeniden saymaz (aynı /48'de olay yok)" \
     "! grep -q '\"cidr\":\"2001:db8:20::/48\"' \"\$(EVF)\""
 mcheck "IPv6 kart: adres kartında site ve ağ satırının kural sayımı turla aynı işlevden (sayı / eşik / alt birim / bildirim / eşik doldu)" \

@@ -271,13 +271,19 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
         if [ -n "${PK[$n]:-}" ]; then pk="${PK[$n]}"; pt="${PT[$n]}"; pu="${PU[$n]}"; else pk=svc; pt="$tcp"; pu="$udp"; fi
         [ "$pk" = svc ] && [ -z "$pt$pu" ] && pk=none
         [ "$pk" = none ] && continue                      # bu liste hiçbir şeyi kapatmıyor
-        [ -s "$CACHE/$n.txt" ] || continue
+        [ -s "$CACHE/$n.txt" ] || [ -s "$CACHE/$n.txt6" ] || continue     # yalnız IPv6 aralığı olan liste de grubundadır (1.19.15)
         gk="$pk ${pt:--} ${pu:--}"
         if [ -z "${GI[$gk]:-}" ]; then GK+=("$gk"); GL+=(""); GI[$gk]=${#GK[@]}; fi
         g=$(( ${GI[$gk]} - 1 )); GL[g]+="${GL[g]:+ }$n"
     done
     list=$(for n in $names; do [[ "$n" =~ ^[a-z0-9-]+$ ]] && cat "$CACHE/$n.txt" 2>/dev/null; done | grep -E '^[0-9.]+(/[0-9]+)?$' | sort -u)
-    if [ -z "$names" ] || [ -z "$list" ] || [ ${#GK[@]} -eq 0 ]; then rules_del; return 0; fi
+    if [ -z "$names" ] || [ ${#GK[@]} -eq 0 ]; then rules_del; return 0; fi
+    # hiç IPv4 aralığı yok: yalnız IPv6 aralıklı liste varken ve IPv6 kuralı kurulabiliyorken devam edilir (IPv4 kümesi boş kurulur, IPv6
+    # ikizi apply6'da). 1.19.15: önce bu durumda bütün kural kaldırılıyordu — yalnız IPv6 yayımlayan liste kabul edilse de hiçbir şey kesmiyordu
+    if [ -z "$list" ]; then
+        local h6=0; for n in $names; do [[ "$n" =~ ^[a-z0-9-]+$ ]] && [ -s "$CACHE/$n.txt6" ] && h6=1; done
+        [ "$h6" = 1 ] && ag_v6_gate || { rules_del; return 0; }
+    fi
     # izinli adresler (csf.allow + Include, izinli servisler; Googlebot'un bir kısmı Google Cloud aralıklarında): kural
     # CSF'in izin listesinden önce çalıştığı için kümede muaf. İzinli bir aralığın tamamen içinde kalan liste aralığı
     # hiç eklenmez; izinli adres daha darsa nomatch olarak eklenir (hash:net'te en dar eşleşme geçerli)
@@ -399,13 +405,14 @@ while IFS= read -r s; do
         # sağlayıcı (ASN): aralıklar indirilmez, yerel ağ verisinden üretilmiş listeden alınır (tools/asn-cidr.pl; motor bu
         # araçtan önce çalıştırır). Liste yoksa / boşsa "nodata": önceki liste korunur (kabul kuralı aşağıda, öteki kaynaklarla aynı)
         af="${ASN_DIR:-$(dirname "$CACHE")/asn}/lists/as${BASH_REMATCH[1]}.txt"
-        if [ -s "$af" ]; then new=$(pick "" < "$af"); else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ağ verisinde bu sağlayıcının duyurduğu aralık yok" "the network data has no announced range for this provider")"; fi
+        # yalnız IPv6 duyuran sağlayıcı: IPv4 listesi boş ama IPv6 ikizi dolu → "nodata" değil (kabul kuralı aşağıda, yalnız IPv6 kaynağınki)
+        if [ -s "$af" ]; then new=$(pick "" < "$af"); elif [ -s "${af}6" ]; then new=""; else new=""; FETCH_CODE="nodata"; FETCH_ERR="$(tx "ağ verisinde bu sağlayıcının duyurduğu aralık yok" "the network data has no announced range for this provider")"; fi
         [ -s "${af}6" ] && new6=$(pick6 "" < "${af}6")       # IPv6 ikizi aynı araçtan (asn-cidr.pl .txt6; IPv6 dizini yoksa dosya yok)
     elif fetch "$raw" "$src" "$lnk"; then new=$(pick "$flt" < "$raw"); new6=$(pick6 "$flt" < "$raw"); else new=""; fi
     rm -f "$raw"; wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     n=$(printf '%s' "$new" | grep -c .)
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
-    if ! list_accept "$CACHE" "$name" "$n" "$prev"; then
+    if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6"; then
         # indi ama içinden aralık çıkmadıysa ya da yarıdan fazla küçüldüyse sebep o (panel ve bildirim "neden" der)
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
         log "$(txf "%s: liste alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: list not received or smaller than expected (%s%s, previous %s; %s); the previous list is kept" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"
@@ -414,7 +421,7 @@ while IFS= read -r s; do
     else
         # geçici dosyaya yaz, sonra yer değiştir: başka bir okuyucu (csfpost.sh'taki --apply, dışarıdan okuyan araç) yarım dosya görmesin
         printf '%s\n' "$new" > "$old.tmp.$$" && mv -f "$old.tmp.$$" "$old" || rm -f "$old.tmp.$$"
-        # IPv6 listesi IPv4'ün kabul kuralına bağlı (V8a): kaynak kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
+        # IPv6 listesi kaynağın kabulüne bağlı (list_accept46): kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
         printf '%s' "$new6${new6:+$'\n'}" > "${old}6.tmp.$$" && mv -f "${old}6.tmp.$$" "${old}6" || rm -f "${old}6.tmp.$$"
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi

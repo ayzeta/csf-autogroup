@@ -77,6 +77,12 @@ kural "öğe eylemi düğmesi elle yazılmaz (MI.* + miBtn: menü, aralık kart�
 kural "susturma eylemleri yalnız MI'de (Süreyi değiştir data-chg, Susturmayı bitir)" "data-chg=\"1\"|act: 'unignore'" "^    (ignchg|unignore): function"
 kural "kapsayan banın adı covName'den: ham CSF ayar adı (CC_DENY …) cümleye eklenmez" "'[ (]*CC_DENY(_PORTS)? '" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
 kural "olay rozetinin adı evName'den (elle ban: türü yazıda da; renk tek başına okunmuyordu)" 'statePill[(]evSt[(]e[)], t[(]' 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
+# 1.19.15: elle banın türü olayın alanlarından (mode / ttl), olay renginden değil (elle ban renksiz: geçici ban da "Elle ban" yazıyordu)
+kural "elle banın türü olay renginden okunmaz (evSt → ev_manual_ban_*)" "evSt[(]e[)]; return t[(]st === 'part' [?] 'ev_manual_ban_p'" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
+# 1.19.15: kapsayan tam ban (adresin / birimin banını gereksiz kılan) tek ölçüt fullCovK — IPv4 kartı, IPv6 adres kartı, IPv6 birim satırı ve
+# IPv6 menüsü. Önce IPv6 adresi yalnız cidr / asn'e, birim her "ban" durumuna (kiralık liste dahil) bakıyordu
+kural "kapsayan tam ban ölçütü yalnız fullCovK'de (IPv6 kopyaları yok)" "k[.]t === 'cidr' [|][|] k[.]t === 'asn'[)] && k[.]m === 'all'|s[.]e === 'ban' [|][|] s[.]e === 'alw' [|][|]|nw[.]e === 'ban' [|][|] nw[.]e === 'alw'" 'BU_DESEN_HICBIR_SATIRA_UYMAZ'
+nfc=$(grep -cE 'fullCovK[()]' "$J"); if [ "$nfc" -ge 5 ]; then echo "GEÇTİ: fullCovK IPv4 kartında ve IPv6 adres / birim / menüde ($nfc yer)"; else echo "DÜŞTÜ: fullCovK yeterli yerde değil ($nfc / 5: tanım, coverBits, u6Items, IPv6 adres kartı, v6Items)"; F=$((F + 1)); fi
 # uygulama adımı (prov_apply) bitince ayarlar yeniden okunur (1.15.121): kayıttan hemen sonraki okuma uygulamanın yazdıklarını görmüyordu,
 # Ayarlar kartı (birleşik dosyanın son yazımı) sayfa yenilenene kadar eski kalıyordu. Her prov_apply cevabının başarı ve hata işleyicisi CFG'yi boşaltır.
 out=$(awk '/api\(.prov_apply.\)\.then\(/ { s = $0; for (i = 1; i <= 8 && (getline l) > 0; i++) s = s "\n" l; n = gsub(/CFG = null/, "&", s); if (n < 2) printf "  %d: %s\n", NR, substr($0, 1, 120) }' "$J")

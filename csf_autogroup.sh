@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.14" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.15" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -868,7 +868,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WARNB24_B="%s -> %s"
   M_MAILB24W_SUBJ="%s şüpheli blok"
   M_MAILB24W_BODY="Aşağıdaki bloklarda (/24) tekil ban eşiği aşıldı. Ban kuralları'nda o yol için \"Bildir\" seçili olduğundan (ya da ban konamadığından) blok banlanmadı; elle bakılması önerilir:"
-  M_WARNB64="ŞÜPHELİ IPv6 BLOK: %s - %s - elle bakılmalı"; M_MAILB64W_SUBJ="%s şüpheli IPv6 blok"
+  M_WARNB64="ŞÜPHELİ IPv6 BLOK: %s - %s - elle bakılmalı"; M_V6_SELFW="ATLANDI şüpheli IPv6 blok: %s sunucunun kendi adresini içeriyor (%s), bildirilmez"; M_MAILB64W_SUBJ="%s şüpheli IPv6 blok"
   M_MAILB64W_BODY="Aşağıdaki IPv6 bloklarında (/64) tekil ban eşiği aşıldı. Ban kuralları'nda \"Bildir\" seçili olduğundan blok banlanmadı; elle bakılması önerilir:"
   M_WARN6="ŞÜPHELİ %s: %s - %s - elle bakılmalı"; M_MAIL6W_SUBJ="%s şüpheli IPv6 birim"
   M_MAIL6W_BODY="Aşağıdaki IPv6 birimlerinde (site /56, ağ /48, duyurulan aralık) birçok alt birimden tekil ban birikti. Bu seviyeler banlanmaz; elle bakılması önerilir:"
@@ -1065,6 +1065,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_IMU_FAIL_SUBJ="Imunify360 listesi alınamıyor (%s gündür)"
   M_IMU_FAIL_BODY="Imunify360'ın listeleri (imunify360-agent ip-list) %s gündür alınamıyor; son alınan liste kullanılıyor. Imunify360 izin listesi ban kararlarında okunur: eski listeyle yeni izinli adresler görülmez. imunify360-agent'ın çalıştığı denetlenmeli (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 listesi yeniden alınabiliyor"
+  M_IMU_RULES_SUBJ="Imunify360 kuralları okunamıyor"
+  M_IMU_RULES_BODY="Imunify360 kurulu (imunify360-agent) ama güvenlik duvarının filtre tablosunda (iptables -S) INPUT zincirinden adı imunify içeren bir zincire atlama yok. Imunify360'ın kara / gri / izin listesi kuralları bu yüzden okunamıyor: adreslerin Şu an durumunda, IP kartında ve WHMCS ucunda (ip_info) Imunify360 banı ya da izni görünmez."; M_IMU_RULES_CHK=" Denetim: iptables -S | grep -i imunify"
+  M_IMU_RULES_NFT=" nft list tables çıktısında imunify geçen satır var (%s); eklenti nftables kurallarını okumaz."
+  M_IMU_RULES_OK="Imunify360 kuralları yeniden okunabiliyor"
   M_BKL_FAIL_SUBJ="CSF blok listesi indirilemiyor: %s"
   M_BKL_FAIL_BODY="Şu etkin CSF blok listelerini lfd bildirim süresinden uzun süredir yenileyemiyor: %s. Listeleri lfd indirir (csf.blocklists'teki süre dolunca; indiremezse 5 dakikada bir yeniden dener). Eski liste koruma vermeye devam eder ama yeni adresleri içermez; dosyası yoksa ya da boşsa liste hiçbir adresi kesmiyor. Sebep lfd günlüğünde: grep blocklist /var/log/lfd.log"
   M_BKL_FAIL_OK="CSF blok listeleri yeniden indirilebiliyor"
@@ -1168,7 +1172,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_EXPT="İzlemesi bitecek bloklar ve aralıklar"; M_H_EXPS="14 gün içinde; o zamana kadar Ban kurallarındaki tekrar koşuluna ulaşırlarsa kalıcı olurlar"; M_H_DAYS="%s gün"; M_H_NONE_S="Yok"
   M_H_RUNS="Tur sağlığı"; M_H_RUNSS="son 7 gün"; M_H_RUNSV="%s tur · beklenen ~%s"
   M_H_GLOSS="tekil = tek IP banı · blok = /24 · aralık = duyurulan aralık, ağ (/16) ya da geniş ağ · do not delete = CSF liste dolsa da silmez"
-  M_H_GLOSS6=" · IPv6: blok = /64 · site = /56 · ağ = /48"
+  M_H_GLOSS6="tekil = tek IP banı · blok = /24, IPv6'da /64 · site = /56 (yalnız IPv6) · aralık = duyurulan aralık, ağ (/16, IPv6'da /48) ya da geniş ağ · do not delete = CSF liste dolsa da silmez"
   M_SQ_SUBJ="%s tur bildirimi (son %s dk)"; M_SQ_DROP="Slack mesajı 24 saattir gönderilemedi, bırakıldı: %s"
   M_H_TMT="Deneme e-postası"; M_H_TMS="E-posta ayarları çalışıyor"; M_H_RSUM="%s IP · %s"
 else
@@ -1235,7 +1239,7 @@ else
   M_WARNB24_B="%s -> %s"
   M_MAILB24W_SUBJ="%s suspicious block(s)"
   M_MAILB24W_BODY="In the following blocks (/24) the single-ban threshold was reached. Because that path is set to \"Report\" under Ban rules (or the ban could not be placed), the block was not banned; a manual review is recommended:"
-  M_WARNB64="SUSPICIOUS IPv6 BLOCK: %s - %s - review manually"; M_MAILB64W_SUBJ="%s suspicious IPv6 block(s)"
+  M_WARNB64="SUSPICIOUS IPv6 BLOCK: %s - %s - review manually"; M_V6_SELFW="SKIPPED suspicious IPv6 block: %s contains the server's own address (%s), not reported"; M_MAILB64W_SUBJ="%s suspicious IPv6 block(s)"
   M_MAILB64W_BODY="In the following IPv6 blocks (/64) the single-ban threshold was reached. Because \"Report\" is selected under Ban rules, the block was not banned; a manual review is recommended:"
   M_WARN6="SUSPICIOUS %s: %s - %s - review manually"; M_MAIL6W_SUBJ="%s suspicious IPv6 unit(s)"
   M_MAIL6W_BODY="Single bans have piled up across several sub-units of the following IPv6 units (site /56, network /48, announced range). These levels are not banned; a manual review is recommended:"
@@ -1428,6 +1432,10 @@ else
   M_IMU_FAIL_SUBJ="Imunify360 list can't be fetched (%s days)"
   M_IMU_FAIL_BODY="Imunify360's lists (imunify360-agent ip-list) have not been fetched for %s days; the last fetched list is used. The Imunify360 allow list is read for ban decisions: newly allowed addresses are not seen with an old list. Check that imunify360-agent works (imunify360-agent ip-list local list --purpose white)."
   M_IMU_FAIL_OK="Imunify360 list is fetched again"
+  M_IMU_RULES_SUBJ="Imunify360 rules can't be read"
+  M_IMU_RULES_BODY="Imunify360 is installed (imunify360-agent) but in the firewall's filter table (iptables -S) the INPUT chain has no jump to a chain whose name contains imunify. Imunify360's block / grey / allow list rules can therefore not be read: an address's Now status, the IP card and the WHMCS endpoint (ip_info) do not show an Imunify360 ban or allow."; M_IMU_RULES_CHK=" Check: iptables -S | grep -i imunify"
+  M_IMU_RULES_NFT=" The output of nft list tables has a line with imunify (%s); the plugin does not read nftables rules."
+  M_IMU_RULES_OK="Imunify360 rules can be read again"
   M_BKL_FAIL_SUBJ="CSF blocklist can't be downloaded: %s"
   M_BKL_FAIL_BODY="lfd has not refreshed these enabled CSF blocklists for longer than the notification period: %s. lfd downloads the lists (when the time set in csf.blocklists is up; if it fails it tries again every 5 minutes). An old list still protects but lacks new addresses; a list with no file or an empty file blocks nothing. The reason is in lfd's log: grep blocklist /var/log/lfd.log"
   M_BKL_FAIL_OK="CSF blocklists download again"
@@ -1531,7 +1539,7 @@ else
   M_H_EXPT="Watched blocks and ranges expiring"; M_H_EXPS="within 14 days; they become permanent if they meet the repeat condition of the Ban rules before then"; M_H_DAYS="%s days"; M_H_NONE_S="None"
   M_H_RUNS="Run health"; M_H_RUNSS="last 7 days"; M_H_RUNSV="%s runs · ~%s expected"
   M_H_GLOSS="single = one-IP ban · block = /24 · range = announced range, network (/16) or wide network · do not delete = CSF keeps it even when the list is full"
-  M_H_GLOSS6=" · IPv6: block = /64 · site = /56 · network = /48"
+  M_H_GLOSS6="single = one-IP ban · block = /24, /64 in IPv6 · site = /56 (IPv6 only) · range = announced range, network (/16, /48 in IPv6) or wide network · do not delete = CSF keeps it even when the list is full"
   M_SQ_SUBJ="%s run notices (last %s min)"; M_SQ_DROP="Slack message could not be sent for 24 hours, dropped: %s"
   M_H_TMT="Test email"; M_H_TMS="Email settings work"; M_H_RSUM="%s IPs · %s"
 fi
@@ -2305,10 +2313,10 @@ h_doc() {        # BAŞLIK ALT_BAŞLIK GÖVDE(kart satırları) → REPLY = tam 
         h_esc "$PANEL_BASE"
         foot="<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" align=\"center\"><tr><td bgcolor=\"#4338ca\" style=\"background:#4338ca;border-radius:9px;padding:10px 20px;\"><a href=\"$REPLY\" style=\"font-family:$H_FONT;color:#ffffff;text-decoration:none;font-size:13px;font-weight:600;\">$M_H_PANEL</a></td></tr></table>"
         h_box "padding:10px 0 0;font-size:12px;color:#5f6776;text-align:center;" "$M_H_PANELP · v$VERSION"; foot+="$REPLY"
-        h_esc "$M_H_GLOSS${MAIL_V6:+$M_H_GLOSS6}"; h_box "padding:6px 0 0;font-size:11px;color:#9aa1ad;text-align:center;" "$REPLY"; foot+="$REPLY"
+        mail_gloss; h_esc "$REPLY"; h_box "padding:6px 0 0;font-size:11px;color:#9aa1ad;text-align:center;" "$REPLY"; foot+="$REPLY"
     else
         h_box "font-size:12px;color:#5f6776;text-align:center;" "CSF Auto-Group v$VERSION"; foot="$REPLY"
-        h_esc "$M_H_GLOSS${MAIL_V6:+$M_H_GLOSS6}"; h_box "padding:6px 0 0;font-size:11px;color:#9aa1ad;text-align:center;" "$REPLY"; foot+="$REPLY"
+        mail_gloss; h_esc "$REPLY"; h_box "padding:6px 0 0;font-size:11px;color:#9aa1ad;text-align:center;" "$REPLY"; foot+="$REPLY"
     fi
     REPLY="<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$t</title><style>td,div,span,a,b{font-family:$H_FONT;}</style></head>"
     REPLY+="<body style=\"margin:0;padding:0;background:#f4f5f9;font-family:$H_FONT;color:#111827;\" bgcolor=\"#f4f5f9\">"
@@ -2481,6 +2489,7 @@ declare -A HR_DEF=(
     [NetFail]="SOURCE net_fail 1 0 NET_FAIL ms d warn"
     [OwnFail]="SOURCE own_fail 1 0 OWN_FAIL ms d warn"
     [ImuFail]="SOURCE imu_fail 1 0 IMU_FAIL ms d warn"
+    [ImuRules]="FIREWALL health_fail 2 0 IMU_RULES ms d warn"
     [CdnFail]="SOURCE cdn_fail 1 0 CDN_FAIL ms d warn"
     [BklFail]="SOURCE bkl_fail 1 0 BKL_FAIL ms d warn"
     [SvcxFail]="SVCX svcx_fail 1 0 - ms d warn"
@@ -2494,6 +2503,9 @@ declare -A HR_DEF=(
 )
 HR_SEND_MIN=1800      # e-posta / Slack: ilk başarısız gönderimden bu kadar saniye sonra hâlâ gidemiyorsa sorun (kuyruk 24 saat yeniden dener)
 HR_RUNF=""; RULES_BAD=""; DNS_RETRY=0; LOOK_ERR=""
+# e-postanın alt notu (sözcükler): IPv6 bölümü taşıyan e-postada birimlerin iki ailedeki genişliği yan yana (1.19.15; önce IPv4 notunun
+# "blok = /24"ünün ardına IPv6 eki geliyordu: yalnız IPv6 blok bildirimi taşıyan e-posta önce "blok = /24" diyordu). IPv4 e-postası aynı
+mail_gloss() { if [ -n "${MAIL_V6:-}" ]; then REPLY="$M_H_GLOSS6"; else REPLY="$M_H_GLOSS"; fi; }
 hr_file() {      # SAKLAMA(d|r) → REPLY = kaydın dosyası (r: /run altında, durum dizini başına ayrı — test kökleri karışmasın)
     if [ "$1" = r ]; then
         [ -n "$HR_RUNF" ] || HR_RUNF="${HR_RUN_FILE:-${RUN_MARK%.running}.health.$(printf '%s' "$(dirname "$SAYAC_FILE")" | cksum | cut -d' ' -f1)}"
@@ -2651,7 +2663,7 @@ mail_flush() {
     txt=$( printf '%s\n' "$body"
            [ -n "$doluluk_satiri" ] && printf '%s\n' "$doluluk_satiri"
            [ -n "$temp_doluluk_satiri" ] && printf '%s\n' "$temp_doluluk_satiri"
-           printf '\n%s%s\n%s\n' "$PANEL_FOOT" "$(m "$M_MAIL_DETAIL" "$LOG_FILE")" "$M_H_GLOSS${MAIL_V6:+$M_H_GLOSS6}" )
+           printf '\n%s%s\n%s\n' "$PANEL_FOOT" "$(m "$M_MAIL_DETAIL" "$LOG_FILE")" "$(mail_gloss; printf '%s' "$REPLY")" )
     # HTML: her bölüm bir kart, altta liste doluluğu
     for i in "${MI[@]}"; do
         h_text "${MAIL_TEXTS[i]}"; h_card "${MAIL_PARTS[i]}" "$REPLY" "${MAIL_TONES[i]}"; html+="$REPLY"
@@ -7058,7 +7070,7 @@ geo_ips_load() {
 # Kurallar (STANDART.md "TEK DURUM"): izin banın önündedir (izinli + banlı = alw, kapatanlar yine listelenir: "ban işlemiyor"
 # bulgusunun dayanağı); m=all kapatan varsa ban, yalnız m=ports kapatan varsa part. Geçici satır csf.tempban'da durdukça banlıdır
 # (lfd kuralı ve satırı birlikte siler; ölçüldü 16.34). Imunify ayarından değil, kurulu kurallarından okunur (her entegrasyon
-# biçiminde aynı): zincir INPUT_imunify360'tan yürünür; adres bir kümeye düşerse RETURN = CSF'e geçer (ne izin ne ban), ACCEPT
+# biçiminde aynı): zincir giriş zincirlerinden yürünür (imu_rules: INPUT'tan adı imunify içeren zincire atlamalar, lin'de INPUT_imunify360); adres bir kümeye düşerse RETURN = CSF'e geçer (ne izin ne ban), ACCEPT
 # portsuz = izin, ACCEPT yalnız bazı portlara ve sonra DROP = part, DROP / REJECT (ya da onlara giden zincir) = ban. Ölçüldü
 # 2026-11-26 (lin, Imunify Firewall 8.16): beyaz liste kümeleri RETURN, kara liste imunify360_log_bl → NFLOG + DROP, gri liste
 # WebShield portlarına ACCEPT sonra imunify360_log_gl → DROP.
@@ -7106,6 +7118,40 @@ st_alw_save() {  # DİZİN → kurulan izin satırları ($ST_D/alw) ve imzası s
     rm -f "$1/st.alw.tmp.$$" "$1/st.alw.meta.tmp.$$" "$1/st.alc.tmp.$$" 2>/dev/null
     return 0
 }
+# IMUNIFY KURALLARI VERİDEN (1.19.15). Önce zincir adları sabitti (yalnız "INPUT_imunify360" ve "imunify360…" ile başlayanların satırları
+# alınıyor, yürüyüş INPUT_imunify360'tan başlıyordu): Imunify zincirinin adını değiştiren bir sürüm eklentiyi sessizce "Imunify kuralı
+# yok"a düşürürdü. Şimdi filtre tablosunun dökümünden (iptables -S, tek okuma): ALINAN zincirler = adı imunify içerenler (büyük / küçük harf
+# fark etmez) + onlardan (yinelemeli) atlanan / gidilen zincirler; GİRİŞ zincirleri = INPUT'tan (adı imunify içermeyen ara zincirler
+# üzerinden de) alınan bir zincire atlayan kuralların hedefleri, INPUT'taki sırayla. Giriş kuralının kendi koşulu (paket türü) adrese
+# bakmaz: atlama koşullu da olsa giriştir.
+#   IMU_R  alınan zincirlerin "-A" satırları (dökümdeki sırayla)   IMU_E  giriş zincirleri (boşlukla)   IMU_OK  1 = döküm okundu
+# imu_unread → 0: Imunify kurulu (imunify360-agent), döküm okundu ama hiç giriş yok (zincir adı değişti, nftables arka ucu …): kurallar
+# okunamıyor — sağlık kaydı ImuRules, ip_info "imunify_rules" (sessizce "Imunify kuralı yok" denmez)
+IMU_DONE=""; IMU_R=""; IMU_E=""; IMU_OK=0
+imu_rules() {
+    [ -n "$IMU_DONE" ] && return 0; IMU_DONE=1; IMU_R=""; IMU_E=""; IMU_OK=0
+    local raw o
+    raw=$(iptables -S 2>/dev/null) && IMU_OK=1
+    [ "$IMU_OK" = 1 ] && [ -n "$raw" ] || return 0
+    o=$(printf '%s\n' "$raw" | awk '
+        $1 == "-A" { n++; R[n] = $0; C[n] = $2; if (!($2 in SEEN)) { SEEN[$2] = 1; no++; ORD[no] = $2 }
+            NR2[$2]++; IX[$2, NR2[$2]] = n
+            if (match($0, / -[jg] [^ ]+/)) T[n] = substr($0, RSTART + 4, RLENGTH - 4) }
+        function walk(ch, d,  i, k, t) {
+            if (d > 8 || (ch in VIS)) return; VIS[ch] = 1
+            for (i = 1; i <= NR2[ch]; i++) { k = IX[ch, i]; t = T[k]; if (t == "") continue
+                if (t in CAP) { if (!(t in EIN)) { EIN[t] = 1; E = E (E == "" ? "" : " ") t } }
+                else if (t in SEEN) walk(t, d + 1) } }
+        END {
+            for (i = 1; i <= no; i++) if (tolower(ORD[i]) ~ /imunify/) CAP[ORD[i]] = 1
+            do { ch = 0; for (k = 1; k <= n; k++) if ((C[k] in CAP) && (T[k] in SEEN) && !(T[k] in CAP)) { CAP[T[k]] = 1; ch = 1 } } while (ch)
+            walk("INPUT", 0)
+            print E
+            for (k = 1; k <= n; k++) if (C[k] in CAP) print R[k] }')
+    IMU_E="${o%%$'\n'*}"; [[ "$o" == *$'\n'* ]] && IMU_R="${o#*$'\n'}"
+    return 0
+}
+imu_unread() { [ -n "$IMUNIFY_BIN" ] && [ -x "$IMUNIFY_BIN" ] || return 1; imu_rules; [ "$IMU_OK" = 1 ] && [ -z "$IMU_E" ]; }
 st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
     [ -n "$ST_D" ] && return 0
     ST_D=$(tmp_dir) || return 1
@@ -7180,12 +7226,12 @@ st_prep() {      # → ST_D (geçici dizin; süreç sonunda silinir): bir kez
         rm -f "$sdir/st.geo.tmp.$$" "$sdir/st.clp.tmp.$$" "$sdir/st.sig.tmp.$$" 2>/dev/null
     fi
     fi
-    # Imunify: filtre tablosunun kuralları (yalnız imunify zincirleri) ve kurallarda geçen kümelerin üyeleri
-    : > "$ST_D/imr"; : > "$ST_D/ims"
-    if [ -z "${ST_IPT+x}" ]; then ST_IPT=$(iptables -S 2>/dev/null | grep -E '^-A (INPUT_imunify360|imunify360)'); fi
-    if [ -n "$ST_IPT" ]; then
-        printf '%s\n' "$ST_IPT" > "$ST_D/imr"
-        for x in $(printf '%s\n' "$ST_IPT" | grep -oE -- '--match-set [^ ]+ src' | awk '{ print $2 }' | sort -u); do
+    # Imunify: filtre tablosunun kuralları (imu_rules: giriş zincirleri ve alınan zincirler veriden) ve kurallarda geçen kümelerin üyeleri
+    : > "$ST_D/imr"; : > "$ST_D/ims"; : > "$ST_D/ime"
+    imu_rules
+    if [ -n "$IMU_R" ]; then
+        printf '%s\n' "$IMU_R" > "$ST_D/imr"; printf '%s\n' "$IMU_E" > "$ST_D/ime"
+        for x in $(printf '%s\n' "$IMU_R" | grep -oE -- '--match-set [^ ]+ src' | awk '{ print $2 }' | sort -u); do
             ipset list -o save "$x" 2>/dev/null | awk '$1 == "add"' >> "$ST_D/ims"
         done
     fi
@@ -7209,16 +7255,31 @@ function inset(s, v,  i, hit) { hit = 0
 # Imunify zinciri: adres için sonucu döndürür ("" = zincir sonuna kadar karar yok, "R" CSF e geçti, "A" izin, "D" ban); yalnız
 # adrese özgü kurallar (match-set src ya da -s) değerlendirilir; herkese uygulanan port kuralları nesnenin durumu değildir
 # spec = 1: zincire adrese özgü bir kuraldan girildi (ör. kara liste → imunify360_log_bl); orada koşulsuz kurallar da adrese
-# uygulanır (NFLOG geçilir, DROP karar). spec = 0 iken koşulsuz kurallardan yalnız imunify zincirine atlamalar izlenir (ör. ülke
+# uygulanır (NFLOG geçilir, DROP karar). spec = 0 iken koşulsuz kurallardan yalnız alınan (imunify) zincirlere atlamalar izlenir (ör. ülke
 # kara listesi zinciri), herkese uygulanan port kuralları nesnenin durumu değildir
+# TANINAN KOŞULLAR (1.19.15; lin kural örneğindeki seçenekler, tests/durum-tablosu/imunify-kurallar.txt): -p yalnız --dport / --dports ile,
+# -m set / multiport / tcp / udp, --match-set KÜME src, --dport, --dports, -s, -m comment --comment. Hedeften (-j) sonrası hedefin seçeneğidir
+# (NFLOG --nflog-prefix, REJECT --reject-with). Adres için değerlendirilemeyen koşul taşıyan kural (-m mark, connmark, conntrack / state,
+# -i / -o arayüz, -d, owner, "!" ile tersine çevrilmiş koşul, -g …) KARAR SAYILMAZ, atlanır: Imunify 8.18 notundaki "CSF accept-on-mark"
+# gibi adresle ilgisi olmayan koşullu bir ACCEPT adresin izni sanılmasın
+function iok(r,  x, n, a, i, w) { x = r; gsub(/ -m comment --comment ("([^"\\]|\\.)*"|[^ ]+)/, " ", x); n = split(x, a, " ")
+    for (i = 3; i <= n; i++) { w = a[i]
+        if (w == "-j") return 1
+        if (w == "-p") { if (x !~ / --dports? /) return 0; i++; continue }
+        if (w == "-m") { i++; if (a[i] !~ /^(set|multiport|tcp|udp)$/) return 0; continue }
+        if (w == "--match-set") { if (a[i + 2] != "src") return 0; i += 2; continue }
+        if (w == "--dport" || w == "--dports" || w == "-s") { i++; continue }
+        return 0 }
+    return 1 }
 function iwalk(ch, v, d, spec,  i, r, s, sp, t, res, pts, sx) {
     if (d > 6) return ""
     for (i = 1; i <= CN[ch]; i++) { r = CR[ch, i]; s = ""; sp = ""; t = ""; pts = ""; sx = 0
+        if (!CO[ch, i]) continue
+        if (match(r, / -j [^ ]+/)) t = substr(r, RSTART + 4, RLENGTH - 4)
         if (match(r, /--match-set [^ ]+ src/)) { s = substr(r, RSTART + 12, RLENGTH - 16); if (!inset(s, v)) continue; sx = 1 }
         else if (match(r, / -s [0-9.\/]+/)) { sp = substr(r, RSTART + 4, RLENGTH - 4); rng(sp); if (sp == "0.0.0.0/0") { if (!spec) continue } else if (v < RL || v > RH) continue; else sx = 1 }
-        else if (!spec && r !~ / -j (imunify360|INPUT_imunify360)/) continue
+        else if (!spec && !(t in CN)) continue
         if (match(r, /--dports? [0-9,:]+/)) pts = substr(r, RSTART + (substr(r, RSTART + 7, 1) == "s" ? 9 : 8), RLENGTH - (substr(r, RSTART + 7, 1) == "s" ? 9 : 8))
-        if (match(r, / -j [^ ]+/)) t = substr(r, RSTART + 4, RLENGTH - 4)
         if (pts != "") { if (t == "ACCEPT" && (sx || spec)) IPA = 1; continue }      # yalnız bazı portlara: kalan trafik sonraki kurallara
         if (s != "" && IMS == "") IMS = s
         if (t == "RETURN") { if (sx || spec) return "R"; continue }
@@ -7251,7 +7312,8 @@ BEGIN { now = now + 0; AP2[1] = 4; AP2[2] = 3; AP2[3] = 2; AP2[0] = 1
     while ((getline l < af) > 0) { split(l, x, " "); an++; AL[an] = x[1] + 0; AH[an] = x[2] + 0; AF[an] = x[3] + 0; t = l; sub(/^[^ ]+ [^ ]+ [^ ]+ /, "", t); AT[an] = t }
     while ((getline l < wf) > 0) if (l ~ /^[0-9]+[.][0-9]+[.][0-9]+([.][0-9]+\/[0-9]+)? [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) { split(l, x, " "); if (x[2] >= wcutof(x[1])) { WT[x[1]] = x[2]; if (x[1] ~ /\//) { wn++; rng(x[1]); WRL[wn] = RL; WRH[wn] = RH; WRK[wn] = x[1] } } }   # anahtar: blok a.b.c ya da aralığın CIDR adresi
     while ((getline l < igf) > 0) { split(l, x, " "); if (x[2] >= today) { ign++; IGC[ign] = x[1]; IGU[ign] = x[2] } }
-    while ((getline l < imrf) > 0) { split(l, x, " "); ch = x[2]; CN[ch]++; CR[ch, CN[ch]] = l " " }
+    while ((getline l < imrf) > 0) { split(l, x, " "); ch = x[2]; CN[ch]++; CR[ch, CN[ch]] = l " "; CO[ch, CN[ch]] = iok(l " ") }
+    if ((getline l < imef) > 0) { ne = split(l, x, " "); for (i = 1; i <= ne; i++) if (x[i] in CN) EN[++NE] = x[i] }
     while ((getline l < imsf) > 0) { split(l, x, " ")
         if (ko != "") { s = x[3]; sub(/[.].*/, "", s); if (!index(ko, " " s " ")) { s = x[3]; if (s !~ /\//) continue; sub(/.*\//, "", s); if (s + 0 >= 8) continue } }
         s = x[2]; SN[s]++; rng(x[3]); SL[s, SN[s]] = RL; SH[s, SN[s]] = RH; SX[s, SN[s]] = (l ~ / nomatch/) }
@@ -7290,7 +7352,8 @@ function bs(I, O, n, lo,  a, b, c, r) { a = 1; b = n; r = 0; while (a <= b) { c 
       else if (g[1] == "bk") addk("bk", g[2], "all", "", "", 0, 0) }
   delete GSEEN
   IMA = ""
-  if (isip && CN["INPUT_imunify360"]) { IMS = ""; IPA = 0; r = iwalk("INPUT_imunify360", lo, 0, 0)
+  # giriş zincirleri INPUT sırasıyla (imu_rules): bir girişte RETURN ya da karar yoksa paket INPUT zincirinde sonraki girişe geçer
+  if (isip && NE) { r = ""; for (j = 1; j <= NE; j++) { IMS = ""; IPA = 0; x0 = iwalk(EN[j], lo, 0, 0); if (x0 == "A" || x0 == "D") { r = x0; break } if (x0 != "") r = x0 }
       # gri liste / captcha: yalnız WebShield (doğrulama sayfası) portlarına izin, gerisi düşer → kısmi, "ws":1
       if (r == "D") addk("imu", IMS, IPA ? "ports" : "all", "", "", 0, 0, IPA ? ",\"ws\":1" : "")
       else if (r == "A") IMA = IMS }
@@ -7330,7 +7393,7 @@ obj_state() {    # stdin: anahtarlar (IP / CIDR, satır başına) → stdout "an
     ko=$(printf '%s\n' "$stk" | LC_ALL=C awk -F'[./]' 'NF >= 4 { if (NF >= 5 && $5 + 0 < 8) w = 1; if (!($1 in S)) { S[$1] = 1; n++; o = o $1 " " } } END { if (!w && n > 0 && n <= 64) printf " %s", o }')
     awk_wv; printf '%s\n' "$stk" | LC_ALL=C awk -v ko="$ko" -v now="$now" -v today="$TODAY" "${AWK_WV[@]}" \
         -v tbf="$ST_D/tb" -v dnf="$DENY_FILE" -v gf="$ST_GEO" -v cpf="$ST_CLP" -v af="$ST_ALW" -v wf="$SAYAC_FILE" -v igf="$IGNORE_FILE" \
-        -v imrf="$ST_D/imr" -v imsf="$ST_D/ims" -v lfbio="$lfb" -v ccpt="${cpt//[^0-9,:]/}" -v ccpu="${cpu//[^0-9,:]/}" "$AWK_WF$AWK_ST"
+        -v imrf="$ST_D/imr" -v imsf="$ST_D/ims" -v imef="$ST_D/ime" -v lfbio="$lfb" -v ccpt="${cpt//[^0-9,:]/}" -v ccpu="${cpu//[^0-9,:]/}" "$AWK_WF$AWK_ST"
 }
 st_fill() {      # stdin: JSON satırı, şu anki durum yerine yer tutucu "\001IP" → yer tutucular tek durum kaydıyla doldurulur
     local L ips sf
@@ -7442,6 +7505,9 @@ do_ip_info() {
         bkl_load; [ -n "${BKL_NAMES// /}" ] && gaps+="${gaps:+,}\"v6_blocklist\""
         [ -n "$IMUNIFY_BIN" ] && gaps+="${gaps:+,}\"v6_imunify\""
     fi
+    # Imunify360 kurulu ama kuralları okunamıyor (imu_unread: filtre tablosunda INPUT'tan imunify zincirine atlama yok): kayıt Imunify
+    # banını / iznini göremez (1.19.15; IPv6'da Imunify zaten v6_imunify)
+    [ "$v6" = 0 ] && imu_unread && gaps+="${gaps:+,}\"imunify_rules\""
     [ -n "$SNAP_BUSY" ] && gaps+="${gaps:+,}\"csf_busy\""     # CSF dosyayı 5 sn'den uzun kilitli tuttu: okunan kopya yarım olabilir
     echo "{\"ok\":true,\"v\":1,\"ip\":\"$ip\",\"blocked\":$([ -n "$by" ] && echo true || echo false),\"allowed\":$([ "$e" = alw ] && echo true || echo false)$alj,\"by\":[$by],\"complete\":$([ -z "$gaps" ] && echo true || echo false),\"gaps\":[$gaps],\"locked_read\":$([ "$SNAP_LOCKED" = 1 ] && echo true || echo false)}"
 }
@@ -7961,6 +8027,10 @@ v6_auto() {
         if [ "$res" = 1 ]; then          # yalnız bildir (level_warn'ın kuralı: son bildirimden beri yeni adres yoksa ve günde bir)
             # susturulan birim (ya da onu içine alan susturulmuş önek): bildirim yok, yalnız günlük (IPv4 bildirim kuralı; V7b)
             if ign6_covers "$lo" "$hi"; then logr "$(m "$M_IGN16" "$word" "$c" "$IGN6_UNTIL_TXT")"; continue; fi
+            # sunucunun kendi adresinin bloğu (1.19.15): bildirilmez — banlanamaz (Banla da sunulmaz), "elle bakılmalı" denecek bir şey yok.
+            # Önce Bildir seçiliyken kendi /64 "Şüpheli IPv6 blok" diye bildiriliyordu (banla seçiliyken atlanıyordu). IPv4'ün bildirim işlevi
+            # kendi /24'ü de bildirir, izin notuyla (durum tablosu b9wself kökünde ölçüldü; IPv4 değiştirilmedi)
+            if [ -n "${B6_SELF[$u]}" ]; then ip6_text "${B6_SELF[$u]}"; logr "$(m "$M_V6_SELFW" "$c" "$REPLY")"; continue; fi
             lwl=$(grep -aF "\"type\":\"warnpfx\",\"cidr\":\"$c\"" "$EVENTS_FILE" 2>/dev/null | tail -n 1)
             if [ -n "$lwl" ]; then
                 lips=" $(grep -oE '"ip":"[0-9a-f:]+"' <<< "$lwl" | cut -d'"' -f4 | tr '\n' ' ')"; fresh=0
@@ -10198,6 +10268,19 @@ imu_health() {
     local o=0 d=0 bad=0
     imu_over && { o=$REPLY; d=$(( o / 86400 )); [ "$o" -gt $(( IMUNIFY_FAIL_DAYS * 86400 )) ] && bad=1; }
     health_rec ImuFail "$bad" "$(m "$M_IMU_FAIL_SUBJ" "$d")" "$(m "$M_IMU_FAIL_BODY" "$d")" "$M_IMU_FAIL_OK" "days=$d"
+}
+# Imunify360 kurulu ama kuralları okunamıyor (imu_unread; 1.19.15): sağlık kaydı ImuRules (art arda iki turda sürerse). nft varsa ve kural
+# setinde adı imunify içeren tablo varsa gövde bunu da söyler (yalnız ölçülebilen: tablonun adı; eklenti nftables kuralını okumaz)
+imu_rules_health() {
+    local bad=0 nt="" body="$M_IMU_RULES_BODY"
+    if imu_unread; then
+        bad=1
+        command -v nft >/dev/null 2>&1 && nt=$(nft list tables 2>/dev/null | grep -i imunify | tr -s ' \t' ' ' | head -n 3 | paste -sd, -)
+        [ -n "$nt" ] && body+="$(m "$M_IMU_RULES_NFT" "$nt")"
+        body+="$M_IMU_RULES_CHK"
+    fi
+    jstr "$nt"
+    health_rec ImuRules "$bad" "$M_IMU_RULES_SUBJ" "$body" "$M_IMU_RULES_OK" "nft=$REPLY"
 }
 # CSF blok listeleri (bulgu 4 / 60): listeleri lfd indirir. lfd 16.33 blocklist() ölçüldü: dosyanın yaşı csf.blocklists'teki süreyi
 # geçince indirir, indiremezse dosyaya dokunmaz ve 300 sn'de bir yeniden dener (SPAMDROP / SPAMEDROP 7200 sn'de bir). Dosyanın yaşı bu
@@ -13732,7 +13815,7 @@ pa "turn artık temizliği"; [ "$DRY" = 1 ] || deny_rd limit_watch # CSF sınır
 pa "turn sınır izleme"; [ "$DRY" = 1 ] || proto_fix           # eski kısmi ban / istisnalara eksik UDP 443 (HTTP/3)
 pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; cloud_enforce 0; asn_release; cloud_on_calc; hits_update; guard_update; }   # izinli servisler, sağlayıcı banı, bulut listeleri: istenen durum CSF'te mi
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || refresh_tasks; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
-pa "turn günlük işler"; svc_health; cloud_health; svcx_health; net_health; own_health; imu_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
+pa "turn günlük işler"; svc_health; cloud_health; svcx_health; net_health; own_health; imu_health; imu_rules_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
 pa "turn kapsama defteri"
 

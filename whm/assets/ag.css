@@ -1665,3 +1665,21 @@ details.ag-raw .ag-mono { margin-top: 3px; word-break: break-all; }
 .ag-ip-t td.ag-ipt-now { white-space: normal; overflow-wrap: normal; min-width: 6em; }
 /* 1.19.12: IPv6 satırında sözdeki aralık adresi ("geçici aralık banı 2001:db8:…/64") 390 px'te tek sözcük olarak hücreden taşıyordu */
 .ag-ip-t td.ag-ipt-now.ag-ipt-now6 { overflow-wrap: anywhere; }
+/* 1.19.15: UZUN IPv6 ADRESİ (cidrLink "ag-cidr-w"; ölçüldü: 39 karakter 316 px, adres sütunu 156 px — 1280'de komşu sütunlara taşıyor, 390'da
+   durum rozetini sağdan dışarı itiyordu). Adres bölünmez: satırın ilk sırasını tek başına kaplar, öteki hücreler kendi yerlerinde alt
+   sıraya iner. IPv4 adresi bu işareti hiç almaz (satır düzeni aynı) */
+@media (min-width: 761px) {
+  .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-i):has(> .ag-td-main .ag-cidr-w) > .ag-td-main { grid-column: 1 / -1; }
+  .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-i):has(> .ag-td-main .ag-cidr-w) > .ag-td-main + * { grid-column-start: 2; }   /* sonraki hücreler bu sütundan sırayla (gizli hücre display:none, sıraya girmez) */
+}
+@media (max-width: 760px) {
+  .ag-tbl > .ag-item > .ag-tr:not(.ag-tr-p):not(.ag-tr-r):not(.ag-tr-i):has(> .ag-td-main .ag-cidr-w) { grid-template-areas: "main main main main" "state state state act" "own own own own" "num when when when"; }
+  .ag-tbl > .ag-item > .ag-tr.ag-tr-p:has(> .ag-td-main .ag-cidr-w) { grid-template-areas: "main main main" "left left act" "now now now" "own own own" "since since since"; }
+  .ag-tbl > .ag-item > .ag-tr.ag-tr-r:has(> .ag-td-main .ag-cidr-w) { grid-template-columns: minmax(0, 1fr) auto 32px; grid-template-areas: "main main main" "state state act" "now now now" "why why why" "own own own" "when when when"; }
+  .ag-tbl > .ag-item > .ag-tr:has(> .ag-td-main .ag-cidr-w) .ag-td-state { justify-self: start; }
+  .ag-tbl > .ag-item > .ag-tr .ag-cidr-w { font-size: 12px; }   /* 39 karakter 13 px ile 390 px satıra 9 px sığmıyordu (ölçüldü) */
+}
+/* iki sütunlu satır (Susturulanlar, Elle izinler; her genişlikte aynı düzen): adres tek başına ilk sırada, bitiş ve menü alt sırada yerlerinde */
+.ag-tbl > .ag-item > .ag-tr.ag-tr-i:has(> .ag-td-main .ag-cidr-w) > .ag-td-main { grid-column: 1 / -1; grid-row: 1; }
+.ag-tbl > .ag-item > .ag-tr.ag-tr-i:has(> .ag-td-main .ag-cidr-w) > .ag-td-until { grid-column: 2; grid-row: 2; }
+.ag-tbl > .ag-item > .ag-tr.ag-tr-i:has(> .ag-td-main .ag-cidr-w) > .ag-td-act { grid-column: 3; grid-row: 2; }

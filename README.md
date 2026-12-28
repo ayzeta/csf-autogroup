@@ -276,7 +276,14 @@ settings, with no prompts. `config.env` is left untouched.
   any ban, so an allowed and banned address is *allowed* and the ban is shown as
   not working), watched blocks and muting. Imunify360 is read from the rules it
   has actually installed, not from its settings, so every way of running it
-  alongside CSF is covered: an address in a set whose rule returns to CSF is
+  alongside CSF is covered. Its chains are found in the firewall's filter table
+  by name, not by a fixed list: every chain whose name contains `imunify` (any
+  case), reached from `INPUT` directly or through another chain. A rule with a
+  condition that does not depend on the address (a packet mark, connection state,
+  an interface, a destination) is not taken as a decision for the address. If
+  Imunify360 is installed but no such chain is found (renamed chains, nftables
+  backend), this is reported as a problem instead of showing no Imunify360 rule.
+  Within its rules: an address in a set whose rule returns to CSF is
   neither allowed nor blocked, an accept for all ports is an allow, a drop is a
   block, and accepting only the WebShield ports before a drop (grey list,
   CAPTCHA) is a partial block — the address can only reach the verification
@@ -981,6 +988,7 @@ table.
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
 | Rented-server list, allowed-service list, network data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
+| Imunify360 installed but its firewall rules cannot be read (no chain named `imunify…` reached from `INPUT`; a line with imunify in `nft list tables` is quoted) | after two runs | firewall and plugin |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
 
 ## Without cPanel
@@ -1433,7 +1441,12 @@ apply; otherwise no IPv6 rule is set and an existing one is removed, the IPv4
 rule stays as it is). The IPv6 ranges come from the same download and the same
 filter as the IPv4 ones (a provider's from the network data's `ris6` file) and
 follow the IPv4 list: when the download is accepted the IPv6 list is replaced,
-when it is rejected the previous one stays. There is no separate IPv6 setting:
+when it is rejected the previous one stays. A source that publishes only IPv6
+ranges (no IPv4 at all) is accepted on its IPv6 list with the same checks (not
+empty, not less than half of the previous list unless the same size comes three
+times in a row); on a server where the IPv6 rule is not active its box says so
+("IPv6 only … the IPv6 rule is not active on this server") instead of an empty
+or failed list, and it is not reported as a source problem. There is no separate IPv6 setting:
 each list's rule (everything, selected services, everything except) is the
 same, again only for new incoming connections. The exemptions are the same:
 IPv6 entries of the allow list and of the allowed services, this server's IPv6
@@ -1525,8 +1538,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   block the IP; `gaps` names it: `deny_include` (csf.deny includes another
   file), `global_deny` (CSF's GLOBAL_DENY is set) or `fw_…` (the firewall is
   not running normally: `fw_off`, `fw_testing`, `fw_norules`, `fw_missing`,
-  `fw_unknown`) or `csf_busy` (CSF kept a file locked for more than 5 seconds
-  while it was being read). A caller that removes bans should not act on an
+  `fw_unknown`), `csf_busy` (CSF kept a file locked for more than 5 seconds
+  while it was being read) or `imunify_rules` (Imunify360 is installed but its
+  firewall rules could not be read, since 1.19.15). A caller that removes bans should not act on an
   incomplete answer.
 - `locked_read: true` (also in `tempban_check`, since 1.16.49): CSF's files
   were read under CSF's own shared lock. CSF and lfd rewrite these files in

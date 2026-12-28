@@ -59,5 +59,24 @@ k "kapı kapalı (CSF IPV6=0): IPv6 kümesi ve ip6tables-restore yok, IPv6 liste
 sv() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s CSF_BIN=/bin/true SRC="s|198.51.100.9,2001:db8:5::1" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
 sv $T/acik; sv $T/kapali
 k "izinli servis dosyası: kapı açıkken IPv6 satırı var, kapalıyken yok; durum 8. alanı" "$(grep -q '^2001:db8:5::1 # csf_autogroup: service s' $T/acik/csf/csf_autogroup.services.allow && ! grep -q '^2001' $T/kapali/csf/csf_autogroup.services.allow && grep -q '^198.51.100.9 ' $T/kapali/csf/csf_autogroup.services.allow && [ "$(cut -d'|' -f8 $T/acik/s/status)" = 1 ]; echo $?)"
+# ── 4. YALNIZ IPv6 YAYIMLAYAN KAYNAK (1.19.15): IPv4'ü boş, IPv6 listesi geçerli kaynak kabul edilir (önce "empty" diye reddediliyordu);
+#    kesik indirme koruması IPv6 listesine de aynen (öncekinin yarısından küçük liste ilk iki kezde reddedilir, önceki kalır). Gerçek
+#    Googlebot kesitinden IPv4 satırları çıkarılmış hâli (3 IPv6 /64); küçülme için AWS kesitinin IPv4'süz hâli (7 IPv6 öneki) ve tek önekli
+#    küçülmüş hâli (öncekinin yarısından küçük: list_accept'in kuralı tamsayıyla, 3 → 1 küçülme sayılmaz)
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["prefixes"]=[p for p in d["prefixes"] if "ipv6Prefix" in p]; json.dump(d, open(sys.argv[2], "w"))' "$O/v6-googlebot.json" "$T/g6.json"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["prefixes"]=[]; json.dump(d, open(sys.argv[2], "w")); d["ipv6_prefixes"]=d["ipv6_prefixes"][:1]; json.dump(d, open(sys.argv[3], "w"))' "$O/v6-aws-ip-ranges.json" "$T/a6.json" "$T/a6k.json"
+R=$T/acik
+SRC="l3|file://$T/g6.json" ONLY=l3 cb $R
+k "yalnız IPv6 kiralık liste kabul: IPv4 dosyası boş, .txt6 3 önek, durum satırında hata yok (2. alan 0, 8. alan 3)" "$([ "$(grep -c . $R/c/l3.txt)" = 0 ] && [ "$(grep -c . $R/c/l3.txt6)" = 3 ] && grep -q '^l3|0|[1-9][0-9]*||0|' $R/c/status && [ "$(grep '^l3|' $R/c/status | cut -d'|' -f8)" = 3 ] && [ ! -e $R/c/l3.fail ]; echo $?)"
+cp $R/c/active $T/act0; cp $R/c/ports $T/ports0; echo l3 > $R/c/active; echo "p l3 all - -" > $R/c/ports; : > $R/log/ipset; : > $R/log/ip6tr
+cb $R --sync
+k "yalnız IPv6 liste tek etkin listeyken kural kurulur: IPv6 kümesinde ve ip6tables akışında (önce IPv4 listesi boş diye bütün kural kaldırılıyordu)" "$(grep -q '^add ag6_cloud_t 2001:4860:4801:10::/64' $R/log/ipset && grep -q -- '-m set --match-set ag6_cloud src' $R/log/ip6tr; echo $?)"
+cp $T/act0 $R/c/active; cp $T/ports0 $R/c/ports
+SRC="l4|file://$T/a6.json" ONLY=l4 cb $R; n4=$(grep -c . $R/c/l4.txt6 2>/dev/null)
+SRC="l4|file://$T/a6k.json" ONLY=l4 cb $R
+k "yalnız IPv6 kiralık liste: öncekinin yarısından küçük IPv6 listesi reddedilir (shrink:1:7), önceki 7 önek kalır" "$([ "$n4" = 7 ] && [ "$(grep -c . $R/c/l4.txt6)" = 7 ] && grep -q '^l4|0|[0-9]*|shrink:1:7|[1-9]' $R/c/status; echo $?)"
+s6() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s6 CSF_BIN=/bin/true SRC="g6|2001:db8:6::1,2001:db8:7::/64" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
+s6 $T/acik; s6 $T/kapali
+k "yalnız IPv6 izinli servis: kabul (hata yok, 8. alan 2); kapı açıkken başlık + IPv6 satırları dosyada, kapalıyken dosyaya girmez" "$(grep -q '^g6|0|[1-9][0-9]*||0|' $T/acik/s6/status && [ "$(cut -d'|' -f8 $T/acik/s6/status)" = 2 ] && grep -q '^# g6 (' $T/acik/csf/csf_autogroup.services.allow && grep -q '^2001:db8:7::/64 # csf_autogroup: service g6' $T/acik/csf/csf_autogroup.services.allow && grep -q '^g6|0|[1-9][0-9]*||0|' $T/kapali/s6/status && ! grep -q '^2001:db8:6' $T/kapali/csf/csf_autogroup.services.allow; echo $?)"
 [ "$F" = 0 ] && echo "  ✓ kiralık liste kuralının IPv6 ikizi ve izinli servislerin IPv6 satırları (taklit, gerçek kesitler)"
 exit "$F"

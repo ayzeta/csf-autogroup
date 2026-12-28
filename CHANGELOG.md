@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.19.15
+
+- Imunify360 rules are found by name, not by a fixed list: every chain whose name contains `imunify` (any case)
+  reached from `INPUT` (directly or through another chain) is read, so a renamed chain in a new Imunify360 version is
+  still read. A rule whose condition does not depend on the address (packet mark, connection state, interface,
+  destination, a negated condition) is no longer taken as a decision: an accept-on-mark rule cannot make a blocked
+  address look allowed.
+- When Imunify360 is installed but none of its chains is reachable from `INPUT` (renamed chains, nftables backend),
+  this is now reported as a problem (*Imunify360 rules can't be read*: History, email, Slack, the health strip; it
+  quotes a line with imunify from `nft list tables`) instead of silently showing no Imunify360 rule, and `ip_info` lists
+  `imunify_rules` in `gaps`.
+- A rented-server list or allowed-service source that publishes only IPv6 ranges is accepted (before, it was
+  rejected as empty); the same partial-download checks apply to its IPv6 list. Where the IPv6 rule is not active the
+  box says the list holds only IPv6 ranges, not that it is empty, and no source problem is reported.
+- IPv6 address card: the block / site / network rows no longer repeat the rule of a covering rented-server list or
+  provider ban (they say "inside the … ban", the rule is on its own row), and a rented-server list's *everything*
+  rule no longer hides *Ban* on a unit while leaving it on the address — address and units follow the IPv4 card's
+  rule (a covering range ban, temporary ones included, or a country / provider *everything* ban hides it; a list
+  does not).
+- History: a manual temporary ban shows *Manual temp ban* and a partial one *Manual partial ban* again (IPv4 and
+  IPv6; since 1.15.145 every manual ban was shown as *Manual ban*).
+- IPv6 block rule set to *Report*: the server's own `/64` is not reported as a suspicious IPv6 block (it cannot be
+  banned).
+- Emails with an IPv6 section give both block sizes side by side in the footnote (`block = /24, /64 in IPv6`);
+  IPv4-only emails are unchanged.
+
 ## 1.19.14
 
 - Rented-server lists and provider rules apply to IPv6 (thirteenth slice of IPv6 support): while CSF's `IPV6`

@@ -125,7 +125,7 @@ st=""   # kaynak başına durum: ad|adres sayısı|son başarılı güncelleme|h
     l="${l%%#*}"; l="${l//[[:space:]]/}"; [[ "$l" == *"|"* ]] && SOURCES+=("$l")
 done < "$EXTRA"
 
-body=""; total=0
+body=""; total=0; tot6=0
 for s in "${SOURCES[@]}"; do
     name="${s%%|*}"; src="${s#*|}"; flt=""; lnk=""
     [[ "$src" == *"|"* ]] && { flt="${src#*|}"; src="${src%%|*}"; }   # süzgeç (tools/src-filter.pl, kiralık listelerle ortak)
@@ -154,7 +154,7 @@ for s in "${SOURCES[@]}"; do
     n=$(printf '%s' "$new" | grep -c .)
     wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
-    if ! list_accept "$CACHE" "$name" "$n" "$prev" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
+    if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
         log "$(txf "%s: geçerli adres alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: no valid addresses received or fewer than expected (%s%s, previous %s; %s); keeping the previous list" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"
@@ -164,7 +164,7 @@ for s in "${SOURCES[@]}"; do
     elif [ "$CHECK" = 0 ]; then
         # geçici dosyaya yaz, sonra yer değiştir: başka bir okuyucu (dışarıdan bu listeyi okuyan araç) yarım ya da boş dosya görmesin
         printf '%s\n' "$new" > "$old.tmp.$$" && mv -f "$old.tmp.$$" "$old" || rm -f "$old.tmp.$$"
-        # IPv6 listesi (V8a) IPv4'ün kabul kuralına bağlı: kaynak kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
+        # IPv6 listesi (V8a) kaynağın kabulüne bağlı (list_accept46): kabul edildiyse yeniden yazılır (boş da olabilir), reddedildiyse önceki kalır
         printf '%s' "$new6${new6:+$'\n'}" > "${old}6.tmp.$$" && mv -f "${old}6.tmp.$$" "${old}6" || rm -f "${old}6.tmp.$$"
         ot=$(date +%s); rm -f "$CACHE/$name.fail"
     fi
@@ -174,7 +174,11 @@ for s in "${SOURCES[@]}"; do
     printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
     # IPv6 aralıkları (V8a): yalnız IPv6 kapısı açıkken dosyaya girer (kapalıyken dosya eskisiyle aynı). EXCEPT IPv4'tür, IPv6'ya uygulanmaz
-    [ "$n" -gt 0 ] && [ "$n6" -gt 0 ] && ag_v6_gate && body+="$(printf '%s\n' "$new6" | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
+    # yalnız IPv6 yayımlayan kaynak (1.19.15): başlık satırı IPv6 satırlarının önünde (IPv4'ü varsa zaten yazıldı); dosyaya girenler sayılır
+    if [ "$n6" -gt 0 ] && ag_v6_gate; then
+        [ "$n" -gt 0 ] || body+="# $name ($src)"$'\n'
+        body+="$(printf '%s\n' "$new6" | sed "s|\$| # csf_autogroup: service $name|")"$'\n'; tot6=$(( tot6 + n6 ))
+    fi
     total=$(( total + n ))
 done
 
@@ -182,7 +186,7 @@ if [ -s "$OUT" ] && [ "$(grep -vE '^# (güncellendi|updated) ' "$OUT")" = "${bod
 printf '%s\n' "$(txf "toplam %s IP / aralık · %s" "total %s IPs / ranges · %s" "$total" "$([ "$changed" = 1 ] && tx "değişecek" "will change" || tx "değişiklik yok" "no change")")"
 [ "$CHECK" = 1 ] && exit 0
 printf '%s' "$st" > "$CACHE/status.tmp.$$" 2>/dev/null && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
-[ "$total" -gt 0 ] || { log "$(tx "hiç adres yok, dosyaya dokunulmadı" "no addresses, file left untouched")"; exit 1; }
+[ $(( total + tot6 )) -gt 0 ] || { log "$(tx "hiç adres yok, dosyaya dokunulmadı" "no addresses, file left untouched")"; exit 1; }
 
 inc=0
 if ! grep -qE "^Include[[:space:]]+$OUT([[:space:]]|$)" "$ALLOW" 2>/dev/null; then

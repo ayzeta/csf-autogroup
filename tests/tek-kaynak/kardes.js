@@ -17,6 +17,7 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   osTable: typeof osTable === 'function' ? osTable : null, insideHtml: typeof insideHtml === 'function' ? insideHtml : null,
   asnItems: typeof asnItems === 'function' ? asnItems : null, asnEvs: typeof asnEvs === 'function' ? asnEvs : null, asnCardBody: asnCardBody,
   bannedAsn: bannedAsn, topAsn: topAsn, provLayers: provLayers, ui: function () { return UI; },
+  srcCardHtml: typeof srcCardHtml === 'function' ? srcCardHtml : null, evName: typeof evName === 'function' ? evName : null, u6Items: typeof u6Items === 'function' ? u6Items : null, coverBits: typeof coverBits === 'function' ? coverBits : null,
   hrLine: typeof hrLine === 'function' ? hrLine : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
@@ -114,6 +115,36 @@ for (const lang of ['tr', 'en']) {
     AG.seen(null); AG.set(JSON.parse(JSON.stringify(S0)), lang);
   }
   chk(`${lang}: banlı ve susturulan aralıkta Banı kaldır da kalır`, /unban/.test(menuOf('192.0.2.0/24')), menuOf('192.0.2.0/24'));
+  // 1.19.15: elle banın rozeti türünü olayın alanlarından yazar (kip svc kısmi, süre geçici) — IPv4 ve IPv6 aynı; önce olay rengine bakıyordu,
+  // elle ban renksiz olduğundan geçici / kısmi ban da "Elle ban" çıkıyordu (IPv6 geçici elle banında görüldü)
+  if (AG.evName) {
+    const nm = e => AG.evName(e), T0 = AG.t('ev_manual_ban'), TT = AG.t('ev_manual_ban_t'), TP = AG.t('ev_manual_ban_p');
+    const r = [nm({ type: 'manual_ban', kind: 'ip6', mode: 'all', ttl: 3600 }), nm({ type: 'manual_ban', kind: 'net6', mode: 'all', ttl: 600 }), nm({ type: 'manual_ban', kind: 'ip', mode: 'all', ttl: 3600 }),
+      nm({ type: 'manual_ban', kind: 'ip', mode: 'svc', ttl: 0 }), nm({ type: 'manual_ban', kind: 'ip6', mode: 'all', ttl: 0 }), nm({ type: 'manual_ban', cidr: '198.51.100.0/24', mode: 'all' })];
+    chk(`${lang}: elle ban rozeti türünü yazar (geçici IPv6 adres / önek / IPv4 → "${TT}", kısmi → "${TP}", kalıcı → "${T0}")`, r.join('|') === [TT, TT, TT, TP, T0, T0].join('|'), r.join('|'));
+  } else chk(`${lang}: evName dışa açık`, false);
+  // 1.19.15: IPv6 birimin Banla kararı IPv4 kartının ölçütüyle (fullCovK): kiralık listenin "her şey" kuralı birimi kapatsa da Banla kalır
+  // (yalnız gelen yeni bağlantıyı keser), kapsayan kalıcı ya da geçici aralık banı ve sağlayıcının "her şey" banı Banla'yı gizler
+  if (AG.u6Items && AG.coverBits) {
+    const ua = s => AG.u6Items('2001:db8:1::/64', s, { csf6: 1 }).map(x => x.act).join(',');
+    const sCl = { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] }, sRg = { e: 'ban', k: [{ t: 'cidr', a: '2001:db8::/32', m: 'all', end: 0 }] },
+      sTr = { e: 'ban', k: [{ t: 'temp', a: '2001:db8::/48', m: 'all', end: 9e9 }] }, sAs = { e: 'ban', k: [{ t: 'asn', a: 'AS64777', m: 'all', end: 0 }] };
+    chk(`${lang}: IPv6 birim · kiralık liste "her şey" kuralı Banla'yı gizlemez; kapsayan kalıcı / geçici aralık ve sağlayıcı "her şey" banı gizler`,
+      /ban6/.test(ua(sCl)) && !/ban6/.test(ua(sRg)) && !/ban6/.test(ua(sTr)) && !/ban6/.test(ua(sAs)), [ua(sCl), ua(sRg), ua(sTr), ua(sAs)].join(' | '));
+    chk(`${lang}: IPv4 kartı aynı ölçüt (kiralık liste kapsamaz, aralık / sağlayıcı kapsar)`, AG.coverBits({ st: sCl }) === 99 && AG.coverBits({ st: { k: [{ t: 'cidr', a: '198.51.0.0/16', m: 'all' }] } }) === 16 && AG.coverBits({ st: sAs }) === 24);
+  } else chk(`${lang}: u6Items / coverBits dışa açık`, false);
+  // 1.19.15: yalnız IPv6 yayımlayan kaynağın kutusu (IPv4 sayısı 0, IPv6 3): "henüz indirilmedi" demez; IPv6 kuralı kapalıyken "yalnız IPv6 …
+  // etkin değil", açıkken IPv6 sayısı; IPv4'ü olan kaynağın satırı değişmez
+  if (AG.srcCardHtml) {
+    const cd = (n, n6) => ({ k: 'g6', label: 'G6', desc: 'd', subs: [{ id: 'x:g6', nm: 'g6', src: 'g6', label: 'G6', builtin: false }], n: n, n6: n6, last: 1700000000, fail: null, wide: 0, wm: 0, pot: 0 });
+    const card = (g6, n, n6) => { const s = JSON.parse(JSON.stringify(S0)); s.prov = { cloud: { g6: g6 } }; AG.set(s, lang); return AG.srcCardHtml('svc', cd(n, n6), null); };
+    const off = card(0, 0, 3), on = card(1, 0, 3), v4 = card(0, 5, 3), none = card(0, 0, 0);
+    const T = k => AG.t(k).split('{')[0].replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    chk(`${lang}: yalnız IPv6 kaynak kutusu "boş / indirilmedi" demez, kapı kapalıyken etkin değil der, açıkken IPv6 sayısı; IPv4'lü kutu aynı`,
+      off.indexOf(T('pv_src_v6only')) >= 0 && off.indexOf(T('pv_tile_none')) < 0 && on.indexOf(T('pv_src_t6')) >= 0 && v4.indexOf(T('pv_src_t')) >= 0 && v4.indexOf(T('pv_src_v6only')) < 0 && none.indexOf(T('pv_tile_wait')) >= 0,
+      [off, on].map(h => (h.match(/<em[^>]*>[^<]*/) || [''])[0]).join(' | '));
+    AG.set(JSON.parse(JSON.stringify(S0)), lang);
+  } else chk(`${lang}: srcCardHtml dışa açık`, false);
 }
 // 1.16.29 (KARARLAR 7, bulgu 100): ayar geçmişi aranır (ortak ltSearch); Geçmiş'in grup satırı açılınca her adres Şu an ve menüsüyle
 {
