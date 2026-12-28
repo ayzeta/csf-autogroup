@@ -8,7 +8,7 @@ const tail = src.lastIndexOf('})();');
 src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LANG = l; CLOCK = 0; }, evName: evName, evKey: evKey,
   evTip: typeof evTip === 'function' ? evTip : null, kindTip: typeof kindTip === 'function' ? kindTip : null, uLv: typeof uLv === 'function' ? uLv : null,
   uW: typeof uW === 'function' ? uW : null, watchRuleR: typeof watchRuleR === 'function' ? watchRuleR : null,
-  cfg: function (c) { CFG = c; DRAFT = {}; }, rSentence: typeof rSentence === 'function' ? rSentence : null, ldOff: typeof ldOff === 'function' ? ldOff : null, MI: MI, miTarget: miTarget, rvLabel: rvLabel, t: t };\n` + src.slice(tail);
+  cfg: function (c) { CFG = c; DRAFT = {}; }, rSentence: typeof rSentence === 'function' ? rSentence : null, ldOff: typeof ldOff === 'function' ? ldOff : null, lvPaths: typeof lvPaths === 'function' ? lvPaths : null, MI: MI, miTarget: miTarget, rvLabel: rvLabel, t: t };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -136,15 +136,38 @@ for (const lang of ['tr', 'en']) {
         nm !== AG.evName({ type: 'warnpfx', cidr: '198.18.16.0/20', lv: 'pfx' }) && nm !== AG.evName({ type: 'warnpfx', cidr: '2001:db8:5:1::/64', lv: 'b64' }) &&
         tip && tip.includes(AG.uW(u.lv)) && !/\{\d\}/.test(tip) && !/\/24/.test(tip), nm + ' | ' + tip);
     }
+    // 1.19.17 (V7c): üst seviyeler de banlar — otomatik ban / geçici ban / kalıcıya alma rozeti birimin adıyla (aralık metni, /24 demez)
+    for (const u of U6) for (const ty of ['add24', 'temp24', 'promote']) {
+      const e = { type: ty, cidr: u.c, lv: u.lv, path: 'all', n: 3, u: 2 }, k = AG.evKey(e), nm = AG.evName(e), tip = AG.evTip(k, e);
+      chk(`${lang}: ${ty} × ${u.lv}: rozet ve ipucu birimin adıyla`, nm && !/^ev_/.test(nm) && tip && tip.includes(AG.uW(u.lv)) && !/\{\d\}/.test(tip) && !/\/24/.test(tip), nm + ' | ' + tip);
+    }
+    // H25 (1.19.17): sunucunun adresini içeren birimin sayım satırı sonucu değil "bildirilmez, banlanmaz" der (motorun "self"i)
+    if (AG.lvPaths) {
+      const a = AG.lvPaths('s56', [{ p: 'all', n: 3, t: 3, r: 2, u: 3, su: 2, hit: 1, self: 1 }]).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'");
+      const b = AG.lvPaths('s56', [{ p: 'all', n: 3, t: 3, r: 2, u: 3, su: 2, hit: 1 }]).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'");
+      const w = AG.lvPaths('s56', [{ p: 'all', n: 3, t: 3, r: 1, u: 3, su: 2, hit: 1, self: 1 }]).replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'");
+      const S1 = AG.t('lvt_rself1'), S2 = AG.t('lvt_rself2');
+      // kipine göre tek söz: ban kipinde "banlanmaz", Bildir kipinde "bildirilmez" (ikisi birden değil)
+      chk(`${lang}: sayım satırı sunucunun adresini içeren birimde kipine göre "banlanmaz" / "bildirilmez" der, eşik doldu / sonuç demez`,
+        S1 && S2 && S1 !== S2 && a.includes(S2) && !a.includes(S1) && w.includes(S1) && !w.includes(S2) && !a.includes(AG.t('lvt_hit')) && !a.includes(AG.t('lvt_r2')) &&
+        !w.includes(AG.t('lvt_r1')) && b.includes(AG.t('lvt_r2')) && !b.includes(S1) && !b.includes(S2), a + ' | ' + w + ' | ' + b);
+    } else chk(`${lang}: lvPaths yok`, false);
     if (!AG.rSentence || !AG.cfg) continue;
     const sch = {}, val = {}, LV6 = ['S56', 'N48', 'PFX'];
-    for (const L of LV6) for (const F of ['ON', 'N', 'SUB', 'WIN']) { sch['RULE6_' + L + '_ALL_' + F] = { t: 1 }; val['RULE6_' + L + '_ALL_' + F] = { ON: '1', N: '3', SUB: '2', WIN: '7' }[F]; }
+    for (const L of LV6) for (const F of ['ON', 'N', 'SUB', 'WIN', 'ACT', 'BAN', 'DUR', 'WATCH', 'REP', 'DND']) { sch['RULE6_' + L + '_ALL_' + F] = { t: 1 }; val['RULE6_' + L + '_ALL_' + F] = { ON: '1', N: '3', SUB: '2', WIN: '7', ACT: 'warn', BAN: 'temp', DUR: 'csf', WATCH: '180', REP: '0', DND: '0' }[F]; }
     sch.RULE_PFX_ALL_ON = { t: 1 }; val.RULE_PFX_ALL_ON = '0';
     AG.cfg({ schema: sch, values: val, defaults: val, rule: { lv: ['PFX'], pt: ['ALL'], fd: ['ON', 'N', 'SUB', 'WIN', 'ACT', 'BAN', 'DUR', 'WATCH', 'REP', 'DND', 'DNDN'] }, rule6: { on: 1, lv: ['B64'].concat(LV6), pt: ['ALL'] }, tblk: {} });
     const WARN = AG.t('sm_r_warn'), TEMP = AG.t('sm_r_temp', 'X').replace(/<[^>]+>/g, '').replace('X', '').trim();
     for (const L of ['S56', 'N48', 'PFX6']) {
       const x = AG.rSentence(L, 'ALL').replace(/<[^>]+>/g, '');
       chk(`${lang}: IPv6 ${L} kural cümlesi: dolu, "bildirilir", ban demez`, x.length > 20 && !/\{\d\}|undefined|^sm_/.test(x) && x.includes(WARN) && !x.includes(TEMP), x);
+    }
+    // "Otomatik banla" seçilince (V7c) cümle geçici ban + izleme der, ban ayarları soluk değil
+    const vb = Object.assign({}, val); for (const L of LV6) vb['RULE6_' + L + '_ALL_ACT'] = 'ban';
+    AG.cfg({ schema: sch, values: vb, defaults: vb, rule: { lv: ['PFX'], pt: ['ALL'], fd: ['ON', 'N', 'SUB', 'WIN', 'ACT', 'BAN', 'DUR', 'WATCH', 'REP', 'DND', 'DNDN'] }, rule6: { on: 1, lv: ['B64'].concat(LV6), pt: ['ALL'] }, tblk: {} });
+    for (const L of ['S56', 'N48', 'PFX6']) {
+      const x = AG.rSentence(L, 'ALL').replace(/<[^>]+>/g, ''), M = L === 'PFX6' ? 'PFX' : L;
+      chk(`${lang}: IPv6 ${L} ban kipinde cümle geçici ban der, ban ayarları kullanılır`, x.includes(TEMP) && !x.includes(WARN) && !AG.ldOff('RULE6_' + M + '_ALL_BAN') && !AG.ldOff('RULE6_' + M + '_ALL_WATCH'), x);
     }
   }
 })();

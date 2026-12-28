@@ -39,7 +39,9 @@ ok "WHMCS: IPv6 adresi iki uçta da kabul edilir (ag_ip6_bin), ip_info IPv6 ceva
 ok "WHMCS: ip_info IPv6'da okunmayanlar gaps'te (csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify)" "( for g in csf_ipv6_off v6_geo v6_blocklist v6_imunify; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done )"
 # 1.19.15: gaps'e yeni ad imunify_rules (Imunify360 kurulu ama güvenlik duvarı kuralları okunamıyor; IPv4). Yeni ad sözleşmeyi bozmaz (o eklenti
 # complete false'ta kendi csf -g yoluna düşer, adı yalnız gösterir); var olan adlar değişmedi. Bütün gaps adları burada listelidir
-ok "WHMCS: ip_info gaps adları (deny_include, global_deny, fw_*, csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify, imunify_rules, csf_busy) ve yenisi imunify_rules yalnız Imunify kuralları okunamayınca" "( for g in deny_include global_deny fw_ csf_ipv6_off v6_geo v6_blocklist v6_imunify imunify_rules csf_busy; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done ) && printf '%s' \"\$IIF\" | grep -q 'imu_unread && gaps+=.*imunify_rules'"
+# 1.19.17: gaps'e yeni ad v6_stray (IPv6 adresi CSF'in artık ip6tables kuralıyla kesik, hiçbir CSF listesinde yok; by'a yazılmaz: kaldırma
+# yolu csf -dr / -tr değil) — yalnız adresi kapsayan artık kural varken
+ok "WHMCS: ip_info gaps adları (deny_include, global_deny, fw_*, csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify, imunify_rules, v6_stray, csf_busy) ve yenisi v6_stray yalnız adresi kapsayan artık kural varken" "( for g in deny_include global_deny fw_ csf_ipv6_off v6_geo v6_blocklist v6_imunify imunify_rules v6_stray csf_busy; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done ) && printf '%s' \"\$IIF\" | grep -q 'imu_unread && gaps+=.*imunify_rules' && printf '%s' \"\$IIF\" | grep -q 'L6_STRAY:-0}\" -gt 0 \] && gaps+=.*v6_stray'"
 # 1b
 ok "WHMCS: eylemsiz sayaç kümesi ag_hits (kuralında hedef yok: -j geçmez)" "grep -qE '^SET=ag_hits( |\$)' tools/block-hits.sh && grep -q '^RULE=(PREROUTING ! -i lo -m set --match-set \"\$SET\" src)\$' tools/block-hits.sh"
 ok "WHMCS: koruma zinciri AG_GUARD" "grep -qE '^CHAIN=AG_GUARD( |\$)' tools/ban-guard.sh"
@@ -60,8 +62,8 @@ ok "WHMCS: araçlarda $(printf '%s\n' "$TUM" | grep -c .) ag_ / AG_ adı; biline
 BANF=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /csf_run -t?d / { print fn }' csf_autogroup.sh | sort -u | tr '\n' ' ')
 # 1.19.12 (V7a): IPv6 blok (/64) otomatik banı kendi işlevinde (v6_auto) — hedefi yine hep birim ("$c" = /64), CSF'in kendi kümesine
 # (chain_6_DENY / ip6tables) girer: yeni küme / zincir adı yok
-RA=$(awk '/^(range_auto|v6_auto)\(\) \{/ { f = 1 } f && /csf_run -t?d / { n++; if ($0 !~ /csf_run -t?d "\$c" /) b++ } f && /^\}/ { f = 0 } END { print n + 0 ":" b + 0 }' csf_autogroup.sh)
-ok "WHMCS: ban komutu yalnız range_auto / v6_auto ve elle eylemlerde ($BANF); otomatik banın hedefi hep birim (${RA%:*} komut, tek IP ${RA#*:})" "[ \"\$BANF\" = 'do_action() do_action6() do_action6r() range_auto() v6_auto() ' ] && [ \"\${RA%:*}\" -ge 6 ] && [ \"\${RA#*:}\" = 0 ]"
+RA=$(awk '/^(range_auto|v6_unit)\(\) \{/ { f = 1 } f && /csf_run -t?d / { n++; if ($0 !~ /csf_run -t?d "\$c" /) b++ } f && /^\}/ { f = 0 } END { print n + 0 ":" b + 0 }' csf_autogroup.sh)
+ok "WHMCS: ban komutu yalnız range_auto / v6_unit (1.19.17: bütün IPv6 seviyeleri) ve elle eylemlerde ($BANF); otomatik banın hedefi hep birim (${RA%:*} komut, tek IP ${RA#*:})" "[ \"\$BANF\" = 'do_action() do_action6() do_action6r() range_auto() v6_unit() ' ] && [ \"\${RA%:*}\" -ge 6 ] && [ \"\${RA#*:}\" = 0 ]"
 # o eklentinin deposu yanımızdaysa (geliştirme makinesi) gerçek karşılaştırma: onun örneklerindeki her ag_ / AG_ adı bizim adlarımızdan,
 # istek adresi ve okuduğu alanlar bizimkilerle aynı
 SU="${AG_SELFUNBLOCK:-}"; [ -n "$SU" ] || for d in ../csf-selfunblock ../../../../csf-selfunblock /mnt/d/Projeler/csf-selfunblock; do [ -d "$d/modules/addons/csf_selfunblock" ] && { SU="$d"; break; }; done

@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.19.17
+
+- IPv6 sites (`/56`), networks (`/48`) and announced ranges can be banned automatically, with the same fields as the
+  IPv4 upper levels: *When reached* (report or ban), ban type, temp ban length, watch period, which temp ban while
+  watched makes the unit permanent, and the `do not delete` mark (`RULE6_S56_ALL_*`, `RULE6_N48_ALL_*`,
+  `RULE6_PFX_ALL_*`). The default is still *Report*. The decision is the IPv6 block's: a unit already banned as a whole
+  is left alone, it is not banned again after its temp ban ends unless a new address was banned in it, a unit whose ban
+  would cut an allowed address or holds one of the server's own addresses is skipped and reported (*Skipped*, once a
+  day), and a unit whose `csf` command fails is reported with the reason. Events, emails and Slack messages are the block's (temp / permanent / made permanent),
+  with the unit's name.
+- `RULE6_PFX_WIDEST` (default `/40`): an IPv6 announced range wider than this (a `/32` is a whole provider) is only
+  reported even with *Ban automatically* selected; the report and the event say why.
+- Watched IPv6 sites, networks and announced ranges appear in *Watched* and on their cards, with *Stop watching* and
+  the new *Restart watching* (`--action forget|rewatch <IPv6 prefix>`); *Make permanent* works for an automatically
+  temp-banned announced range too.
+- The rule-count row of an IP or range card (IPv4 and IPv6) says *contains the server's address: not banned* (or *not
+  reported* for a path set to *Report*) for a unit that holds one of the server's own addresses, instead of "threshold
+  reached".
+- An IPv6 block whose `csf` command fails is reported with the reason (*no automatic ban: the csf command failed*), as
+  an IPv4 range is; before, only the run log said so.
+- Leftover CSF IPv6 rules are shown: while IPv6 is off in CSF, a temp ban on an IPv6 address leaves its `ip6tables`
+  rule behind after `csf -ra` (the line is gone from `csf.tempban`, the address stays cut off), and turning IPv6 off in
+  CSF leaves the rules of the IPv6 temp bans in place at that moment. Each run reads the rules; a candidate is read a
+  second time and kept only if it is still there, and lines in files included from `csf.deny` count as listed. A
+  leftover is reported as a problem (*Leftover CSF IPv6 rule*: health strip, History, email, Slack, with the
+  `ip6tables -D …` command that removes it), the IPv6 address and range cards show the address as blocked by it, and
+  `ip_info` lists `v6_stray` in `gaps`. The plugin does not remove CSF's rule.
+
 ## 1.19.16
 
 - A rule set to *Report* no longer reports a block or a wider unit that contains one of the server's own addresses

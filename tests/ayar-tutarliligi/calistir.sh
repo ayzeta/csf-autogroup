@@ -100,7 +100,11 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     for L in S56 N48 PFX; do
         printf '%s\t%s\n' "RULE6_${L}_ALL_ON" 1 "RULE6_${L}_ALL_ON" 0 "RULE6_${L}_ALL_N" 2 "RULE6_${L}_ALL_N" 50 "RULE6_${L}_ALL_SUB" 2 "RULE6_${L}_ALL_SUB" 20 \
             "RULE6_${L}_ALL_WIN" 1 "RULE6_${L}_ALL_WIN" 7 "RULE6_${L}_ALL_WIN" 365
+        # 1.19.17 (V7c): üst seviyelerde de ban alanları
+        printf '%s\t%s\n' "RULE6_${L}_ALL_ACT" warn "RULE6_${L}_ALL_ACT" ban "RULE6_${L}_ALL_BAN" temp "RULE6_${L}_ALL_BAN" perm "RULE6_${L}_ALL_DUR" csf "RULE6_${L}_ALL_DUR" 168 \
+            "RULE6_${L}_ALL_WATCH" 7 "RULE6_${L}_ALL_WATCH" 730 "RULE6_${L}_ALL_REP" 0 "RULE6_${L}_ALL_REP" 10 "RULE6_${L}_ALL_DND" 0 "RULE6_${L}_ALL_DND" 1
     done
+    printf '%s\t%s\n' RULE6_PFX_WIDEST 16 RULE6_PFX_WIDEST 40 RULE6_PFX_WIDEST 47
     printf 'LOOKUP_TIMEOUT\t3\nWATCH_DAYS\t180\nREVIEW_DAYS\t7\nLOG_KEEP_DAYS\t30\nLOG_ROTATE_MB\t10\nLOG_ROTATE_KEEP\t4\nBLOCK_EXPIRE_DAYS\t365\n'
     # yenileme ve süre ayarları (varsayılanlar ve uçlar)
     printf 'CLOUD_REFRESH_DAYS\t%s\n' 1 30; printf 'CLOUD_FAIL_DAYS\t%s\n' 3 30; printf 'SVC_REFRESH_DAYS\t%s\n' 1 7; printf 'SVC_FAIL_DAYS\t%s\n' 1 3

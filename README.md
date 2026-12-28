@@ -677,7 +677,8 @@ cards show these bans like IPv4 block bans; the IPv6 address card's `/64` row
 and the `/64` range card show the rule count and the watch.
 
 **IPv6 sites, networks and announced ranges.** Above the block the IPv6 rule
-only reports, it never bans: a *site* (`/56`, one home or small business
+reports by default; it has the same fields as the IPv4 upper levels and can ban
+automatically: a *site* (`/56`, one home or small business
 connection; `RULE6_S56_ALL_*`, default 3 addresses from at least 2 different
 `/64`s), a *network* (`/48`, the whole connection of an organisation;
 `RULE6_N48_ALL_*`, default 4 addresses from at least 2 different `/56`s) and an
@@ -692,6 +693,40 @@ address. A unit that holds one of this server's addresses is not reported
 (only the run log names it). Reports go to History (*Suspicious IPv6 site /
 network / range*), to *Needs review* (for the review period, while the unit
 still reaches its threshold) and to email / Slack in their own section.
+
+With `RULE6_<LEVEL>_ALL_ACT=ban` (Settings → Ban rules → IPv6 site / network /
+announced range → *When reached*) the unit is banned instead, exactly like an
+IPv6 block: `RULE6_<LEVEL>_ALL_BAN` temp or permanent, `_DUR` the temp ban's
+length, `_WATCH` how long a temp-banned unit is watched, `_REP` which temp ban
+while watched makes it permanent, `_DND` the `do not delete` mark (defaults:
+temp ban, same length as CSF, 180 days, never permanent, no mark). A unit is not
+banned again after its temp ban ends unless a new address was banned in it; a
+unit whose ban would cut an allowed address is skipped and reported (*Skipped*);
+a unit that holds one of this server's addresses is never banned: with *Ban
+automatically* it is skipped and reported once a day (*Skipped*, like an IPv4
+range or an IPv6 block), with *Report* it is not reported. When the `csf`
+command fails the unit is reported instead, with the reason.
+An announced range wider than `RULE6_PFX_WIDEST` (default `/40`; a `/32` is a
+whole provider) is only reported even with *Ban automatically* selected; the
+report says why. Watched IPv6 units of every level appear in *Watched* with
+*Stop watching* and *Restart watching* (`--action forget|rewatch <prefix>`).
+The rule-count row of a card says when a unit (IPv4 or IPv6) contains one of
+the server's own addresses: *not banned* for a path that bans, *not reported*
+for a path set to *Report*.
+
+**Leftover CSF IPv6 rules.** While `IPV6` is off in `csf.conf`, `csf -td <IPv6>`
+still puts a rule into `ip6tables` and the line into `csf.tempban`; `csf -ra`
+then removes the line but leaves the rule, so the address stays cut off
+without appearing in any list (`csf -g` does not show it either). Turning
+IPv6 off in CSF leaves the rules of the IPv6 temp bans in place at that moment
+behind too. Each run reads the `ip6tables` rules and reports a `DENYIN` /
+`DENYOUT` rule with no matching line in `csf.deny` (with the files it
+includes), or `csf.tempban`; a candidate is read a second time and kept only if
+it is still there (a ban being written is not taken for a leftover).
+`GLOBAL_DENY` uses its own chain and is not read: a problem in the health strip,
+History and email / Slack (*Leftover CSF IPv6 rule*), the address and range
+cards (blocked, with the rule and the `ip6tables -D …` command that removes it)
+and `ip_info` (`v6_stray` in `gaps`). The plugin does not remove the rule itself.
 
 **Muting IPv6.** An IPv6 address or prefix (`/16`–`/127`) can be muted like an
 IPv4 one (cards, *Needs review*, History, *Muted* list; `--action ignore
@@ -1129,7 +1164,7 @@ Cannot be rebuilt (back these up):
 | `banlog` | ban history of every IP (`BANLOG_DAYS`) |
 | `banlog6` | the same for IPv6 addresses |
 | `counter` | watched blocks and ranges, the rule counters and the once-a-day marks |
-| `watch6`, `v6.seen` | watched IPv6 blocks (`/64`) and the once-a-day marks of the IPv6 rule |
+| `watch6`, `v6.seen` | watched IPv6 units (block `/64`, site `/56`, network `/48`, announced range) and the once-a-day marks of the IPv6 rule |
 | `ignored6` | muted IPv6 addresses and prefixes, with their end dates |
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
@@ -1143,7 +1178,7 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `st.geo` /
+`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,

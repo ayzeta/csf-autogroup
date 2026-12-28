@@ -2623,8 +2623,8 @@ fi
 mcheck "IPv6 kapı: CSF'te IPV6 kapalıyken ya da sunucunun genel IPv6 adresi yokken hiçbir şey olmaz; ayar ekranı kapıyı söyler, kartta sayım yok" \
     "! grep -q '2001:db8' '$T' && ! grep -q '\"lv\":\"b64\"' \"\$(EVF)\" && [ ! -e '$R/var/lib/csf_autogroup/watch6' ] && env SIM_ROOT='$R' PATH='$W/bin:/usr/bin:/bin' NO_SELF_IP=1 bash '$R/app/csf_autogroup.sh' --config get --json 2>/dev/null | grep -q '\"rule6\":{\"on\":0,\"csf6\":1,\"addr\":0,\"lv\":\[\"B64\",\"S56\",\"N48\",\"PFX\"\],\"pt\":\[\"ALL\"\],' && run --config get --json 2>/dev/null | grep -q '\"rule6\":{\"on\":1,\"csf6\":1,\"addr\":1,' && env SIM_ROOT='$R' PATH='$W/bin:/usr/bin:/bin' NO_SELF_IP=1 bash '$R/app/csf_autogroup.sh' --lookup 2001:db8:5:1::a --json 2>/dev/null | grep -qv '\"b64\"'"
 v7mk v7f 1
-if kok_on; then for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.1" 2>/dev/null; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.2" 2>/dev/null; run --action forget 2001:db8:5:1::/56 --json > "$W/out/v7f.3" 2>/dev/null; fi
-mcheck "IPv6 İzlemeden çıkar: izleme satırı silinir, olay manual_forget (kind net6); izlenmeyen blok kod 1, /64 dışı kod 2; geçici ban yerinde" \
+if kok_on; then for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.1" 2>/dev/null; run --action forget 2001:db8:5:1::/64 --json > "$W/out/v7f.2" 2>/dev/null; run --action forget 2001:db8:5:1::/60 --json > "$W/out/v7f.3" 2>/dev/null; fi
+mcheck "IPv6 İzlemeden çıkar: izleme satırı silinir, olay manual_forget (kind net6); izlenmeyen blok kod 1, birim olmayan genişlik (/60) kod 2; geçici ban yerinde" \
     "grep -q '\"ok\":true' '$W/out/v7f.1' && [ ! -s '$R/var/lib/csf_autogroup/watch6' ] && grep -q '\"type\":\"manual_forget\",\"cidr\":\"2001:db8:5:1::/64\",\"by\":\"root\",\"kind\":\"net6\"' \"\$(EVF)\" && grep -q '\"code\":1' '$W/out/v7f.2' && grep -q '\"code\":2' '$W/out/v7f.3' && grep -q '|2001:db8:5:1::/64||inout|' '$T'"
 # Eklentinin ELLE koyduğu tek adres banı sayılır mı — IPv4'te ÖLÇÜLDÜ (bu kök): csf.deny'deki "csf_autogroup: elle tekil ban" satırları blok
 # sayımına girer (parse_deny yoruma bakmaz), blok banlanır. IPv6 aynısını yapar (v6_b64 yoruma bakmaz)
@@ -3239,6 +3239,152 @@ if kok_on; then
 fi
 mcheck "Kontrol edilecekler IPv6 atlanan blok satırı: eşik tutarken durur, eşik artık tutmayınca düşer" \
     "python3 -c 'import sys, json; f = lambda p: [(x[\"type\"], x[\"cidr\"]) for x in json.load(open(p))[\"v6\"][\"rv\"]]; sys.exit(0 if f(sys.argv[1]) == [(\"skip_wl\", \"2001:db8:8:1::/64\")] and f(sys.argv[2]) == [] else 1)' '$W/out/v7rk.1' '$W/out/v7rk.2'"
+# IPv6 ÜST SEVİYELERDE BAN (V7c, 1.19.17; H17): site / ağ / duyurulan aralık IPv4 üst seviyeleriyle aynı alanlarla (ACT, BAN, DUR, WATCH, REP,
+# DND) ve bloğun kararıyla (tek değerlendirici v6_unit). Varsayılan ACT warn = 1.19.13 davranışı (yukarıdaki v7b* kökleri). Ban komutu
+# 1.19.9'da gerçek CSF'te ölçülen yol (csf -d / -td <önek>); olay türleri aynı (temp24 / add24 / promote / warnpfx / skip_wl, lv s56 / n48 /
+# pfx6, "u" sonda). Gerçek CSF + gerçek trafik: scratchpad asn\v17-gercek.sh
+v7mk v7cs 1
+if kok_on; then
+    printf '%s\n' "RULE6_S56_ALL_ACT=ban" >> "$R/app/config.env"
+    for x in 1 2 3; do v6s 2001:db8:20:$x::a; done; quiet
+    run --lookup 2001:db8:20:1::a --json > "$W/out/v7cs.lk" 2>/dev/null; run --status --json > "$W/out/v7cs.st" 2>/dev/null
+fi
+mcheck "IPv6 site (/56) ban kipinde: üç bloktan üç adres → site geçici banlanır (iki yönlü, Auto-grouped yorumu alt birimle), olay temp24 lv s56 (u sonda), izleme watch6'da" \
+    "grep -q '|2001:db8:20::/56||inout|[0-9]*|Auto-grouped temp /56: 3 tekil ban (3 kalıcı, 0 geçici), 3 farklı IPv6 bloktan (/64) (' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:20::/56\",\"n\":3,\"lv\":\"s56\",\"path\":\"all\",\"perm\":3,\"temp\":0,\"ttl\":[0-9]*,\"total\":3,\"ips\":\[.*\],\"u\":3}' \"\$(EVF)\" && grep -q '^20010db8002000000000000000000000/56 [0-9]* 180\$' '$R/var/lib/csf_autogroup/watch6' && ! grep -q '\"type\":\"warnpfx\"' \"\$(EVF)\""
+mcheck "IPv6 site ban: bildirim geçici ban bölümünde (birim adı, sayım sözü alt birimle, izleme); tur kaydında rng_temp" \
+    "mtext | grep -q '^2001:db8:20::/56 (IPv6 site (/56)) -> 3 tekil ban (3 kalıcı, 0 geçici), 3 farklı IPv6 bloktan (/64): geçici ban: .*; 180 gün izlenir' && mtext | grep -q '^   - 2001:db8:20:1::a  *-  SSH' && grep -q '\"type\":\"run\".*\"rng_temp\":1' \"\$(EVF)\""
+mcheck "IPv6 site ban: İzlenenler (v6.watch) satırı site seviyesinin kuralıyla; kartın site satırı sonucu turla aynı (r 2) ve izlemeyi taşır" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); w = [x for x in d[\"v6\"][\"watch\"] if x[\"cidr\"] == \"2001:db8:20::/56\"]; sys.exit(0 if w and w[0][\"lv\"] == \"s56\" and w[0][\"auto\"] is True and w[0][\"rep\"] == 0 and w[0][\"k\"] == 1 and w[0][\"w\"] == 180 else 1)' '$W/out/v7cs.st' && grep -q '{\"lv\":\"s56\",\"u\":\"2001:db8:20::/56\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":3,\"t\":3,\"r\":2,\"u\":3,\"su\":2}\],\"win\":7,\"watch\":{\"since\":[0-9]*,\"days_left\":179,\"w\":180,\"lv\":\"s56\",\"path\":\"all\",\"rep\":0,\"dnd\":false,\"auto\":true,\"k\":1}}' '$W/out/v7cs.lk'"
+kok_on && quiet
+mcheck "IPv6 site ban: geçici ban sürerken birim yeniden banlanmaz (tek olay)" "[ \$(grep -c '\"type\":\"temp24\",\"cidr\":\"2001:db8:20::/56\"' \"\$(EVF)\") = 1 ]"
+v7mk v7cr 1
+if kok_on; then
+    printf '%s\n' "RULE6_S56_ALL_ACT=ban" "RULE6_S56_ALL_REP=2" >> "$R/app/config.env"
+    for x in 1 2 3; do v6s 2001:db8:20:$x::a; done; quiet; : > "$T"; quiet
+    # yeni adresin ban anı son karardan SONRA olmalı: DTF koşunun başında sabitlenir (tam koşuda bu kök yarım saat sonra çalışır, DTF geçmişte kalır)
+    cp "$R/autogroup.log" "$W/out/v7cr.log1"; v6s 2001:db8:20:4::a "$(LC_ALL=C date -d '+2 min' '+%a %b %d %H:%M:%S %Y')"; quiet
+fi
+mcheck "IPv6 site: geçici ban kalkınca son karardan beri yeni adres yoksa yeniden banlanmaz (günlükte sebebiyle)" \
+    "grep -q 'ATLANDI aralık banı: 2001:db8:20::/56 son karardan beri yeni tekil ban yok' '$W/out/v7cr.log1'"
+mcheck "IPv6 site: izlenirken yeni adresle ikinci geçici ban → kalıcıya alınır (REP 2; DND kapalı: işaret yok), olay promote rk 2 lv s56, izleme biter" \
+    "grep -q '^2001:db8:20::/56 # Auto-grouped from temp /56: 4 tekil ban (4 kalıcı, 0 geçici), 4 farklı IPv6 bloktan (/64), izlemede 2. geçici ban - kalıcı ban' '$D' && ! grep -q '^2001:db8:20::/56 .*do not delete' '$D' && ! grep -q '2001:db8:20::/56' '$T' && grep -q '\"type\":\"promote\",\"cidr\":\"2001:db8:20::/56\",\"n\":4,\"lv\":\"s56\",\"path\":\"all\",\"perm\":4,\"temp\":0,\"rk\":2,\"dnd\":false,.*\"u\":4}' \"\$(EVF)\" && ! grep -q '^20010db80020' '$R/var/lib/csf_autogroup/watch6'"
+v7mk v7cp 1
+if kok_on; then
+    printf '%s\n' "RULE6_N48_ALL_ACT=ban" "RULE6_N48_ALL_BAN=perm" "RULE6_N48_ALL_DND=1" >> "$R/app/config.env"
+    for x in 0 1 2 3; do v6s 2001:db8:31:${x}00::a; done; quiet
+fi
+mcheck "IPv6 ağ (/48) kalıcı ban kipinde: doğrudan csf.deny (do not delete), olay add24 lv n48 dnd (u sonda), izleme yok; bildirim kalıcı ban bölümünde" \
+    "grep -q '^2001:db8:31::/48 # Auto-grouped /48: 4 tekil ban (4 kalıcı, 0 geçici), 4 farklı IPv6 siteden (/56) - kalıcı ban - do not delete' '$D' && grep -q '\"type\":\"add24\",\"cidr\":\"2001:db8:31::/48\",\"n\":4,\"lv\":\"n48\",\"path\":\"all\",\"perm\":4,\"temp\":0,\"dnd\":true,.*\"u\":4}' \"\$(EVF)\" && ! grep -q '/48' '$R/var/lib/csf_autogroup/watch6' 2>/dev/null && mtext | grep -q '^2001:db8:31::/48 (IPv6 ağ (/48)) -> 4 tekil ban (4 kalıcı, 0 geçici), 4 farklı IPv6 siteden (/56): kalıcı ban \[do not delete\]'"
+v7mk v7cw 1
+if kok_on; then
+    printf '%s\n' "RULE6_S56_ALL_ACT=ban" >> "$R/app/config.env"
+    for x in 1 2 3; do v6s 2001:db8:40:$x::a; done; echo '2001:db8:40:9::99 # lfd yoksayar' >> "$R/etc/csf/csf.ignore"   # yalnız csf.ignore: ban keser
+    for x in 1 2 3; do v6s 2001:db8:41:$x::a; done; echo '2001:db8:41:9::99 # ofis' >> "$A"                              # düz izin: ban geçer
+    for x in 1 2 3; do v6s 2001:db8:ff:$x::a; done                                                                        # sunucunun adresinin sitesi
+    quiet; run --status --json > "$W/out/v7cw.st" 2>/dev/null; run --lookup 2001:db8:ff:1::a --json > "$W/out/v7cw.lk" 2>/dev/null
+fi
+mcheck "IPv6 site ban: yalnız csf.ignore olan site banlanmaz, atlandı (skip_wl lv s56); düz izinli site banlanır (wlp); Kontrol'de atlanan site satırı" \
+    "! grep -q '2001:db8:40::/56' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:40::/56\",\"n\":3,\"wl\":\"csf.ignore: 2001:db8:40:9::99[^\"]*\",\"kind\":\"temp\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && grep -q '|2001:db8:41::/56||inout|' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:41::/56\",.*\"wlp\":\"csf.allow: 2001:db8:41:9::99 (ofis)\"' \"\$(EVF)\" && python3 -c 'import sys, json; r = json.load(open(sys.argv[1]))[\"v6\"][\"rv\"]; sys.exit(0 if (\"skip_wl\", \"2001:db8:40::/56\") in [(x[\"type\"], x[\"cidr\"]) for x in r] else 1)' '$W/out/v7cw.st'"
+mcheck "IPv6 site ban kipinde: sunucunun adresini içeren site banlanmaz, atlandı (skip_wl lv s56, sebep sunucu IP'si; IPv4 range_auto ve IPv6 blok gibi); kartın site satırı self taşır (H25)" \
+    "! grep -q '2001:db8:ff::/56' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\",\"n\":3,\"wl\":\"sunucu IP.si: 2001:db8:ff::10\",\"kind\":\"temp\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && ! grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\" && grep -q '{\"lv\":\"s56\",\"u\":\"2001:db8:ff::/56\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":3,\"t\":3,\"r\":2,\"u\":3,\"su\":2,\"hit\":1,\"self\":1}\]' '$W/out/v7cw.lk'"
+kok_on && quiet
+mcheck "IPv6 site ban kipinde: sunucunun adresini içeren sitenin atlandı kaydı aynı gün yinelenmez (WLSKIP işareti, günlükte sebebiyle)" \
+    "[ \$(grep -c '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\") = 1 ] && grep -q 'ATLANDI 2001:db8:ff::/56: izin listesinde (sunucu IP.si: 2001:db8:ff::10), bugün zaten bildirildi' '$R/autogroup.log'"
+v7mk v7cx 1
+if kok_on; then
+    ris6kur 20010db9000000000000000000000000 32 64500; printf '%s\n' "RULE6_PFX_ALL_ACT=ban" >> "$R/app/config.env"
+    for x in 41 42 43; do v6s 2001:db9:$x::a; v6s 2001:db9:$x:100::a; done; quiet
+fi
+mcheck "IPv6 duyurulan aralık /32, ban seçili ama en geniş boyut /40: banlanmaz, bildirilir; olay ve bildirim sebebi söyler (nb wide, nbw /40)" \
+    "! grep -q '2001:db9::/32' '$T' '$D' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db9::/32\",\"n\":6,.*\"lv\":\"pfx6\",\"path\":\"all\",\"u\":3,\"nb\":\"wide\",\"nbw\":\"/40\"}' \"\$(EVF)\" && mtext | grep -q 'Otomatik ban konmadı: aralık otomatik ban için en geniş boyuttan (/40) geniş; yalnız bildirilir'"
+v7mk v7cx2 1
+if kok_on; then
+    ris6kur 20010db9000000000000000000000000 32 64500; printf '%s\n' "RULE6_PFX_ALL_ACT=ban" "RULE6_PFX_WIDEST=32" >> "$R/app/config.env"
+    for x in 41 42 43; do v6s 2001:db9:$x::a; v6s 2001:db9:$x:100::a; done; quiet
+fi
+mcheck "IPv6 duyurulan aralık /32, en geniş boyut /32: aralık geçici banlanır (temp24 lv pfx6, u 3), bildirim yok" \
+    "grep -q '|2001:db9::/32||inout|[0-9]*|Auto-grouped temp /32: 6 tekil ban (6 kalıcı, 0 geçici), 3 farklı IPv6 ağdan (/48) (' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db9::/32\",.*\"lv\":\"pfx6\",.*\"u\":3}' \"\$(EVF)\" && ! grep -q '\"type\":\"warnpfx\"' \"\$(EVF)\""
+# csf komutu başarısız (1.19.17): IPv6 birimi banlanamazsa bildirime düşer, sebebi söyler (IPv4 RA_NOBAN=fail, M_NB_FAIL; günde bir).
+# Taklit csf IPv6 aralığına satır yazmaz (gerçek CSF'te "csf -d" başarısızken de 0 döner: motor dosyadan doğrular)
+v7mk v7cn 1
+if kok_on; then
+    printf '#!/bin/bash\ncase "$1:$2" in -d:*:*/*|-td:*:*/*) echo "csf: failed (stub)"; exit 0 ;; esac\nexec "%s" "$@"\n' "$W/bin/csf" > "$R/csfx"; chmod +x "$R/csfx"
+    printf '%s\n' "CSF_BIN=$R/csfx" "RULE6_S56_ALL_ACT=ban" >> "$R/app/config.env"
+    for x in a b c; do v6s 2001:db8:5:1::$x; done                   # blok (/64): varsayılan geçici ban
+    for x in 1 2 3; do v6s 2001:db8:50:$x::a; done                  # site (/56): ban kipinde, her blokta bir adres
+    quiet; quiet
+fi
+mcheck "IPv6 csf komutu başarısız: blok ve site banlanamaz, bildirilir (warnpfx nb fail; lv b64 / s56), günde bir; izlemeye alınmaz; e-posta sebebi söyler" \
+    "! grep -q -e '2001:db8:5:1::/64' -e '2001:db8:50::/56' '$T' '$D' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:5:1::/64\",.*\"lv\":\"b64\",\"path\":\"all\",\"nb\":\"fail\"}' \"\$(EVF)\" && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:50::/56\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3,\"nb\":\"fail\"}' \"\$(EVF)\" && [ \$(grep -c '\"type\":\"warnpfx\"' \"\$(EVF)\") = 2 ] && ! grep -q -e '^20010db8000500010' -e '^20010db80050' '$R/var/lib/csf_autogroup/watch6' 2>/dev/null && [ \$(allm | grep -c 'Otomatik ban konmadı: csf komutu başarısız oldu') = 2 ] && grep -q 'HATA: 2001:db8:50::/56 banlanamadı (csf); bildirildi' '$R/autogroup.log'"
+v7mk v7cf 1
+if kok_on; then
+    printf '%s\n' "RULE6_S56_ALL_ACT=ban" >> "$R/app/config.env"; for x in 1 2 3; do v6s 2001:db8:20:$x::a; done; quiet
+    run --action rewatch 2001:db8:20::/56 --json > "$W/out/v7cf.1" 2>/dev/null; run --action forget 2001:db8:20::/56 --json > "$W/out/v7cf.2" 2>/dev/null
+    run --action rewatch 2001:db8:20::/56 --json > "$W/out/v7cf.3" 2>/dev/null; run --action forget 2001:db8:20::/60 --json > "$W/out/v7cf.4" 2>/dev/null
+fi
+mcheck "IPv6 site: İzlemeyi yeniden başlat (olay manual_rewatch kind net6) ve İzlemeden çıkar (watch6 satırı silinir); izlenmeyen kod 1, birim olmayan genişlik kod 2; geçici ban yerinde" \
+    "grep -q '\"ok\":true' '$W/out/v7cf.1' && grep -q '\"type\":\"manual_rewatch\",\"cidr\":\"2001:db8:20::/56\",\"by\":\"root\",\"kind\":\"net6\"' \"\$(EVF)\" && grep -q '\"ok\":true' '$W/out/v7cf.2' && ! grep -q '^20010db80020' '$R/var/lib/csf_autogroup/watch6' && grep -q '\"type\":\"manual_forget\",\"cidr\":\"2001:db8:20::/56\"' \"\$(EVF)\" && grep -q '\"code\":1' '$W/out/v7cf.3' && grep -q '\"code\":2' '$W/out/v7cf.4' && grep -q '|2001:db8:20::/56||inout|' '$T'"
+# IPv4 KARTI (H25, 1.19.17): sunucunun adresini içeren birimin kural sayımı satırı "self" taşır (tur o birimi bildirmez, banlamaz: self_overlap)
+mkm h25 1; kok_on && { for x in 1 2 3; do single 203.0.113.$x sshd "$DT"; single 198.51.100.$x sshd "$DT"; done; echo "RULE_B24_PERM_ACT=warn" >> "$R/app/config.env"; quiet
+    run --lookup 203.0.113.1 --json > "$W/out/h25.1" 2>/dev/null; run --lookup 198.51.100.1 --json > "$W/out/h25.2" 2>/dev/null; }
+mcheck "IPv4 kartı: sunucunun adresini içeren blokta kural sayımı satırı self taşır (bildirilmez / banlanmaz), öteki blokta taşımaz" \
+    "python3 -c 'import sys, json; a = json.load(open(sys.argv[1]))[\"blk\"][\"pp\"]; b = json.load(open(sys.argv[2]))[\"blk\"][\"pp\"]; sys.exit(0 if a and all(x.get(\"self\") == 1 for x in a) and b and not any(\"self\" in x for x in b) else 1)' '$W/out/h25.1' '$W/out/h25.2'"
+# CSF ARTIĞI IPv6 KURALI (H16, 1.19.17): ip6tables DENYIN / DENYOUT'ta csf.deny / csf.tempban'da karşılığı olmayan adres / önek. Taklit
+# ip6tables gerçek CSF'in yazdığı satırları basar (biçim asn\v16-olc-11917.sh ile WSL CSF 16.33'te ölçüldü). Eklenti yalnız GÖSTERİR: kuralı
+# silmez. Kapı kapalıyken (CSF IPV6 = 0; asıl o durumda oluşur) de okunur. Gerçek CSF + gerçek trafik: scratchpad asn\v17-gercek.sh
+v6smk() {    # ad IPV6(0|1) → taklit ip6tables kökün ip6s dosyasını basar
+    mkm "$1" 1; kok_on || return 0
+    echo "IPV6 = \"$2\"" >> "$R/etc/csf/csf.conf"
+    mkdir -p "$R/bin"; printf '#!/bin/bash\ncase " $* " in *" -S "*) cat "%s" 2>/dev/null; exit 0 ;; esac\nexit 1\n' "$R/ip6s" > "$R/bin/ip6tables"; chmod +x "$R/bin/ip6tables"
+}
+v6smk v6sa 0
+if kok_on; then
+    # gerçek biçim (ölçüldü): CSF'in kendi küme satırı, IPV6=0 iken konup csf -ra'dan sonra kalan tek adres (iki yönlü) ve aralık (gelen), csf.deny'de
+    # satırı olan aralık (artık değil)
+    printf '%s\n' '-N DENYIN' '-A DENYIN -m set --match-set chain_6_DENY src -j DROP' '-A DENYIN -s 2001:db8:af::7/128 ! -i lo -j DROP' \
+        '-A DENYIN -s 2001:db8:af:1::/64 ! -i lo -j DROP' '-A DENYIN -s 2001:db8:af:2::/64 ! -i lo -j DROP' '-N DENYOUT' \
+        '-A DENYOUT -m set --match-set chain_6_DENY dst -j LOGDROPOUT' '-A DENYOUT -d 2001:db8:af::7/128 ! -o lo -j LOGDROPOUT' > "$R/ip6s"
+    printf '%s\n' '2001:db8:af:2::/64 # elle - do not delete' >> "$D"         # csf.deny'de karşılığı olan kural artık değil
+    quiet; run --lookup 2001:db8:af::7 --json > "$W/out/v6sa.lk" 2>/dev/null; run --lookup 2001:db8:af:1::/64 --json > "$W/out/v6sa.rg" 2>/dev/null
+    run --ip-info 2001:db8:af::7 > "$W/out/v6sa.ii" 2>/dev/null; run --status --json > "$W/out/v6sa.st" 2>/dev/null; run --lookup 2001:db8:af::7 > "$W/out/v6sa.lt" 2>/dev/null
+    cp "$R/ip6s" "$W/out/v6sa.ip6s"
+fi
+mcheck "CSF artığı IPv6 kuralı: listede karşılığı olmayan adres ve önek dosyada (zincirleriyle), karşılığı olan kural yok; kapı kapalıyken de" \
+    "grep -q '^20010db800af00000000000000000007/128	DENYIN,DENYOUT	' '$R/var/lib/csf_autogroup/v6stray' && grep -q '^20010db800af00010000000000000000/64	DENYIN	' '$R/var/lib/csf_autogroup/v6stray' && ! grep -q '20010db800af0002' '$R/var/lib/csf_autogroup/v6stray'"
+mcheck "CSF artığı kural: sağlık kaydı (health_fail V6Stray, uyarı), e-posta gövdesinde adresler ve temizleyen komut; eklenti kurala dokunmaz" \
+    "grep -q '\"type\":\"health_fail\",\"k\":\"V6Stray\",\"s\":\"warn\"' \"\$(EVF)\" && hmt | grep -q 'ip6tables -D DENYIN ' && hmt | grep -q '2001:db8:af::7 (DENYIN,DENYOUT)' && cmp -s '$R/ip6s' '$W/out/v6sa.ip6s'"
+mcheck "CSF artığı kural: adres kartı durumu ban (stray), stray alanı komutla (nesnenin sonunda); aralık kartı kapsayanı ban sayar; düz metin satırı; ip_info gaps v6_stray; durum v6.stray sonda" \
+    "grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"stray\",\"a\":\"2001:db8:af::7\",\"m\":\"all\",\"end\":0}\]' '$W/out/v6sa.lk' && grep -q '\"stray\":\[{\"a\":\"2001:db8:af::7\",\"ch\":\"DENYIN,DENYOUT\",\"cmd\":\"ip6tables -D DENYIN .*; ip6tables -D DENYOUT .*\"}\]}\$' '$W/out/v6sa.lk' && grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"stray\",\"a\":\"2001:db8:af:1::/64\"' '$W/out/v6sa.rg' && grep -q 'CSF artığı kural' '$W/out/v6sa.lt' && grep -q '\"v6_stray\"' '$W/out/v6sa.ii' && python3 -c 'import sys, json; v = json.load(open(sys.argv[1]))[\"v6\"]; sys.exit(0 if list(v)[-1] == \"stray\" and len(v[\"stray\"]) == 2 else 1)' '$W/out/v6sa.st'"
+kok_on && { printf '%s\n' '-N DENYIN' '-N DENYOUT' > "$R/ip6s"; quiet; }
+mcheck "CSF artığı kural kalkınca: dosya silinir, sağlık kaydı düzeldi (health_ok V6Stray)" \
+    "[ ! -e '$R/var/lib/csf_autogroup/v6stray' ] && grep -q '\"type\":\"health_ok\",\"k\":\"V6Stray\"' \"\$(EVF)\""
+# tek okumada görülen kural artık sayılmaz (1.19.17): CSF banı yazarken (kural konmuş, satır henüz yok) okunan an. Taklit ip6tables ilk
+# çağrıda kuralı basar, sonra basmaz; aday çıkınca ikinci okuma yapılır, yalnız iki okumada da artık olan kalır
+v6smk v6sc 0
+if kok_on; then
+    printf '%s\n' '-N DENYIN' '-A DENYIN -s 2001:db8:af::8/128 ! -i lo -j DROP' '-N DENYOUT' > "$R/ip6s1"; printf '%s\n' '-N DENYIN' '-N DENYOUT' > "$R/ip6s"
+    printf '#!/bin/bash\ncase "$*" in "-w -S") n=$(cat "%s/ip6n" 2>/dev/null || echo 0); echo $((n + 1)) > "%s/ip6n"\n  if [ "$n" = 0 ]; then cat "%s/ip6s1"; else cat "%s/ip6s"; fi; exit 0 ;; *" -S"*) cat "%s/ip6s"; exit 0 ;; esac\nexit 1\n' "$R" "$R" "$R" "$R" "$R" > "$R/bin/ip6tables"
+    quiet
+fi
+mcheck "CSF artığı kural: tek okumada görülüp ikincide olmayan kural artık sayılmaz (dosya ve olay yok); ikinci okuma yapıldı" \
+    "[ ! -e '$R/var/lib/csf_autogroup/v6stray' ] && ! grep -q 'V6Stray' \"\$(EVF)\" && [ \"\$(cat '$R/ip6n')\" = 2 ]"
+# csf.deny'nin Include ettiği dosyadaki IPv6 satırı listede sayılır: ÖLÇÜLDÜ (asn\v17-inc-olc.sh) LF_IPSET = "0" iken CSF onları ayrı
+# DENYIN / DENYOUT kuralı yapar (biçim ölçülenle aynı); GLOBAL_DENY'nin GDENYIN zinciri okunmaz
+v6smk v6sd 0
+if kok_on; then
+    printf '%s\n' "Include $R/etc/csf/inc.deny" >> "$D"
+    printf '%s\n' '2001:db8:ae:1:9::5 # include tek' 'tcp|in|d=22|s=2001:db8:ae:3::/64 # include gelişmiş' "Include $R/etc/csf/inc2.deny" > "$R/etc/csf/inc.deny"
+    printf '%s\n' '2001:db8:ae:2::/64 # iç içe include' > "$R/etc/csf/inc2.deny"
+    printf '%s\n' '-N DENYIN' '-A DENYIN -s 2001:db8:ae:1:9::5/128 ! -i lo -j DROP' '-A DENYIN -s 2001:db8:ae:2::/64 ! -i lo -j DROP' \
+        '-A DENYIN -s 2001:db8:ae:3::/64 -p tcp -m tcp --dport 22 -j DROP' '-A DENYIN -s 2001:db8:ae:4::/64 ! -i lo -j DROP' '-N DENYOUT' \
+        '-A DENYOUT -d 2001:db8:ae:1:9::5/128 ! -o lo -j LOGDROPOUT' '-N GDENYIN' '-A GDENYIN -s 2001:db8:ae:5::/64 ! -i lo -j DROP' > "$R/ip6s"
+    quiet
+fi
+mcheck "CSF artığı kural: csf.deny'nin Include ettiği dosyalardaki (iç içe, gelişmiş satır dahil) IPv6 banı artık değil; karşılıksız kural artık; GDENYIN okunmaz" \
+    "[ \"\$(cut -f1 '$R/var/lib/csf_autogroup/v6stray' 2>/dev/null | tr '\n' ' ')\" = '20010db800ae00040000000000000000/64 ' ]"
+# ip6tables yoksa (ikili yok) okuma yok, kayıt yok; artık kural olmayan sunucuda dosya ve olay yok
+mkm v6sb 1; kok_on && quiet
+mcheck "ip6tables ikilisi yokken artık kural okunmaz (dosya ve olay yok)" "[ ! -e '$R/var/lib/csf_autogroup/v6stray' ] && ! grep -q 'V6Stray' \"\$(EVF)\""
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

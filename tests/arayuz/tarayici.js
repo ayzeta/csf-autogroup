@@ -1188,19 +1188,31 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
           w6.off && /bildirilir/.test(w6.sum) && w6.dot === 'B64' && /IPv6 blok \(\/64\) · Tekil banlar \(türü fark etmeden\) · Eşik aşılınca/.test(m6) && !/RULE6_/.test(m6), JSON.stringify(w6) + ' ' + m6.slice(0, 260));
         if (await page.$('.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)')) await tik(page, '.ag-modal [data-act="cancel"], .ag-modal .ag-btn:not(.ag-btn-primary)'); else await page.keyboard.press('Escape');
         await page.waitForTimeout(300); await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
-        // 1.19.13 (V7b): IPv6 site / ağ / duyurulan aralık — aynı tablo, yalnız bildiren hücre (Durum, Eşik, En az alt birim, Sayılan dönem;
-        // ban ayarları yok), cümle "bildirilir", alt birimin adı birimden; panelin PFX6'sı motorun RULE6_PFX_* ayarı (IPv4'ün RULE_PFX_*'i değil)
+        // 1.19.13 (V7b) + 1.19.17 (V7c): IPv6 site / ağ / duyurulan aralık — aynı tablo, IPv4 üst seviye hücresinin alanları (Durum, Eşik, En az
+        // alt birim, Sayılan dönem + ban ayarları: Eşik aşılınca, Ban türü, süre, izleme, tekrar, silinmez işareti); varsayılan "bildirilir"
+        // (ban ayarları soluk), "Otomatik banla" seçilince cümle geçici ban der ve kapsam uyarısı /64 blok sayısıyla çıkar; duyurulan aralıkta
+        // otomatik ban için en geniş boyut seçimi (RULE6_PFX_WIDEST). Panelin PFX6'sı motorun RULE6_PFX_* ayarı (IPv4'ün RULE_PFX_*'i değil)
         const up6 = {};
+        const R6U = ['Durum', 'Eşik', 'En az alt birim', 'Sayılan dönem', 'Eşik aşılınca', 'Ban türü', 'Geçici ban süresi', 'İzleme süresi', 'İzlemede tekrarlarsa', 'Silinmez işareti'];
         for (const L of ['S56', 'N48', 'PFX6']) {
           await tik(page, LVB(L)); await page.waitForTimeout(350);
           const sh = await shape(), sm = await page.evaluate(() => (document.getElementById('ag-ld-sum') || {}).innerText || '');
           const ks = await page.$$eval('.ag-ladder [data-k]', L => L.map(x => x.getAttribute('data-k')).join(','));
-          up6[L] = { ok: !!sh && sh.lv === L && sh.cols.length === 1 && ['Durum', 'Eşik', 'En az alt birim', 'Sayılan dönem'].every(r => sh.rows[r]) && !sh.rows['Eşik aşılınca'] && !sh.rows['Ban türü'] &&
-            /bildirilir/.test(sm) && !/banlanır/.test(sm) && ks.split(',').every(k => k.indexOf('RULE6_' + (L === 'PFX6' ? 'PFX' : L) + '_ALL_') === 0), sm: sm.slice(0, 160), ks };
-          for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari-' + L, w); await shot('ban-kurallari-' + L + '-' + w); }
+          const M = L === 'PFX6' ? 'PFX' : L, ak = 'RULE6_' + M + '_ALL_ACT';
+          const off0 = await page.evaluate(k => { const c = document.querySelector('.ag-ld-c[data-k="' + k + '"]'); return !!c && c.classList.contains('off'); }, 'RULE6_' + M + '_ALL_BAN');
+          const wsel = L === 'PFX6' ? !!(await page.$('#ag-f-RULE6_PFX_WIDEST')) : true;
+          await page.selectOption('#ag-f-' + ak, 'ban').catch(() => {}); await page.waitForTimeout(400);
+          const b = await page.evaluate(k => ({ sum: (document.getElementById('ag-ld-sum') || {}).innerText || '', notes: (document.getElementById('ag-ld-notes') || {}).innerText || '',
+            on: (function (c) { return !!c && !c.classList.contains('off'); })(document.querySelector('.ag-ld-c[data-k="' + k + '"]')) }), 'RULE6_' + M + '_ALL_BAN');
+          up6[L] = { ok: !!sh && sh.lv === L && sh.cols.length === 1 && R6U.every(r => sh.rows[r]) && !sh.rows['Silinmez eşiği'] &&
+            /bildirilir/.test(sm) && !/banlanır/.test(sm) && off0 && wsel && ks.split(',').every(k => k.indexOf('RULE6_' + M + '_ALL_') === 0 || k === 'RULE6_PFX_WIDEST') &&
+            /geçici banlanır/.test(b.sum) && b.on && /IPv6 bloğa \(\/64\) kadar/.test(b.notes), sm: sm.slice(0, 160), ks, b: { sum: b.sum.slice(0, 160), notes: b.notes.slice(0, 200), on: b.on }, off0, wsel };
+          for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300); await layoutChecks(page, 'ban-kurallari-' + L, w); await shot('ban-kurallari-' + L + '-' + w);
+            const sk = await selKesik(); if (sk.length) up6[L].ok = false, up6[L].kesik = sk.slice(0, 4); }
           await page.setViewportSize({ width: 1280, height: 900 }); await page.waitForTimeout(200);
+          await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(300);
         }
-        check('ban kuralları · IPv6 site / ağ / duyurulan aralık: aynı tablo, yalnız bildiren hücre (Durum, Eşik, En az alt birim, Sayılan dönem; ban ayarları yok), cümle "bildirilir", ayarlar RULE6_<seviye>_ALL_*',
+        check('ban kuralları · IPv6 site / ağ / duyurulan aralık: aynı tablo, IPv4 üst seviye alanları (ban ayarları dahil), varsayılan "bildirilir" (ban ayarları soluk), "Otomatik banla" ile geçici ban cümlesi ve /64 kapsam uyarısı, duyurulan aralıkta en geniş boyut seçimi; ayarlar RULE6_<seviye>_ALL_*',
           up6.S56.ok && up6.N48.ok && up6.PFX6.ok, JSON.stringify(up6));
         R6ON = 0;
       }
@@ -1633,7 +1645,20 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         // ban geçmişi motorun gerçek cevabının biçimiyle (durum tablosu v6bl kökü): [tür, başlangıç, bitiş, sebep, asıl bitiş, olaydan mı]
         bl: [['p', son - 4000, 0, '(sshd) Failed SSH login', 0, 0], ['t', son - 90000, son - 89400, '(sshd) Failed SSH login', son - 89400, 0]],
         st: { e: 'ban', k: [{ t: 'ip', a: '2001:db8:b::1', m: 'all', end: 0 }] },
-        lvs: { '2001:db8:b::/64': { e: 'none', k: [] }, '2001:db8:b::/56': { e: 'none', k: [] }, '2001:db8:b::/48': { e: 'none', k: [] } } })
+        lvs: { '2001:db8:b::/64': { e: 'none', k: [] }, '2001:db8:b::/56': { e: 'none', k: [] }, '2001:db8:b::/48': { e: 'none', k: [] } } }),
+      // CSF artığı IPv6 kuralı (H16, 1.19.17): durum kaydı ban (stray), "stray" alanı zincirler ve temizleyen komutla (durum tablosu v6sa kökü)
+      '2001:db8:af::7': Object.assign({}, V6B, { ip: '2001:db8:af::7', deny: '', temp: '', wl: '', lig: '', wfull: 0, csf6: 0,
+        st: { e: 'ban', k: [{ t: 'stray', a: '2001:db8:af::7', m: 'all', end: 0 }] },
+        lvs: { '2001:db8:af::/64': { e: 'none', k: [] }, '2001:db8:af::/56': { e: 'none', k: [] }, '2001:db8:af::/48': { e: 'none', k: [] } },
+        stray: [{ a: '2001:db8:af::7', ch: 'DENYIN,DENYOUT', cmd: 'ip6tables -D DENYIN -s 2001:db8:af::7/128 ! -i lo -j DROP; ip6tables -D DENYOUT -d 2001:db8:af::7/128 ! -o lo -j LOGDROPOUT' }] }),
+      // H25 (1.19.17): sunucunun adresini içeren blok (yolu Bildir) ve site (yolu ban): sayım satırı kipine göre tek söz (motorun "self"i; v7cw kökü)
+      '2001:db8:ff:1::a': Object.assign({}, V6B, { ip: '2001:db8:ff:1::a', deny: '', temp: '', wl: '', lig: '', wfull: 0,
+        st: { e: 'none', k: [] },
+        lvs: { '2001:db8:ff:1::/64': { e: 'none', k: [], self: 1 }, '2001:db8:ff::/56': { e: 'none', k: [], self: 1 }, '2001:db8:ff::/48': { e: 'none', k: [], self: 1 } },
+        b64: { u: '2001:db8:ff:1::/64', on: 1, pp: [{ p: 'all', n: 3, t: 3, r: 1, hit: 1, self: 1 }], win: 7, watch: null },
+        // ağ (/48): motor sayacı sıfır yolu da "self" ile verir (gor-v17 kökünde ölçüldü); sayım çizilmez, satırın notu kalmalı
+        up6: [{ lv: 's56', u: '2001:db8:ff::/56', on: 1, pp: [{ p: 'all', n: 3, t: 3, r: 2, u: 3, su: 2, hit: 1, self: 1 }] },
+          { lv: 'n48', u: '2001:db8:ff::/48', on: 1, pp: [{ p: 'all', n: 0, t: 4, r: 3, u: 0, su: 2, self: 1 }] }] })
     };
     const v6r = async (route) => { const pd = route.request().postData() || ''; const m = /(?:^|&)ip=([^&]+)/.exec(pd); const ip = m ? decodeURIComponent(m[1]) : '';
       if (/^a=lookup/.test(pd) && V6F[ip]) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(V6F[ip]) });
@@ -1654,6 +1679,35 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       !!kt && kt.blr.length === 2 && /Kalıcı/.test(kt.blr[0]) && /sürüyor/.test(kt.blr[0]) && /Geçici/.test(kt.blr[1]) && /10\s*dk/.test(kt.blr[1]) && !!ka && ka.blr.length === 0 && ka.blf === 0,
       JSON.stringify({ kt: kt && kt.blr, ka: ka && ka.blr, blf: ka && ka.blf }));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-gecmis', w); }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // CSF artığı kural (H16): çip kuralın adıyla, "CSF artığı kural" satırı zincirleri ve temizleyen komutu gösterir (komut kesilmez, taşmaz)
+    const sx = async () => page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
+      const f = Array.from(d.querySelectorAll('.ag-fact')).filter(x => ((x.querySelector('.ag-fact-l') || {}).textContent || '').trim() === 'CSF artığı kural')[0] || null;
+      const m = f && f.querySelector('.ag-mono'), r = m && m.getBoundingClientRect(), dr = d.getBoundingClientRect();
+      return { f: !!f, cmd: m ? m.textContent : '', inb: !!r && r.left >= dr.left - 1 && r.right <= dr.right + 1, sw: m ? m.scrollWidth <= m.clientWidth + 1 : false, ch: f ? f.textContent : '' }; }).catch(() => null);
+    const ks = await v6ac('2001:db8:af::7');
+    for (const w of [1280, 390]) {
+      await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250);
+      const x = await sx();
+      check('IPv6 kartı · CSF artığı kural (' + w + ' px): çip artık kuralı söyler, satır zincirleri ve temizleyen komutu gösterir; komut kartın içinde, kesilmez',
+        !!ks && ks.chipSt === 'perm' && /CSF artığı kural/.test(ks.chip) && !!x && x.f && /DENYIN,DENYOUT/.test(x.ch) && x.cmd === 'ip6tables -D DENYIN -s 2001:db8:af::7/128 ! -i lo -j DROP; ip6tables -D DENYOUT -d 2001:db8:af::7/128 ! -o lo -j LOGDROPOUT' && x.inb && x.sw,
+        JSON.stringify({ chip: ks && ks.chip, st: ks && ks.chipSt, x }));
+      await layoutChecks(page, 'ipv6-kart-artik', w);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // H25: sunucunun adresini içeren birimin sayım satırı kipine göre tek söz — Bildir yolunda "bildirilmez", ban yolunda "banlanmaz";
+    // aynı satırda "banlanamaz" notu yinelenmez (sayım satırı olmayan ağ satırında not kalır)
+    const kh = await v6ac('2001:db8:ff:1::a');
+    for (const w of [1280, 390]) {
+      await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250);
+      const rr = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); return d ? Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).slice(0, 3).map(tr => tr.cells[2].textContent) : []; }).catch(() => []);
+      const S1 = 'sunucunun adresini içerir: bildirilmez', S2 = 'sunucunun adresini içerir: banlanmaz', NB = 'Sunucunun IPv6 adresi bu aralıkta: banlanamaz.';
+      const cnt = (x, y) => x.split(y).length - 1;
+      check('IPv6 kartı · H25 (' + w + ' px): blok (Bildir) "bildirilmez", site (ban) "banlanmaz" — birer kez, öteki söz yok; "banlanamaz" notu yalnız sayımı olmayan ağ satırında',
+        !!kh && rr.length === 3 && cnt(rr[0], S1) === 1 && !rr[0].includes(S2) && cnt(rr[1], S2) === 1 && !rr[1].includes(S1) && !rr[0].includes(NB) && !rr[1].includes(NB) && rr[2].includes(NB),
+        JSON.stringify(rr));
+      await layoutChecks(page, 'ipv6-kart-h25', w);
+    }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.unroute('**/api.php', v6r);
     // IPv6 ARALIK KARTI (V6b-4, 1.19.11): IP sorgula IPv6 önekini kabul eder (/1–/127; /128 adres kartı), kart motorun --lookup <IPv6 önek>
@@ -2170,7 +2224,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       if (await page.$('.ag-menu')) await pmb(U7); await page.waitForTimeout(150);
       check('İzlenenler · IPv6 blok: kendi satırı (adres bağlantı, Şu an geçici banlı, kalan gün), ipucunda izleme kuralı (IPv6 blok (/64) · tekrar sayısı); menü İzlemeden çıkar + bloğun eylemleri (Geçmiş / Aktif banlar ile aynı)',
         !!p7 && p7.fam === '6' && p7.link && p7.now === 'geçici banlı' && p7.st === 'perm' && /179/.test(p7.left) && /IPv6 blok \(\/64\)/.test(p7.tip) && /2\. otomatik geçici banında/.test(p7.tip) &&
-        pm7 === 'forget,promote6,chttl,unban6,ignore,ipcard', JSON.stringify({ p7, pm7 }));
+        pm7 === 'forget,rewatch,promote6,chttl,unban6,ignore,ipcard', JSON.stringify({ p7, pm7 }));   // İzlemeyi yeniden başlat 1.19.17 (V7c; IPv4 satırında da)
       const g7 = await page.evaluate((A) => A.map(a => { const r = document.querySelector('#ag-sec-groups .ag-item[data-row="' + a + '"]'); const p = r && r.querySelector('.ag-td-state [data-st]');
         return p ? { a, k: p.textContent.trim(), tip: p.getAttribute('title') || '', rule: ((r.querySelector('.ag-rule-t') || {}).textContent || '').trim() } : { a }; }), [U7, P7]);
       check('Aktif banlar · otomatik IPv6 blok banı: türü IPv4 otomatik satırınınki (geçici / kalıcıya alındı, silinmez kilidi), ipucu birimin adıyla, yorum satırda yazmaz',
