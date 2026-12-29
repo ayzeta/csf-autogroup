@@ -244,6 +244,13 @@ async function layoutChecks(page, label, width) {
     return out;
   });
   check(`${label} · ${width} px · rozet yazısı zeminiyle okunur (karşıtlık ≥ 3)`, kars.length === 0, kars.slice(0, 4).join(' | '));
+  // H31 (1.19.18): çipteki adres (IPv6: harfli) yazıldığı gibi görünür — kapsayıcının büyük harf dönüşümü (kartın "Şu an" başlığı) çipe
+  // geçmez. innerText CSS dönüşümünü uygular, textContent uygulamaz: harfli adres innerText'te aynen olmalı
+  const buyuk = await page.evaluate(() => { const re = /[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){2,7}(?:\/\d{1,3})?/gi, out = [];
+    document.querySelectorAll('#ag-app .ag-pill, .ag-drawer .ag-pill, .ag-modal .ag-pill').forEach(p => { if (!p.offsetParent) return;
+      const it = p.innerText; (p.textContent.match(re) || []).forEach(a => { if (/[a-f]/i.test(a) && it.indexOf(a) < 0) out.push(a + ' → ' + it.trim().slice(0, 40)); }); });
+    return out; });
+  check(`${label} · ${width} px · çipteki adres yazıldığı gibi (büyük harfe dönmez)`, buyuk.length === 0, buyuk.slice(0, 3).join(' | '));
   const ulke = await page.evaluate(() => window.agUlkeTekrar(document.getElementById('ag-app')));
   check(`${label} · ${width} px · ülke kodu rozetin yanında yinelenmiyor`, ulke.length === 0, ulke.slice(0, 3).join(' | '));
   const ipb = await page.evaluate(() => [].concat(window.agIpBagsiz(document.getElementById('ag-app')), ...Array.from(document.querySelectorAll('.ag-drawer, .ag-modal')).map(x => window.agIpBagsiz(x))));
@@ -2185,7 +2192,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const W7 = { cidr: U7, since: N7 - 600, days_left: 179, w: 180, lv: 'b64', path: 'all', rep: 2, dnd: true, auto: true, k: 1 };
       const ip7 = (p, n) => Array.from({ length: n }, (_, i) => ({ ip: p + (10 + i).toString(16), host: '', why: '(sshd) Failed SSH login' }));
       const ROW7 = [{ t: 'temp', a: U7, m: 'all', end: N7 + 42600, src: '', cm: 'Auto-grouped temp /64: 3 tekil ban (3 kalıcı, 0 geçici) (12 sa)', k: 'auto', ts: N7 - 600 },
-        { t: 'cidr', a: P7, m: 'all', end: 0, src: '', cm: 'Auto-grouped from temp /64: 4 tekil ban (4 kalıcı, 0 geçici), izlemede 2. geçici ban - kalıcı ban - do not delete - Sat Dec 26 12:00:00 2026', k: 'auto', ts: N7 - 300 }];
+        { t: 'cidr', a: P7, m: 'all', end: 0, src: '', cm: 'Auto-grouped from temp /64: 4 tekil ban (4 kalıcı, 0 geçici), izlemede 2. geçici ban - kalıcı ban - do not delete - Sat Dec 26 12:00:00 2026', k: 'auto', ts: N7 - 300 },
+        // H28 (1.19.18): csf.deny'nin Include ettiği dosyadaki aralık banı (motorun v6_rowj satırı: src dosyanın yolu)
+        { t: 'cidr', a: '2001:db8:e2::/64', m: 'all', end: 0, src: '/etc/csf/inc6.deny', cm: 'include onek', k: 'ext', ts: N7 - 100 }];
       const EV7 = [{ t: N7 - 600, type: 'temp24', cidr: U7, n: 3, lv: 'b64', path: 'all', perm: 3, temp: 0, ttl: 43200, total: 3, ips: ip7('2001:db8:7:1::', 3) },
         { t: N7 - 500, type: 'warnpfx', cidr: '2001:db8:8:1::/64', n: 3, perm: 2, temp: 1, total: 3, ips: ip7('2001:db8:8:1::', 3), lv: 'b64', path: 'all' },
         { t: N7 - 400, type: 'skip_wl', cidr: '2001:db8:ff::/64', n: 3, wl: 'sunucu IP\'si: 2001:db8:ff::10', kind: 'temp', total: 3, ips: ip7('2001:db8:ff::', 3), lv: 'b64', path: 'all' },
@@ -2229,6 +2238,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         return p ? { a, k: p.textContent.trim(), tip: p.getAttribute('title') || '', rule: ((r.querySelector('.ag-rule-t') || {}).textContent || '').trim() } : { a }; }), [U7, P7]);
       check('Aktif banlar · otomatik IPv6 blok banı: türü IPv4 otomatik satırınınki (geçici / kalıcıya alındı, silinmez kilidi), ipucu birimin adıyla, yorum satırda yazmaz',
         g7[0].k === 'geçici' && /IPv6 blok \(\/64\)/.test(g7[0].tip) && !/\/24/.test(g7[0].tip) && !/Auto-grouped/.test(g7[0].rule) && g7[1].k === 'kalıcıya alındı' && /Silinmez/.test(g7[1].tip), JSON.stringify(g7));
+      const inc7 = await page.evaluate((a) => { const r = document.querySelector('#ag-sec-groups .ag-item[data-row="' + a + '"]'); return r ? { menu: !!r.querySelector('[data-act="menu"]'), rule: ((r.querySelector('.ag-rule-t') || {}).textContent || '').trim() } : null; }, '2001:db8:e2::/64');
+      check('Aktif banlar · csf.deny\'nin Include ettiği dosyadaki IPv6 aralık banı: satırda dosyası yazar, Banı kaldır yok (eklenti o dosyayı düzenlemez)',
+        !!inc7 && !inc7.menu && /Include ettiği dosyada: \/etc\/csf\/inc6\.deny/.test(inc7.rule), JSON.stringify(inc7));
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-izlenen', w); await shot('ipv6-izlenen-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 });
       if (await tik(page, '.ag-tabs [data-tab="history"]')) await sakin(page);
@@ -2238,9 +2250,10 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
           const p = x.querySelector('.ag-ev-t .ag-pill'); o[a] = { p: p ? p.textContent.trim() : '', tip: p ? p.getAttribute('title') || '' : '', d: ((x.querySelector('.ag-ev-d') || {}).textContent || '').trim(), tg: x.classList.contains('clickable') }; });
         return o; }, [U7, '2001:db8:8:1::/64', '2001:db8:ff::/64', P7]);
       const E = (a) => e7[a] || {};
-      check('Geçmiş · otomatik IPv6 olayları kendi adlarıyla (Geçici IPv6 blok banı, Şüpheli IPv6 blok, Atlandı, Kalıcıya alındı), ipucu birimin adıyla (/24 değil), ayrıntıda sayım (IP sayısı, kalıcı / geçici), sahip yok',
+      // H29 (1.19.18): sunucunun adresini içeren atlanan birimin sebebi "izin kaydı" değil "sunucunun kendi adresini içeriyor" (eski kaydın wl biçimi de)
+      check('Geçmiş · otomatik IPv6 olayları kendi adlarıyla (Geçici IPv6 blok banı, Şüpheli IPv6 blok, Atlandı, Kalıcıya alındı), ipucu birimin adıyla (/24 değil), ayrıntıda sayım (IP sayısı, kalıcı / geçici), sahip yok; atlanan birimde sebep sunucunun kendi adresi (izin kaydı değil)',
         E(U7).p === 'Geçici IPv6 blok banı' && /IPv6 blok \(\/64\)/.test(E(U7).tip) && !/\/24/.test(E(U7).tip) && /3 IP/.test(E(U7).d) && E('2001:db8:8:1::/64').p === 'Şüpheli IPv6 blok' && /IPv6 blok \(\/64\)/.test(E('2001:db8:8:1::/64').tip) &&
-        /3 IP/.test(E('2001:db8:8:1::/64').d) && !/farklı blok/.test(E('2001:db8:8:1::/64').d) && /sunucu IP/.test(E('2001:db8:ff::/64').d) && E(P7).p === 'Kalıcıya alındı' && /izlemede 2\./.test(E(P7).d) && !/AS\d/.test(E(U7).d + E(P7).d), JSON.stringify(e7));
+        /3 IP/.test(E('2001:db8:8:1::/64').d) && !/farklı blok/.test(E('2001:db8:8:1::/64').d) && /sunucunun kendi adresini içeriyor \(2001:db8:ff::10\)/.test(E('2001:db8:ff::/64').d) && !/izin kaydı/.test(E('2001:db8:ff::/64').d) && E(P7).p === 'Kalıcıya alındı' && /izlemede 2\./.test(E(P7).d) && !/AS\d/.test(E(U7).d + E(P7).d), JSON.stringify(e7));
       // Şüpheli IPv6 blok satırının ⋯ menüsü: IPv4 şüpheli blok satırının eylemlerinin IPv6 karşılıkları (Banla, Sustur, aralık kartı; v6Items)
       const hmb = (u) => page.evaluate((x) => { const L = Array.from(document.querySelectorAll('#ag-events .ag-ev')); const r = L.find(e => { const s = e.querySelector('.ag-ev-t .ag-cidr'); return s && s.textContent.trim() === x; });
         const b = r && r.querySelector('.ag-ev-m [data-act="menu"]'); if (b) b.click(); return !!b; }, u);
@@ -2258,6 +2271,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const kRow = (u) => page.evaluate((x) => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); const tr = d && Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).find(r => (r.cells[1] || {}).textContent.trim() === x);
         return tr ? { lvt: !!tr.querySelector('.ag-lvt'), txt: tr.cells[2].innerText.replace(/\s+/g, ' '), fg: !!tr.querySelector('[data-act="forget"]') } : null; }, u);
       const k7 = await v6ac('2001:db8:7:1::a'), kr7 = await kRow(U7);
+      // H31 (1.19.18): kartın "Şu an" çipi kapsayan IPv6 aralığını adıyla yazar ("… banının içinde"); başlığın büyük harf dönüşümü çipe geçmez
+      const ch7 = await page.evaluate(() => { const p = document.querySelector('.ag-drawer[data-fam="6"] .ag-dr-sec-now .ag-pill'); return p ? { tx: p.textContent.trim(), it: p.innerText.trim(), tt: getComputedStyle(p).textTransform } : null; });
+      check('IPv6 adres kartı · Şu an çipindeki IPv6 aralığı küçük harf (başlığın büyük harf dönüşümü çipe geçmez)', !!ch7 && /2001:db8:7:1::\/64/.test(ch7.tx) && ch7.it.indexOf('2001:db8:7:1::/64') >= 0 && ch7.tt === 'none', JSON.stringify(ch7));
       check('IPv6 adres kartı · banlı Blok (/64) satırı: izleme (179 gün kaldı, kuralı) ve İzlemeden çıkar düğmesi; banlı blokta sayım tablosu yok (IPv4 kartı gibi)',
         !!k7 && !!kr7 && !kr7.lvt && /179 gün kaldı/.test(kr7.txt) && /IPv6 blok \(\/64\)/.test(kr7.txt) && kr7.fg, JSON.stringify(kr7));
       const k8 = await v6ac('2001:db8:8:2::a'), kr8 = await kRow(U8);

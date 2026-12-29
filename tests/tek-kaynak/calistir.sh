@@ -752,6 +752,21 @@ xk=$(grep -c "if (g.v6) return g6Row(g);" "$J"); xl=$(grep -c "if (g.v6) return 
 if [ "$xa" != 1 ] || [ "$xb" != 1 ] || [ "$xc" != 1 ] || [ "$xd" != 1 ] || [ "$xe" != 0 ] || [ "$xg" != 10 ] || [ "$xh" != 0 ] || [ "$xi" != 1 ] || [ "$xj" != 0 ] || [ "$xk" != 1 ] || [ "$xl" != 1 ]; then
     echo "DÜŞTÜ: IPv6 satırları tek okuyucudan / ayrı çiziciden değil (awk programı $xa yerde, do_lookup6 çağrısı $xb, v6_json çağrısı $xc, durum sözü tek kaynaktan $xd, IPv6 çizicilerinde IPv4 hesabı $xe satır, çizici $xg / 10, S.groups / S.allows'a IPv6 karıştıran $xh yer, liste satırında v6RowState $xi, eski kart $xj, liste kapısı $xk / $xl)"; F=$((F + 1))
 else echo "GEÇTİ: IPv6 satırları tek okuyucudan ve ayrı çiziciyle ana listelerde (S.groups / S.allows'a karışmaz; durum sözü tek kaynaktan; ayrı kart yok)"; fi
+# csf.deny'nin INCLUDE YÜRÜYÜŞÜ TEK İŞLEV (H28, 1.19.18): IPv6 satırlarının tek okuyucusu (v6_scan) Include edilen dosyaları v6_deny_inc ile
+# okur; artık kural kararı (v6_stray_pass) ayrı bir Include okuması yapmaz (1.19.17'de ikinci yürüyüş vardı, kart Include'u hiç görmüyordu)
+ia=$(awk '/^v6_scan\(\) \{/ { p = 1 } p && /v6_deny_inc/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
+ib=$(awk '/^v6_stray_pass\(\) \{/ { p = 1 } p && /V6DI|"Include"/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
+ic=$(grep -c '^v6_deny_inc() {' "$SHF")
+if [ "$ia" -ge 1 ] && [ "$ib" = 0 ] && [ "$ic" = 1 ]; then echo "GEÇTİ: csf.deny Include yürüyüşü tek işlev (v6_scan → v6_deny_inc; artık kural kararı ayrıca okumaz)"
+else echo "DÜŞTÜ: csf.deny Include yürüyüşü tek değil (v6_scan çağrısı $ia, v6_stray_pass'te ayrı okuma $ib, tanım $ic)"; F=$((F + 1)); fi
+# ATLANAN BİRİMİN SEBEBİ TEK SÖZ (H29, 1.19.18): izin kaydı ya da sunucunun kendi adresi — bildirim satırı wl_skip_txt, günlük satırı
+# wl_skip_log (IPv4 wl_report ve IPv6 v6_unit ikisi de); panelde skWhy / skSelf. Önce iki yer M_WL_B'yi ayrı yazıyor, sunucunun adresini
+# "izin listesinde: sunucu IP'si" diyordu
+ja=$(grep -c '"\$M_WL_B"' "$SHF"); jb=$(grep -c '"\$M_WL_BS"' "$SHF")
+jc=$(( $(grep -cE 'm "\$M_WL_SKIPD?S?"' "$SHF") - $(awk '/^wl_skip_log\(\) \{/ { p = 1 } p && /m "\$M_WL_SKIPD?S?"/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF") ))   # wl_skip_log dışında
+jd=$(grep -c "t('wl', wlShort(e.wl)" "$J"); je=$(grep -cE '^  function (skWhy|skSelf)\(' "$J")
+if [ "$ja" = 1 ] && [ "$jb" = 1 ] && [ "$jc" = 0 ] && [ "$jd" = 0 ] && [ "$je" = 2 ]; then echo "GEÇTİ: atlanan birimin sebebi tek söz (motor wl_skip_txt / wl_skip_log, panel skWhy)"
+else echo "DÜŞTÜ: atlanan birimin sebebi tek söz değil (M_WL_B $ja / 1, M_WL_BS $jb / 1, doğrudan günlük kalıbı $jc, panelde elle izin sözü $jd, skWhy / skSelf $je / 2)"; F=$((F + 1)); fi
 # IPv6 EYLEMLERİ AYRI YOL (V6a, 1.19.7): IPv6 adresinin elle eylemleri (ban1, unban, allow1, unallow1) kendi işlevinde (do_action6);
 # do_action hedefte ":" görünce IPv4 okuyucusu (parse_deny) çalışmadan oraya gider. İşlev IPv4 temel işlevlerini ve okuyucularını
 # çağırmaz; adresin durumunu IPv6 satırlarının tek okuyucusundan (v6_own → v6_scan) alır; olay "kind":"ip6" yazar (IPv4 ban geçmişi

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.19.18
+
+- IPv6 bans in files included from `csf.deny` (`Include …`) are now read everywhere IPv6 bans are shown: the IPv6
+  address and range cards, the *Active bans* list and `ip_info` (CSF applies them; this was measured). The line names
+  the file it comes from (`ip_info`: optional `file` field on the entry). The plugin does not edit an included file, so
+  such a line offers no *Unban*, and banning or unbanning that address or range from the panel says where the ban is.
+  `ip_info` no longer lists `deny_include` in `gaps` for an IPv6 address (IPv4 is unchanged).
+- A unit that is not banned because it holds one of the server's own addresses now says so (*contains this server's
+  own address*) in the email, Slack, History, *Needs review*, the IP card and the log; before, it read as an allow-list
+  entry ("allowed: server IP"). The `skip_wl` event keeps its fields and adds `self`. Such a row offers no ban, since the
+  plugin never bans the server's own address.
+- When a `csf` command of the plugin fails and CSF's rules are gone (measured: a `csf -td` that cannot write
+  `csf.tempban` exits 1, removes every `iptables` and `ip6tables` chain and writes `/etc/csf/csf.error`; until that
+  file is gone CSF refuses every command but `csf -r` with "You have an unresolved error" and exit code 0, and lfd stops
+  soon after), the firewall problem reported in the same run names the command and CSF's error, with what reloads the
+  rules (`csf -r`, then `csf -ra` for lfd). A manual action that hits this says so in its answer. The plugin does not
+  restart CSF by itself.
+- An IPv6 address in a state chip is no longer shown in upper case (the card's "Now" heading upper-cased the chip).
+
 ## 1.19.17
 
 - IPv6 sites (`/56`), networks (`/48`) and announced ranges can be banned automatically, with the same fields as the

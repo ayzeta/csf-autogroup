@@ -42,6 +42,18 @@ ok "WHMCS: ip_info IPv6'da okunmayanlar gaps'te (csf_ipv6_off, v6_geo, v6_blockl
 # 1.19.17: gaps'e yeni ad v6_stray (IPv6 adresi CSF'in artık ip6tables kuralıyla kesik, hiçbir CSF listesinde yok; by'a yazılmaz: kaldırma
 # yolu csf -dr / -tr değil) — yalnız adresi kapsayan artık kural varken
 ok "WHMCS: ip_info gaps adları (deny_include, global_deny, fw_*, csf_ipv6_off, v6_geo, v6_blocklist, v6_imunify, imunify_rules, v6_stray, csf_busy) ve yenisi v6_stray yalnız adresi kapsayan artık kural varken" "( for g in deny_include global_deny fw_ csf_ipv6_off v6_geo v6_blocklist v6_imunify imunify_rules v6_stray csf_busy; do printf '%s' \"\$IIF\" | grep -q \"\$g\" || exit 1; done ) && printf '%s' \"\$IIF\" | grep -q 'imu_unread && gaps+=.*imunify_rules' && printf '%s' \"\$IIF\" | grep -q 'L6_STRAY:-0}\" -gt 0 \] && gaps+=.*v6_stray'"
+# 1.19.18 (H27, bizim taraf): CSF artığı IPv6 kuralıyla kesik adreste ip_info "complete" HER ZAMAN false (gaps doluyken true yazılmaz),
+# gaps'te v6_stray, by'a kendi türüyle satır YAZILMAZ (tür kümesi sabit). ÖLÇÜLDÜ (scratchpad asn\h27-olc.php, o eklentinin kaynağı salt
+# okunur, 2026-12-29): complete false → o eklenti csf -g yoluna düşer (GrepParser.php fromAgInfo, satır 231), csf -g artık kuralı göstermez
+# (gerçek CSF çıktısı wsl6-off-none: "No matches") → parse() "not_blocked": müşteriye "banlı değil" denir. by'a "stray" satırı yazmak tek
+# başına bunu DEĞİŞTİRMİYOR (complete false iken by okunmaz); complete true yazmak "okunmayan engel var ama kayıt tam" demek olur ve izinli
+# adreste (allowed true) Imunify gibi okunmayan engeli gözden kaçırır (ölçümün 5. satırı "not_blocked") → yapılmadı. Düzeltme o eklentide:
+# gaps'te v6_stray görülünce B yoluna düşmeden "destek" (csf-selfunblock oturumuna iletilecek)
+H27=1
+printf '%s' "$IIF" | grep -qF '\"complete\":$([ -z "$gaps" ] && echo true || echo false)' || H27=0
+printf '%s' "$IIF" | grep -qF 'gaps+="${gaps:+,}\"v6_stray\""' || H27=0
+printf '%s' "$IIF" | grep -qE 'kind=["\\]*stray' && H27=0
+ok "WHMCS (H27): ip_info complete yalnız gaps boşken true, v6_stray gaps'te, by'a stray türü yazılmaz" '[ "$H27" = 1 ]'
 # 1b
 ok "WHMCS: eylemsiz sayaç kümesi ag_hits (kuralında hedef yok: -j geçmez)" "grep -qE '^SET=ag_hits( |\$)' tools/block-hits.sh && grep -q '^RULE=(PREROUTING ! -i lo -m set --match-set \"\$SET\" src)\$' tools/block-hits.sh"
 ok "WHMCS: koruma zinciri AG_GUARD" "grep -qE '^CHAIN=AG_GUARD( |\$)' tools/ban-guard.sh"

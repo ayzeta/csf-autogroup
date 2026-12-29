@@ -728,6 +728,13 @@ History and email / Slack (*Leftover CSF IPv6 rule*), the address and range
 cards (blocked, with the rule and the `ip6tables -D …` command that removes it)
 and `ip_info` (`v6_stray` in `gaps`). The plugin does not remove the rule itself.
 
+**IPv6 bans in included files.** CSF applies IPv6 lines of files included
+from `csf.deny` (`Include /path`). The plugin reads them (following nested
+includes up to five levels) wherever it shows IPv6 bans (address and range cards, *Active bans*,
+`ip_info`), and the line names its file. It never edits an included file: such
+a line has no *Unban*, and a ban or unban of that address or range from the
+panel answers where the ban is.
+
 **Muting IPv6.** An IPv6 address or prefix (`/16`–`/127`) can be muted like an
 IPv4 one (cards, *Needs review*, History, *Muted* list; `--action ignore
 <IPv6>[/n] DAYS`, `--action unignore`). As for IPv4, a muted unit (or one inside
@@ -1017,7 +1024,7 @@ table.
 
 | Problem | Counted as a problem | Kind |
 |---------|----------------------|------|
-| Firewall: CSF missing / disabled / in testing mode / rules not loaded, `iptables` not found, lfd not running | at once | firewall and plugin |
+| Firewall: CSF missing / disabled / in testing mode / rules not loaded, `iptables` not found, lfd not running (when a `csf` command of the plugin failed and CSF's rules are gone, the record names the command and CSF's error and says how to reload them: `csf -r`, then `csf -ra`; a manual action's answer says so too) | at once | firewall and plugin |
 | Permanent or temp deny list ≥ 80 % full | at once | list filling up |
 | Email cannot be sent (the queue retries for 24 hours) | 30 minutes after the first failed send; reported on Slack | firewall and plugin |
 | Slack cannot be sent (also: Slack chosen but no Slack address in WHM) | 30 minutes after the first failed send; reported by email | firewall and plugin |
@@ -1573,7 +1580,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   plugin wrote), `lfd` (a line in lfd's own form: `lfd: …` in `csf.deny`,
   `lfd - …` in `csf.tempban`) or `other`; `auto` says the ban was placed automatically. `rule` is `all` or
   the closed ports, `until` the end of a temporary ban (0 = none), `comment`
-  the line's comment, `lists` the rented-server list names.
+  the line's comment, `lists` the rented-server list names, `file` (optional,
+  since 1.19.18) the file the ban line is in when it is not csf.deny itself
+  (an IPv6 ban in a file included from csf.deny).
 - `complete` is false when something the record does not read could also
   block the IP; `gaps` names it: `deny_include` (csf.deny includes another
   file), `global_deny` (CSF's GLOBAL_DENY is set) or `fw_…` (the firewall is
@@ -1591,7 +1600,9 @@ server) and meant for occasional use, such as when a support ticket is opened:
   the ones the plugin applied in its last run.
 - Both calls accept an IPv6 address (since 1.19.3) and answer with the same
   fields; `tempban_check` returns each row's address as it is written in the
-  file. For IPv6, `ip_info` reads csf.deny, the temporary list and the allow
+  file. For IPv6, `ip_info` reads csf.deny with the files it includes (so
+  `deny_include` is never in `gaps` for an IPv6 address, since 1.19.18), the
+  temporary list and the allow
   files; what it does not read is named in `gaps` only where the server has
   it: `csf_ipv6_off` (CSF's IPV6 setting is off), `v6_geo` (CSF's IPv6 country
   or provider sets), `v6_blocklist` (CSF block lists), `v6_imunify`

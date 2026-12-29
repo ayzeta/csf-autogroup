@@ -3286,10 +3286,10 @@ fi
 mcheck "IPv6 site ban: yalnız csf.ignore olan site banlanmaz, atlandı (skip_wl lv s56); düz izinli site banlanır (wlp); Kontrol'de atlanan site satırı" \
     "! grep -q '2001:db8:40::/56' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:40::/56\",\"n\":3,\"wl\":\"csf.ignore: 2001:db8:40:9::99[^\"]*\",\"kind\":\"temp\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && grep -q '|2001:db8:41::/56||inout|' '$T' && grep -q '\"type\":\"temp24\",\"cidr\":\"2001:db8:41::/56\",.*\"wlp\":\"csf.allow: 2001:db8:41:9::99 (ofis)\"' \"\$(EVF)\" && python3 -c 'import sys, json; r = json.load(open(sys.argv[1]))[\"v6\"][\"rv\"]; sys.exit(0 if (\"skip_wl\", \"2001:db8:40::/56\") in [(x[\"type\"], x[\"cidr\"]) for x in r] else 1)' '$W/out/v7cw.st'"
 mcheck "IPv6 site ban kipinde: sunucunun adresini içeren site banlanmaz, atlandı (skip_wl lv s56, sebep sunucu IP'si; IPv4 range_auto ve IPv6 blok gibi); kartın site satırı self taşır (H25)" \
-    "! grep -q '2001:db8:ff::/56' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\",\"n\":3,\"wl\":\"sunucu IP.si: 2001:db8:ff::10\",\"kind\":\"temp\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3}' \"\$(EVF)\" && ! grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\" && grep -q '{\"lv\":\"s56\",\"u\":\"2001:db8:ff::/56\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":3,\"t\":3,\"r\":2,\"u\":3,\"su\":2,\"hit\":1,\"self\":1}\]' '$W/out/v7cw.lk'"
+    "! grep -q '2001:db8:ff::/56' '$T' '$D' && grep -q '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\",\"n\":3,\"wl\":\"sunucu IP.si: 2001:db8:ff::10\",\"kind\":\"temp\",.*\"lv\":\"s56\",\"path\":\"all\",\"u\":3,\"self\":\"2001:db8:ff::10\"}' \"\$(EVF)\" && mtext | grep -q '2001:db8:ff::/56 (IPv6 site (/56)) -> 3 tekil ban, banlanmadı: sunucunun kendi adresini içeriyor (2001:db8:ff::10)' && ! grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\" && grep -q '{\"lv\":\"s56\",\"u\":\"2001:db8:ff::/56\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":3,\"t\":3,\"r\":2,\"u\":3,\"su\":2,\"hit\":1,\"self\":1}\]' '$W/out/v7cw.lk'"
 kok_on && quiet
 mcheck "IPv6 site ban kipinde: sunucunun adresini içeren sitenin atlandı kaydı aynı gün yinelenmez (WLSKIP işareti, günlükte sebebiyle)" \
-    "[ \$(grep -c '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\") = 1 ] && grep -q 'ATLANDI 2001:db8:ff::/56: izin listesinde (sunucu IP.si: 2001:db8:ff::10), bugün zaten bildirildi' '$R/autogroup.log'"
+    "[ \$(grep -c '\"type\":\"skip_wl\",\"cidr\":\"2001:db8:ff::/56\"' \"\$(EVF)\") = 1 ] && grep -q 'ATLANDI 2001:db8:ff::/56: sunucunun kendi adresini içeriyor (2001:db8:ff::10), bugün zaten bildirildi' '$R/autogroup.log'"
 v7mk v7cx 1
 if kok_on; then
     ris6kur 20010db9000000000000000000000000 32 64500; printf '%s\n' "RULE6_PFX_ALL_ACT=ban" >> "$R/app/config.env"
@@ -3385,6 +3385,61 @@ mcheck "CSF artığı kural: csf.deny'nin Include ettiği dosyalardaki (iç içe
 # ip6tables yoksa (ikili yok) okuma yok, kayıt yok; artık kural olmayan sunucuda dosya ve olay yok
 mkm v6sb 1; kok_on && quiet
 mcheck "ip6tables ikilisi yokken artık kural okunmaz (dosya ve olay yok)" "[ ! -e '$R/var/lib/csf_autogroup/v6stray' ] && ! grep -q 'V6Stray' \"\$(EVF)\""
+# ── 1.19.18 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# H28: csf.deny'nin Include ettiği dosyadaki IPv6 banları (CSF onları banlar: ölçüldü, LF_IPSET = 1 chain_6_DENY, 0 ayrı kural) IPv6
+# satırlarının tek okuyucusunda (v6_scan; yürüyüş v6_deny_inc). Kart, aralık kartı, durum çıktısının v6 satırları ve ip_info gösterir;
+# kaynağı satırda (src / inc / file). Eklenti o dosyayı düzenlemez: Banı kaldır ve yeniden Banla reddedilir, dosya değişmez. Eski motorla düşer
+v6smk v6inc 1
+if kok_on; then
+    printf '%s\n' "Include $R/etc/csf/inc6.deny" >> "$D"
+    printf '%s\n' '2001:db8:e1::5 # include tek - Sun Dec 20 18:13:09 2026' '2001:db8:e2::/64 # include onek' 'tcp|in|d=22|s=2001:db8:e3::7 # include gelismis' > "$R/etc/csf/inc6.deny"
+    printf '%s\n' '-N DENYIN' '-A DENYIN -s 2001:db8:e1::5/128 ! -i lo -j DROP' '-A DENYIN -s 2001:db8:e2::/64 ! -i lo -j DROP' '-A DENYIN -s 2001:db8:e3::7/128 -p tcp -m tcp --dport 22 -j DROP' '-N DENYOUT' > "$R/ip6s"
+    cp "$R/etc/csf/inc6.deny" "$W/out/v6inc.inc0"; cp "$D" "$W/out/v6inc.deny0"
+    quiet
+    run --lookup 2001:db8:e1::5 --json > "$W/out/v6inc.lk" 2>/dev/null; run --lookup 2001:db8:e2::/64 --json > "$W/out/v6inc.rg" 2>/dev/null
+    run --lookup 2001:db8:e2::9 --json > "$W/out/v6inc.lk2" 2>/dev/null; run --ip-info 2001:db8:e1::5 > "$W/out/v6inc.ii" 2>/dev/null
+    run --status --json > "$W/out/v6inc.st" 2>/dev/null; run --lookup 2001:db8:e1::5 > "$W/out/v6inc.lt" 2>/dev/null
+    run --action unban 2001:db8:e1::5 --json > "$W/out/v6inc.ub1" 2>/dev/null; run --action unban 2001:db8:e2::/64 --json > "$W/out/v6inc.ub2" 2>/dev/null
+    run --action ban1 2001:db8:e1::5 --json > "$W/out/v6inc.b1" 2>/dev/null; run --action banpfx 2001:db8:e2::/64 --json > "$W/out/v6inc.b2" 2>/dev/null
+fi
+mcheck "IPv6 Include (H28): adres kartı durumu ban, öğede inc (dosyanın yolu, nesnenin sonunda), ham satır dosyanın adıyla; düz metin sorgu satırı" \
+    "grep -q '\"st\":{\"e\":\"ban\",\"k\":\[{\"t\":\"ip\",\"a\":\"2001:db8:e1::5\",\"m\":\"all\",\"end\":0,\"inc\":\"$R/etc/csf/inc6.deny\"}\]' '$W/out/v6inc.lk' && grep -q '\"deny\":\"$R/etc/csf/inc6.deny: 2001:db8:e1::5 # include tek' '$W/out/v6inc.lk' && grep -q 'inc6.deny: 2001:db8:e1::5 # include tek' '$W/out/v6inc.lt'"
+mcheck "IPv6 Include (H28): aralık kartında kendi satırı (src dosyanın yolu), içindeki adresin /64 birimi Include'daki banla tam banlı; durum çıktısının v6 satırlarında da" \
+    "python3 -c 'import sys, json; r = json.load(open(sys.argv[1])); a = json.load(open(sys.argv[2])); s = json.load(open(sys.argv[3]))[\"v6\"][\"rows\"]; f = sys.argv[4]; sys.exit(0 if r[\"st\"][\"e\"] == \"ban\" and [x[\"src\"] for x in r[\"own\"]] == [f] and a[\"lvs\"][\"2001:db8:e2::/64\"][\"e\"] == \"ban\" and any(x[\"a\"] == \"2001:db8:e2::/64\" and x[\"t\"] == \"cidr\" and x[\"src\"] == f for x in s) and any(x[\"a\"] == \"2001:db8:e3::7\" and x[\"t\"] == \"port\" and x[\"src\"] == f for x in s) else 1)' '$W/out/v6inc.rg' '$W/out/v6inc.lk2' '$W/out/v6inc.st' '$R/etc/csf/inc6.deny'"
+mcheck "IPv6 Include (H28): ip_info satırı deny_ip, kaynağı file (satırın sonunda); IPv6'da deny_include boşluğu yok (okunuyor); Include'daki kural artık sayılmaz" \
+    "grep -q '\"by\":\[{\"kind\":\"deny_ip\",\"entry\":\"2001:db8:e1::5\",\"rule\":\"all\",\"until\":0,\"source\":\"other\",\"auto\":false,\"comment\":\"include tek - Sun Dec 20 18:13:09 2026\",\"file\":\"$R/etc/csf/inc6.deny\"}\]' '$W/out/v6inc.ii' && ! grep -q 'deny_include' '$W/out/v6inc.ii' && [ ! -s '$R/var/lib/csf_autogroup/v6stray' ]"
+mcheck "IPv6 Include (H28): Banı kaldır ve Banla reddedilir (kod 1, sebebi dosyanın adıyla), Include dosyası ve csf.deny değişmez" \
+    "( for o in ub1 ub2 b1 b2; do grep -q '\"code\":1,\"message\":\"[^\"]*Include ettiği dosyada banlı ($R/etc/csf/inc6.deny)' '$W/out/v6inc.'\$o || exit 1; done ) && cmp -s '$R/etc/csf/inc6.deny' '$W/out/v6inc.inc0' && cmp -s '$D' '$W/out/v6inc.deny0'"
+# H29: sunucunun kendi adresini içeren birim atlanınca sebep "izin listesinde: sunucu IP'si" DEĞİL "sunucunun kendi adresini içeriyor" —
+# e-posta / Slack satırı, günlük, olay ("self" sonda; "wl" eski biçimiyle kalır: dış sözleşme / eski kayıtlar), Kontrol satırı. IPv4 blok ve
+# aralık (IPv6 sitesi yukarıda v7cw). Eski motorla düşer
+mkm h29s 1; kok_on && { for p in 112 113 114; do own 203.0.$p 64500 TEST 203.0.112.0/20; done
+    for x in 1 2 3 4 5 6; do single 203.0.113.$x sshd; done; for x in 112.1 112.2 114.1; do single 203.0.$x sshd; done
+    echo "RULE_PFX_ALL_ACT=ban" >> "$R/app/config.env"; quiet; run --status --json > "$W/out/h29s.st" 2>/dev/null; }
+mcheck "H29 IPv4: blok ve aralık sunucunun adresini içerdiği için atlanır; olayda self (sonda), e-postada ve günlükte 'sunucunun kendi adresini içeriyor', 'izin listesinde: sunucu IP' yok" \
+    "grep '\"type\":\"skip_wl\",\"cidr\":\"203.0.113.0/24\"' \"\$(EVF)\" | grep -q ',\"self\":\"203.0.113.10\"}\$' && grep '\"type\":\"skip_wl\",\"cidr\":\"203.0.112.0/20\"' \"\$(EVF)\" | grep -q ',\"self\":\"203.0.113.10\"}\$' && mtext | grep -q '203.0.113.0/24 .* -> 6 tekil ban, banlanmadı: sunucunun kendi adresini içeriyor (203.0.113.10)' && ! mtext | grep -q 'izin listesinde: sunucu IP' && grep -q 'ATLANDI 203.0.113.0/24: sunucunun kendi adresini içeriyor (203.0.113.10)' '$R/autogroup.log' && python3 -c 'import sys, json; r = [x for x in json.load(open(sys.argv[1]))[\"review\"] if x[\"type\"] == \"skip_wl\" and x[\"cidr\"] == \"203.0.113.0/24\"]; sys.exit(0 if r and r[0].get(\"self\") == \"203.0.113.10\" else 1)' '$W/out/h29s.st'"
+# H30: eklentinin csf komutu başarısız olup kural takımını boşaltırsa (ÖLÇÜLDÜ: csf.tempban'a yazamayan csf -td çıkış 1, iptables + ip6tables
+# zincirlerinin hepsi silinir) tur AYNI turda Firewall sağlık kaydını yazar (önceden de: güvenlik duvarı denetimi turun sonunda) ve gövdede
+# nedeni (komut + CSF'in hatası, yeniden yükleme komutu); elle eylemin cevabı da söyler. Taklit csf: -td'de boş kural takımı işareti +
+# gerçek CSF'in hata satırı; taklit iptables işaret varken LOCALINPUT yok. Eski motorla düşer
+hrk fw30
+if kok_on; then
+    echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+    # gerçek CSF'in ölçülen davranışı (asn\v18-h30-olc*.sh): yazamayan csf -td çıkış 1 + hata satırı, kural takımı boş; sonra csf.error dururken
+    # -r dışındaki komut "unresolved error" deyip ÇIKIŞ 0 ile döner
+    printf '%s\n' '#!/bin/bash' 'E="Error: Error: Can'"'"'t append out file: Read-only file system, at line 4794"' \
+        'if [ -e "$SIM_ROOT/fw_empty" ] && [ "$1" != -r ]; then printf "%s\n" "You have an unresolved error when starting csf:" "$E" "" "You need to restart csf successfully to remove this warning, or delete /etc/csf/csf.error"; exit 0; fi' \
+        'case "$1" in -td) touch "$SIM_ROOT/fw_empty"; echo "$E"; exit 1 ;; esac' "exec \"$W/bin/csf\" \"\$@\"" > "$R/csfx"; chmod +x "$R/csfx"
+    for b in iptables iptables-legacy; do printf '#!/bin/bash\n[ -e "$SIM_ROOT/fw_empty" ] && exit 1\nexec "%s" "$@"\n' "$W/bin/iptables" > "$R/bin/$b"; chmod +x "$R/bin/$b"; done
+    printf '%s\n' "CSF_BIN=$R/csfx" >> "$R/app/config.env"
+    for x in a b c; do v6s 2001:db8:5:1::$x; done; quiet
+    run --action ban1 2001:db8:7::9 --ttl 600 --json > "$W/out/fw30.b6" 2>/dev/null       # CSF'in hata kapısı açıkken (çıkış 0)
+    rm -f "$R/fw_empty"; run --action ban1 151.80.7.60 --ttl 600 --json > "$W/out/fw30.b1" 2>/dev/null
+fi
+mcheck "H30: tur csf -td başarısız olup kural takımını boşaltınca aynı turda Firewall sağlık kaydı (norules), gövde ve Slack nedeni ve yeniden yükleme yolunu (csf -r, csf -ra) söyler, günlükte SORUN satırı" \
+    "[ \$(hfe Firewall) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Firewall\",\"s\":\"bad\".*\"csf\":\"norules\"' \"\$(EVF)\" && hmt | grep -q 'eklentinin csf -td 2001:db8:5:1::/64 komutu başarısız oldu ve CSF.in kuralları yüklü değil (Error: Error: Can.t append out file' && hmt | grep -q 'csf -r, ardından csf -ra (lfd)' && [ \$(hsl 'csf -td 2001:db8:5:1::/64 komutu') -ge 1 ] && grep -q 'SORUN: csf -td 2001:db8:5:1::/64 başarısız oldu, CSF kuralları yüklü değil' '$R/autogroup.log'"
+mcheck "H30: elle geçici banın csf -td'si başarısız ve kurallar boşken eylemin cevabı söyler (kod 1, komut, CSF'in hatası, csf -r / -ra) — çıkış 1'de de, CSF'in hata kapısının çıkış 0'ında da" \
+    "( for o in 'b1|151.80.7.60' 'b6|2001:db8:7::9'; do grep -q '\"ok\":false,\"code\":1,\"message\":\"[^\"]* csf -td '\"\${o#*|}\"' komutu başarısız oldu ve CSF.in kuralları yüklü değil (Error: Error: Can.t append out file: Read-only file system, at line 4794): güvenlik duvarında şu an kural yok. Yeniden yüklemek için: csf -r, ardından csf -ra (lfd)\"' '$W/out/fw30.'\"\${o%%|*}\" || exit 1; done )"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

@@ -181,7 +181,9 @@
 .ag-cidr:hover { text-decoration-color: currentColor; }
 
 /* ── Pills ──────────────────────────────────────────────────────── */
-.ag-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 20px; font-size: 11.5px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; line-height: 1; }
+.ag-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 20px; font-size: 11.5px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; line-height: 1; text-transform: none; letter-spacing: normal; }
+/* H31 (1.19.18): durum çipi kapsayıcısının büyük harf dönüşümünü ALMAZ — kartın "Şu an" başlığı (.ag-dr-sec, büyük harf) çipi de büyütüyordu,
+   çipteki IPv6 adresi "2001:DB8:AF::7" görünüyordu. Adres her çipte yazıldığı gibi (IPv4 / IPv6 aynı bileşen) */
 /* IP ve aralık kartındaki uzun katman rozetleri dar ekranda alta kayar, kartın dışına taşmaz */
 .ag-drawer .ag-fact-v .ag-pill { white-space: normal; height: auto; min-height: 22px; max-width: 100%; line-height: 1.35; padding-top: 3px; padding-bottom: 3px; border-radius: 12px; }
 .ag-pill-ok   { background: var(--ag-ok-soft);   color: var(--ag-ok);   border-color: var(--ag-ok-line); }

@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.17" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.18" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -937,9 +937,12 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_WL_SKIPD="ATLANDI %s: izin listesinde (%s), bugün zaten bildirildi"
   M_WL_RETRY="ATLANDI %s: izin listesi (%s) DNS hatası nedeniyle doğrulanamadı, sonraki turda tekrar denenecek"
   M_WL_B="%s -> %s tekil ban, banlanmadı, izin listesinde: %s"
+  M_WL_BS="%s -> %s tekil ban, banlanmadı: sunucunun kendi adresini içeriyor (%s)"
+  M_WL_SKIPS="ATLANDI %s: sunucunun kendi adresini içeriyor (%s)"
+  M_WL_SKIPDS="ATLANDI %s: sunucunun kendi adresini içeriyor (%s), bugün zaten bildirildi"
   M_WL_NOTE="   Not: içinde izin listesinde kayıt var (%s)"
   M_MAILWL_BODY="Aşağıdaki birimler (blok, aralık, ağ) ban eşiğine ulaştı ama CSF izin listeleriyle ya da sunucunun kendi adresiyle çakıştığı için banlanmadı.\nTekil banlar yerinde duruyor:"
-  M_MAILWL_SUBJ="%s birim atlandı (izin listesi)"
+  M_MAILWL_SUBJ="%s birim atlandı (izin listesi ya da sunucunun adresi)"
   M_CC_NOLOOKUP="UYARI: csf.rignore tanımlı ama DNS sorgusu yapılamıyor (LOOKUP=0 ya da dig/host yok); ters DNS denetimi atlandı"
   M_LOOKUP_OFF="UYARI: DNS sorguları art arda başarısız oldu (%s), bu turda devre dışı bırakıldı"
   M_DNS_NAMEFAIL="DNS: %s cevapsız (%s); çözücü çalışıyor, sorun bu adın bölgesinde. Böyle adlar kayıtsız sayılır (lfd ile aynı), DNS arızası sayılmaz"
@@ -967,6 +970,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_CSF_OFF="CSF devre dışı (csf.disable)"
   M_H_CSF_TEST="CSF test modunda (TESTING = 1)"
   M_H_CSF_RULES="CSF kuralları yüklü değil"
+  M_H_FWLOST="eklentinin %s komutu başarısız oldu ve CSF'in kuralları yüklü değil (%s); yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
+  M_A_FWLOST="%s komutu başarısız oldu ve CSF'in kuralları yüklü değil (%s): güvenlik duvarında şu an kural yok. Yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
+  M_FWLOST_LOG="SORUN: %s başarısız oldu, CSF kuralları yüklü değil (%s); yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
   M_H_CSF_MISSING="CSF bulunamadı (kaldırılmış ya da kurulu değil): banlar uygulanmıyor"
   M_H_BODY="Güvenlik duvarında sorun var; CSF Auto-Group bu durumda işini yapamaz. Günde bir kez bildirilir:"
   M_H_LOG="SORUN: %s"
@@ -989,6 +995,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_BAD_TARGET="Geçersiz hedef: %s"; M_BAD_DAYS="Geçersiz gün sayısı: %s (0–365; 0 = süresiz)"
   M_BAD_IP="Geçersiz IPv4 adresi: %s"; M_BAD_IP6="Geçersiz IPv6 adresi: %s"
   M_A6_OFF="CSF'te IPv6 kapalı (csf.conf IPV6 = 0): %s için ban ya da izin konamaz"
+  M_A6_INC="%s, csf.deny'nin Include ettiği dosyada banlı (%s): eklenti o dosyayı düzenlemez, ban o dosyadan kaldırılır"
   M_A6_MODE="IPv6 adresine yalnız \"Her şey\" banı konabilir"
   M_A_UNKNOWN="Bilinmeyen işlem: %s"
   M_A_LOG="ELLE (%s): %s"
@@ -1311,9 +1318,12 @@ else
   M_WL_SKIPD="SKIPPED %s: allowed (%s), already reported today"
   M_WL_RETRY="SKIPPED %s: allow list (%s) could not be verified (DNS failure), will retry next run"
   M_WL_B="%s -> %s single bans, not banned, allowed: %s"
+  M_WL_BS="%s -> %s single bans, not banned: contains this server's own address (%s)"
+  M_WL_SKIPS="SKIPPED %s: contains this server's own address (%s)"
+  M_WL_SKIPDS="SKIPPED %s: contains this server's own address (%s), already reported today"
   M_WL_NOTE="   Note: contains a allow list entry (%s)"
   M_MAILWL_BODY="The following units (block, range, network) reached the ban threshold but were NOT banned because they overlap a CSF allow list or this server's own address.\nThe single bans stay in place:"
-  M_MAILWL_SUBJ="%s unit(s) skipped (allow list)"
+  M_MAILWL_SUBJ="%s unit(s) skipped (allow list or this server's address)"
   M_CC_NOLOOKUP="WARNING: csf.rignore is set but DNS lookups are unavailable (LOOKUP=0 or no dig/host); the reverse DNS check was skipped"
   M_LOOKUP_OFF="WARNING: DNS lookups failed repeatedly (%s), disabled for this run"
   M_DNS_NAMEFAIL="DNS: no answer for %s (%s); the resolver works, the fault is in that name's zone. Such names count as having no record (as lfd does), not as a DNS failure"
@@ -1341,6 +1351,9 @@ else
   M_H_CSF_OFF="CSF is disabled (csf.disable)"
   M_H_CSF_TEST="CSF is in testing mode (TESTING = 1)"
   M_H_CSF_RULES="CSF rules are not loaded"
+  M_H_FWLOST="the plugin's %s command failed and CSF's rules are not loaded (%s); to reload them: csf -r, then csf -ra (lfd)"
+  M_A_FWLOST="The %s command failed and CSF's rules are not loaded (%s): the firewall has no rules right now. To reload them: csf -r, then csf -ra (lfd)"
+  M_FWLOST_LOG="PROBLEM: %s failed, CSF rules are not loaded (%s); to reload them: csf -r, then csf -ra (lfd)"
   M_H_CSF_MISSING="CSF not found (removed or not installed): no bans are applied"
   M_H_BODY="There is a problem with the firewall; CSF Auto-Group can't do its job like this. Reported once a day:"
   M_H_LOG="PROBLEM: %s"
@@ -1362,6 +1375,7 @@ else
   M_BAD_TARGET="Invalid target: %s"; M_BAD_DAYS="Invalid number of days: %s (0–365; 0 = no end)"
   M_BAD_IP="Invalid IPv4 address: %s"; M_BAD_IP6="Invalid IPv6 address: %s"
   M_A6_OFF="IPv6 is off in CSF (csf.conf IPV6 = 0): no ban or allow can be set for %s"
+  M_A6_INC="%s is banned in a file included by csf.deny (%s): the plugin does not edit that file; remove the ban there"
   M_A6_MODE="an IPv6 address can only be banned with \"Everything\""
   M_A_UNKNOWN="Unknown action: %s"
   M_A_LOG="MANUAL (%s): %s"
@@ -2094,9 +2108,26 @@ csf_run() {      # csf'i çalıştır, çıktıyı log'a yaz, CSF_OUT'ta sakla (
     if [ "$DRY" = 1 ]; then
         case "$1" in -d|-dr|-td|-tr) echo "      [dry-run] csf $*"; CSF_OUT=""; return 0 ;; esac
     fi
-    local c0; c0=$(date +%s%N)
+    local c0 rc; c0=$(date +%s%N)
     [ "$1" = -r ] && hits_capture       # yükleme banlı blok sayaçlarını siler: önce okunur
-    CSF_OUT=$("$CSF_BIN" "$@" 2>&1 9>&-)
+    CSF_OUT=$("$CSF_BIN" "$@" 2>&1 9>&-); rc=$?
+    # BAŞARISIZ csf KOMUTU KURAL TAKIMINI BOŞALTABİLİR (H30, 1.19.18). ÖLÇÜLDÜ (asn\v18-h30-olc*.sh, WSL CSF 16.33): csf.tempban'a
+    # yazamayan "csf -td" (IPv4 ve IPv6) çıkış 1 ile "Error: Error: Can't append out file: …" der, iptables + ip6tables zincirlerinin
+    # HEPSİNİ siler (LOCALINPUT yok; kendiliğinden geri gelmez), /etc/csf/csf.error yazar ve kısa süre sonra lfd de durur. csf.error
+    # dururken -s / -sf / -q / -r / -e dışındaki her csf komutu (csf -ra, -td, -d dahil) "You have an unresolved error when starting csf"
+    # deyip ÇIKIŞ 0 ile döner (csf ~143). Geri kuran: csf -r (kuralları kurar, csf.error'u siler), ardından csf -ra (lfd). Tur bunu
+    # sonundaki güvenlik duvarı denetiminde zaten görür (Firewall sağlık kaydı, aynı tur); burada kaydedilen komut o kaydın gövdesine ve elle
+    # eylemin cevabına neden olarak girer (elle eylemde sağlık kaydı yazılmaz: e-postası turda gider, işaret orada konur). Çıkış kodu sıfır
+    # değilken ya da çıktı CSF'in hata kapısını söylerken bakılır
+    if [ "$rc" != 0 ] || [[ "$CSF_OUT" == *"unresolved error"* ]]; then
+        health_check
+        if [ "$H_CSF" = norules ]; then
+            local fe; fe=$(printf '%s\n' "$CSF_OUT" | grep -i 'error' | grep -iv 'unresolved error' | head -n 1 | cut -c1-160)
+            [ -n "$fe" ] || fe="${CSF_OUT%%$NL*}"
+            CSF_FWLOST="csf $1 ${2:-}"; CSF_FWLOST_E="$fe"
+            log "$(m "$M_FWLOST_LOG" "$CSF_FWLOST" "$fe")"
+        fi
+    fi
     tb_reset                        # geçici liste değişmiş olabilir: sonraki okuyucu dosyayı yeniden okur
     CSF_TN[$1]=$(( ${CSF_TN[$1]:-0} + 1 )); CSF_TMS[$1]=$(( ${CSF_TMS[$1]:-0} + ($(date +%s%N) - c0) / 1000000 ))
     log_flush                       # csf çıktısı dosyaya doğrudan yazılıyor: önce bağlam satırları
@@ -2536,7 +2567,7 @@ declare -A HR_DEF=(
     [V6Stray]="FIREWALL health_fail 1 0 V6_STRAY ms d warn"
 )
 HR_SEND_MIN=1800      # e-posta / Slack: ilk başarısız gönderimden bu kadar saniye sonra hâlâ gidemiyorsa sorun (kuyruk 24 saat yeniden dener)
-HR_RUNF=""; RULES_BAD=""; DNS_RETRY=0; LOOK_ERR=""
+HR_RUNF=""; RULES_BAD=""; DNS_RETRY=0; LOOK_ERR=""; CSF_FWLOST=""; CSF_FWLOST_E=""   # CSF_FWLOST: kural takımını boşaltan başarısız csf komutu (csf_run, H30)
 # e-postanın alt notu (sözcükler): IPv6 bölümü taşıyan e-postada birimlerin iki ailedeki genişliği yan yana (1.19.15; önce IPv4 notunun
 # "blok = /24"ünün ardına IPv6 eki geliyordu: yalnız IPv6 blok bildirimi taşıyan e-posta önce "blok = /24" diyordu). IPv4 e-postası aynı
 mail_gloss() { if [ -n "${MAIL_V6:-}" ]; then REPLY="$M_H_GLOSS6"; else REPLY="$M_H_GLOSS"; fi; }
@@ -4103,19 +4134,36 @@ wl_skip() {      # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — doğrulanama
     wl_report "$@"
 }
 wl_skip_body=""; wl_skipped=0
+# ATLANAN BİRİMİN SEBEBİ — TEK SÖZ (H29, 1.19.18): izin kaydı ("izin listesinde: …") ya da sunucunun KENDİ adresi. Sunucunun adresi izin
+# listesi kaydı değildir (WL_HIT'te "sunucu IP'si: ADRES" olarak durur: wl_cut / self_overlap / v6_unit); önce her yüzey onu izin kaydı gibi
+# yazıyordu. Olay türü ve "wl" alanı değişmedi (dış sözleşme, eski kayıtlar); sunucunun adresi olayın sonunda ayrıca "self" alanında
+wl_selfhit() {   # → REPLY = sunucunun adresi (WL_HIT izin kaydı değil, sunucunun kendi adresiyse; 0 döner), yoksa boş (1)
+    REPLY=""; [[ "$WL_HIT" == "$M_WL_SELF: "* ]] || return 1
+    REPLY="${WL_HIT#"$M_WL_SELF: "}"; REPLY="${REPLY%% *}"; [ -n "$REPLY" ]
+}
+wl_skip_txt() {  # BİRİM_ADI SAYI → REPLY = bildirim satırı (e-posta ve Slack aynı parçadan)
+    if wl_selfhit; then REPLY=$(m "$M_WL_BS" "$1" "$2" "$REPLY"); else wl_short "$WL_HIT"; REPLY=$(m "$M_WL_B" "$1" "$2" "$REPLY"); fi
+}
+wl_skip_log() {  # CIDR [d] → REPLY = günlük satırı (d: bugün zaten bildirildi)
+    if wl_selfhit; then
+        if [ "${2:-}" = d ]; then REPLY=$(m "$M_WL_SKIPDS" "$1" "$REPLY"); else REPLY=$(m "$M_WL_SKIPS" "$1" "$REPLY"); fi
+    elif [ "${2:-}" = d ]; then REPLY=$(m "$M_WL_SKIPD" "$1" "$WL_HIT")
+    else REPLY=$(m "$M_WL_SKIP" "$1" "$WL_HIT"); fi
+}
 wl_report() {    # CIDR COUNT İŞARET "IPS" KIND [SEVİYE YOL] — günde bir kez maile ekle
     # panelde yoksayılan aralık: Kontrol edilecekler'de olduğu gibi olay ve bildirim de yok (yalnız günlükte)
-    if ign_covers "$1"; then logr "$(m "$M_WL_SKIPD" "$1" "$WL_HIT")"; return; fi
-    if grep -qF "WLSKIP_$3 $TODAY" "$SAYAC_FILE"; then logr "$(m "$M_WL_SKIPD" "$1" "$WL_HIT")"; return; fi
-    log "$(m "$M_WL_SKIP" "$1" "$WL_HIT")"
+    if ign_covers "$1"; then wl_skip_log "$1" d; logr "$REPLY"; return; fi
+    if grep -qF "WLSKIP_$3 $TODAY" "$SAYAC_FILE"; then wl_skip_log "$1" d; logr "$REPLY"; return; fi
+    wl_skip_log "$1"; log "$REPLY"
     cnt_add "WLSKIP_$3 $TODAY"
-    local disp="$1"; [ -n "${6:-}" ] && { unit_word "$6"; disp="$1 ($REPLY)"; }
-    wl_short "$WL_HIT"; wl_skip_body+="$(m "$M_WL_B" "$disp" "$2" "$REPLY")$NL"
+    local disp="$1" skv=(); [ -n "${6:-}" ] && { unit_word "$6"; disp="$1 ($REPLY)"; }
+    wl_skip_txt "$disp" "$2"; wl_skip_body+="$REPLY$NL"
+    wl_selfhit && skv=("self=\"$REPLY\"")
     unit_lines "$1" "$4" "$5"; wl_skip_body+="$REPLY"
     wl_skipped=$((wl_skipped + 1))
     owner_kv; jstr "$WL_HIT"     # OWN_* yukarıdaki unit_lines'tan
     local lvkv=(); [ -n "${6:-}" ] && lvkv=("lv=\"${6,,}\"" "path=\"${7,,}\"")   # birim türü ve yol (1.16.26; eski kayıtta yok: panel genişlikten)
-    ev skip_wl "$1" "n=$2" "wl=$REPLY" "kind=\"$5\"" "${OKV[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${lvkv[@]}"
+    ev skip_wl "$1" "n=$2" "wl=$REPLY" "kind=\"$5\"" "${OKV[@]}" "total=$IPS_TOTAL" "ips=$IPS_J" "${lvkv[@]}" "${skv[@]}"
 }
 
 # ── Read csf.deny: singles (grouping) + CIDRs (coverage) ────────────────────
@@ -5720,7 +5768,8 @@ loghist_build() {
             if ((ty == "promote" && msg ~ /do not delete/) || msg ~ /\[do not delete\]/) dnd = "true"
             if (ty == "skip_wl" && match(msg, /\(.*\)$/)) wl = substr(msg, RSTART + 1, RLENGTH - 2)
             cur = "{\"t\":" t ",\"type\":\"" ty "\",\"cidr\":" js(c) ",\"day\":\"" substr(ts, 1, 10) "\"" (n != "" ? ",\"n\":" n : "") (sn != "" ? ",\"subnets\":" sn : "") \
-                  (ty ~ /^(add24|promote)$/ ? ",\"dnd\":" dnd : "") (wl != "" ? ",\"wl\":" js(wl) : "") ",\"src\":\"log\""
+                  (ty ~ /^(add24|promote)$/ ? ",\"dnd\":" dnd : "") (wl != "" ? ",\"wl\":" js(wl) : "") ",\"src\":\"log\"" \
+                  (ty == "skip_wl" && msg ~ /(sunucunun kendi adresini|this server.s own address)/ ? ",\"self\":" js(wl) : "")
         }
         END { flush() }' | awk 'NR <= 1000' > "$LOGHIST_FILE.tmp.$$" 2>/dev/null && mv -f "$LOGHIST_FILE.tmp.$$" "$LOGHIST_FILE"
     rm -f "$LOGHIST_FILE.tmp.$$" "$(dirname "$SAYAC_FILE")/loghist.v2.jsonl"   # eski sürümün (çift kayıtlı) önbelleği
@@ -7458,12 +7507,12 @@ obj_state1() {   # ANAHTAR → REPLY = json (tek nesne). st_prep ana kabukta: al
 # Tek IP'yi şu an NE kapatıyor ve KİM koydu: kaynak IP kartının da kullandığı TEK DURUM KAYDI (obj_state); yeni hesap yok. WHMCS
 # eklentisi yalnız talep açarken (personel notunda tam sebep) ve CSF çıktısında hem izin hem engel izi görünce (izin gerçekten geçiriyor
 # mu) sorar; ana sayfa kontrolü sormaz. Sözleşme (tests/sozlesme bekçisi): {ok, v, ip, blocked, allowed, allow?{type,src}, by:[{kind,
-# entry, rule, until, source, auto, comment?, lists?}]}. kind kümesi sabit: deny_ip deny_range partial temp_ip temp_range cc cc_ports
+# entry, rule, until, source, auto, comment?, lists?, file?}]} (file 1.19.18: IPv6 banı csf.deny'nin Include ettiği dosyada). kind kümesi sabit: deny_ip deny_range partial temp_ip temp_range cc cc_ports
 # asn asn_ports cloud_list blocklist i360_black i360_gray. source: plugin (eklenti), lfd, other (elle / başka araç).
 # allow.type: plain (bütün portlar) temp (csf -ta) self (sunucunun kendi adresi) in_only (yalnız gelen yön) imunify (Imunify izni)
 IPINFO_KINDS="deny_ip deny_range partial temp_ip temp_range cc cc_ports asn asn_ports cloud_list blocklist i360_black i360_gray"
 do_ip_info() {
-    local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype v6=0
+    local ip="$1" st k t a m tc ud en ow ws kind rule src auto cm ln lst by="" e al aff asrc atype v6=0 incf
     [ -n "${AG_PROF:-}" ] && { prof_now; PROF_T=$PROF_NOW; }
     if [[ "$ip" == *:* ]]; then
         # IPv6 (V3, 1.19.3): aynı sözleşme, kaynak IPv6 sorgusunun kaydı (do_lookup6: csf.deny, geçici liste, izin dosyaları). Okunmayan
@@ -7488,7 +7537,10 @@ do_ip_info() {
         [[ "$k" =~ \"end\":([0-9]+) ]] && en="${BASH_REMATCH[1]}"
         [[ "$k" == *'"own":1'* ]] && ow=1; [[ "$k" == *'"ws":1'* ]] && ws=1
         if [ "$m" = all ]; then rule="all"; else rule="${tc:+tcp:$tc}${ud:+${tc:+ }udp:$ud}"; [ -n "$rule" ] || rule="ports"; fi
-        cm=""; lst=""; src="other"; auto=false
+        cm=""; lst=""; src="other"; auto=false; incf=""
+        # IPv6 banı csf.deny'nin Include ettiği dosyada (H28, 1.19.18): satırda "file" (isteğe bağlı alan, satırın sonunda; o dosyayı
+        # eklenti düzenlemez, kaynak "other")
+        [ "$v6" = 1 ] && case "$t" in ip|cidr|port) incf="${L6_INC[$t|$a]-}" ;; esac
         case "$t" in
             ip|cidr)
                 [ "$t" = ip ] && kind=deny_ip || kind=deny_range
@@ -7521,6 +7573,7 @@ do_ip_info() {
         by+="${by:+,}{\"kind\":\"$kind\",\"entry\":$ej,\"rule\":$rj,\"until\":$(num "$en"),\"source\":\"$src\",\"auto\":$auto"
         [ -n "$cm" ] && { jstr "$cm"; by+=",\"comment\":$REPLY"; }
         [ -n "$lst" ] && by+=",\"lists\":$lst"
+        [ -n "$incf" ] && { jstr "$incf"; by+=",\"file\":$REPLY"; }
         by+="}"
     done < <(printf '%s' "$st" | grep -oE '\{"t":"[a-z]+"[^{}]*\}')
     local alj=""
@@ -7536,7 +7589,8 @@ do_ip_info() {
     # izin listesi, ülke / sağlayıcı / blok listesi verisi, kiralık listeler ve Imunify kurallarını okur; şunları OKUMAZ: csf.deny'nin
     # Include ettiği dosyalar, GLOBAL_DENY, güvenlik duvarının kendisi (CSF yüklü değilse dosyalar ban der ama kural yoktur)
     pa "ii · satırlar ve yorumlar"; local gaps=""
-    grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
+    # IPv6 kaydı Include edilen dosyaları da okur (H28, 1.19.18: v6_scan'in yürüyüşü) — boşluk yalnız IPv4'te
+    [ "$v6" = 0 ] && grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
     pa "ii · tamlık (dosyalar)"; health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık (güvenlik duvarı durumu)"   # tek işlevden (missing | off | testing | norules | unknown)
     if [ "$v6" = 1 ]; then
@@ -7590,8 +7644,13 @@ v6_files() {     # → V6F: izin dosyaları. Liste yüklüyse ondan; değilse sa
 }
 v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağrılmış olmalı (V6F)
     local h="$1" now="$2" f
-    local -a args=()            # yalnız var olan dosyalar (olmayan dosya awk hatası vermesin); K = dosya türü, LB = izin dosyasının adı
-    [ -r "$DENY_FILE" ] && args+=(K=D "$DENY_FILE"); [ -r "$CSF_VAR/csf.tempban" ] && args+=(K=T "$CSF_VAR/csf.tempban")
+    local -a args=() V6DI=()    # yalnız var olan dosyalar (olmayan dosya awk hatası vermesin); K = dosya türü, LB = izin dosyasının adı
+    # csf.deny'nin Include ettiği dosyalar (H28, 1.19.18): K=I, LB dosyanın yolu — ban satırları csf.deny'ninkilerle aynı türde, kaynak
+    # alanında (x1) dosyanın yolu. Yürüyüş TEK işlevde (v6_deny_inc; artık kural kararı da onu okuyordu). CSF onları banlar (ölçüldü)
+    v6_deny_inc
+    [ -r "$DENY_FILE" ] && args+=(K=D "$DENY_FILE")
+    for f in "${V6DI[@]}"; do args+=(K=I "LB=$f" "$f"); done
+    [ -r "$CSF_VAR/csf.tempban" ] && args+=(K=T "$CSF_VAR/csf.tempban")
     [ -r "$CSF_VAR/csf.tempallow" ] && args+=(K=A "$CSF_VAR/csf.tempallow")
     for f in "${V6F[@]}"; do [ -r "$f" ] && args+=(K=W "LB=${f##*/}" "$f"); done
     [ "${#args[@]}" -gt 0 ] || args=(K=D /dev/null)
@@ -7623,11 +7682,11 @@ v6_scan() {      # HEX (boş = bütün kayıtlar) ŞİMDİ; önce v6_files çağ
           if (index(tok, "|")) {
               if (!adv(tok) || !span(AA)) next
               tc = ""; ud = ""; if (APR == "udp") ud = AP; else tc = AP
-              if (K == "D") emit("port", tolower(AA), "ports", tc, ud, 0, "", l, deny_t(l))
+              if (K == "D" || K == "I") emit("port", tolower(AA), "ports", tc, ud, 0, (K == "I" ? LB : ""), l, deny_t(l))
               else if (LB != "csf.ignore") emit("allow", tolower(AA), "ports", tc, ud, 0, LB " (" APR " " ADR " " AP "): " tolower(AA), cm, deny_t(l))
               next }
           if (index(tok, ":") == 0 || !span(tok)) next
-          if (K == "D") emit(SB == 128 ? "ip" : "cidr", tolower(tok), "all", "", "", 0, "", l, deny_t(l))
+          if (K == "D" || K == "I") emit(SB == 128 ? "ip" : "cidr", tolower(tok), "all", "", "", 0, (K == "I" ? LB : ""), l, deny_t(l))
           else if (LB == "csf.ignore") emit("lign", tolower(tok), "all", "", "", 0, "csf.ignore: " tolower(tok), cm, 0)
           else emit("allow", tolower(tok), "all", "", "", 0, LB ": " tolower(tok), cm, deny_t(l)) }' "${args[@]}" 2>/dev/null
 }
@@ -7643,7 +7702,9 @@ v6_rowj() {      # T A M TC UD EN X1 X2 TS → REPLY
     elif ip6_hex "$a"; then ip6_text "$REPLY"; a="$REPLY"; fi
     src=""; cm="$x2"
     case "$t" in
-        ip|cidr|port) if [[ "$x2" == *"#"* ]]; then cm="${x2#*#}"; cm="${cm# }"; else cm=""; fi ;;
+        # ban satırının kaynağı yalnız Include edilen dosyadaysa (H28, 1.19.18): dosyanın yolu (csf.deny'nin kendi satırında boş). Eklenti
+        # o dosyayı düzenlemez: panel bu satıra Banı kaldır sunmaz
+        ip|cidr|port) src="$x1"; if [[ "$x2" == *"#"* ]]; then cm="${x2#*#}"; cm="${cm# }"; else cm=""; fi ;;
         allow|tallow|lign) src="${x1%: *}" ;;
     esac
     # kaydı kim koydu (V6b-1, 1.19.8): "manual" eklentinin kendi satırı (yorumda "csf_autogroup:"; IPv4 listelerinin ölçütü), "lfd"
@@ -8240,12 +8301,13 @@ v6_unit() {
     if [ -n "$self" ]; then ip6_text "$self"; WL_HIT="$M_WL_SELF: $REPLY"; elif [ -n "$cut" ]; then WL_HIT="$cut"; fi
     if [ -n "$WL_HIT" ]; then
         # susturulan blok: atlandı bildirimi yok (IPv4 wl_report; V7b). Üst seviyede susturma yukarıda her şeyi durdurdu
-        if ign6_covers "$lo" "$hi"; then logr "$(m "$M_WL_SKIPD" "$c" "$WL_HIT")"; return 0; fi
-        if v6_seen WLSKIP "$c"; then logr "$(m "$M_WL_SKIPD" "$c" "$WL_HIT")"; return 0; fi
-        log "$(m "$M_WL_SKIP" "$c" "$WL_HIT")"; v6_seen_add WLSKIP "$c"
-        wl_short "$WL_HIT"; wl_skip_body+="$(m "$M_WL_B" "$c ($word)" "$n" "$REPLY")$NL"
+        if ign6_covers "$lo" "$hi"; then wl_skip_log "$c" d; logr "$REPLY"; return 0; fi
+        if v6_seen WLSKIP "$c"; then wl_skip_log "$c" d; logr "$REPLY"; return 0; fi
+        wl_skip_log "$c"; log "$REPLY"; v6_seen_add WLSKIP "$c"
+        local skv=(); wl_selfhit && skv=("self=\"$REPLY\"")      # sebep sunucunun kendi adresi (H29; IPv4 wl_report ile aynı söz)
+        wl_skip_txt "$c ($word)" "$n"; wl_skip_body+="$REPLY$NL"
         ip6_lines "$ips" $rx; wl_skip_body+="$REPLY"; wl_skipped=$((wl_skipped + 1)); MAIL_V6=1
-        jstr "$WL_HIT"; ev skip_wl "$c" "n=$n" "wl=$REPLY" "kind=\"$sk\"" "total=$IPS_TOTAL" "ips=$IPS_J" "lv=\"$lw\"" "path=\"all\"" "${ukv[@]}"
+        jstr "$WL_HIT"; ev skip_wl "$c" "n=$n" "wl=$REPLY" "kind=\"$sk\"" "total=$IPS_TOTAL" "ips=$IPS_J" "lv=\"$lw\"" "path=\"all\"" "${ukv[@]}" "${skv[@]}"
         return 0
     fi
     [ -n "$pass" ] && { jstr "$pass"; wlpkv=("wlp=$REPLY"); }
@@ -8313,10 +8375,8 @@ v6_deny_inc() {     # → V6DI (dosya yolları)
     done
 }
 v6_stray_pass() {   # ŞİMDİ → bir okuma: dosyalar (csf.deny + Include'ları, csf.tempban, …) ve ip6tables -S; satır "HEX/BİT\tZİNCİRLER\tKURAL\037KURAL"
+    # dosyalar (csf.deny'nin dahil ettikleri de: H28, 1.19.18'den beri v6_scan'in kendi yürüyüşü) TEK okuyucudan
     { v6_scan "" "$1" | awk -F'\037' '$2 ~ /^(ip|cidr|port|temp)$/ { print "F " $3 }'
-      [ "${#V6DI[@]}" -gt 0 ] && awk '{ sub(/#.*/, ""); t = $1; if (t == "" || t == "Include") next
-            if (index(t, "|")) { n = split(t, q, "|"); for (i = 1; i <= n; i++) if (q[i] ~ /^[sd]=/ && index(q[i], ":")) print "F " substr(q[i], 3); next }
-            if (index(t, ":")) print "F " t }' "${V6DI[@]}" 2>/dev/null
       ip6tables -w -S 2>/dev/null | sed 's/^/R /'; } | LC_ALL=C awk "$AWK_A6"'
         function sp(a,   q, n, b, x) { n = split(a, q, "/"); b = (n > 1 ? q[2] + 0 : 128); x = a6hex(q[1]); if (x == "" || b < 1 || b > 128) return 0
             a6span(x, b); SB = b; return 1 }
@@ -8332,7 +8392,7 @@ v6_stray_pass() {   # ŞİMDİ → bir okuma: dosyalar (csf.deny + Include'ları
 v6_stray_scan() {   # tur → dosyayı yeniler (DRY yazmaz), V6S_N = artık birim sayısı; dönüş 1: ip6tables yok (dosya kalkar)
     local f="$(dirname "$SAYAC_FILE")/v6stray" now out o2 IFS=$' \t\n'; V6S_N=0
     if ! command -v ip6tables >/dev/null 2>&1; then [ "$DRY" = 1 ] || rm -f "$f"; return 1; fi
-    printf -v now '%(%s)T' -1; v6_files; v6_deny_inc
+    printf -v now '%(%s)T' -1; v6_files
     out=$(v6_stray_pass "$now")
     # aday varsa İKİNCİ okuma (dosyalar + ip6tables yeniden): CSF bir banı yazarken (kural ile dosya satırı arasında) okunan an artık
     # sanılmasın — yalnız iki okumada da artık olan anahtar kalır. Aday yoksa ikinci okuma yok
@@ -8393,10 +8453,10 @@ v6_stray_health() {
     [ "${#V6S_LO[@]}" -gt 20 ] && b+="$NL   $(m "$M_ACCT_MORE" "$(( ${#V6S_LO[@]} - 20 ))")"
     health_rec V6Stray "$bad" "$(m "$M_V6S_SUBJ" "${#V6S_LO[@]}")" "$M_V6S_BODY$b" "$M_V6S_OK" "n=${#V6S_LO[@]}"
 }
-declare -A L6_CM=()
+declare -A L6_CM=() L6_INC=()
 do_lookup6() {
     local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t=""
-    L6_CM=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0; L6_CL=""
+    L6_CM=(); L6_INC=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0; L6_CL=""
     local -a KS=("" "" "" "" "") FU=(0 0 0 0 0) PA=(0 0 0 0 0) AF=(-1 -1 -1 -1 -1) AS=("" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$ip"; echo; fi
@@ -8422,6 +8482,9 @@ do_lookup6() {
         # CSF'te IPV6 kapalıyken csf.deny / csf.allow'daki IPv6 satırı KURALA DÖNÜŞMEZ (ölçüldü 2026-12-21, CSF 16.33: csf -r sonrası ne
         # ip6tables kuralı ne küme üyesi; csf -d / -a adresi reddeder) → kayıt durum sayılmaz, yalnız dosyadaki satırı gösterilir.
         # Geçici liste sayılır: csf -td "IPV6 is not enabled" dese de kuralı koyar ve satırı yazar (aynı ölçüm)
+        # csf.deny'nin Include ettiği dosyadaki ban (H28, 1.19.18): x1 dosyanın yolu; ham satır dosyanın adıyla, durum kaydının öğesinde "inc"
+        # (nesnenin sonunda; panel o öğeye Banı kaldır sunmaz: eklenti Include edilen dosyayı düzenlemez)
+        f=""; case "$t" in ip|cidr|port) f="$x1"; [ -n "$f" ] && x2="$f: $x2" ;; esac
         if [ "$csf6" = 0 ]; then
             case "$t" in
                 ip|cidr|port) [ "$i" = 1 ] && [ -z "$deny" ] && deny="$x2"; continue ;;
@@ -8430,12 +8493,13 @@ do_lookup6() {
         fi
         case "$t" in
             ip|cidr|port|temp)
-                jstr "$a"; KS[i]+="${KS[i]:+,}{\"t\":\"$t\",\"a\":$REPLY,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")}"
+                jstr "$a"; KS[i]+="${KS[i]:+,}{\"t\":\"$t\",\"a\":$REPLY,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")"
+                if [ -n "$f" ]; then jstr "$f"; KS[i]+=",\"inc\":$REPLY"; fi; KS[i]+="}"
                 [ "$m" = all ] && FU[i]=1 || PA[i]=1
                 if [ "$i" = 1 ]; then
                     if [ -z "${L6_CM[$t|$a]+x}" ]; then      # yorum: geçici listede 6. alan, csf.deny satırında "#" sonrası
                         s="$x2"; [ "$t" = temp ] || { if [[ "$x2" == *"#"* ]]; then s="${x2#*#}"; s="${s# }"; else s=""; fi; }
-                        L6_CM["$t|$a"]="$s"
+                        L6_CM["$t|$a"]="$s"; L6_INC["$t|$a"]="$f"
                     fi
                     case "$t" in
                         ip|cidr|port) [ -n "$deny" ] || deny="$x2" ;;
@@ -8567,9 +8631,11 @@ do_lookup6r() {
         elif [[ ! "$R6_LO" > "$lo" && ! "$R6_HI" < "$hi" ]]; then s=cov
         elif [[ ! "$R6_LO" < "$lo" && ! "$R6_HI" > "$hi" ]]; then s=in
         else continue; fi
+        # Include edilen dosyadaki ban (H28, 1.19.18): ham satır dosyanın adıyla (satır nesnesinde "src"), durum öğesinde "inc"
+        local fi6=""; case "$t" in ip|cidr|port) fi6="$x1" ;; esac
         if [ "$csf6" = 0 ]; then
             case "$t" in
-                ip|cidr|port) [ "$s" = own ] && [ -z "$deny" ] && deny="$x2"; continue ;;
+                ip|cidr|port) [ "$s" = own ] && [ -z "$deny" ] && deny="${fi6:+$fi6: }$x2"; continue ;;
                 allow) [ "$s" != in ] && [ -z "$wl" ] && wl="$x1${x2:+ ($x2)}"; continue ;;
             esac
         fi
@@ -8579,11 +8645,12 @@ do_lookup6r() {
         a="${REPLY#*\"a\":\"}"; a="${a%%\"*}"          # tek yazım (v6_rowj)
         case "$t" in
             ip|cidr|port|temp)
-                ks+="${ks:+,}{\"t\":\"$t\",\"a\":\"$a\",\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")}"
+                ks+="${ks:+,}{\"t\":\"$t\",\"a\":\"$a\",\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en")"
+                if [ -n "$fi6" ]; then jstr "$fi6"; ks+=",\"inc\":$REPLY"; fi; ks+="}"
                 [ "$m" = all ] && FU=1 || PA=1
                 if [ "$s" = own ]; then
                     case "$t" in
-                        cidr|port) [ -n "$deny" ] || deny="$x2" ;;
+                        cidr|port) [ -n "$deny" ] || deny="${fi6:+$fi6: }$x2" ;;
                         temp) if [ -z "$temp" ]; then
                                   if [ "$(num "$en")" -gt "$now" ]; then x=$(m "$M_TMIN_LEFT" "$(dur_text $(( en - now )))"); else x="$M_TMIN_GONE"; fi
                                   temp="$a · $x · $x2"; fi ;;
@@ -8980,7 +9047,10 @@ dur_text() {     # SANİYE → "7 gün" / "1 gün 6 sa" / "6 sa" / "1 sa 30 dk" 
     else m "$M_DUR_S" "$s"; fi
 }
 act_out() {      # CODE MESAJ
-    local ok=false k tl=""; [ "$1" = 0 ] && ok=true
+    local ok=false k tl="" msg="$2"; [ "$1" = 0 ] && ok=true
+    # eylemin csf komutu güvenlik duvarının kural takımını boşalttı (csf_run, H30): cevap bunu ve yeniden yükleme komutunu söyler
+    [ -n "${CSF_FWLOST:-}" ] && msg+=" $(m "$M_A_FWLOST" "$CSF_FWLOST" "$CSF_FWLOST_E")"
+    set -- "$1" "$msg"
     # elle işlem uzun sürerse nerede geçtiği görülsün: "Süre: 14,2 sn · csf -r 1× 9,1 sn · csf -tr 5× 4,0 sn"
     if [ -n "$ACT_T0" ]; then
         for k in "${!CSF_TMS[@]}"; do tl+=" · csf $k ${CSF_TN[$k]}× $(ms_s "${CSF_TMS[$k]}") sn"; done
@@ -11744,12 +11814,15 @@ v6_own() {       # HEX → adresin KENDİ kayıtları ve onu kapsayanlar (v6_sca
                  # (kendi geçici banının bitişi), V6O_PORT (kendi gelişmiş ban satırı), V6O_ALW (csf.allow'daki kendi düz satırı), V6O_TALW
                  # (kendi geçici izninin bitişi), V6O_COV (kapsayan kalıcı aralık), V6O_WL (bütün portlara izin: kaynağı)
     local h="$1" now i t a m tc ud en x1 x2 own IFS=$' \t\n'
-    V6O_DENY=""; V6O_TEMP=""; V6O_PORT=""; V6O_ALW=""; V6O_TALW=""; V6O_COV=""; V6O_WL=""
+    V6O_DENY=""; V6O_TEMP=""; V6O_PORT=""; V6O_ALW=""; V6O_TALW=""; V6O_COV=""; V6O_WL=""; V6O_INC=""
     printf -v now '%(%s)T' -1
     v6_files
     while IFS=$'\037' read -r i t a m tc ud en x1 x2; do
         [ "$i" = 1 ] || continue
         own=0; { [[ "$a" != */* ]] || [ "${a#*/}" = 128 ]; } && ip6_hex "${a%%/*}" && [ "$REPLY" = "$h" ] && own=1
+        # adresin kendi satırı csf.deny'nin Include ettiği dosyada (H28, 1.19.18): V6O_INC (dosyanın yolu). Eklenti o dosyayı düzenlemez:
+        # satır kaldırılacak "kendi satırı" sayılmaz, ban yine zaten var sayılır
+        if [ "$own" = 1 ] && [ -n "$x1" ]; then case "$t" in ip|port) [ -n "$V6O_INC" ] || V6O_INC="$x1"; continue ;; esac; fi
         case "$t" in
             ip)     [ "$own" = 1 ] && [ -z "$V6O_DENY" ] && V6O_DENY="$x2" ;;
             cidr)   [ -n "$V6O_COV" ] || V6O_COV="$a" ;;
@@ -11783,6 +11856,7 @@ do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
             [ "$BMODE" = all ] || { act_out 2 "$M_A6_MODE"; return; }
             [ "$self" = 1 ] && { act_out 1 "$(m "$M_A_SELF" "$t" "$t")"; return; }
             local tpr=0
+            [ -n "$V6O_INC" ] && { act_out 1 "$(m "$M_A6_INC" "$t" "$V6O_INC")"; return; }
             if [ "$REPLACE" = 1 ] && [ "$BTTL" = 0 ] && [ -n "$V6O_TEMP" ] && [ -z "$V6O_DENY$V6O_PORT" ]; then tpr=1   # Kalıcıya al
             elif [ -n "$V6O_DENY$V6O_TEMP$V6O_PORT" ]; then act_out 1 "$(m "$M_A1_EXISTS" "$t")"; return; fi
             [ -n "$V6O_COV" ] && { act_out 1 "$(m "$M_A_EXISTS" "$t")"; return; }
@@ -11821,6 +11895,8 @@ do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
             elif [ -n "$ht" ]; then
                 csf_run -trd "$t"
                 v6_own "$h"; [ -z "$V6O_TEMP" ] || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            elif [ -n "$V6O_INC" ]; then
+                act_out 1 "$(m "$M_A6_INC" "$t" "$V6O_INC")"; return
             else
                 act_out 1 "$(m "$M_A_NOTFOUND" "$t")"; return
             fi
@@ -11881,13 +11957,15 @@ v6_rng() {       # LO HI → aralığın KENDİ kayıtları ve onunla çakışan
                  # satırı), V6R_COV (aralığı bütünüyle kapsayan daha geniş kalıcı tam ban), V6R_WL (aralıkla çakışan — kapsayan ya da
                  # içinde kalan — bütün portlara izin: kaynağı)
     local lo="$1" hi="$2" now i t a m tc ud en x1 x2 ts tok IFS=$' \t\n'
-    V6R_DENY=""; V6R_TEMP=""; V6R_TTOK=""; V6R_PORT=""; V6R_COV=""; V6R_WL=""
+    V6R_DENY=""; V6R_TEMP=""; V6R_TTOK=""; V6R_PORT=""; V6R_COV=""; V6R_WL=""; V6R_INC=""
     printf -v now '%(%s)T' -1
     v6_files
     while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
         cidr6_range "$a" || continue
         case "$t" in
             ip|cidr|port|temp)
+                # aralığın kendi satırı Include edilen dosyada (H28, 1.19.18): V6R_INC — eklenti o dosyayı düzenlemez (kaldırılacak satır değil)
+                if [ -n "$x1" ] && [ "$t" != temp ] && [ "$R6_LO" = "$lo" ] && [ "$R6_HI" = "$hi" ]; then [ -n "$V6R_INC" ] || V6R_INC="$x1"; continue; fi
                 if [ "$R6_LO" = "$lo" ] && [ "$R6_HI" = "$hi" ]; then
                     case "$t" in
                         ip|cidr) tok="${x2#"${x2%%[![:space:]]*}"}"; tok="${tok%%[[:space:]]*}"; V6R_DENY+="$tok"$'\n' ;;
@@ -11949,6 +12027,7 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
             for x in "${SRV6_HEX[@]}"; do [[ ! "$x" < "$lo" && ! "$x" > "$hi" ]] && { ip6_text "$x"; self="$REPLY"; break; }; done
             [ -n "$self" ] && { act_out 1 "$(m "$M_A_SELF" "$t" "$self")"; return; }
             local tpr=0
+            [ -n "$V6R_INC" ] && { act_out 1 "$(m "$M_A6_INC" "$t" "$V6R_INC")"; return; }
             if [ "$REPLACE" = 1 ] && [ "$BTTL" = 0 ] && [ -n "$V6R_TEMP" ] && [ -z "$V6R_DENY$V6R_PORT" ]; then tpr=1   # Kalıcıya al
             elif [ -n "$V6R_DENY$V6R_PORT" ]; then act_out 1 "$(m "$M_A1_EXISTS" "$t")"; return
             elif [ -n "$V6R_TEMP" ]; then act_out 1 "$(m "$M_AR_TEXISTS" "$t")"; return; fi
@@ -11991,6 +12070,8 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
             elif [ -n "$ht" ]; then
                 while IFS= read -r tok; do [ -n "$tok" ] && csf_run -trd "$tok"; done <<< "$V6R_TTOK"     # her satır kendi yazımıyla
                 v6_rng "$lo" "$hi"; [ -z "$V6R_TEMP" ] || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "${CSF_OUT%%$NL*}")"; return; }
+            elif [ -n "$V6R_INC" ]; then
+                act_out 1 "$(m "$M_A6_INC" "$t" "$V6R_INC")"; return
             else
                 act_out 1 "$(m "$M_A_NOTFOUND" "$t")"; return
             fi
@@ -14425,11 +14506,13 @@ mail_q_retry                          # önceki turlarda gönderilemeyen mailler
 health_check
 h_msgs=()
 [ "$H_LFD" = down ] && h_msgs+=("$M_H_LFD")
+# kurallar yüklü değil ve bu turda eklentinin bir csf komutu başarısız olup kural takımını boşalttıysa (H30, csf_run): neden de yazılır
 case "$H_CSF" in missing) h_msgs+=("$M_H_CSF_MISSING") ;; off) h_msgs+=("$M_H_CSF_OFF") ;; testing) h_msgs+=("$M_H_CSF_TEST") ;; norules) h_msgs+=("$M_H_CSF_RULES") ;;
     unknown) h_msgs+=("$M_H_CSF_UNKNOWN") ;; esac     # 1.16.18: iptables bulunamıyorsa da (önce hiç bildirilmiyordu)
 h_body="$M_H_BODY$NL"; h_subj=""; h_all=""
 for hm in "${h_msgs[@]}"; do h_body+="  - $hm$NL"; h_subj+="${h_subj:+, }$hm"; h_all+="${h_all:+, }$hm"; done
-HR_IS="$(m "$M_IC_FW" "$h_all")" HR_IB="$M_H_BODY $h_all" HR_NOLOG=1 \
+h_why=""; [ "$H_CSF" = norules ] && [ -n "${CSF_FWLOST:-}" ] && { h_why="$(m "$M_H_FWLOST" "$CSF_FWLOST" "$CSF_FWLOST_E")"; h_body+="    $h_why$NL"; h_all+=" ($h_why)"; }
+HR_IS="$(m "$M_IC_FW" "${h_subj}")" HR_IB="$M_H_BODY $h_all" HR_NOLOG=1 \
     health_rec Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$h_subj" "$h_body" "$M_IC_FW_OK" "csf=\"$H_CSF\"" "lfd=\"$H_LFD\""
 [ "$HR_SENT" = 1 ] && for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe de günde bir kez
 # e-posta / Slack gönderilemiyor: ilk başarısız gönderimden HR_SEND_MIN sonra hâlâ gidemiyorsa (kuyruk 24 saate kadar yeniden dener).
