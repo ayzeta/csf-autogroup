@@ -1024,7 +1024,7 @@ table.
 
 | Problem | Counted as a problem | Kind |
 |---------|----------------------|------|
-| Firewall: CSF missing / disabled / in testing mode / rules not loaded, `iptables` not found, lfd not running (when a `csf` command of the plugin failed and CSF's rules are gone, the record names the command and CSF's error and says how to reload them: `csf -r`, then `csf -ra`; a manual action's answer says so too) | at once | firewall and plugin |
+| Firewall: CSF missing / disabled / in testing mode / rules not loaded, `iptables` not found, lfd not running (with CSF's `IPV6` on and a public IPv6 address on the server, the `ip6tables` rules are checked as well and the record says which set is missing: IPv4, IPv6 or both; when a `csf` command of the plugin failed and CSF's rules are gone, the record names the command and CSF's error and says how to reload them: `csf -r`, then `csf -ra`; a manual action's answer says so too) | at once | firewall and plugin |
 | Permanent or temp deny list ≥ 80 % full | at once | list filling up |
 | Email cannot be sent (the queue retries for 24 hours) | 30 minutes after the first failed send; reported on Slack | firewall and plugin |
 | Slack cannot be sent (also: Slack chosen but no Slack address in WHM) | 30 minutes after the first failed send; reported by email | firewall and plugin |
@@ -1033,6 +1033,7 @@ table.
 | `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
+| The rented-server list and provider rule is applied for IPv4 but its IPv6 twin cannot be (only with CSF's `IPV6` on and a public IPv6 address; the record quotes `ip6tables`' own error, e.g. the IPv6 mangle table is missing on the legacy backend; the plugin tries again every hour) | after two runs | firewall and plugin |
 | Rented-server list, allowed-service list, network data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
 | Imunify360 installed but its firewall rules cannot be read (no chain named `imunify…` reached from `INPUT`; a line with imunify in `nft list tables` is quoted) | after two runs | firewall and plugin |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
@@ -1181,7 +1182,7 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, and `groups6`), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
+`denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, `groups6`, and `.v6fail`, why the IPv6 rule could not be applied), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
@@ -1587,7 +1588,10 @@ server) and meant for occasional use, such as when a support ticket is opened:
   block the IP; `gaps` names it: `deny_include` (csf.deny includes another
   file), `global_deny` (CSF's GLOBAL_DENY is set) or `fw_…` (the firewall is
   not running normally: `fw_off`, `fw_testing`, `fw_norules`, `fw_missing`,
-  `fw_unknown`), `csf_busy` (CSF kept a file locked for more than 5 seconds
+  `fw_unknown`; since 1.19.19, when CSF's `IPV6` is on and the server has a
+  public IPv6 address, `fw_norules` is given for the address family whose
+  rule set is missing: an empty `ip6tables` set marks IPv6 answers only, an
+  empty `iptables` set IPv4 answers only), `csf_busy` (CSF kept a file locked for more than 5 seconds
   while it was being read) or `imunify_rules` (Imunify360 is installed but its
   firewall rules could not be read, since 1.19.15). A caller that removes bans should not act on an
   incomplete answer.

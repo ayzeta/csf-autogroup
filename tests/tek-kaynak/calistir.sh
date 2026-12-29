@@ -896,5 +896,12 @@ else echo "DÜŞTÜ: sahip kaynağı eksik:${oeks:- katalog okunamadı}"; F=$((F
 nce=$(sed -n 's/^NET_CATALOG="\([^"]*\)".*/\1/p' "$ME" | head -n 1); ncp=$(grep -o "var NET_CAT = \[[^]]*\]" "$J" | grep -o "'[a-z0-9]*'" | tr -d "'" | paste -sd' ' -)
 if [ -n "$nce" ] && [ "$nce" = "$ncp" ]; then echo "GEÇTİ: ağ verisinin dosya listesi motorda ve panelde aynı ($nce)"
 else echo "DÜŞTÜ: ağ verisinin dosya listesi motor «$nce» ↔ panel «$ncp»"; F=$((F + 1)); fi
+# ANA SÜREÇTEN UZUN YAŞAYAN ARKA PLAN İŞİ (H32, 1.19.19): kilit tanımlayıcısını bırakıp (9>&-) arkaya atılan iş turun geçici kökünü (TMPDIR)
+# kullanmaz — tur çıkarken kökü siler, çocukta tac / mktemp / sort sessizce boş döner (karar dosyası olay kaydını okuyamadı). Her böyle satır
+# TMPDIR'ı turun önceki değerine (TMP_ORIG) çevirir
+bgl=$(grep -nE '9>&-[^#]*&[[:space:]]*(\)|#|$)' "$ME" | grep -v '^[0-9]*:[[:space:]]*#')
+bgn=$(printf '%s\n' "$bgl" | grep -c .); bgk=$(printf '%s\n' "$bgl" | grep -v 'TMPDIR="${TMP_ORIG' | grep -c .)
+if [ "$bgn" -ge 2 ] && [ "$bgk" = 0 ]; then echo "GEÇTİ: arka plan işleri turun geçici kökünü kullanmaz ($bgn iş, TMPDIR=TMP_ORIG)"
+else echo "DÜŞTÜ: arka plan işi turun geçici kökünü devralıyor ($bgk / $bgn)"; printf '%s\n' "$bgl" | grep -v 'TMPDIR="${TMP_ORIG' | cut -c1-150; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

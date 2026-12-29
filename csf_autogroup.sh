@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.18" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.19" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -970,6 +970,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_H_CSF_OFF="CSF devre dışı (csf.disable)"
   M_H_CSF_TEST="CSF test modunda (TESTING = 1)"
   M_H_CSF_RULES="CSF kuralları yüklü değil"
+  M_H_CSF_RULES_4="CSF'in IPv4 kuralları (iptables) yüklü değil"
+  M_H_CSF_RULES_6="CSF'in IPv6 kuralları (ip6tables) yüklü değil: IPv6 banları uygulanmıyor"
+  M_H_CSF_RULES_46="CSF kuralları yüklü değil (IPv4 ve IPv6)"
   M_H_FWLOST="eklentinin %s komutu başarısız oldu ve CSF'in kuralları yüklü değil (%s); yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
   M_A_FWLOST="%s komutu başarısız oldu ve CSF'in kuralları yüklü değil (%s): güvenlik duvarında şu an kural yok. Yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
   M_FWLOST_LOG="SORUN: %s başarısız oldu, CSF kuralları yüklü değil (%s); yeniden yüklemek için: csf -r, ardından csf -ra (lfd)"
@@ -986,6 +989,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_HR_CSF_SUBJ="CSF dosyası bulunamıyor"; M_HR_CSF_BODY="%s bulunamıyor; turlar çalışmıyor. Denetlenecek: CSF'in kurulu olup olmadığı ve dosyanın yeri."; M_HR_CSF_OK="CSF dosyaları yeniden bulunuyor"
   M_HR_DNS_SUBJ="DNS sorguları başarısız"; M_HR_DNS_BODY="DNS sorgularında art arda hata var (%s): sahip bilgisi ve izin listesindeki ad kayıtları doğrulanamıyor; izin denetimi doğrulanamadığı için %s ban ertelendi. Denetlenecek: sunucunun DNS çözücüsü (/etc/resolv.conf)."; M_HR_DNS_OK="DNS sorguları yeniden çalışıyor"
   M_HR_RULES_SUBJ="Kurallar uygulanamıyor"; M_HR_RULES_BODY="Şu kurallar güvenlik duvarına uygulanamıyor: %s. Sebep günlükteki araç satırlarında (%s); ipset ve iptables gerekir."; M_HR_R_guard="ban koruması (AG_GUARD)"; M_HR_R_cloud="kiralık liste kuralı (AG_CLOUD)"; M_HR_R_hits="blok sayacı (ag_hits)"; M_HR_RULES_OK="Kurallar yeniden uygulanabiliyor"
+  M_HR_RULES6_SUBJ="Kiralık liste ve sağlayıcı kuralının IPv6 ikizi kurulamıyor"; M_HR_RULES6_BODY="Kiralık liste ve sağlayıcı kuralı IPv4'te uygulanıyor, IPv6 ikizi (ip6tables mangle) kurulamıyor; IPv6 adreslerine bu kurallar uygulanmıyor. Sebep: %s. Eklenti saatte bir yeniden dener (günlük: %s)."; M_HR_RULES6_OK="Kiralık liste ve sağlayıcı kuralının IPv6 ikizi kuruldu"
   M_DG_HR="Sorunlar: bu hafta %s sorun kaydı · şu an süren: %s"
   M_PANEL_GEN="Panel: %s → Eklentiler → CSF Auto-Group"
   M_DRY_ON="DENEME TURU — hiçbir şey değiştirilmeyecek, e-posta gönderilmeyecek"
@@ -1351,6 +1355,9 @@ else
   M_H_CSF_OFF="CSF is disabled (csf.disable)"
   M_H_CSF_TEST="CSF is in testing mode (TESTING = 1)"
   M_H_CSF_RULES="CSF rules are not loaded"
+  M_H_CSF_RULES_4="CSF's IPv4 rules (iptables) are not loaded"
+  M_H_CSF_RULES_6="CSF's IPv6 rules (ip6tables) are not loaded: IPv6 bans are not applied"
+  M_H_CSF_RULES_46="CSF rules are not loaded (IPv4 and IPv6)"
   M_H_FWLOST="the plugin's %s command failed and CSF's rules are not loaded (%s); to reload them: csf -r, then csf -ra (lfd)"
   M_A_FWLOST="The %s command failed and CSF's rules are not loaded (%s): the firewall has no rules right now. To reload them: csf -r, then csf -ra (lfd)"
   M_FWLOST_LOG="PROBLEM: %s failed, CSF rules are not loaded (%s); to reload them: csf -r, then csf -ra (lfd)"
@@ -1366,6 +1373,7 @@ else
   M_HR_CSF_SUBJ="A CSF file is missing"; M_HR_CSF_BODY="%s is missing; runs do not work. Check that CSF is installed and where the file is."; M_HR_CSF_OK="The CSF files are found again"
   M_HR_DNS_SUBJ="DNS lookups failing"; M_HR_DNS_BODY="DNS lookups keep failing (%s): owner data and the host names in the allow list cannot be verified; %s bans were postponed because the allow check could not be verified. Check the server's DNS resolver (/etc/resolv.conf)."; M_HR_DNS_OK="DNS lookups work again"
   M_HR_RULES_SUBJ="Rules cannot be applied"; M_HR_RULES_BODY="These rules cannot be applied to the firewall: %s. The reason is in the tool lines of the log (%s); ipset and iptables are needed."; M_HR_R_guard="ban guard (AG_GUARD)"; M_HR_R_cloud="rented-server list rule (AG_CLOUD)"; M_HR_R_hits="block counter (ag_hits)"; M_HR_RULES_OK="Rules are applied again"
+  M_HR_RULES6_SUBJ="The IPv6 twin of the rented-server list and provider rule cannot be applied"; M_HR_RULES6_BODY="The rented-server list and provider rule is applied for IPv4, but its IPv6 twin (ip6tables mangle) cannot be applied; these rules do not apply to IPv6 addresses. Reason: %s. The plugin tries again every hour (log: %s)."; M_HR_RULES6_OK="The IPv6 twin of the rented-server list and provider rule is applied"
   M_DG_HR="Problems: %s problem records this week · ongoing now: %s"
   M_PANEL_GEN="Panel: %s → Plugins → CSF Auto-Group"
   M_DRY_ON="DRY RUN — nothing will be changed, no email will be sent"
@@ -2565,6 +2573,7 @@ declare -A HR_DEF=(
     [DnsFail]="FIREWALL health_fail 2 0 DNS_FAIL ms d warn"
     [RulesFail]="FIREWALL health_fail 2 1 RULES_FAIL ms d bad"
     [V6Stray]="FIREWALL health_fail 1 0 V6_STRAY ms d warn"
+    [Rules6Fail]="FIREWALL health_fail 2 0 RULES6_FAIL ms d warn"
 )
 HR_SEND_MIN=1800      # e-posta / Slack: ilk başarısız gönderimden bu kadar saniye sonra hâlâ gidemiyorsa sorun (kuyruk 24 saat yeniden dener)
 HR_RUNF=""; RULES_BAD=""; DNS_RETRY=0; LOOK_ERR=""; CSF_FWLOST=""; CSF_FWLOST_E=""   # CSF_FWLOST: kural takımını boşaltan başarısız csf komutu (csf_run, H30)
@@ -2841,16 +2850,28 @@ expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır
 # görünebiliyor (sunucuda görüldü). → H_CSF: ok|missing|off|testing|norules|unknown, H_LFD: ok|down,
 # H_LFDAGE: lfd kaç saniyedir çalışıyor (-1 bilinmiyor). lfd yeni başlamışken ülke/ASN kümeleri boştur, dolması sürer;
 # panel o arada "boş" yerine "yükleniyor" der.
+# IPv6 KURAL TAKIMI (H33, 1.19.19): IPv6 kapısı açıkken (v6_gate: CSF'te IPV6 = "1" ve sunucunun genel IPv6 adresi) ip6tables'ın
+# LOCALINPUT'u da denetlenir — CSF IPV6=1'de ip6tables'ta da LOCALINPUT kurar (ölçüldü, WSL CSF 16.33). Durum adları değişmez (dış sözleşme:
+# ip_info gaps "fw_<ad>", sunucu durum izleyicisi): yalnız ip6tables takımı boşsa da norules; hangi takım H_FAM'da ("4", "6", "4 6"; kapı
+# kapalıyken boş = önceki söz). ip6tables bulunamıyorsa IPv6 takımı okunmaz (artık kural okuyucusu v6_stray_scan gibi)
+fw_rules_ok() {  # iptables | ip6tables → 0 = LOCALINPUT zinciri var (nft arka ucu ya da legacy ikilisi)
+    "$1" -S LOCALINPUT >/dev/null 2>&1 || { command -v "$1-legacy" >/dev/null 2>&1 && "$1-legacy" -S LOCALINPUT >/dev/null 2>&1; }
+}
 health_check() {
     local pid="" ipt
-    H_CSF=ok; H_LFD=down; H_LFDAGE=-1
+    H_CSF=ok; H_FAM=""; H_LFD=down; H_LFDAGE=-1
     if [ ! -x "$CSF_BIN" ] && ! command -v csf >/dev/null 2>&1; then H_CSF=missing     # CSF kaldırılmış / hiç kurulmamış
     elif [ -f "${CSF_CONF%/*}/csf.disable" ]; then H_CSF=off
     elif [ "$(conf_val TESTING)" = 1 ]; then H_CSF=testing
     else
         ipt=$(command -v iptables 2>/dev/null)
         if [ -z "$ipt" ]; then H_CSF=unknown
-        elif ! { "$ipt" -S LOCALINPUT >/dev/null 2>&1 || { command -v iptables-legacy >/dev/null 2>&1 && iptables-legacy -S LOCALINPUT >/dev/null 2>&1; }; }; then H_CSF=norules
+        else
+            fw_rules_ok iptables || { H_CSF=norules; H_FAM=4; }
+            if v6_gate && command -v ip6tables >/dev/null 2>&1; then
+                fw_rules_ok ip6tables || { H_CSF=norules; H_FAM+="${H_FAM:+ }6"; }
+            else H_FAM=""          # kapı kapalı (ya da ip6tables yok: IPv6 okuyucularıyla aynı, okunmaz): söz eskisi gibi takımı anmaz
+            fi
         fi
     fi
     [ -r /var/run/lfd.pid ] && read -r pid 2>/dev/null < /var/run/lfd.pid
@@ -5860,7 +5881,10 @@ karar_load() {   # → KJ, KQ, KPC, KPW, KPS (çağıranın değişkenleri); 1: 
 }
 karar_drop() { rm -f "${SAYAC_FILE%/*}/karar.json" 2>/dev/null; return 0; }
 karar_bg() {     # turun sonunda: karar bölümü arkada yazılır (tur süresi uzamaz; kilit tanımlayıcıları çocuğa geçmez)
-    ( STATUS_PART=karar "$SELF_DIR/${0##*/}" --status --json </dev/null >/dev/null 2>&1 9>&- 8>&- 7>&- 6>&- 5>&- & ) 2>/dev/null
+    # TMPDIR turun ÖNCEKİ değeri (H32, 1.19.19): çocuk turun geçici kökünü (TMPDIR) devralıyordu, tur çıkarken o kökü siliyor → çocukta
+    # tac (borudan okurken geçici dosya açar), mktemp, sort'un taşma dosyası sessizce boş döndü. Ölçüldü: olay kaydı okunmadı, Kontrol
+    # edilecekler'in atlanan blok satırı sayaçtaki işaretten sebepsiz kuruldu. Ana süreçten uzun yaşayan iş kökü kullanmaz (acct_build gibi)
+    ( TMPDIR="${TMP_ORIG:-/tmp}" STATUS_PART=karar "$SELF_DIR/${0##*/}" --status --json </dev/null >/dev/null 2>&1 9>&- 8>&- 7>&- 6>&- 5>&- & ) 2>/dev/null
     return 0
 }
 do_status() {
@@ -6212,6 +6236,9 @@ do_status() {
                 done < <(printf '%s' "$hl" | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n)
                 hj+=",\"n\":$hn,\"perm\":$hp,\"temp\":$ht,\"subnets\":${#hc[@]},\"total\":$hn,\"ips\":[$hw]"
             fi
+            # olay kaydında karşılığı olmayan atlanan blok (H32, 1.19.19): sunucunun adresini içeriyorsa satır bunu söyler ("self", olaydaki
+            # alanla aynı ad) — panel sebebi yazar ve Banla sunmaz (motor sunucunun bloğunu banlamaz)
+            [ "$ty" = skip_wl ] && cidr_range "$c" && self_overlap "$R_LO" "$R_HI" && hj+=",\"self\":\"$SELF_HIT\""
             day_epoch "$u"
             review+=("{\"t\":$REPLY,\"type\":\"$ty\",\"cidr\":\"$c\",\"day\":\"$u\",\"hist\":true${W16D[$c]:+,\"rep\":${W16D[$c]}}$hj,\"drop\":$(( REPLY + REVIEW_DAYS * 86400 ))}")
             rtext+=("$(printf '%-18s %s · %s' "$c" "$ty" "$(stamp_text "$u" day; printf '%s' "$REPLY")")")
@@ -6577,7 +6604,8 @@ do_status() {
         health_check
         prof health_check
         printf '"enabled":%s,' "$([ "$ENABLED" = 0 ] && echo false || echo true)"
-        printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(( REPEAT16_MIN < REVIEW_DAYS ? REPEAT16_MIN : REVIEW_DAYS ))"
+        # "fam" (H33, 1.19.19; nesnenin sonunda, yalnız IPv6 kapısı açıkken kural takımı boşsa): boş takım "4" | "6" | "4 6"
+        printf '"health":{"csf":"%s","lfd":"%s","lfd_age":%s%s},"expire":{"days":%s,"auto":%s},"repeat_min":%s,' "$H_CSF" "$H_LFD" "${H_LFDAGE:--1}" "${H_FAM:+,\"fam\":\"$H_FAM\"}" "$(num "$BLOCK_EXPIRE_DAYS")" "$([ "$BLOCK_EXPIRE_AUTO" = 1 ] && echo true || echo false)" "$(( REPEAT16_MIN < REVIEW_DAYS ? REPEAT16_MIN : REVIEW_DAYS ))"
         printf '"config":{"t24":%s,"t24p":%s,"t16":%s,"tpfx":%s,"tt24":%s,"retention":%s,"review_days":%s,"lookup":%s,"svc_fail":%s,"cloud_fail":%s,"active_days":%s,"spfx":%s,"s16":%s,"widb":%s,"lwarn":%s},' \
             "$(num "$RULE_B24_PERM_N")" "$(num "$RULE_B24_PERM_DNDN")" "$(num "$RULE_N16_ALL_N")" "$(num "$RULE_PFX_ALL_N")" "$(num "$RULE_B24_SAME_N")" \
             "$(num "$WATCH_DAYS")" "$(num "$REVIEW_DAYS")" "$([ "$LOOK_INIT" = 1 ] && echo true || echo false)" \
@@ -7592,7 +7620,11 @@ do_ip_info() {
     # IPv6 kaydı Include edilen dosyaları da okur (H28, 1.19.18: v6_scan'in yürüyüşü) — boşluk yalnız IPv4'te
     [ "$v6" = 0 ] && grep -qE '^[[:space:]]*Include[[:space:]]' "$DENY_FILE" 2>/dev/null && gaps+="${gaps:+,}\"deny_include\""
     [ -n "$(conf_val GLOBAL_DENY)" ] && gaps+="${gaps:+,}\"global_deny\""
-    pa "ii · tamlık (dosyalar)"; health_check; [ "$H_CSF" = ok ] || gaps+="${gaps:+,}\"fw_$H_CSF\""; pa "ii · tamlık (güvenlik duvarı durumu)"   # tek işlevden (missing | off | testing | norules | unknown)
+    # güvenlik duvarı durumu tek işlevden (missing | off | testing | norules | unknown). IPv6 kapısı açıkken boş kural takımı adresin
+    # ailesine göre (H33, H_FAM): yalnız IPv6 takımı boşsa IPv4 adresinin kaydı tamdır, yalnız IPv4 takımı boşsa IPv6 adresininki
+    pa "ii · tamlık (dosyalar)"; health_check
+    if [ "$H_CSF" != ok ] && ! { [ "$H_CSF" = norules ] && [ -n "$H_FAM" ] && [[ " $H_FAM " != *" $(( v6 ? 6 : 4 )) "* ]]; }; then gaps+="${gaps:+,}\"fw_$H_CSF\""; fi
+    pa "ii · tamlık (güvenlik duvarı durumu)"
     if [ "$v6" = 1 ]; then
         # IPv6'da OKUNMAYANLAR (her biri yalnız o engel türü sunucuda varsa): CSF'in IPv6 ülke / sağlayıcı kümeleri (yalnız CC6_LOOKUPS
         # açıkken kurulur: csf 2315, 2619), CSF blok listeleri, Imunify360 listeleri. Eklentinin kiralık liste ve sağlayıcı kuralının
@@ -14507,13 +14539,16 @@ health_check
 h_msgs=()
 [ "$H_LFD" = down ] && h_msgs+=("$M_H_LFD")
 # kurallar yüklü değil ve bu turda eklentinin bir csf komutu başarısız olup kural takımını boşalttıysa (H30, csf_run): neden de yazılır
-case "$H_CSF" in missing) h_msgs+=("$M_H_CSF_MISSING") ;; off) h_msgs+=("$M_H_CSF_OFF") ;; testing) h_msgs+=("$M_H_CSF_TEST") ;; norules) h_msgs+=("$M_H_CSF_RULES") ;;
+# IPv6 kapısı açıkken söz hangi kural takımının boş olduğunu söyler (H33, H_FAM); kapı kapalıyken önceki söz
+hv=M_H_CSF_RULES; [ -n "$H_FAM" ] && hv="M_H_CSF_RULES_${H_FAM// /}"
+case "$H_CSF" in missing) h_msgs+=("$M_H_CSF_MISSING") ;; off) h_msgs+=("$M_H_CSF_OFF") ;; testing) h_msgs+=("$M_H_CSF_TEST") ;; norules) h_msgs+=("${!hv}") ;;
     unknown) h_msgs+=("$M_H_CSF_UNKNOWN") ;; esac     # 1.16.18: iptables bulunamıyorsa da (önce hiç bildirilmiyordu)
 h_body="$M_H_BODY$NL"; h_subj=""; h_all=""
 for hm in "${h_msgs[@]}"; do h_body+="  - $hm$NL"; h_subj+="${h_subj:+, }$hm"; h_all+="${h_all:+, }$hm"; done
 h_why=""; [ "$H_CSF" = norules ] && [ -n "${CSF_FWLOST:-}" ] && { h_why="$(m "$M_H_FWLOST" "$CSF_FWLOST" "$CSF_FWLOST_E")"; h_body+="    $h_why$NL"; h_all+=" ($h_why)"; }
+hfk=(); [ -n "$H_FAM" ] && hfk=("fam=\"$H_FAM\"")      # boş kural takımı (H33; yalnız IPv6 kapısı açıkken, olayın sonunda)
 HR_IS="$(m "$M_IC_FW" "${h_subj}")" HR_IB="$M_H_BODY $h_all" HR_NOLOG=1 \
-    health_rec Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$h_subj" "$h_body" "$M_IC_FW_OK" "csf=\"$H_CSF\"" "lfd=\"$H_LFD\""
+    health_rec Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$h_subj" "$h_body" "$M_IC_FW_OK" "csf=\"$H_CSF\"" "lfd=\"$H_LFD\"" "${hfk[@]}"
 [ "$HR_SENT" = 1 ] && for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe de günde bir kez
 # e-posta / Slack gönderilemiyor: ilk başarısız gönderimden HR_SEND_MIN sonra hâlâ gidemiyorsa (kuyruk 24 saate kadar yeniden dener).
 # E-posta arızası Slack'ten, Slack arızası e-postadan bildirilir (tablodaki KANAL); seçili olmayan kanal sorun sayılmaz
@@ -14538,6 +14573,11 @@ health_rec DnsFail "$hb" "$M_HR_DNS_SUBJ" "$(m "$M_HR_DNS_BODY" "${hx:-?}" "$hn"
 hx=""; for hy in $RULES_BAD; do hv="M_HR_R_$hy"; [[ ", $hx, " == *", ${!hv}, "* ]] || hx+="${hx:+, }${!hv}"; done
 jstr "${RULES_BAD# }"
 [ "$DRY" = 1 ] || health_rec RulesFail "$([ -n "$hx" ] && echo 1 || echo 0)" "$M_HR_RULES_SUBJ" "$(m "$M_HR_RULES_BODY" "$hx" "$LOG_FILE")" "$M_HR_RULES_OK" "what=$REPLY"
+# kiralık liste / sağlayıcı kuralının IPv6 ikizi kurulamıyor (H24, 1.19.19): IPv4 kuralı yerinde, araç arızayı sebebiyle CLOUD_DIR/.v6fail'e
+# yazar ("zaman sebep"; ikiz kurulunca ya da kapı kapanınca siler). Yalnız IPv6 kapısı açıkken; art arda iki turda
+hb=0; hx=""
+if [ -s "$CLOUD_DIR/.v6fail" ] && v6_gate; then hb=1; read -r _ hx < "$CLOUD_DIR/.v6fail"; fi
+[ "$DRY" = 1 ] || health_rec Rules6Fail "$hb" "$M_HR_RULES6_SUBJ" "$(m "$M_HR_RULES6_BODY" "${hx:-?}" "$LOG_FILE")" "$M_HR_RULES6_OK"
 
 prof "turn sağlık"
 # CSF'in liste sınırı bu turun kendi banları yüzünden blok sildiyse (turun başındaki denetim bunu göremez): bildirim bu turun mailine

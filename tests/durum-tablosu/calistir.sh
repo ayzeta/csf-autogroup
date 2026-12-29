@@ -3440,6 +3440,55 @@ mcheck "H30: tur csf -td başarısız olup kural takımını boşaltınca aynı 
     "[ \$(hfe Firewall) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Firewall\",\"s\":\"bad\".*\"csf\":\"norules\"' \"\$(EVF)\" && hmt | grep -q 'eklentinin csf -td 2001:db8:5:1::/64 komutu başarısız oldu ve CSF.in kuralları yüklü değil (Error: Error: Can.t append out file' && hmt | grep -q 'csf -r, ardından csf -ra (lfd)' && [ \$(hsl 'csf -td 2001:db8:5:1::/64 komutu') -ge 1 ] && grep -q 'SORUN: csf -td 2001:db8:5:1::/64 başarısız oldu, CSF kuralları yüklü değil' '$R/autogroup.log'"
 mcheck "H30: elle geçici banın csf -td'si başarısız ve kurallar boşken eylemin cevabı söyler (kod 1, komut, CSF'in hatası, csf -r / -ra) — çıkış 1'de de, CSF'in hata kapısının çıkış 0'ında da" \
     "( for o in 'b1|151.80.7.60' 'b6|2001:db8:7::9'; do grep -q '\"ok\":false,\"code\":1,\"message\":\"[^\"]* csf -td '\"\${o#*|}\"' komutu başarısız oldu ve CSF.in kuralları yüklü değil (Error: Error: Can.t append out file: Read-only file system, at line 4794): güvenlik duvarında şu an kural yok. Yeniden yüklemek için: csf -r, ardından csf -ra (lfd)\"' '$W/out/fw30.'\"\${o%%|*}\" || exit 1; done )"
+# H32 (1.19.19): turun sonunda ARKADA yazılan karar dosyası (karar_bg; panel durum isteğinde onu okur) Kontrol edilecekler'in atlanan blok
+# satırını OLAYDAN kurar (sebep: "self" / "wl"). Çocuk süreç turun geçici kökünü (TMPDIR) devralıyordu; tur çıkarken kök silinince çocukta
+# tac boş döndü, olay kaydı okunmadı, satır sayaçtaki WLSKIP işaretinden sebepsiz ("hist") kuruldu (ölçüldü asn\h32-olc*.sh). Bu takım
+# AG_KARAR=0 ile koştuğu için karar dosyasını hiç okumuyordu — burada turun kendi yazdığı dosya okunur. Olay kaydında karşılığı olmayan
+# işaretten kurulan satır da sunucunun adresini söyler (öteki blokta "self" yok). Eski motorla ikisi de düşer
+mk h32; kok_on && { for x in 1 2 3 4 5 6; do single 203.0.113.$x sshd; done; quiet
+    for i in $(seq 1 90); do [ -s "$R/var/lib/csf_autogroup/karar.json" ] && ! pgrep -f "$R/app/csf_autogroup.sh --status" >/dev/null && break; sleep 1; done
+    head -n 1 "$R/var/lib/csf_autogroup/karar.json" > "$W/out/h32.kr" 2>/dev/null; }
+mcheck "H32: turun arkada yazdığı karar dosyasında sunucunun bloğunun atlandı satırı olaydan (self, n, ips; hist değil)" \
+    "python3 -c 'import sys, json; d = json.loads(\"{\" + open(sys.argv[1]).read().strip() + \"}\"); r = [x for x in d[\"review\"] if x[\"type\"] == \"skip_wl\" and x[\"cidr\"] == \"203.0.113.0/24\"]; sys.exit(0 if len(r) == 1 and r[0].get(\"self\") == \"203.0.113.10\" and not r[0].get(\"hist\") and r[0].get(\"n\") == 6 and len(r[0].get(\"ips\", [])) == 6 else 1)' '$W/out/h32.kr'"
+mk h32h; kok_on && { printf '%s\n' "WLSKIP_203.0.113 $(date +%F)" "WLSKIP_151.80.9 $(date +%F)" >> "$C"; run --status --json > "$W/out/h32h.st" 2>/dev/null; }
+mcheck "H32: olay kaydında karşılığı olmayan atlandı işaretinden kurulan satır sunucunun bloğunda self taşır, öteki blokta taşımaz" \
+    "python3 -c 'import sys, json; r = {x[\"cidr\"]: x for x in json.load(open(sys.argv[1]))[\"review\"] if x[\"type\"] == \"skip_wl\"}; a = r.get(\"203.0.113.0/24\", {}); b = r.get(\"151.80.9.0/24\", {}); sys.exit(0 if a.get(\"hist\") and a.get(\"self\") == \"203.0.113.10\" and b.get(\"hist\") and \"self\" not in b else 1)' '$W/out/h32h.st'"
+# H33 (1.19.19): IPv6 kapısı açıkken (CSF IPV6 = "1" + sunucunun genel IPv6 adresi; taklit ip 2001:db8:ff::10 verir) güvenlik duvarı denetimi
+# ip6tables'ın LOCALINPUT'una da bakar. ÖLÇÜLDÜ (asn\v19-h33.sh, WSL CSF 16.33): IPV6=1'de CSF ip6tables'ta da LOCALINPUT kurar; yalnız
+# ip6tables takımı boşken eski motor "ok" der. Durum adı aynı (norules; dış sözleşme), boş takım "fam"da (durum çıktısının health'i, olayın
+# sonu), söz takımı anar; ip_info boşluğu adresin ailesine göre. Kapı kapalıyken (IPV6 = "0") birebir eski davranış. Eski motorla ilk ikisi düşer
+h33k() {   # ad IPV6(0|1) LOCALINPUT(var|yok)
+    hrk "$1"; kok_on || return 0
+    echo "IPV6 = \"$2\"" >> "$R/etc/csf/csf.conf"
+    if [ "$3" = var ]; then printf '#!/bin/bash\ncase " $* " in *" -S LOCALINPUT "*) echo "-N LOCALINPUT"; exit 0 ;; *" -S "*) exit 0 ;; esac\nexit 1\n' > "$R/bin/ip6tables"
+    else printf '#!/bin/bash\ncase " $* " in *" -S LOCALINPUT "*) echo "ip6tables: No chain/target/match by that name." >&2; exit 1 ;; *" -S "*) exit 0 ;; esac\nexit 1\n' > "$R/bin/ip6tables"; fi
+    chmod +x "$R/bin/ip6tables"; quiet
+    run --status --json > "$W/out/$1.st" 2>/dev/null; run --ip-info 151.80.7.9 > "$W/out/$1.i4" 2>/dev/null; run --ip-info 2001:db8:7::9 > "$W/out/$1.i6" 2>/dev/null
+}
+h33k h33a 1 yok
+mcheck "H33: IPv6 kapısı açık, YALNIZ ip6tables takımı boş → norules (fam 6); sağlık kaydı, e-posta ve Slack sözü IPv6 takımını anar; günlükte SORUN" \
+    "grep -q '\"health\":{\"csf\":\"norules\",\"lfd\":\"[a-z]*\",\"lfd_age\":-\\?[0-9]*,\"fam\":\"6\"}' '$W/out/h33a.st' && [ \$(hfe Firewall) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Firewall\",.*\"csf\":\"norules\",\"lfd\":\"[a-z]*\",\"fam\":\"6\"}' \"\$(EVF)\" && hmt | grep -q 'CSF.in IPv6 kuralları (ip6tables) yüklü değil: IPv6 banları uygulanmıyor' && [ \$(hsl 'IPv6 kuralları (ip6tables)') -ge 1 ] && grep -q 'SORUN: CSF.in IPv6 kuralları (ip6tables) yüklü değil' '$R/autogroup.log'"
+mcheck "H33: yalnız IPv6 takımı boşken ip_info boşluğu adresin ailesine göre (IPv4 adresinde fw_norules yok, IPv6 adresinde var)" \
+    "! grep -q 'fw_norules' '$W/out/h33a.i4' && grep -q '\"gaps\":\[[^]]*\"fw_norules\"' '$W/out/h33a.i6'"
+h33k h33b 1 var
+mcheck "H33: IPv6 kapısı açık, iki takım da yüklü → ok, fam yok, norules kaydı yok" \
+    "grep -q '\"health\":{\"csf\":\"ok\",\"lfd\":\"[a-z]*\",\"lfd_age\":-\\?[0-9]*}' '$W/out/h33b.st' && ! grep -q '\"k\":\"Firewall\".*\"csf\":\"norules\"' \"\$(EVF)\" && ! grep -q 'fw_norules' '$W/out/h33b.i4' '$W/out/h33b.i6'"
+h33k h33c 0 yok
+mcheck "H33: kapı kapalı (CSF IPV6 = 0) → ip6tables takımı denetlenmez, eski davranış (ok, fam yok, norules kaydı yok)" \
+    "grep -q '\"health\":{\"csf\":\"ok\",\"lfd\":\"[a-z]*\",\"lfd_age\":-\\?[0-9]*}' '$W/out/h33c.st' && ! grep -q '\"k\":\"Firewall\".*\"csf\":\"norules\"' \"\$(EVF)\""
+# H24 (1.19.19): kiralık liste / sağlayıcı kuralının IPv6 ikizi kurulamayınca araç IPv4 kuralını kurup başarılı döner ve arızayı sebebiyle
+# cloud/.v6fail'e yazar (aracın davranışı tests/senaryo/v6-kural.sh 6. bölüm; gerçek legacy hatası scratchpad asn\legacy-11916.out). Motor
+# bunu kendi sağlık kaydıyla söyler (Rules6Fail, art arda iki turda; gövdede ip6tables'ın hatası); dosya kalkınca "düzeldi". Kapı kapalıyken
+# kayıt yok. Eski motorla ilk kural düşer
+h24r() { hrk "$1"; kok_on || return 0; echo "IPV6 = \"$2\"" >> "$R/etc/csf/csf.conf"; mkdir -p "$R/var/lib/csf_autogroup/cloud"
+    printf '%s %s\n' "$(date +%s)" "IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can't initialize ip6tables table \`mangle': Table does not exist (do you need to insmod?))" > "$R/var/lib/csf_autogroup/cloud/.v6fail"
+    quiet; hfe Rules6Fail > "$W/out/$1.1"; quiet; }
+h24r h24a 1
+kok_on && { rm -f "$R/var/lib/csf_autogroup/cloud/.v6fail"; quiet; }
+mcheck "H24: IPv6 ikizi kurulamıyor (cloud/.v6fail) → art arda iki turda sağlık kaydı Rules6Fail (uyarı), gövdede ip6tables'ın hatası; dosya kalkınca düzeldi" \
+    "[ \"\$(cat '$W/out/h24a.1')\" = 0 ] && [ \$(hfe Rules6Fail) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Rules6Fail\",\"s\":\"warn\"' \"\$(EVF)\" && hmt | grep -q 'IPv6 ikizi (ip6tables mangle) kurulamıyor.*Sebep: IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can.t initialize ip6tables table .mangle.: Table does not exist' && [ \$(hok Rules6Fail) = 1 ]"
+h24r h24b 0
+mcheck "H24: kapı kapalıyken (CSF IPV6 = 0) eski .v6fail sağlık kaydı açmaz" "[ \$(hfe Rules6Fail) = 0 ]"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

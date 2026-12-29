@@ -122,8 +122,23 @@ rules6_del() {   # IPv6 ikizinin hepsi: atlama, zincir, alt zincirler, kümeler.
         for x in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do I6 -F "$x" 2>/dev/null; I6 -X "$x" 2>/dev/null; done
     fi
     for x in $(ipset list -n 2>/dev/null | grep -E '^ag6_(cloud|cl[0-9]+)(_t)?$'); do ipset destroy "$x" 2>/dev/null; done
-    rm -f "$CACHE/groups6"
+    rm -f "$CACHE/groups6" "$CACHE/.v6fail"
     return 0
+}
+# IPv6 İKİZİ KURULAMAZSA (H24, 1.19.19): IPv4 kuralı yine geçerlidir — araç başarılı döner, IPv6 arızası sebebiyle CACHE/.v6fail'e yazılır
+# ("zaman sebep"; motorun sağlık kaydı Rules6Fail okur, --check saatte bir yeniden kurdurur). ÖLÇÜLDÜ (scratchpad asn\legacy-olc.sh: legacy
+# arka uç, çekirdekte IPv6 mangle tablosu yüklü değil): önce bütün araç 1 dönüyordu; IPv4 kuralı kurulu olduğu halde motor kiralık listeyi her
+# turda "kurulamadı" sayıp yeniden kuruyordu, indirme yolunda listeyi başarısız sayıyordu. Sebep: aracın adımı + ip6tables'ın kendi hatası
+V6_WHY=""
+v6_fail_rec() {
+    local e; e=$(I6 -S PREROUTING 2>&1 >/dev/null | head -n 1)
+    printf '%s %s\n' "$(date +%s)" "${V6_WHY:-?}${e:+ ($e)}" > "$CACHE/.v6fail" 2>/dev/null
+    return 0
+}
+v6_fail_due() {  # 0: IPv6 ikizi kurulamamış ve son denemeden bu yana bir saat geçti (--check yeniden kurdurur)
+    local t _; [ -s "$CACHE/.v6fail" ] && ag_v6_gate || return 1
+    read -r t _ < "$CACHE/.v6fail"; [[ "$t" =~ ^[0-9]+$ ]] || return 0
+    [ $(( $(date +%s) - t )) -ge 3600 ]
 }
 order6_ok() {    # 0: IPv6 atlaması mangle PREROUTING'te tek, önünde yalnız eklentinin zincirleri
     local s n
@@ -155,12 +170,12 @@ apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenler
     if [ ${#GK[@]} -eq 1 ]; then GS6=("$SET6"); else for g in "${!GK[@]}"; do GS6+=("ag6_cl$((g + 1))"); done; fi
     for g in "${!GK[@]}"; do for x in ${GL[g]}; do [ -s "$CACHE/$x.txt6" ] && { gon+=" $((g + 1)) "; any=1; break; }; done; done
     [ "$any" = 1 ] || { rules6_del; return 0; }
-    command -v ipset >/dev/null 2>&1 || return 1
+    command -v ipset >/dev/null 2>&1 || { V6_WHY="ipset"; return 1; }
     ents6=$(ag_allow_entries6)
     nom6=$( { ag_self6; printf '%s\n' "$ents6" | awk '$1 == "F" { print $2 }'; } | LC_ALL=C sort -u | sed '/^$/d')
     # izinli aralıklar başlangıca göre sıralı ("alt üst", 32 hane; dizgi sırası sayı sırası): izinli bir aralığın tamamen içinde kalan liste
     # aralığı hiç eklenmez, izinli adres daha darsa nomatch (IPv4'teki al_cut kuralı; ikili arama)
-    alf=$(mktemp) || return 1
+    alf=$(mktemp) || { V6_WHY="mktemp"; return 1; }
     printf '%s\n' "$ents6" | LC_ALL=C awk "$A6_AWK"'$1 == "F" && a6net($2) != "" { print A6LO, A6HI }' | LC_ALL=C sort > "$alf"
     for x in $all_l; do awk -v n="$x" 'index($0, ":") { print n, $1 }' "$CACHE/$x.txt6" 2>/dev/null; done |
         LC_ALL=C awk -v gmap="$gmap" -v ng="${#GK[@]}" -v gon="$gon" -v un="$SET6" -v nom="$nom6" -v alf="$alf" "$A6_AWK"'
@@ -179,7 +194,7 @@ apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenler
             END { if (ng > 1) for (g = 1; g <= ng; g++) { if (!index(gon, " " g " ")) continue
                       s = "ag6_cl" g; head(s); for (i = 1; i <= C[g]; i++) print "add " s "_t " E[g, i] " -exist"; tail(s) }
                   head(un); for (i = 1; i <= cu; i++) print "add " un "_t " U[i] " -exist"; tail(un) }' |
-        ipset restore -exist || { rm -f "$alf"; log "$(tx "IPv6 kümesi doldurulamadı" "could not fill the IPv6 set")"; return 1; }
+        ipset restore -exist || { rm -f "$alf"; V6_WHY="$(tx "IPv6 kümesi doldurulamadı" "could not fill the IPv6 set")"; log "$V6_WHY"; return 1; }
     rm -f "$alf"
     ag_chain_new
     for g in "${!GK[@]}"; do read -r pk pt pu <<< "${GK[g]}"; [ "$pt" = - ] && pt=""; [ "$pu" = - ] && pu=""
@@ -208,7 +223,7 @@ apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenler
         local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
         printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups6.tmp.$$"
     done
-    XT_IPT=ip6tables ag_chain_load "${XC6[@]}" "$CHAIN" || { rm -f "$CACHE/groups6.tmp.$$"; log "$(tx "IPv6 kuralları yüklenemedi" "could not load the IPv6 rules")"; return 1; }
+    XT_IPT=ip6tables ag_chain_load "${XC6[@]}" "$CHAIN" || { rm -f "$CACHE/groups6.tmp.$$"; V6_WHY="$(tx "IPv6 kuralları yüklenemedi" "could not load the IPv6 rules")"; log "$V6_WHY"; return 1; }
     for s in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do
         printf '%s\n' "${XC6[@]}" | grep -qx "$s" || { I6 -F "$s" 2>/dev/null; I6 -X "$s" 2>/dev/null; }
     done
@@ -216,7 +231,7 @@ apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenler
     for s in $(ipset list -n 2>/dev/null | grep -E '^ag6_cl[0-9]+$'); do
         [ ${#GK[@]} -gt 1 ] && [[ "$gon" == *" ${s#ag6_cl} "* ]] || ipset destroy "$s" 2>/dev/null
     done
-    order6_fix
+    order6_fix || { V6_WHY="$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
 }
 xchains_del() {  # "hariç" kiplerinin alt zincirleri (AG_CLX1 …); ana zincirden atlama kalmamış olmalı
     local x; for x in $(M -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do M -F "$x" 2>/dev/null; M -X "$x" 2>/dev/null; done
@@ -367,7 +382,8 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     # artık kullanılmayan grup kümeleri (politika sayısı azaldı)
     for s in $(ipset list -n 2>/dev/null | grep -E '^ag_cl[0-9]+$'); do printf '%s\n' "${GS[@]}" | grep -qx "$s" || ipset destroy "$s" 2>/dev/null; done
     order_fix || return 1
-    apply6 || return 1                       # IPv6 ikizi (kapı kapalıysa ya da IPv6 aralığı yoksa kaldırılır)
+    # IPv6 ikizi (kapı kapalıysa ya da IPv6 aralığı yoksa kaldırılır); kurulamazsa IPv4 kuralı yine geçerli, arıza .v6fail'de (H24)
+    if apply6; then rm -f "$CACHE/.v6fail"; else v6_fail_rec; fi
     allow_sum > "$CACHE/.allowsum" 2>/dev/null
     return 0
 }
@@ -377,7 +393,7 @@ case "${1:-}" in
     --apply) date +%s >> "$(dirname "$CACHE")/csfpost.times" 2>/dev/null; apply; exit $? ;;
     # her turda (eklenti): kural yerinde ve Imunify'dan önce mi; sıra bozulmuşsa düzelt. csf.allow değiştiyse 3 döner
     # (muafiyetler yeniden kurulmalı: --sync)
-    --check) M -L "$CHAIN" -n >/dev/null 2>&1 || exit 1; order_fix || exit 1; check6 || exit 1
+    --check) M -L "$CHAIN" -n >/dev/null 2>&1 || exit 1; order_fix || exit 1; check6 || exit 1; v6_fail_due && exit 3
              [ "$(cat "$CACHE/.allowsum" 2>/dev/null)" = "$(allow_sum)" ] || exit 3; exit 0 ;;
     --sync) hook_add; apply; exit $? ;;          # eklenti: indirmeden csfpost satırı + kural (portlar ya da kaynak seçimi değişti)
     --remove) rules_del; hook_del; rm -f "$CACHE/status" "$CACHE/active"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;

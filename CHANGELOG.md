@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.19.19
+
+- Right after a run, *Needs review* showed a skipped block without its reason (and offered a ban even when the block
+  holds the server's own address) until the panel's data was rebuilt. The background job that prepares the panel's data
+  at the end of a run used the run's temporary directory, which the run removes when it ends; reading the event log
+  then came back empty and the row was built from the day's marker alone. The job now uses its own temporary directory,
+  so the row comes from the event with its reason. A skipped-block row that has no event behind it still says when the
+  block holds the server's own address.
+- With CSF's `IPV6` on and a public IPv6 address on the server, the firewall check also looks at CSF's `ip6tables`
+  rules: if only that set is missing, the firewall problem is reported (before, only the `iptables` set was checked).
+  The state name is unchanged (`norules`); the panel, email, Slack and log say which set is missing (IPv4, IPv6 or both),
+  and `ip_info` lists `fw_norules` in `gaps` only for addresses of the family whose set is missing. With `IPV6` off or no
+  public IPv6 address nothing changes.
+- When the IPv6 twin of the rented-server list and provider rule cannot be applied (measured: with the legacy
+  `iptables` backend and the kernel's IPv6 mangle table not loaded, `ip6tables` refuses every mangle command), the IPv4
+  rule is still applied and counted as applied; before, the whole rule was reported as failing on every run and the
+  list download was counted as failed. The IPv6 problem is reported on its own, with `ip6tables`' error, after two runs
+  (firewall and plugin), and the plugin tries the IPv6 rule again every hour and after every CSF reload.
+
 ## 1.19.18
 
 - IPv6 bans in files included from `csf.deny` (`Include …`) are now read everywhere IPv6 bans are shown: the IPv6

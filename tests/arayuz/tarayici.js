@@ -2442,6 +2442,27 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.unroute('**/api.php', rL);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     }
+    // H33 (1.19.19): IPv6 kapısı açıkken motor boş kural takımını health.fam'da verir ("6", "4 6"); güvenlik duvarı çipinin ipucu ve tur
+    // kartının alt sözü hangi takımın (iptables / ip6tables) boş olduğunu söyler — tek söz (csfTxt). fam yokken önceki söz
+    for (const fam of ['6', '4 6']) {
+      const rH = async (route) => { const pd = route.request().postData() || ''; if (!/^a=status(&|$)/.test(pd)) return route.fallback();
+        let r; try { r = await route.fetch(); } catch (e) { return; } let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+        if (j && j.ok) j.health = { csf: 'norules', lfd: 'ok', lfd_age: 600, fam: fam };
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
+      await page.route('**/api.php', rH);
+      await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+      const want = fam === '6' ? "CSF'in IPv6 kuralları (ip6tables) yüklü değil: IPv6 banları uygulanmıyor" : 'CSF kuralları yüklü değil (IPv4 ve IPv6)';
+      for (const w of [1280, 390]) {
+        await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300);
+        // bandın alt sözü test makinesinde crontab satırı olmadığı için "cron yok" sözünü gösterir (önceliği daha yüksek): yalnız çipin ipucu
+        const hz = await page.evaluate(() => ({ tips: [...document.querySelectorAll('.ag-hc')].map(x => x.title), band: (document.querySelector('.ag-band b') || {}).textContent || '' }));
+        check('H33 güvenlik duvarı sözü boş takımı anar (fam ' + fam + ', ' + w + ' px): güvenlik duvarı çipinin ipucu', hz.tips.indexOf(want) >= 0, JSON.stringify(hz));
+        await layoutChecks(page, 'fw-fam-' + fam.replace(/\s/g, ''), w); await shot('fw-fam-' + fam.replace(/\s/g, '') + '-' + w);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.unroute('**/api.php', rH);
+    }
+    await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     // CSF'te IPV6 kapalı: csf.deny / csf.allow satırı kural değildir (ölçüldü, CSF 16.33) → listelerde yok; geçici liste kalır, eylem yok.
     // 1.19.10: aynı yüklemede satır sınırı aşılmış (v6.n satırlardan çok) → Aktif banlar listenin altında "ilk N" sözü bir kez
     V6CSF = 0; V6N = 600; await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);

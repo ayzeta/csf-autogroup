@@ -85,5 +85,24 @@ SRC="l5|file://$T/genis.txt" ONLY=l5 cb $T/acik
 s7() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s7 CSF_BIN=/bin/true SRC="g7|198.51.100.10,2001:db8:e::/24,2001:db8:f::/48" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
 s7 $T/acik
 k "sınırdan geniş IPv6 aralığı sayılır: kiralık listede 9. alan 1 / 10. alan 19, izinli serviste 1 / 29; alınanlar listede (2 ve 1)" "$([ "$(grep '^l5|' $T/acik/c/status | cut -d'|' -f9-10)" = '1|19' ] && [ "$(grep -c . $T/acik/c/l5.txt6)" = 2 ] && [ "$(cut -d'|' -f9-10 $T/acik/s7/status)" = '1|29' ] && [ "$(cut -d'|' -f8 $T/acik/s7/status)" = 1 ]; echo $?)"
+# ── 6. IPv6 İKİZİ KURULAMIYOR (H24, 1.19.19): legacy arka uçta çekirdeğin IPv6 mangle tablosu yüklü değilken ip6tables / ip6tables-restore
+#    hata verir (taklitlerin hata satırı gerçek çıktıdan: scratchpad asn\legacy-11916.out). IPv4 kuralı kurulur ve araç BAŞARILI döner (önce
+#    1: motor kiralık listeyi her turda "kurulamadı" sayıyordu); arıza sebebiyle CACHE/.v6fail'de; --check taze arızada 0, bir saat sonra 3
+#    (yeniden kurdurur); ikiz kurulunca dosya silinir. Eski araçla düşer
+B2=$T/bin2; mkdir -p $B2; cp $B/* $B2/
+printf '%s\n' "ip6tables v1.8.10 (legacy): can't initialize ip6tables table \`mangle': Table does not exist (do you need to insmod?)" 'Perhaps ip6tables or your kernel needs to be upgraded.' > $T/le.txt
+printf '%s\n' '#!/bin/bash' "case \" \$* \" in *\" -t mangle \"*) cat $T/le.txt >&2; exit 3 ;; esac" 'exit 0' > $B2/ip6tables
+printf '%s\n' '#!/bin/bash' 'cat > /dev/null' "head -n 1 $T/le.txt >&2; exit 1" > $B2/ip6tables-restore; chmod +x $B2/*
+cbl() { local R=$1; shift; LOGD=$R/log PATH="$B2:$PATH" CSF_DIR=$R/csf CSF_VAR=$R/var LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/c bash "$TL/cloud-ban.sh" "$@" >/dev/null 2>&1; }
+R=$T/leg; kur $R 1
+SRC="l1|file://$R/src/l1.txt"$'\n'"l2|file://$R/src/l2.txt" cbl $R; rl=$?
+cbl $R --check; rc1=$?
+k "IPv6 ikizi kurulamıyor: araç başarılı (IPv4 kuralı kurulu: groups yazıldı), groups6 yok, .v6fail adımı ve ip6tables'ın hatasıyla; taze arızada --check 0 ($rl / $rc1)" \
+    "$([ "$rl" = 0 ] && [ -s $R/c/groups ] && [ ! -e $R/c/groups6 ] && grep -q "^[0-9]* IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can't initialize ip6tables table .mangle.: Table does not exist" $R/c/.v6fail && [ "$rc1" = 0 ]; echo $?)"
+sed -i "s/^[0-9]* /$(( $(date +%s) - 4000 )) /" $R/c/.v6fail 2>/dev/null
+cbl $R --check; rc2=$?
+k "IPv6 ikizi kurulamıyor: taze arızada --check 0, bir saatten eski arızada 3 (yeniden kurdurur) ($rc1 / $rc2)" "$([ "$rc1" = 0 ] && [ "$rc2" = 3 ]; echo $?)"
+cb $R --sync
+k "IPv6 ikizi kurulunca .v6fail silinir, groups6 yazılır" "$([ ! -e $R/c/.v6fail ] && [ -s $R/c/groups6 ]; echo $?)"
 [ "$F" = 0 ] && echo "  ✓ kiralık liste kuralının IPv6 ikizi ve izinli servislerin IPv6 satırları (taklit, gerçek kesitler)"
 exit "$F"
