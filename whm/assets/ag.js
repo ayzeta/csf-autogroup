@@ -6331,7 +6331,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         else if (k.t === 'port') own.push(statePill('part', t('l_part_ip'), t('l_part_h')) + '<div class="ag-muted" style="margin-top:2px">' + esc(tokRule(tokR(k))) + '</div>');
         if (k.inc && own.length) own[own.length - 1] += '<div class="ag-muted ag-lv-x">' + esc(t('v6_inc', k.inc)) + '</div>';   // Include edilen dosyadaki ban (H28)
       });
-      // üst birimler: /64 blok, /56 site, /48 ağ (motorun d.lvs sırası); her satır birimi bütünüyle kapsayan kayıtların sözleriyle
+      // üst birimler: /64 blok, /56 site, /48 ağ, duyurulan aralık (H37, 1.19.22: /48'den geniş duyuru; kaydı "lv":"pfx6") — motorun d.lvs
+      // sırası; her satır birimi bütünüyle kapsayan kayıtların sözleriyle, eylemleri ve kural sayımı öteki birimlerinkiyle aynı işlevlerden
       var LB = { 64: t('lv_24'), 56: t('lv6_56'), 48: t('lv_16') };
       var rows = Object.keys(d.lvs || {}).map(function (u) {
         // izlenen blokta İzlemeden çıkar (V7a; IPv4 kartının izlenen satırı gibi)
@@ -6352,7 +6353,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
         var up = up6Of(d, u); if (up && s.e !== 'ban') b6 += lvPaths(up.lv, up.pp, false, true);   // site (/56), ağ (/48): kural sayımı (V7b)
         if (up && up.watch) b6 += '<div class="ag-muted ag-lv-x">' + b64Watch(up.watch) + '</div>';   // izlenen site / ağ (V7c)
         var sf = s.self && !d.self && s.e !== 'alw' && !sayS(b6) ? '<div class="ag-muted ag-lv-x">' + esc(t('lv6_self')) + '</div>' : '';
-        return '<tr' + (s.self ? ' data-self="1"' : '') + '><td>' + esc(LB[u.split('/')[1]] || '') + '</td><td class="ag-lv-c">' + cidrLink(u) + '</td><td>' + cell + sf + b6 +
+        return '<tr' + (s.self ? ' data-self="1"' : '') + '><td>' + esc(s.lv === 'pfx6' ? t('lv_pfx') : LB[u.split('/')[1]] || '') + '</td><td class="ag-lv-c">' + cidrLink(u) + '</td><td>' + cell + sf + b6 +
           (ub ? '<div class="ag-lv-act">' + ub + '</div>' : '') + '</td></tr>';
       }).join('') + lv6Geo(d).map(lvTr).join('');     // kiralık liste / sağlayıcı kuralı (V8a): boyutsuz katmanlar birimlerden sonra (IPv4 tablosunun sırası)
       var lvT = rows ? '<table class="ag-im-t ag-lv-t"><thead><tr><th>' + esc(t('lv_c1')) + '</th><th>' + esc(t('lv_c2')) + '</th><th>' + esc(t('lv_c3')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' : '';

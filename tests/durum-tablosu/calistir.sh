@@ -3569,7 +3569,69 @@ mcheck "duyurulan IPv6 aralığı (gerçek ris6 kesiti): en dar önek — 5 ayr�
     "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2a03:2880::/32\",\"n\":5,.*\"lv\":\"pfx6\"' \"\$(EVF)\" && ! grep '\"cidr\":\"2a03:2880::/32\"' \"\$(EVF)\" | grep -q -e 'f007::a' -e '2a03:2880:1:1::a'"
 mcheck "duyurulan IPv6 aralığının kartı aralığın kendisini birim sayar (içinde daha dar duyuru olsa da; bansız aralıkta da): /32 ve /36 kartında kendi satırı" \
     "python3 -c 'import sys, json; f = lambda p: [x for x in json.load(open(p)).get(\"up6\", []) if x[\"lv\"] == \"pfx6\"]; a = f(sys.argv[1]); b = f(sys.argv[2]); z = f(sys.argv[3]); sys.exit(0 if a and a[0][\"u\"] == \"2a03:2880::/32\" and a[0][\"pp\"][0][\"n\"] == 5 and b and b[0][\"u\"] == \"2a03:2880::/36\" and z and z[0][\"u\"] == \"2a03:2880::/32\" and z[0][\"pp\"][0][\"n\"] == 0 else 1)' '$W/out/v6px.32' '$W/out/v6px.36' '$W/out/v6px.0'"
-if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
+# IPv6 ADRES KARTINDA DUYURULAN ARALIK (H37, 1.19.22): IPv4 adres kartının "Duyurulan aralık" satırı IPv6'da — /48'i bütünüyle içeren en dar
+# duyurulan önek /48'den genişse lvs'te dördüncü birim (sonda, kaydının sonunda "lv":"pfx6"), seviye açıksa kural sayımı up6'da (turla aynı
+# sayım, v6_count). Kendisi /48 duyurulan adreste ve ağ verisi yokken satır yok; düz metin sorgu IPv4'ün yerinde ve etiketiyle yazar
+v7mk v6pa 1
+if kok_on; then
+    ris6kur 2a032880000000000000000000000000 32 32934; cp "$REPO/tests/durum-tablosu/ris6-kesit.idx" "$R/var/lib/csf_autogroup/net/ris6.idx"
+    for x in 1 2 3 4 5; do v6s 2a03:2880:f10$x::a; done; quiet
+    run --lookup 2a03:2880:f101::a --json > "$W/out/v6pa.1" 2>/dev/null; run --lookup 2a03:2880:1:1::a --json > "$W/out/v6pa.2" 2>/dev/null
+    run --lookup 2a03:2880:f007::a --json > "$W/out/v6pa.3" 2>/dev/null; run --lookup 2a03:2880:f101::a > "$W/out/v6pa.t" 2>/dev/null
+    run --ip-info 2a03:2880:f101::a > "$W/out/v6pa.ii" 2>/dev/null
+    printf '%s\n' RULE6_PFX_ALL_ON=0 >> "$R/app/config.env"; run --lookup 2a03:2880:f101::a --json > "$W/out/v6pa.4" 2>/dev/null
+fi
+mcheck "IPv6 adres kartı · duyurulan aralık birimi: lvs'te /64 /56 /48'den sonra en dar duyurulan önek (kaydının sonunda lv pfx6); /36 içindeki adreste /36; kendisi /48 duyurulan adreste yok" \
+    "python3 -c 'import sys, json; L = lambda p: json.load(open(p))[\"lvs\"]; a = L(sys.argv[1]); b = L(sys.argv[2]); c = L(sys.argv[3]); k = list(a); sys.exit(0 if k == [\"2a03:2880:f101::/64\", \"2a03:2880:f101::/56\", \"2a03:2880:f101::/48\", \"2a03:2880::/32\"] and list(a[k[3]])[-1] == \"lv\" and a[k[3]][\"lv\"] == \"pfx6\" and a[k[3]][\"e\"] == \"none\" and list(b)[3] == \"2a03:2880::/36\" and len(c) == 3 and all(\"lv\" not in v for v in c.values()) else 1)' '$W/out/v6pa.1' '$W/out/v6pa.2' '$W/out/v6pa.3'"
+mcheck "IPv6 adres kartı · duyurulan aralığın kural sayımı turla aynı sayımdan (up6 pfx6: 5 / 5, alt birim 5, bildirir); seviye kapalıyken satır kalır, sayım yok" \
+    "python3 -c 'import sys, json; f = lambda p: [x for x in json.load(open(p)).get(\"up6\", []) if x[\"lv\"] == \"pfx6\"]; a = f(sys.argv[1]); d = json.load(open(sys.argv[2])); sys.exit(0 if a and a[0][\"u\"] == \"2a03:2880::/32\" and a[0][\"pp\"][0][\"n\"] == 5 and a[0][\"pp\"][0][\"t\"] == 5 and a[0][\"pp\"][0][\"u\"] == 5 and a[0][\"pp\"][0][\"r\"] == 1 and not [x for x in d.get(\"up6\", []) if x[\"lv\"] == \"pfx6\"] and \"2a03:2880::/32\" in d[\"lvs\"] else 1)' '$W/out/v6pa.1' '$W/out/v6pa.4'"
+mcheck "IPv6 düz metin sorgu: duyurulan aralık satırı IPv4 sorgusunun yerinde ve etiketiyle (adresten hemen sonra); ip_info değişmez (birim alanı yok)" \
+    "sed -n 2p '$W/out/v6pa.t' | grep -qE '^  Duyurulan aralık +2a03:2880::/32\$' && ! grep -q '2a03:2880::/32' '$W/out/v6pa.ii'"
+v7mk v6pb 1
+if kok_on; then v6s 2a03:2880:f101::a; quiet; run --lookup 2a03:2880:f101::a --json > "$W/out/v6pb.1" 2>/dev/null; run --lookup 2a03:2880:f101::a > "$W/out/v6pb.t" 2>/dev/null; fi
+mcheck "IPv6 adres kartı · ağ verisinin IPv6 dizini yokken duyurulan aralık satırı yok (yalnız /64 /56 /48), düz metinde de" \
+    "python3 -c 'import sys, json; sys.exit(0 if len(json.load(open(sys.argv[1]))[\"lvs\"]) == 3 else 1)' '$W/out/v6pb.1' && ! grep -q 'Duyurulan aralık' '$W/out/v6pb.t'"
+# BLOKTAN DAR IPv6 ARALIK BANI SAYIMDAN DÜŞÜRÜR (H38, 1.19.22): /80 bütün-port aralık banının altındaki adres hiçbir seviyede sayılmaz (IPv4'te
+# kapsama altındaki tekil eşiğe sayılmaz; karar c6d'den, ol 2). /64 aralık banının adresleri bugünkü gibi üst seviyede sayılır (banlı alt birim)
+v7mk v6nr 1
+if kok_on; then
+    printf '%s\n' "2001:db8:80:1::/80 # elle dar aralik - $DT" "2001:db8:81:1::/64 # elle blok - $DT" >> "$D"
+    for x in a b c; do v6s 2001:db8:80:1::$x; done; v6s 2001:db8:80:1:1::a       # üçü /80'in altında, biri aynı /64'te /80'in dışında
+    for x in a b; do v6s 2001:db8:80:2::$x; done                                  # aynı sitede (/56) başka blok
+    for x in a b c; do v6s 2001:db8:81:1::$x; done; for x in a b; do v6s 2001:db8:81:2::$x; done   # banlı /64'ün adresleri + aynı sitede başka blok
+    quiet; run --lookup 2001:db8:80:1:1::a --json > "$W/out/v6nr.1" 2>/dev/null; run --lookup 2001:db8:81:2::a --json > "$W/out/v6nr.2" 2>/dev/null
+fi
+mcheck "IPv6 /80 aralık banının altındaki adres blok sayımına girmez (blok 1 / 3: banlanmaz), sitede de sayılmaz (3: kendi bloğunun dışı + öteki blok)" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); s = [x for x in d.get(\"up6\", []) if x[\"lv\"] == \"s56\"]; sys.exit(0 if d[\"b64\"][\"pp\"][0][\"n\"] == 1 and s and s[0][\"pp\"][0][\"n\"] == 3 else 1)' '$W/out/v6nr.1' && ! grep -q '\"cidr\":\"2001:db8:80:1::/64\"' \"\$(EVF)\""
+mcheck "IPv6 /64 aralık banı sayımı değiştirmez: banlı bloğun 3 adresi sitede sayılır (5, alt birim 2), banlı blok kendisi tutmaz" \
+    "python3 -c 'import sys, json; d = json.load(open(sys.argv[1])); s = [x for x in d.get(\"up6\", []) if x[\"lv\"] == \"s56\"]; sys.exit(0 if s and s[0][\"pp\"][0][\"n\"] == 5 and s[0][\"pp\"][0][\"u\"] == 2 else 1)' '$W/out/v6nr.2' && grep -q '\"type\":\"warnpfx\",\"cidr\":\"2001:db8:81::/56\",\"n\":5,' \"\$(EVF)\""
+# IPv6 BAN ALTINDA İHLALDE CDN SEBEBİ (H39, 1.19.22): Apache 2.4 hata günlüğünün gerçek biçimi "[client ADRES:port]" (ölçüldü httpd 2.4.62,
+# asn\h39-olc2-11922.out: "[client ::1:60094]"). Port lfd'nin kuralıyla atılır (LF_APACHE_ERRPORT; lfd günlüğündeki "Set to [N]", yoksa 2);
+# ModSecurity satırının sitesi cdn_sites'ta → olay, Kontrol satırı ve e-posta IPv4'ün sözüyle. Günlükte "Set to [1]" iken port atılmaz (lfd de atmaz)
+v6cdn() {
+    v6ubk "$1" 1; kok_on || return 0
+    printf '%s\n' "MODSEC_LOG = \"$R/error_log\"" >> "$R/etc/csf/csf.conf"
+    printf '%s\n' "#t|$NOW" 'site6.example|www.site6.example|192.0.2.81|Cloudflare' > "$R/var/lib/csf_autogroup/cdn_sites"
+    [ -n "${2:-}" ] && echo "$(LC_ALL=C date '+%b %e %H:%M:%S') h lfd[1]: LF_APACHE_ERRPORT: Set to [$2]" >> "$R/lfd.log"
+    local a
+    for a in 2001:db8:60:1::b 2a03:2880::5; do
+        printf '%s\n' "[$DTA] [:error] [pid 3:tid 4] [client $a:51234] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1234\"] [hostname \"www.site6.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
+    done
+    printf '%s\n' "2001:db8:60:1::b # lfd: (mod_security) mod_security (id:1234) triggered by 2001:db8:60:1::b (Unknown): 1 in the last 3600 secs - $DT" "2001:db8:60:1::c # lfd: (sshd) Failed SSH login from 2001:db8:60:1::c (Unknown): 10 in the last 3600 secs - $DT" >> "$D"
+    rm -f "$R/var/lib/csf_autogroup/denemeler"     # ilk turun (günlük yokken) kurduğu önbellek 10 dk geçerli: bu tur yeniden kursun
+    quiet; run --status --json > "$W/out/$1.st" 2>/dev/null; run --inside 2.0.0.0/8 --json > "$W/out/$1.in" 2>/dev/null
+}
+v6cdn v6cdn
+mcheck "IPv6 ban altında ihlal sebebi: hedeflenen site CDN arkasında (Apache [client ADRES:port], port lfd'nin kuralıyla atılır) → olayda kaç adres ve site; CDN'siz adres sayılmaz" \
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"n\":2,.*\"cdn\":1,\"cdn_s\":\"www.site6.example (Cloudflare)\",.*\"kind\":\"net6\"' \"\$(EVF)\""
+mcheck "IPv6 ban altında ihlal satırı (Kontrol edilecekler) ve e-postası aynı CDN sebebiyle (IPv4'ün sözü)" \
+    "python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"cdn_s\"] == \"www.site6.example (Cloudflare)\" else 1)' '$W/out/v6cdn.st' && mtext | grep -q '1 IP: hedeflediği site CDN arkasında: www.site6.example (Cloudflare);'"
+mcheck "IPv4 aralık penceresinin günlük denemeleri IPv6 anahtarını saymaz (H40: \"2a03:…\" 2.0.0.0/8'e sayılıyordu)" \
+    "grep -q '\"tries\":{}' '$W/out/v6cdn.in' && grep -qP '^2a03:2880::5\t' '$R/var/lib/csf_autogroup/denemeler'"
+v6cdn v6cdn1 1
+mcheck "IPv6 CDN sebebi: lfd günlüğünde LF_APACHE_ERRPORT 1 iken port atılmaz (lfd de atmaz): CDN sebebi yok" \
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"cdn\":0,\"cdn_s\":\"\",' \"\$(EVF)\""
+if [ -n "${AG_KOK:-}" ]; then             # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }
     printf '\nMotor kuralları (süzgeç %s; %s kural süzgeç dışı, atlandı)\n%s' "$AG_KOK" "$SKIPN" "$ML"

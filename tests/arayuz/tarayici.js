@@ -2369,6 +2369,34 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.unroute('**/api.php', r9);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     }
+    // IPv6 ADRES KARTINDA DUYURULAN ARALIK (1.19.22, H37): motorun lvs'inde /64 /56 /48'den sonra duyurulan önek ("lv":"pfx6"; durum tablosu v6pa
+    // kökünün gerçek çıktısının biçimi), kural sayımı up6 pfx6 satırından. Satır öteki birim satırlarının çizicisiyle: adı "Duyurulan aralık",
+    // adresi aralık kartına açılır, kural sayımı lvPaths, eylemler u6Items (elle ban yalnız /64 /56 /48'de: Banla yok, Sustur var)
+    {
+      const A12 = '2a03:2880:f101::a', P12 = '2a03:2880::/32';
+      const LK12 = Object.assign({}, V6B, { ip: A12, deny: '', temp: '', wl: '', lig: '', wfull: 0, st: { e: 'ban', k: [{ t: 'ip', a: A12, m: 'all', end: 0 }] },
+        lvs: { '2a03:2880:f101::/64': { e: 'none', k: [] }, '2a03:2880:f101::/56': { e: 'none', k: [] }, '2a03:2880:f101::/48': { e: 'none', k: [] }, [P12]: { e: 'none', k: [], lv: 'pfx6' } },
+        b64: { u: '2a03:2880:f101::/64', on: 1, pp: [{ p: 'all', n: 1, t: 3, r: 2 }], win: 7, watch: null },
+        up6: [{ lv: 's56', u: '2a03:2880:f101::/56', on: 1, pp: [{ p: 'all', n: 1, t: 3, r: 1, u: 1, su: 2 }], win: 7 }, { lv: 'n48', u: '2a03:2880:f101::/48', on: 1, pp: [{ p: 'all', n: 1, t: 4, r: 1, u: 1, su: 2 }], win: 7 },
+          { lv: 'pfx6', u: P12, on: 1, pp: [{ p: 'all', n: 5, t: 5, r: 1, u: 5, su: 2, hit: 1 }], win: 7 }], ign6: null });
+      const r12 = async (route) => { const pd = route.request().postData() || '', pdd = decodeURIComponent(pd.replace(/\+/g, ' '));
+        const ip = (/(?:^|&)ip=([^&]+)/.exec(pdd) || [])[1] || '';
+        if (/^a=lookup/.test(pd) && ip === A12) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LK12) });
+        return route.fallback(); };
+      await page.route('**/api.php', r12);
+      const k12 = await v6ac(A12);
+      const p12 = await page.evaluate((p) => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
+        const tr = Array.from(d.querySelectorAll('.ag-lv-t tbody tr')).find(r => (r.cells[1] || {}).textContent.trim() === p);
+        return tr ? { l: tr.cells[0].textContent.trim(), lnk: !!tr.cells[1].querySelector('[data-ip="' + p + '"]'), lvt: !!tr.querySelector('.ag-lvt'), txt: tr.cells[2].innerText.replace(/\s+/g, ' '),
+          acts: Array.from(tr.querySelectorAll('[data-act]')).map(b => b.getAttribute('data-act')).join(',') } : null; }, P12);
+      check('IPv6 adres kartı · duyurulan aralık satırı (H37): birimlerden sonra "Duyurulan aralık" adıyla, adres aralık kartına açılır, kural sayımı (5 / 5, bildirir), satırda yalnız Sustur',
+        !!k12 && !!p12 && k12.rows.map(r => r.l).join() === 'Blok,Site,Ağ,Duyurulan aralık' && p12.lnk && p12.lvt && /5\s*\/\s*5/.test(p12.txt) && /bildirir/i.test(p12.txt) && p12.acts === 'ignore', JSON.stringify({ rows: k12 && k12.rows.map(r => r.l), p12 }));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-pfx', w); await shot('ipv6-kart-pfx-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate(() => { document.querySelectorAll('.ag-drawer [data-dr="x"]').forEach(x => x.click()); });
+      await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+      await page.unroute('**/api.php', r12);
+    }
     // IPv6 BAN ALTINDA İHLAL (1.19.21, H23): motorun v6.rv "under_ban" satırları (durum tablosu v6ub kökünün gerçek çıktısının biçimi) Kontrol
     // edilecekler'de IPv4 satırının bileşenleriyle: koyu "Ban altında ihlal" rozeti (leak), neden IP sayısı + servisler, not kapsamanın adı ve
     // başlangıcı (ubNote), düşme sözü; aralık başına (elle aralık banı) ve adres başına (kiralık liste) satır. Adres kartının Açık bulgular

@@ -207,7 +207,9 @@ settings, with no prompts. `config.env` is left untouched.
   (`csf -r`, `csf -ra`; the firewall is open for a few seconds while it
   reloads, and the rented-server rule cuts new connections only, so a
   connection opened meanwhile stays up), or the site the IP hit is behind a
-  CDN (the firewall sees the CDN, not the visitor).
+  CDN (the firewall sees the CDN, not the visitor). The CDN cause is found for
+  IPv6 addresses too: Apache writes the client as `ADDRESS:port`, and the port
+  is dropped the way lfd drops it (`LF_APACHE_ERRPORT`).
   Every row says the latest date it drops off the list by itself if nothing new comes:
   the review period (*Days kept in the list*, default 7 days) after its last attempt,
   warning or violation. Rows are re-checked against today's data and drop earlier
@@ -315,8 +317,12 @@ settings, with no prompts. `config.env` is left untouched.
   addresses cannot be banned; a range that overlaps an allow entry asks for an
   extra confirmation (the allowed addresses keep passing). A range ban also cuts
   the connections this server opens to that range; single-address bans inside it
-  stay in place. The `/64`, `/56` and `/48` rows also show the IPv6 rule's
-  count and, when the block is watched, its watch (see
+  stay in place. When the downloaded network data has an IPv6 file and the
+  address's `/48` lies in an announced prefix wider than `/48`, the card also has
+  an *Announced range* row (the plain-text `--lookup` prints it too); that row
+  can be muted and its own ban removed, but it is not banned by hand (like the
+  announced range's own card). The `/64`, `/56`, `/48` and announced range rows
+  also show the IPv6 rule's count and, when the block is watched, its watch (see
   [How grouping works](#how-grouping-works)); an address or range can be muted
   from its card. Owner, bans by service and allows for an IPv6 range are IPv4
   only so far. When a rented-server list or a provider rule covers an IPv6
@@ -687,7 +693,10 @@ downloaded network data, default 5 addresses from at least 2 different `/48`s;
 not counted when the network data has no IPv6 file). Addresses are counted as
 for the block, within the level's own period (`WIN`, days). The addresses of a
 unit that reached its own threshold are not counted again on the level above;
-addresses of banned blocks are. A unit already banned as a whole is not
+addresses of banned blocks are. An address under an every-port range ban
+narrower than a block (for example a `/80`) is not counted on any level, the
+way an IPv4 single under a range ban is not; `/64` and wider range bans do not
+change the count. A unit already banned as a whole is not
 reported; a unit is reported once a day at most and not again without a new
 address. A unit that holds one of this server's addresses is not reported
 (only the run log names it). Reports go to History (*Suspicious IPv6 site /

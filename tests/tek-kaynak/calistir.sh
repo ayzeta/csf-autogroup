@@ -737,7 +737,7 @@ else echo "GEÇTİ: kiralık liste IPv6 ikizi tek kaynak (üyelik tek okuyucu, I
 # S.allows dizilerine KARIŞTIRILMAZ (onları okuyan IPv4 hesapları IPv6 adresini bilmez), satırın durum sözü v6RowState'ten, eylemleri MI'den.
 # Ayrı "IPv6 kayıtları" kartı (v6Card) yok
 xa=$(grep -c 'function adv(tok,   nf, f, i, kv, v, pf)' "$SHF")
-xb=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
+xb=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p && /done < <\(v6_scan "\$h" "\$now"( "\$px")?\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")   # "$px": duyurulan aralık birimi (H37)
 xc=$(awk '/^v6_json\(\) \{/ { p = 1 } p && /done < <\(v6_scan "" "\$now"\)/ { n++ } p && /^}/ { exit } END { print n + 0 }' "$SHF")
 xd=$(awk '/^  function v6RowState\(g, csf6\) \{/ { p = 1 } p { print } p && /^  }$/ { exit }' "$J" | grep -c 'tokText(keyTok(o))')
 xf=$(for fn in 'g6G(r)' 'g6All()' 'a6All()' 'g6Items(r)' 'g6Addr(r)' 'g6Row(g)' 'a6Row(r)' 'g6Hay(g)' 'v6Now(c)' 'v6Items(c)'; do
@@ -817,7 +817,8 @@ else echo "GEÇTİ: IPv6 sayımı tek işlev (v6_count, bütün seviyeler: tur v
 # cov_load, sgl_elig, under_events) girmez; olay türü IPv4'ünkü (under_ban; yeni tür yok). Panel: IPv6 Kontrol satırı ve kartlar IPv4'ün ban altında
 # ihlal bileşenlerinden (ubNote, rvStates, rvCard)
 ca1=$(grep -c 'function c6d(' "$SHF"); ca2=$(grep -c 'QCS\[QIX\[i\]\]' "$SHF")
-ca3=$(awk '/^v6_count\(\) \{/ { p = 1 } p && /function clx\(/ { q = 1 } q && /d = c6d\(h, r, 0, 1\)/ { n++; q = 0 } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+# 1.19.22 (H38): sayım süzgeci listelerle birlikte bloktan dar aralık banlarını da c6d'den alır (ol 2) — kendi aralık döngüsünü yazmaz
+ca3=$(awk '/^v6_count\(\) \{/ { p = 1 } p && /function clx\(/ { q = 1 } q && /d = c6d\(h, r, 0, 2\)/ { n++; q = 0 } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
 ca4=$(grep -c '< "\$COVERS6_FILE"' "$SHF"); ca5=$(awk '/^v6_cov_load\(\) \{/ { p = 1 } p && /< "\$COVERS6_FILE"/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
 ca6=$(grep -c '> "\$COVERS6_FILE\.tmp\.\$\$"' "$SHF"); ca7=$(grep -cE '^ +if \[\[ "\$x" =~ \^as\(\[0-9\]\+\)\$ \]\]; then +# sağlayıcı' "$SHF")
 ca8=$(awk '/^(v6_ub_rows|v6_ub_events|v6_ub_group|v6_cov_keep|v6_cov_keys|v6_cov_lists)\(\) \{/ { p = 1 } p && /(^|[^a-z_0-9])(cov_decide|cov_prep|cov_load|cov_keep|cov_keys|sgl_elig|under_events|cloud_has|cloud_cover)( |$|;)/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
@@ -827,6 +828,19 @@ ca12=$(awk '/^  function rv6Fact\(a\) \{/ { p = 1 } p && /rvCard\(row\)/ { n++ }
 if [ "$ca1" = 1 ] && [ "$ca2" = 1 ] && [ "$ca3" = 1 ] && [ "$ca4" = 1 ] && [ "$ca5" = 1 ] && [ "$ca6" = 1 ] && [ "$ca7" = 1 ] && [ "$ca8" = 0 ] && [ "$ca9" = 2 ] && [ "$ca10" = 0 ] && [ "$ca11" = 1 ] && [ "$ca12" = 1 ]; then
     echo "GEÇTİ: IPv6 kapsama kararı tek işlev (c6d; sayımın liste süzgeci ona sorar, defter tek okuyucu / tek yazıcı, IPv4 karar işlevlerine girmez, olay türü IPv4'ünkü, panel IPv4 bileşenleriyle)"
 else echo "DÜŞTÜ: IPv6 kapsama kararı tek işlev değil (c6d tanımı $ca1/1, liste servis okuması $ca2/1, clx → c6d $ca3/1, covers6 okuyan $ca4/1 (v6_cov_load'da $ca5/1), yazan $ca6/1, liste anahtarı $ca7/1, IPv6 yolunda IPv4 karar işlevi $ca8/0, under_ban olayı $ca9/2 (IPv4 + IPv6), yeni olay türü $ca10/0, r6Row IPv4 bileşenleri $ca11/1, kart rvCard $ca12/1)"; F=$((F + 1)); fi
+# 1.19.22 (H37 + H39): (a) IPv6 adres kartının duyurulan aralığı tek önek sorusundan (do_lookup6 v6_pfx_load'u çağırır; net_q / v6_pfx_q'ya kendisi
+# sormaz), kural sayımı v6_card'ın tek yolundan (v6_card adres kartında PFX'i atlamaz), panelde aynı birim satırı çizicisi (d.lvs; ayrı satır kurucu
+# yok, adı lv pfx6'dan). (b) CDN sebebi tek çekirdek: cdn_match (denemeler önbelleği ↔ cdn_sites) bir kez tanımlı; IPv4 cdn_hit ve IPv6 cdn_hit6
+# ona sorar, ACCTW yalnız cdn_match'te okunur; IPv6 ban altında ihlal yolu (v6_ub_rows, v6_ub_events) cdn_hit6'ya sorar, "cdn":0 sabiti yazmaz
+cb1=$(awk '/^do_lookup6\(\) \{/ { p = 1 } p && /v6_pfx_load "\$\{h:0:12\}"/ { a++ } p && /(net_q|v6_pfx_q) / { b++ } p && /^}$/ { exit } END { print (a == 1 && b == 0) ? 1 : 0 }' "$SHF")
+cb2=$(awk '/^v6_card\(\) \{/ { p = 1 } p && /PFX:\) continue/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+cb3=$(grep -c "s.lv === 'pfx6' ? t('lv_pfx')" "$J")
+cb4=$(grep -c '^cdn_match() {' "$SHF"); cb5=$(awk '/^cdn_hit6?\(\) \{/ { p = 1 } p && /cdn_match "/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
+cb6b=$(awk '/^cdn_match\(\) \{/ { p = 1 } p && /ACCTW\[\$1\]/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+cb7=$(awk '/^(v6_ub_rows|v6_ub_events)\(\) \{/ { p = 1 } p && /cdn_hit6 "\$h"/ { a++ } p && /(cdn=0|"cdn":0|cdn_hit ")/ { b++ } p && /^}$/ { p = 0 } END { print (a == 2 && b == 0) ? 1 : 0 }' "$SHF")
+if [ "$cb1" = 1 ] && [ "$cb2" = 0 ] && [ "$cb3" = 1 ] && [ "$cb4" = 1 ] && [ "$cb5" = 2 ] && [ "$cb6b" -ge 1 ] && [ "$cb7" = 1 ]; then
+    echo "GEÇTİ: IPv6 adres kartının duyurulan aralığı tek önek sorusundan ve tek sayımdan; IPv6 CDN sebebi IPv4'ün çekirdeğinden (cdn_match)"
+else echo "DÜŞTÜ: IPv6 duyurulan aralık / CDN sebebi tek kaynak değil (do_lookup6 v6_pfx_load $cb1/1, v6_card adres kartında PFX atlıyor $cb2/0, panel satır adı lv pfx6 $cb3/1, cdn_match tanımı $cb4/1, cdn_hit / cdn_hit6 → cdn_match $cb5/2, cdn_match ACCTW okur $cb6b/1+, IPv6 olay / satır cdn_hit6'dan $cb7/1)"; F=$((F + 1)); fi
 # CSF ARTIĞI IPv6 KURALI TEK OKUYUCU (H16, 1.19.17): ip6tables kural dökümü motorda yalnız v6_stray_pass'de okunur (turda v6_stray_scan'den; aday varsa ikinci kez), sonuç
 # dosyası (v6stray) yalnız v6_stray_scan'de yazılır ve v6_stray_load'da okunur; kart, durum, ip_info ve sağlık kaydı o dosyadan. Eklenti
 # CSF'in kuralını SİLMEZ: motorda "ip6tables -D" yalnız kullanıcıya verilen komut metninde (v6_stray_cmd) geçer. Panel S.v6.stray'i yalnız

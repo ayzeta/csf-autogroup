@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.19.22
+
+- The IPv6 address card has an *Announced range* row, like the IPv4 card: when the network data has an IPv6 file and the
+  address's `/48` lies in an announced prefix wider than `/48`, the row shows the prefix, what covers it, the IPv6 rule's
+  count for it (while that level is on) and its mute / remove-ban actions. The plain-text `--lookup <IPv6>` prints the
+  prefix on the same *Announced range* line as for IPv4.
+- An IPv6 address under an every-port IPv6 range ban narrower than a block (for example a `/80`) is no longer counted
+  toward the block, site, network or announced range thresholds, the way an IPv4 single under a range ban is not.
+  `/64` and wider range bans count as before.
+- IPv6 *Violation under a ban* now names the CDN cause too: Apache writes an IPv6 client as `ADDRESS:port`, and the
+  tried-accounts scan now drops the port the way lfd does (`LF_APACHE_ERRPORT`), so the site behind a CDN is found for
+  IPv6 addresses (History event, *Needs review* row, email / Slack).
+- The tried-attempts count of an IPv4 range window no longer counts IPv6 log entries whose address happened to read as
+  an IPv4 number (an address starting with `2a03:` was counted in `2.0.0.0/8`).
+
 ## 1.19.21
 
 - IPv6 *Violation under a ban*: an IPv6 address that lfd bans while an IPv6 range ban, or the IPv6 rule of a
