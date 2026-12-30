@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.20" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.21" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -4863,7 +4863,11 @@ tpk_load() {     # panel için: temp_elig son turun başından (turla aynı penc
 # kararı okur. Önce "zaten kapalı" mantığı beş ayrı yerdeydi, kapsamanın başlangıcı beş ayrı kaynaktan okunuyordu (ülke banında hiç).
 COVERS_FILE="$(dirname "$SAYAC_FILE")/covers"
 declare -A COV_T=() COV_K=() COV_G=()
-COV_LD=""; COV_PAY=""; COV_CCD=",,"; COV_CCP=",,"; COV_TCP=",,"; COV_UDP=",,"
+COV_LD=""; COV_PAY=""; COV_CF=""; COV_CCD=",,"; COV_CCP=",,"; COV_TCP=",,"; COV_UDP=",,"
+cov_pay() {      # → COV_PAY: kararın sayım payı (aşağıda), IPv4 ve IPv6 kararı (cov_decide, v6_count'un c6d'si) aynı değerden; bir kez
+    [ -n "$COV_PAY" ] && return 0
+    COV_PAY=$(conf_val LF_INTERVAL); [[ "$COV_PAY" =~ ^[0-9]+$ ]] || COV_PAY=3600; [ "$COV_PAY" -lt 60 ] && COV_PAY=300
+}
 cov_load() {     # → COV_T[anahtar] = başlangıç (epoch); süreç başına bir kez
     [ -n "$COV_LD" ] && return 0; COV_LD=1; COV_T=()
     local l
@@ -4874,8 +4878,8 @@ cov_load() {     # → COV_T[anahtar] = başlangıç (epoch); süreç başına b
 cov_conf() {     # → COV_PAY sayım payı, COV_CCD / COV_CCP CSF'te banlı kodlar (",FR,AS123,"), COV_TCP / COV_UDP port listesi; bir kez
     # Pay: lfd bir IP'yi LF_INTERVAL saniyelik penceredeki denemelerinden banlar (lfd.pl; boşsa 3600, 60'tan küçükse lfd 300 alır —
     # ölçüldü, CSF 16.33). Kapsama başladıktan sonra bu pencere içinde gelen ban, kapsamadan önceki denemelere de dayanır: "önce".
-    [ -n "$COV_PAY" ] && return 0
-    COV_PAY=$(conf_val LF_INTERVAL); [[ "$COV_PAY" =~ ^[0-9]+$ ]] || COV_PAY=3600; [ "$COV_PAY" -lt 60 ] && COV_PAY=300
+    [ -n "$COV_CF" ] && return 0; COV_CF=1
+    cov_pay
     geo_codes; COV_CCD=",${GC_D// /,},"; COV_CCP=",${GC_P// /,},"     # ülke kodları CSF'in ayarından, sağlayıcılar eklentinin kuralından
     COV_TCP=",$(conf_val CC_DENY_PORTS_TCP | tr -d ' '),"; COV_UDP=",$(conf_val CC_DENY_PORTS_UDP | tr -d ' '),"
     return 0
@@ -7797,8 +7801,13 @@ v6_rv() {        # "LO HI\n…" (tam ban aralıkları) → REPLY = '[olay+drop, 
     # de eşiği tutuyor mu. "W" şüpheli birim satırının, "K" atlanan blok (skip_wl) satırının geçerli anahtarları ("32hane/bit"). Tutmuyorsa
     # (banlar dönem dışına çıktı, kaldırıldı, adresler kapatan bir listeye girdi, seviye kapatıldı, IPv6 kapısı kapandı) satır düşer.
     # Sunucunun kendi adresini içeren birimin şüpheli satırı da düşer (bildirim kuralı; atlanan blok satırı kalır). Sayım yalnız aday satır varsa
-    if v6_gate && LC_ALL=C grep -qaE '"type":"(warnpfx|skip_wl)","cidr":"[0-9a-f]*:' "$EVENTS_FILE" 2>/dev/null; then
-        v6_count ""
+    # BAN ALTINDA İHLAL (H23, 1.19.21): aynı sayımın kararı (v6_count → UB6_*); satırlar v6_ub_rows'tan, sayım yalnız bir kapsama varken
+    local ubr="" cand=0 rws=() rw j
+    if v6_gate; then
+        LC_ALL=C grep -qaE '"type":"(warnpfx|skip_wl)","cidr":"[0-9a-f]*:' "$EVENTS_FILE" 2>/dev/null && cand=1
+        if [ "$cand" = 1 ] || [ -n "$1" ] || v6_cl_files; then v6_count ""; v6_ub_rows; ubr="$REPLY"; fi
+    fi
+    if [ "$cand" = 1 ]; then
         if [ "${RULE6_B64_ALL_ON:-0}" != 0 ]; then
             for u in "${B6U[@]}"; do
                 [ -z "${B6_COV[$u]:-}" ] && [ "${B6_N[$u]:-0}" -ge "$(num "$RULE6_B64_ALL_N")" ] || continue
@@ -7809,7 +7818,7 @@ v6_rv() {        # "LO HI\n…" (tam ban aralıkları) → REPLY = '[olay+drop, 
         # ne bildirilir ne atlandı diye yazılır (v6_unit), satırı da kalmaz
         for k in "${U6K[@]}"; do [ "${U6_HIT[$k]:-0}" = 1 ] && ! v6_self_in "${k#*|}" && ok+=("W ${k#*|}" "K ${k#*|}"); done
     fi
-    REPLY="[$({ printf '%s' "$1" | sed '/^$/d; s/^/F /'
+    mapfile -t rws < <({ printf '%s' "$1" | sed '/^$/d; s/^/F /'
                 for i in "${!IGN6_K[@]}"; do [[ "${IGN6_U[i]}" < "$TODAY" ]] || printf 'G %s %s\n' "${IGN6_LO[i]}" "${IGN6_HI[i]}"; done
                 [ "${#ok[@]}" -gt 0 ] && printf '%s\n' "${ok[@]}"
                 LC_ALL=C grep -aE '"type":"(warnpfx|skip_wl)","cidr":"[0-9a-f]*:[0-9a-f:]*/[0-9]+"' "$EVENTS_FILE" | tac | sed 's/^/E /'; } |
@@ -7824,7 +7833,18 @@ v6_rv() {        # "LO HI\n…" (tam ban aralıkları) → REPLY = '[olay+drop, 
             if (x ~ /"type":"skip_wl"/) { if (!((lo "/" (q[2] + 0)) in OKK)) next } else if (!((lo "/" (q[2] + 0)) in OKW)) next
             for (i = 1; i <= nf; i++) if (FL[i] "" <= lo && FH[i] "" >= hi) next
             for (i = 1; i <= ng; i++) if (GL[i] "" <= lo && GH[i] "" >= hi) next
-            sub(/\}$/, "", x); printf "%s%s,\"drop\":%d}", (n++ ? "," : ""), x, t + rd * 86400 }')]"
+            sub(/\}$/, "", x); printf "%s,\"drop\":%d}\n", x, t + rd * 86400 }')
+    # ban altında ihlal satırı: adresin / aralığın satırı varsa ona "ub" nesnesi olarak eklenir (IPv4 rv_attach: satır = adres), yoksa kendi satırı
+    while IFS= read -r rw; do
+        [ -n "$rw" ] || continue
+        [[ "$rw" =~ \"cidr\":\"([^\"]*)\" ]] || continue
+        for j in "${!rws[@]}"; do
+            [[ "${rws[j]}" == *"\"cidr\":\"${BASH_REMATCH[1]}\""* ]] || continue
+            rw="${rw#*\"cidr\":\"${BASH_REMATCH[1]}\",}"; rw="${rw%,\"drop\":*}"; rws[j]="${rws[j]%\}},\"ub\":{$rw}}"; rw=""; break
+        done
+        [ -n "$rw" ] && rws+=("$rw")
+    done <<< "$ubr"
+    REPLY="[$(IFS=,; printf '%s' "${rws[*]}")]"
 }
 # ── IPv6 OTOMATİK KARAR (V7a, 1.19.12; tasarım devir-ipv6-tasarim.md madde 4, 4b, 9) ─────────────────────────────────────────────────
 # IPv6 YENİ YOL: IPv4'ün sayım ve karar işlevlerine (net_count, b24_hit, range_auto, level_warn …) IPv6 verilmez. Birim B64 = IPv6 blok
@@ -7920,6 +7940,145 @@ v6_cl_k() {      # LİSTELER → REPLY = durum kaydının kapatan öğeleri (IPv
     done
     REPLY="$o"
 }
+# ── IPv6 KAPSAMA DEFTERİ VE BAN ALTINDA İHLAL (H23, 1.19.21) ─────────────────────────────────────────────────────────────────────────────
+# IPv4'ün kapsama defterinin (covers, cov_*) ikizi, AYRI dosyada (covers6; IPv4 okuyucularına IPv6 verilmez). Satır "anahtar|başlangıç":
+# ban:<32 hane>/<bit> ve temp:<32 hane>/<bit> (csf.deny — Include edilenler dahil — ve csf.tempban'daki bütün-port IPv6 aralık banları),
+# cl:<liste>|<kip>|<tcp>|<udp> ve asn:AS<n>|<kip>|<tcp>|<udp> (kuralı yüklü kiralık liste / sağlayıcı: v6_cl_files; kural değişince anahtar
+# değişir, başlangıç yenilenir). Bakım yalnız turda (v6_cov_keep; deneme turu yazmaz), kalkanın satırı silinir; ilk görülen kapsamanın
+# başlangıcı o an (geriye dönük iddia yok). Kapı kapalıyken (v6_gate) defter tutulmaz, dosya kalkar (kalkan kapsama gözlenemez). Karar TEK
+# işlevde: v6_count'un awk'ındaki c6d (none | once | open | under); Kontrol edilecekler satırı (v6_ub_rows), olay / bildirim (v6_ub_events)
+# ve sayımın kapatan liste süzgeci (clx) onu okur
+COVERS6_FILE="$(dirname "$SAYAC_FILE")/covers6"; UNDER6_SEEN="$(dirname "$SAYAC_FILE")/under6.seen"
+declare -A COV6_T=() UB6_K=() UB6_S=() UB6_T=() UB6_V=() UB6_R=() UBR_C=() UBR_K=() UBR_H=(); COV6_LD=""; UB6H=(); UBR=()
+v6_cov_load() {  # → COV6_T[anahtar] = başlangıç (epoch); süreç başına bir kez (v6_cov_keep yeniler)
+    [ -n "$COV6_LD" ] && return 0; COV6_LD=1; COV6_T=()
+    local l
+    [ -r "$COVERS6_FILE" ] || return 0
+    while IFS= read -r l; do [[ "$l" == *"|"* && "${l##*|}" =~ ^[0-9]+$ ]] && COV6_T[${l%|*}]="${l##*|}"; done < "$COVERS6_FILE"
+    return 0
+}
+v6_cov_lists() { # → V6CK_N (liste adları), V6CK_F (IPv6 dosyaları), V6CK_S (kapattığı servisler: "*" her şey, ",web,ssh," …), V6CK_K (defter
+    # anahtarı) — kuralı "kapalı" olmayan, yüklü listeler (v6_cl_files). Anahtar ve servisler TEK yerde: sayım / karar (v6_count) ve defter (v6_cov_keys)
+    local IFS=$' \t\n' i x c v k; V6CK_N=(); V6CK_F=(); V6CK_S=(); V6CK_K=()
+    v6_cl_files || return 1
+    for i in "${!V6CL_N[@]}"; do
+        x="${V6CL_N[i]}"; cl_pol "$x"; [ "$CP_K" = none ] && continue
+        if [[ "$x" =~ ^as([0-9]+)$ ]]; then      # sağlayıcı: IPv4 defterinin anahtarı (cov_gkey: all | exc | ports)
+            case "$CP_K" in all) k="asn:AS${BASH_REMATCH[1]}|all||" ;; exc) k="asn:AS${BASH_REMATCH[1]}|exc|$CP_T|$CP_U" ;; *) k="asn:AS${BASH_REMATCH[1]}|ports|$CP_T|$CP_U" ;; esac
+        else k="cl:$x|$CP_K|$CP_T|$CP_U"; fi
+        if [ "$CP_K" = all ]; then c="*"; else c=","; for v in web ssh ftp cp smtp mread dns; do cl_svc_closed "$x" "$v" && c+="$v,"; done; fi
+        V6CK_N+=("$x"); V6CK_F+=("${V6CL_FS[i]}"); V6CK_S+=("$c"); V6CK_K+=("$k")
+    done
+    [ ${#V6CK_F[@]} -gt 0 ]
+}
+v6_cov_rng() {   # stdin: v6_scan satırları → stdout "R<US>anahtar<US>alt<US>üst" — bütün portları kapatan IPv6 aralık banları (tek adres değil)
+    LC_ALL=C awk -F'\037' "$AWK_A6"'
+        ($2 == "cidr" || $2 == "temp") && $4 == "all" { n = split($3, q, "/"); if (n < 2) next; b = q[2] + 0; if (b < 1 || b > 127) next
+            h = a6hex(q[1]); if (h == "") next; a6span(h, b); print "R\037" ($2 == "cidr" ? "ban" : "temp") ":" A6LO "/" b "\037" A6LO "\037" A6HI }'
+}
+v6_cov_keys() {  # → stdout: şu an yürürlükteki IPv6 kapsamalarının defter anahtarları
+    local i now; printf -v now '%(%s)T' -1
+    v6_files; v6_scan "" "$now" | v6_cov_rng | cut -d$'\037' -f2
+    if v6_cov_lists; then for i in "${!V6CK_K[@]}"; do printf '%s\n' "${V6CK_K[i]}"; done; fi
+    return 0
+}
+v6_cov_keep() {  # tur: defter bakımı (cov_keep'in kuralı)
+    [ "$DRY" = 1 ] && return 0
+    v6_gate || { rm -f "$COVERS6_FILE" 2>/dev/null; COV6_LD=""; return 0; }
+    local k now out=""; local -A nw=()
+    printf -v now '%(%s)T' -1
+    COV6_LD=""; v6_cov_load
+    while IFS= read -r k; do
+        [ -n "$k" ] && [ -z "${nw[$k]+x}" ] || continue
+        nw[$k]="${COV6_T[$k]:-$now}"; out+="$k|${nw[$k]}"$'\n'
+    done < <(v6_cov_keys)
+    if [ -n "$out" ]; then { printf '%s' "$out" > "$COVERS6_FILE.tmp.$$" && mv -f "$COVERS6_FILE.tmp.$$" "$COVERS6_FILE"; } 2>/dev/null || rm -f "$COVERS6_FILE.tmp.$$"
+    else rm -f "$COVERS6_FILE" 2>/dev/null; fi
+    COV6_T=(); for k in "${!nw[@]}"; do COV6_T[$k]="${nw[$k]}"; done
+    return 0
+}
+v6_keytxt() {    # ANAHTAR → REPLY = aralık anahtarının adresi tek yazımla ("ban:2001:db8::/48"); öteki anahtar aynen. cov_parts / cov_text bununla
+    local r="${1#*:}"
+    case "${1%%:*}" in ban|temp) ip6_text "${r%/*}" "${r##*/}"; REPLY="${1%%:*}:$REPLY" ;; *) REPLY="$1" ;; esac
+}
+# satırın / olayın gruplaması: aralık kapsaması aralık başına, geniş kapsama (liste, sağlayıcı) adres başına (IPv4'ün Kontrol satırı kuralı);
+# susturulan adres ya da aralık düşer (ign6_covers). → UBR (satır anahtarları, sıralı), UBR_C[sa] satırın adresi (yazım), UBR_K[sa] kapsama
+# anahtarı, UBR_H[sa] adresler (32 hane, boşlukla)
+v6_ub_group() {
+    local IFS=$' \t\n' h k sa c; UBR=(); UBR_C=(); UBR_K=(); UBR_H=()
+    for h in $(printf '%s\n' "${UB6H[@]}" | LC_ALL=C sort); do
+        ign6_covers "$h" "$h" && continue
+        k="${UB6_K[$h]}"
+        case "${k%%:*}" in
+            ban|temp) v6_keytxt "$k"; c="${REPLY#*:}"; cidr6_range "$c" && ign6_covers "$R6_LO" "$R6_HI" && continue; sa="$k" ;;
+            *) ip6_text "$h"; c="$REPLY"; sa="ip:$h" ;;
+        esac
+        [ -n "${UBR_K[$sa]+x}" ] || { UBR+=("$sa"); UBR_C[$sa]="$c"; UBR_K[$sa]="$k"; }
+        UBR_H[$sa]+="${UBR_H[$sa]:+ }$h"
+    done
+}
+v6_ub_rows() {   # (v6_count'tan sonra) → REPLY = Kontrol edilecekler'in IPv6 "under_ban" satırları (IPv4 satırının alanlarıyla), satır başına bir
+    # (\n ile). Pencere v6_count'unki (banı son REVIEW_DAYS içinde); sebepler IPv4'ün ölçütüyle: csfr_hit (CSF yeniden yüklenmesi — IPv6
+    # zinciri de csf -r'de silinip csfpost'ta geri gelir). CDN sebebi IPv6 adresinde ölçülmedi: cdn 0
+    local IFS=$' \t\n' sa h a t t0 tl n ips cr crt jw b o=""
+    REPLY=""; [ ${#UB6H[@]} -gt 0 ] || return 0
+    csfr_wins; v6_ub_group
+    for sa in "${UBR[@]}"; do
+        v6_keytxt "${UBR_K[$sa]}"; cov_parts "$REPLY"
+        t0=0; tl=0; n=0; ips=""; cr=0; crt=0
+        for h in ${UBR_H[$sa]}; do
+            n=$((n + 1)); t="${UB6_T[$h]}"; { [ "$t0" = 0 ] || [ "$t" -lt "$t0" ]; } && t0=$t; [ "$t" -gt "$tl" ] && tl=$t
+            csfr_hit "$t" && { cr=$((cr + 1)); [ "$REPLY" -gt "$crt" ] && crt=$REPLY; }
+            [ "$n" -le 40 ] || continue
+            ip6_text "$h"; a="$REPLY"; short_reason "${UB6_R[$h]}" "$a"; jstr "$REPLY"; jw="$REPLY"
+            ips+="${ips:+,}{\"ip\":\"$a\",\"host\":\"\",\"why\":$jw,\"svc\":\"${UB6_V[$h]:-other}\",\"t\":$t}"
+        done
+        jstr "$CVN"; b="$REPLY"
+        o+="{\"t\":$t0,\"type\":\"under_ban\",\"cidr\":\"${UBR_C[$sa]}\",\"ck\":\"$CVK\",\"cn\":$b,\"cm\":\"$CVM\",\"tcp\":\"$CVT\",\"udp\":\"$CVU\",\"since\":$(num "${UB6_S[${UBR_H[$sa]%% *}]}"),\"n\":$n,\"last\":$tl"
+        o+=",\"csfr\":$cr,\"cr_t\":$crt,\"cr_iv\":$(( CW_IV / 60 )),\"cdn\":0,\"cdn_s\":\"\",\"total\":$n,\"ips\":[$ips],\"drop\":$(( tl + REVIEW_DAYS * 86400 )),\"kind\":\"$([[ "$sa" == ip:* ]] && echo ip6 || echo net6)\"}"$'\n'
+    done
+    REPLY="$o"
+}
+# TUR: ban altında ihlal olayı (IPv4 under_events'in kuralı): kapsama başına günde bir, yalnız daha önce bildirilmemiş adreslerle (yeni adres yoksa
+# yinelenmez). İşaret dosyası under6.seen: "gün<TAB>adresler (32 hane)<TAB>anahtar" — yalnız yürürlükteki kapsamalar için tutulur. Olay türü
+# IPv4'ünki (under_ban; aralıkta cidr aralık, geniş kapsamada boş — IPv4 gibi), sonda "kind":"net6" / "ip6"; bildirim satırları IPv4'ün
+# bölümüne (UB_MAIL, IE_REVIEW / IC_REVIEW). Deneme turu hesaplar ve gösterir; olay ve işaret yazılmaz
+v6_ub_events() {
+    v6_gate || return 0
+    v6_count ""
+    local IFS=$' \t\n' key h d s x nw cnt cr crt t0 desc tk kd b
+    local -A UK=() SD=() SI=()
+    for h in "${UB6H[@]}"; do UK[${UB6_K[$h]}]+=" $h"; done
+    [ -r "$UNDER6_SEEN" ] && while IFS=$'\t' read -r d s x; do [ -n "$x" ] && { SD[$x]="$d"; SI[$x]="$s"; }; done < "$UNDER6_SEEN"
+    [ "${#UK[@]}" -gt 0 ] && csfr_wins
+    while IFS= read -r key; do
+        [ -n "$key" ] || continue
+        v6_keytxt "$key"; tk="$REPLY"; kd="${key%%:*}"
+        case "$kd" in ban|temp) cidr6_range "${tk#*:}" && ign6_covers "$R6_LO" "$R6_HI" && continue; d="${tk#*:}" ;; *) d="" ;; esac   # susturulan aralık
+        nw=""; cnt=0; cr=0; crt=0
+        for h in $(printf '%s\n' ${UK[$key]} | LC_ALL=C sort); do
+            [[ " ${SI[$key]} " == *" $h "* ]] && continue
+            ign6_covers "$h" "$h" && continue
+            nw+=" $h"; cnt=$((cnt + 1)); U6_R["UB|$h"]="${UB6_R[$h]}"; t0="${UB6_S[$h]}"
+            csfr_hit "${UB6_T[$h]}" && { cr=$((cr + 1)); [ "$REPLY" -gt "$crt" ] && crt=$REPLY; }
+        done
+        [ "$cnt" -gt 0 ] || continue
+        [ "${SD[$key]}" = "$TODAY" ] && continue                             # kapsama başına günde bir: kalanlar yarın
+        cov_text "$tk"; desc="$REPLY"; cov_parts "$tk"; jstr "$CVN"; b="$REPLY"
+        ip6_lines "$nw" UB; x="$REPLY"
+        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=0" "cdn_s=\"\"" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\""
+        log "$(m "$M_UNDER" "$desc" "$cnt")"
+        UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
+        [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
+        UB_MAIL+=("${x%$NL}"); UB_N=$((UB_N + cnt)); MAIL_V6=1     # e-postanın alt notu IPv6 birimlerini de söyler (mail_gloss)
+        SD[$key]="$TODAY"; SI[$key]+="$nw"
+    done < <(printf '%s\n' "${!UK[@]}" | LC_ALL=C sort)
+    [ "$DRY" = 1 ] && return 0
+    v6_cov_load
+    for key in "${!SD[@]}"; do [ -n "${COV6_T[$key]+x}" ] && printf '%s\t%s\t%s\n' "${SD[$key]}" "${SI[$key]# }" "$key"; done > "$UNDER6_SEEN" 2>/dev/null
+    [ -s "$UNDER6_SEEN" ] || rm -f "$UNDER6_SEEN"
+    return 0
+}
 v6_cell() {      # SEVİYE YOL → IPv6 hücresinin sonucu: cell_res'in kendisi (TEK YER), RULE6_* değerleriyle → REPLY 1 bildir / 2 geçici / 3 kalıcı, CELL_BAN
     local ak="RULE6_$1_$2_ACT" bk="RULE6_$1_$2_BAN"
     local "RULE_V6C_X_ACT=${!ak:-}" "RULE_V6C_X_BAN=${!bk:-}"
@@ -7939,8 +8098,8 @@ v6_cell() {      # SEVİYE YOL → IPv6 hücresinin sonucu: cell_res'in kendisi 
 # adres ≥ N VE farklı alt birim ≥ SUB VE birimi bütünüyle kapsayan tam ban yok; HANE verilirse onun birimleri her durumda), anahtar başına
 # U6_N / U6_NP / U6_NT / U6_U (alt birim) / U6_COV / U6_HIT / U6_IPS, adres başına U6_T["LV|hane"] / U6_R. Alt seviyede eşiği tutan birimin
 # adresleri üst seviyede sayılmaz; blok (/64) kararının adresleri sayılır (IPv4'te banlı blok alt birim sayılır)
-v6_count() {
-    local want="${1:-}" now cut thr ty u f1 f2 f3 f4 f5 f6 f7 f8 h k bw=0 IFS=$' \t\n'
+v6_count() {      # [32 HANE [BİT]] — BİT: aralık kartının genişliği (duyurulan aralık birimi o aralığın kendisi olabilir)
+    local want="${1:-}" wbits="${2:-}" wpx="" now cut thr ty u f1 f2 f3 f4 f5 f6 f7 f8 h k bw=0 IFS=$' \t\n'
     local cs ts ss os cn tn sn on cp tp sp op q pl
     B6_N=(); B6_NP=(); B6_NT=(); B6_IPS=(); B6_COV=(); B6_SELF=(); B6_CUT=(); B6_PASS=(); B6_PN=(); B6_T=(); B6_R=(); B6U=()
     U6K=(); U6_N=(); U6_NP=(); U6_NT=(); U6_U=(); U6_COV=(); U6_HIT=(); U6_IPS=(); U6_T=(); U6_R=(); U6_SELF=(); U6_CUT=(); U6_PASS=(); U6_PN=()
@@ -7953,7 +8112,7 @@ v6_count() {
     os=0; [ "${RULE6_S56_ALL_ON:-0}" != 0 ] && os=1; cs=$(( now - $(num "${RULE6_S56_ALL_WIN:-7}") * 86400 )); ts=$(num "${RULE6_S56_ALL_N:-3}"); ss=$(num "${RULE6_S56_ALL_SUB:-2}")
     on=0; [ "${RULE6_N48_ALL_ON:-0}" != 0 ] && on=1; cn=$(( now - $(num "${RULE6_N48_ALL_WIN:-7}") * 86400 )); tn=$(num "${RULE6_N48_ALL_N:-4}"); sn=$(num "${RULE6_N48_ALL_SUB:-2}")
     op=0; [ "${RULE6_PFX_ALL_ON:-0}" != 0 ] && op=1; cp=$(( now - $(num "${RULE6_PFX_ALL_WIN:-7}") * 86400 )); tp=$(num "${RULE6_PFX_ALL_N:-5}"); sp=$(num "${RULE6_PFX_ALL_SUB:-2}")
-    srv6_load; bl6_load; v6_files
+    srv6_load; bl6_load; v6_files; cov_pay
     # duyurulan aralık: dönemde banı başlamış adreslerin /48'leri (ve istenen adresinki) bir kez, toplu sorulur (v6_pfx_load: süreç
     # hatırası); ağ verisinin IPv6 dizini yoksa seviye sayılmaz (V6PFX_NO, tur günlüğe yazar)
     V6PFX_NO=0; pl=""
@@ -7962,22 +8121,24 @@ v6_count() {
             pl=$( { [ -n "$BLV6" ] && printf '%s\n' "$BLV6" | LC_ALL=C awk -F'|' -v c="$cp" 'length($1) == 32 && ($3 + 0 == 0 || $3 + 0 >= c + 0) { print substr($1, 1, 12) }'
                     [ -n "$want" ] && printf '%s\n' "${want:0:12}"; } | LC_ALL=C sort -u )
             v6_pfx_load $pl
+            # aralık kartı /48'den geniş bir aralıksa (H14, 1.19.21): aralığın kendisi duyurulan aralık mı — aralığı bütünüyle içeren en dar
+            # önek aralığın kendisiyse birim odur. Önce kart aralığın ilk /48'ünün önekine bakıyordu: o /48 daha dar bir duyurunun içindeyse
+            # (gerçek ris6, Meta: 2a03:2880::/32 içinde 2a03:2880::/36) duyurulan /32'nin kartında satır çıkmıyordu (ölçüldü asn\h14-olc.out)
+            if [ -n "$want" ] && [[ "$wbits" =~ ^[0-9]+$ ]] && [ "$wbits" -lt 48 ] && v6_pfx_q "$want" "$wbits"; then
+                [ "$REPLY" = "$want/$wbits" ] && wpx="$REPLY"
+            fi
         else V6PFX_NO=1; op=0; fi
     fi
-    # KAPATAN KİRALIK LİSTE / SAĞLAYICI KURALI (1.19.16, H11; IPv4'te cov_decide'ın geniş kapsama kuralı): adresi içine alan bir listenin
-    # kuralı "her şey" ise ya da banın servisini (sebebin sınıfı, AWK_CLS) kapatıyorsa adres hiçbir seviyede sayılmaz — o listeyle zaten
-    # kapalı; servisi kapatmayan liste sayımı değiştirmez. Liste ve kapı v6_cl_cover'ınki (kural yüklü değilse kapsama yok). Listenin kapattığı
-    # servisler bir kez (cl_svc_closed), satırları /32 kovalarında (iç içe tarama yok). IPv4'teki "önce / ban altında" ayrımı IPv6'da yok:
-    # kapsama defterinde IPv6 başlangıcı tutulmuyor (yol haritası)
-    local -a c6f=() c6s=(); local c6x c6c c6v c6i
-    if v6_cl_files; then
-        for c6i in "${!V6CL_N[@]}"; do
-            c6x="${V6CL_N[c6i]}"; cl_pol "$c6x"; [ "$CP_K" = none ] && continue
-            if [ "$CP_K" = all ]; then c6c="*"; else c6c=","; for c6v in web ssh ftp cp smtp mread dns; do cl_svc_closed "$c6x" "$c6v" && c6c+="$c6v,"; done; fi
-            [ "$c6c" = "," ] && continue
-            c6f+=("${V6CL_FS[c6i]}"); c6s+=("$c6c")
-        done
-    fi
+    # KAPSAMA KARARI (H23, 1.19.21; 1.19.16'da yalnız kapatan liste süzgeciydi, H11): awk'taki TEK karar işlevi c6d (IPv4'ün cov_decide
+    # kuralı). Kapsamalar: IPv6 aralık banları (kalıcı / geçici, bütün portlar; v6_cov_rng) ve kuralı yüklü kiralık liste / sağlayıcı
+    # kuralları (v6_cov_lists); başlangıçları kapsama defterinden (covers6, v6_cov_load; kaydı yoksa şimdi). SAYIMDA yalnız listeler: kapatan
+    # listedeki adres "önce" ya da "ban altında" — ikisi de hiçbir seviyede sayılmaz; servisi kapatmayan liste "açık" — sayılır (1.19.16 ile
+    # aynı sonuç). Aralık banı sayımı değiştirmez (birimi kapsayan tam ban birimi zaten tutturmaz: U / V satırlarının cov alanı). BAN ALTINDA
+    # İHLAL: Kontrol edilecekler penceresinde (REVIEW_DAYS) banlanmış adreslerin kararı aralık banlarıyla birlikte, "D" satırları → UB6_*
+    local -a c6f=() c6s=() c6k=(); local c6s0 c6i
+    if v6_cov_lists; then c6f=("${V6CK_F[@]}"); c6s=("${V6CK_S[@]}"); c6k=("${V6CK_K[@]}"); fi
+    v6_cov_load; c6s0=$(v6_scan "" "$now")
+    UB6H=(); UB6_K=(); UB6_S=(); UB6_T=(); UB6_V=(); UB6_R=()
     while IFS=$'\037' read -r ty u f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11; do
         case "$ty" in
             U) B6U+=("$u"); B6_N[$u]=$f1; B6_NP[$u]=$f2; B6_NT[$u]=$f3; B6_COV[$u]="$f4"; B6_SELF[$u]="$f5"; B6_CUT[$u]="$f6"; B6_PASS[$u]="$f7"; B6_PN[$u]=$f8 ;;
@@ -7985,20 +8146,37 @@ v6_count() {
             V) k="$u|$f1"; U6K+=("$k"); U6_N[$k]=$f2; U6_NP[$k]=$f3; U6_NT[$k]=$f4; U6_COV[$k]="$f5"; U6_U[$k]=$f6; U6_HIT[$k]=$f7
                U6_SELF[$k]="$f8"; U6_CUT[$k]="$f9"; U6_PASS[$k]="$f10"; U6_PN[$k]=$f11 ;;
             J) k="$u|$f1"; U6_IPS[$k]+="${U6_IPS[$k]:+ }$f2"; U6_T["$u|$f2"]=$f3; U6_R["$u|$f2"]="$f5" ;;
+            D) UB6H+=("$u"); UB6_K[$u]="$f1"; UB6_S[$u]=$f2; UB6_T[$u]=$f3; UB6_V[$u]="$f4"; UB6_R[$u]="$f5" ;;
         esac
     done < <({ for h in "${SRV6_HEX[@]}"; do printf 'S\037%s\n' "$h"; done
                for q in $pl; do [ -n "${V6PFX[$q]:-}" ] && printf 'P\037%s\037%s\n' "$q" "${V6PFX[$q]}"; done
-               for q in "${!c6f[@]}"; do printf 'K\037%s\037%s\n' "$q" "${c6s[q]}"; sed "s/^/L\x1f$q\x1f/" "${c6f[q]}"; done
-               v6_scan "" "$now" | sed 's/^/A\x1f/'
+               for q in "${!COV6_T[@]}"; do printf 'C\037%s\037%s\n' "$q" "${COV6_T[$q]}"; done
+               for q in "${!c6f[@]}"; do printf 'K\037%s\037%s\037%s\n' "$q" "${c6s[q]}" "${c6k[q]}"; sed "s/^/L\x1f$q\x1f/" "${c6f[q]}"; done
+               [ -n "$c6s0" ] && { printf '%s\n' "$c6s0" | v6_cov_rng; printf '%s\n' "$c6s0" | sed 's/^/A\x1f/'; }
                [ -n "$BLV6" ] && printf '%s\n' "$BLV6" | sed 's/^/B|/'; } | LC_ALL=C awk -F'\037' -v cut="$cut" -v thr="$thr" -v want="${want:0:16}" -v wfull="$want" \
                  -v on1="$os" -v cut1="$cs" -v thr1="$ts" -v sub1="$ss" -v on2="$on" -v cut2="$cn" -v thr2="$tn" -v sub2="$sn" \
-                 -v on3="$op" -v cut3="$cp" -v thr3="$tp" -v sub3="$sp" -v bw="$bw" "$AWK_A6$AWK_CLS"'
-        # kapatan liste (K: listenin kapattigi servisler, "*" her sey; L: listenin satiri): adres h, banin sebebi r → 1 = sayilmaz (H11)
-        function clx(h, r,   s, k, m, q, j, i, c) { if (!nql) return 0; s = cls(r); k = h SUBSEP s; if (k in QMEM) return QMEM[k]
-            m = split(QBK[substr(h, 1, 8)], q, " ")
-            for (j = 0; j < m + nqw; j++) { i = (j < m ? q[j + 1] : QWD[j - m + 1]); if (i == "" || QLO[i] "" > h "" || QHI[i] "" < h "") continue
-                c = QCS[QIX[i]]; if (c == "*" || index(c, "," s ",")) { QMEM[k] = 1; return 1 } }
-            QMEM[k] = 0; return 0 }
+                 -v on3="$op" -v cut3="$cp" -v thr3="$tp" -v sub3="$sp" -v bw="$bw" -v now="$now" -v pay="$COV_PAY" -v wpx="$wpx" \
+                 -v rvw="$(( now - REVIEW_DAYS * 86400 ))" "$AWK_A6$AWK_CLS"'
+        # KAPSAMA KARARI TEK ISLEV (H23): adres h, banin sebebi r, ban ani t; ol = 1 ise yalniz listeler (sayim). Donus none | once | open |
+        # under, C6K kapsamanin defter anahtari, C6S baslangici (deftere kaydi yoksa simdi). IPv4 cov_decide kurali: araliga (R) ve servisi
+        # kapatan listeye (K / L) gore ban baslangic + pay icindeyse (tarihsiz ban da) once, sonra ise under; servisi kapatmayan liste open
+        function c6d(h, r, t, ol,   s, m, q, j, i, k, st, c, und, us, opn, os) { C6K = ""; C6S = 0; und = ""; opn = ""
+            if (!ol) { m = split(RBK[substr(h, 1, 8)], q, " ")
+                for (j = 0; j < m + nrw; j++) { i = (j < m ? q[j + 1] : RWD[j - m + 1]); if (i == "" || RLO[i] "" > h "" || RHI[i] "" < h "") continue
+                    k = RKY[i]; st = (k in CST) ? CST[k] + 0 : now + 0
+                    if (t + 0 <= st + pay) { C6K = k; C6S = st; return "once" }
+                    if (und == "") { und = k; us = st } } }
+            if (nql) { s = cls(r); m = split(QBK[substr(h, 1, 8)], q, " ")
+                for (j = 0; j < m + nqw; j++) { i = (j < m ? q[j + 1] : QWD[j - m + 1]); if (i == "" || QLO[i] "" > h "" || QHI[i] "" < h "") continue
+                    k = QKY[QIX[i]]; st = (k in CST) ? CST[k] + 0 : now + 0; c = QCS[QIX[i]]
+                    if (c == "*" || index(c, "," s ",")) { if (t + 0 <= st + pay) { C6K = k; C6S = st; return "once" }; if (und == "") { und = k; us = st } }
+                    else if (opn == "") { opn = k; os = st } } }
+            if (und != "") { C6K = und; C6S = us; return "under" }
+            if (opn != "") { C6K = opn; C6S = os; return "open" }
+            return "none" }
+        # sayimin kapatan liste suzgeci: kararin listelerle verdigi once / under sayilmaz (adres + servis basina bir kez)
+        function clx(h, r,   s, k, d) { if (!nql) return 0; s = cls(r); k = h SUBSEP s; if (k in QMEM) return QMEM[k]
+            d = c6d(h, r, 0, 1); QMEM[k] = (d == "once" || d == "under"); return QMEM[k] }
         function sp(a,   q, n, b, x) { n = split(a, q, "/"); b = (n > 1 ? q[2] + 0 : 128); x = a6hex(q[1]); if (x == "" || b < 1 || b > 128) return 0
             a6span(x, b); return 1 }
         function put(i,   k) { k = substr(RL[i], 1, 8); if (k != substr(RH[i], 1, 8)) WIDE[++nw] = i; else BK[k] = BK[k] " " i }
@@ -8025,7 +8203,9 @@ v6_count() {
         function pk(h, c) { return (h in PZ) || ((h in PX) && PX[h] >= c + 0) }
         $1 == "S" { SV[++ns] = $2; next }
         $1 == "P" { PF[$2] = $3; next }
-        $1 == "K" { QCS[$2] = $3; next }
+        $1 == "K" { QCS[$2] = $3; QKY[$2] = $4; next }
+        $1 == "C" { CST[$2] = $3; next }
+        $1 == "R" { nr++; RKY[nr] = $2; RLO[nr] = $3; RHI[nr] = $4; k = substr($3, 1, 8); if (k != substr($4, 1, 8)) RWD[++nrw] = nr; else RBK[k] = RBK[k] " " nr; next }
         $1 == "L" { if (!sp($3)) next; nql++; QLO[nql] = A6LO; QHI[nql] = A6HI; QIX[nql] = $2
             k = substr(A6LO, 1, 8); if (k != substr(A6HI, 1, 8)) QWD[++nqw] = nql; else QBK[k] = QBK[k] " " nql; next }
         $1 == "A" { t = $3; m = $5; if (!sp($4)) next
@@ -8075,7 +8255,7 @@ v6_count() {
                     UN[u]++; UL[u] = UL[u] " " h; if (pk(h, CU[v])) UP[u]++
                     sk = substr(h, 1, SW[v]); if (!((u, sk) in USS)) { USS[u, sk] = 1; US[u]++ } }
                 wu = ""
-                if (wfull != "") { if (v == 3) { qq = substr(wfull, 1, 12); if (qq in PF) wu = PF[qq] } else wu = substr(wfull, 1, UW[v])
+                if (wfull != "") { if (v == 3) { qq = substr(wfull, 1, 12); if (wpx != "") wu = wpx; else if (qq in PF) wu = PF[qq] } else wu = substr(wfull, 1, UW[v])
                     if (wu != "" && !(wu in UN)) UN[wu] = 0 }
                 for (u in UN) {
                     if (v == 3) { split(u, q, "/"); a6span(q[1], q[2] + 0); lo = A6LO; hi = A6HI; key = q[1] "/" q[2] }
@@ -8091,6 +8271,11 @@ v6_count() {
                     for (i = 2; i <= c; i++) { x = A[i]; for (j = i - 1; j >= 1 && tm(A[j], CU[v]) < tm(x, CU[v]); j--) A[j + 1] = A[j]; A[j + 1] = x }
                     for (i = 1; i <= c; i++) { x = A[i]; r = rs(x, CU[v]); gsub(/\037/, " ", r)
                         printf "J\037%s\037%s\037%s\037%d\037%s\037%s\n", NMV[v], key, x, tm(x, CU[v]), (pk(x, CU[v]) ? "p" : "t"), r } } }
+            # BAN ALTINDA IHLAL (H23): en yeni tarihli bani Kontrol edilecekler penceresinde olan, butun portlara izinli olmayan adresin
+            # karari (aralik banlari + listeler); yalniz under yazilir: adres, kapsama anahtari, baslangici, ban ani, servis, sebep
+            if (nr + nql) for (h in AH) { if (!(h in MX) || MX[h] < rvw + 0 || FL[h]) continue
+                if (c6d(h, MR[h], MX[h], 0) != "under") continue
+                r = MR[h]; gsub(/\037/, " ", r); printf "D\037%s\037%s\037%d\037%d\037%s\037%s\n", h, C6K, C6S, MX[h], cls(MR[h]), r }
         }')
 }
 # DUYURULAN ARALIK (V7b): ağ verisinin IPv6 dizini (ris6.idx) TEK ARAMA YARDIMCISINDAN (net_q, tools/net-lookup.pl "6:ADRES/UZUNLUK"):
@@ -8098,13 +8283,18 @@ v6_count() {
 # ayrı seviye değildir (tasarım madde 4). Süreç hatırası: her /48 bir kez sorulur
 declare -A V6PFX=()
 v6_pfx_can() { [[ ",$NET_FILES," == *,ris6,* ]] && [ -s "$NET_DIR/ris6.idx" ] && net_can; }
+v6_pfx_q() {     # 32HANE BİT → REPLY = aralığı bütünüyle içeren EN DAR duyurulan önek "32hane/uzunluk" (yoksa boş); yardımcıya IPv6 öneki soran TEK yer
+    local as lo ln; net_q "6:$1/$2" || { REPLY=""; return 1; }
+    IFS='|' read -r as lo ln <<< "$REPLY"; REPLY=""
+    [[ "$lo" =~ ^[0-9a-f]{32}$ && "$ln" =~ ^[0-9]+$ ]] && REPLY="$lo/$ln"
+    return 0
+}
 v6_pfx_load() {  # 12HANE… → V6PFX
-    local q as lo ln IFS=$' \t\n'
+    local q IFS=$' \t\n'
     for q in "$@"; do
         [ -n "${V6PFX[$q]+x}" ] && continue; V6PFX[$q]=""
-        net_q "6:${q}00000000000000000000/48" || continue
-        IFS='|' read -r as lo ln <<< "$REPLY"
-        [[ "$lo" =~ ^[0-9a-f]{32}$ && "$ln" =~ ^[0-9]+$ ]] && [ "$ln" -lt 48 ] && V6PFX[$q]="$lo/$ln"
+        v6_pfx_q "${q}00000000000000000000" 48 || continue
+        [ -n "$REPLY" ] && [ "${REPLY#*/}" -lt 48 ] && V6PFX[$q]="$REPLY"
     done
 }
 v6_dec() {       # " CIDR CIDR … " → V6D_T[CIDR] birimin son kararının anı (EV_DECIDE_TYPES; yoksa 0), V6D_K[CIDR] izlemedeki otomatik geçici ban zinciri
@@ -8192,7 +8382,7 @@ v6_card() {      # 32 HANE [BİT] → REPLY = ',"b64":{"u","on","pp":[…],"win"
     # kartı (blok + site + ağ satırları), 64 blok, 56 site, 48 ağ, daha geniş genişlik duyurulan aralık (aralık kartı; V7b)
     REPLY=""; v6_gate || return 0
     local u="${1:0:16}" b="${2:-}" c n t r hit=0 on=0 x="" k w="null" now o="" lv IFS=$' \t\n'
-    v6_count "$1"
+    v6_count "$1" "$b"
     if [ -z "$b" ] || [ "$b" = 64 ]; then
         ip6_text "${u}0000000000000000" 64; c="$REPLY"
         n=${B6_N[$u]:-0}; t=$(num "$RULE6_B64_ALL_N"); [ "${RULE6_B64_ALL_ON:-0}" != 0 ] && on=1
@@ -14244,7 +14434,8 @@ pa "turn UDP 443"; [ "$DRY" = 1 ] || { svc_enforce 0; svc_export; asn_enforce; c
 pa "turn servis/sağlayıcı/bulut zorlama"; [ "$DRY" = 1 ] || refresh_tasks; CR_OK=""   # günde bir: servis izin listeleri, CSF'in ASN verisi; kiralık listeler yenilenmiş olabilir: aralık önbelleği yeniden denetlensin
 pa "turn günlük işler"; svc_health; cloud_health; svcx_health; net_health; own_health; imu_health; imu_rules_health; cdn_health; bkl_health   # yenilenemeyen kaynak: bildirim. Deneme turunda da: gösterir, yazmaz (ev, cnt_add, ic_track, svcx.told DRY'da yazmaz)
 pa "turn sağlık"; cov_keep            # kapsama defteri: zorlamadan sonra yürürlükte olan her kapsama, ilk görüldüğü anla (kararlar buradan okur)
-pa "turn kapsama defteri"
+pa "turn kapsama defteri"; v6_cov_keep                # IPv6 kapsama defteri (H23, 1.19.21): ayrı dosya; kapı kapalıyken tutulmaz
+pa "turn IPv6 kapsama defteri"
 
 prof "turn denetim+zorlama"
 # ── /24 grouping (permanent): auto-ban + drop singles ───────────────────────
@@ -14533,6 +14724,7 @@ prof "turn /16 şüpheli ağ"
 allow_viol_events
 part_open_events
 under_events          # ban altında ihlal: kapsama servisi kapatırken sonradan banlanan tekiller (kapsama başına günde bir, yalnız yeni IP)
+v6_ub_events          # IPv6'nın ban altında ihlali (H23, 1.19.21): aynı olay türü ve bildirim bölümü; kapı kapalıysa hiçbir satırı koşmaz
 [ "${#UB_MAIL[@]}" -gt 0 ] && mail_add "$(m "$M_UNDER_SUBJ" "$UB_N")" "$M_UNDER_BODY$NL$NL$(printf '%s\n' "${UB_MAIL[@]}")" "" IE_REVIEW
 [ "${#AV_MAIL[@]}" -gt 0 ] && mail_add "$(m "$M_AVIOL_SUBJ" "${#AV_MAIL[@]}")" "$M_AVIOL_BODY$NL$NL$(printf '%s\n' "${AV_MAIL[@]}")" "" IE_REVIEW
 [ "${#PO_MAIL[@]}" -gt 0 ] && mail_add "$(m "$M_POPEN_SUBJ" "${#PO_MAIL[@]}")" "$M_POPEN_BODY$NL$NL$(printf '%s\n' "${PO_MAIL[@]}")" "" IE_REVIEW

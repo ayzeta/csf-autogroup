@@ -1403,21 +1403,38 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
   function rvTotal() { return S.review.length + r6All().length; }
   var RV6_SORT = { rk: function (e) { return e.t || 0; }, t: function (e) { return e.t || 0; }, cidr: function (e) { return String(e.cidr); },
                    find: function (e) { return RV_F.indexOf(rvKind(e)); }, owner: function () { return '1'; } };
+  // ban altında ihlal (H23, 1.19.21): satır IPv4'ün ubRow'unun bilgisiyle (IP sayısı + servisler, ubNote notları, rv_drop_ub düşme sözü), ek
+  // kaydı (aynı adresin başka satırına "ub") rvStates / xLines ile — IPv4 satırıyla aynı işlevler
   function r6Row(e) {     // IPv4 satırının sütunları: adres · bulgu (olayın rozeti) · Şu an · neden · sahip (yok) · işaretlendi · menü
-    var key = 'r:' + e.cidr, open = UI.open[key], hasIps = e.ips && e.ips.length;
+    var key = 'r:' + e.cidr, open = UI.open[key], hasIps = (e.ips && e.ips.length) || ubAdd(e), ub = e.type === 'under_ban';
     var nIp = hasIps ? '<button class="ag-link" data-act="toggle" data-key="' + esc(key) + '" aria-expanded="' + !!open + '">' + esc(t('n_ip', num(e.n))) + '</button>' : esc(t('n_ip', num(e.n || 0)));
-    var why = [nIp].concat(e.type === 'skip_wl' ? [esc(skWhy(e, 'bare'))] : [e.u != null ? esc(subTxt(e)) : '', esc(mixTxt(e))]).filter(Boolean).join(' · ');
+    var sv = {}; if (ub) (e.ips || []).forEach(function (i) { var k = i.svc || svcOfReason(i.why); sv[k] = (sv[k] || 0) + 1; });
+    var why = [nIp].concat(ub ? [esc(countList(sv))] : e.type === 'skip_wl' ? [esc(skWhy(e, 'bare'))] : [e.u != null ? esc(subTxt(e)) : '', esc(mixTxt(e))]).filter(Boolean).join(' · ');
     var mitems = (hasIps ? [MI.toggle(key, open)] : []).concat(v6Items(e.cidr));
+    var note = (ub ? ubNote(e).map(function (x) { return '<div>' + addrHtml(x, e.cidr) + '</div>'; }).join('') : '') + xLines(e) +
+      (e.drop ? '<div class="ag-muted">' + esc(ub ? rvDrop(e) : t('rv_drop_6', dayStr(+e.drop))) + '</div>' : '');
     return '<div class="ag-item" data-row="' + esc(e.cidr) + '" data-fam="6"><div class="ag-tr ag-tr-r">' +
       '<div class="ag-td ag-td-main">' + rvDot(e) + cidrLink(e.cidr) + '</div>' +
-      '<div class="ag-td ag-td-state">' + evPill(e) + '</div>' +
+      '<div class="ag-td ag-td-state">' + rvStates(e, evPill(e)).join('') + '</div>' +
       '<div class="ag-td ag-td-now">' + (nowChip(e.cidr, null, v6Now(e.cidr)) || '<span class="ag-muted">—</span>') + '</div>' +
       '<div class="ag-td ag-td-why">' + why + '</div>' +
       '<div class="ag-td ag-td-own">' + ownNone(null) + '</div>' +
       '<div class="ag-td ag-when">' + relT(e.t) + '</div>' +
       '<div class="ag-td ag-td-act">' + menu('rm6:' + e.cidr, mitems) + '</div></div>' +
-      '<div class="ag-tr-note">' + (e.drop ? '<div class="ag-muted">' + esc(t('rv_drop_6', dayStr(+e.drop))) + '</div>' : '') + '</div>' +
-      (open && hasIps ? ipTable(e.ips, e.total, key) : '') + '</div>';
+      '<div class="ag-tr-note">' + note + '</div>' +
+      (open && hasIps ? ipTable(ubIps(e), ubTotal(e), key) : '') + '</div>';
+  }
+  // IPv6 kartlarının Kontrol edilecekler bölümü (H23, 1.19.21): adresin / aralığın ban altında ihlal kaydı (kendi satırı, satırındaki adres
+  // ya da adresi içine alan aralık satırı) IPv4 kartının bilgisiyle (rvCard: rozetler, ubNote, düşme tarihi). a: kartın adresi / aralığı
+  function rv6Fact(a) {
+    var sp = v6Span(a), row = null;
+    r6All().forEach(function (e) {
+      if (row || !ubOf(e)) return;
+      var ips = (e.ips || []).concat((ubOf(e) || {}).ips || []).map(function (i) { return i.ip; }), es = v6Span(e.cidr);
+      if (e.cidr === a || ips.indexOf(a) >= 0 || (sp && es && es[0] <= sp[0] && es[1] >= sp[1])) row = e;
+    });
+    if (!row) return '';
+    return fact(t('s_review'), rvCard(row).h + (row.cidr === a ? '' : ' ' + cidrLink(row.cidr)));
   }
   function review() {
     if (!rvTotal()) {
@@ -6362,7 +6379,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           (d.alw && d.alw.k === 'temp' ? ' <span class="ag-muted">· ' + esc(t('left_short', dur(leftNow(d.alw.left || 0, cardAt(dr))))) + '</span>' : '') + alwBtn(d, true)) +
           (d.lig ? fact(t('l_lfdign'), esc(d.lig) + '<div class="ag-muted">' + esc(t('l_lfdign_h')) + '</div>') : '') +
           (lvT ? '<div class="ag-dr-sub">' + esc(t('s_lv')) + '</div>' + lvT : ''),
-        find: ig6Fact(d) + stray6Fact(d),                  // susturma (V7b; IPv4 kartının "Açık bulgular" bölümü); CSF artığı kural (H16)
+        find: rv6Fact(a) + ig6Fact(d) + stray6Fact(d),     // ban altında ihlal (H23), susturma (V7b; IPv4 kartının "Açık bulgular" bölümü); CSF artığı kural (H16)
         hist: fact(t('l_bl'), blHist(d.bl, false)),      // IPv4 kartının tablosu (aynı alan biçimi); kayıt yoksa bölüm çizilmez
         imp: '<p class="ag-im-note ag-v6-note">' + esc(t('v6_note') + ' ' + t('v6_none')) + '</p>'
       });
@@ -6455,7 +6472,7 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
           // kiralık liste / sağlayıcı kuralı (V8a): adres kartının ve IPv4 kartının satır çizicisiyle (lvTr), "Üst seviyeler" başlığı altında
           (function () { var g = lv6Geo(d, true); return g.length ? '<div class="ag-dr-sub">' + esc(t('s_lv')) + '</div><table class="ag-im-t ag-lv-t"><thead><tr><th>' + esc(t('lv_c1')) + '</th><th>' +
             esc(t('lv_c2')) + '</th><th>' + esc(t('lv_c3')) + '</th></tr></thead><tbody>' + g.map(lvTr).join('') + '</tbody></table>' : ''; })(),
-        find: ig6Fact(d) + stray6Fact(d),                  // susturma (V7b); CSF artığı kural (H16)
+        find: rv6Fact(a) + ig6Fact(d) + stray6Fact(d),     // ban altında ihlal (H23), susturma (V7b); CSF artığı kural (H16)
         histT: t('dr_inside'), hist: fact(t('v6r_in'), inH),
         imp: '<p class="ag-im-note ag-v6-note">' + esc(t('v6r_note') + ' ' + t('v6_none')) + '</p>'
       });

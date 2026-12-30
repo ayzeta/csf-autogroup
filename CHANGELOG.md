@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.19.21
+
+- IPv6 *Violation under a ban*: an IPv6 address that lfd bans while an IPv6 range ban, or the IPv6 rule of a
+  rented-server list or provider, already closes the service it hit is now recorded the same way as for IPv4 — a
+  *History* event, a *To check* row (per range for a range ban, per address for a list or provider), the IPv6 address
+  and range card, and the email / Slack notice (once a day per ban, new addresses only). The plugin keeps a separate
+  ledger of when it first saw each IPv6 covering ban (`covers6`); an address banned before the covering ban, or within
+  lfd's counting window after it, stays silent; one banned for a service the rule leaves open counts as usual. Only
+  while CSF's `IPV6` setting is on and the server has a public IPv6 address; IPv4 is unchanged.
+- The card of an IPv6 announced range did not show the range's own rule count when a narrower announcement sat at
+  the start of the range (for example a `/36` inside an announced `/32`): the card asked for the prefix of the range's
+  first `/48` instead of the range itself. It now counts the range itself when it is announced.
+
 ## 1.19.20
 
 - A problem that came back on the same day after it had been reported as fixed (for example the firewall, a list

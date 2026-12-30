@@ -1176,6 +1176,7 @@ Cannot be rebuilt (back these up):
 | `ignored6` | muted IPv6 addresses and prefixes, with their end dates |
 | `ignored` | muted addresses and ranges, with their end dates |
 | `covers` | when each ban, provider ban, country ban and rented-server rule was first seen (whether a violation came before or after that ban is decided from it) |
+| `covers6`, `under6.seen` | the same for IPv6 range bans and the IPv6 rules of rented-server lists and providers, and the IPv6 violations under a ban already reported |
 | `restore/` | the single bans a manual range ban removed, offered back when that ban is removed |
 | `provider`, `bkl.mine`, `netblock.off` | what the plugin itself applied or changed in CSF (the provider rules in force, block lists it turned on, `LF_NETBLOCK` it turned off): turning a feature off undoes only these |
 | `health`, `slack_state`, `*.seen` | problems already reported, so they are not reported again |
@@ -1389,6 +1390,9 @@ bans back (see [Files and backup](#files-and-backup) for the rest).
   a service the covering ban leaves open counts as usual (a Web-only ban
   covers web violations, not SSH ones); one banned later for a service it
   closes does not count and is recorded as a *Violation under a ban*.
+  IPv6 addresses follow the same rule (their own ledger, `covers6`) against
+  IPv6 range bans and the IPv6 rules of rented-server lists and providers, while
+  CSF's `IPV6` setting is on and the server has a public IPv6 address.
 - Block bans already inside a banned provider stay in `csf.deny`; they are
   marked *inside a provider ban* (checked against the provider's address list) and
   the Providers tab lists them under *Bans no longer needed* and can remove them.

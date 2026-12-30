@@ -2369,6 +2369,61 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       await page.unroute('**/api.php', r9);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     }
+    // IPv6 BAN ALTINDA İHLAL (1.19.21, H23): motorun v6.rv "under_ban" satırları (durum tablosu v6ub kökünün gerçek çıktısının biçimi) Kontrol
+    // edilecekler'de IPv4 satırının bileşenleriyle: koyu "Ban altında ihlal" rozeti (leak), neden IP sayısı + servisler, not kapsamanın adı ve
+    // başlangıcı (ubNote), düşme sözü; aralık başına (elle aralık banı) ve adres başına (kiralık liste) satır. Adres kartının Açık bulgular
+    // bölümünde aynı kayıt (rvCard); Geçmiş'te olayın rozeti
+    {
+      const N11 = Math.floor(Date.now() / 1000), R11 = '2001:db8:60::/48', A11 = '2001:db8:70:1::a', S11 = N11 - 3 * 86400;
+      const ip11 = (a) => [{ ip: a, host: '', why: '(sshd) Failed SSH login', svc: 'ssh', t: N11 - 600 }];
+      const UB = (cidr, ck, cn, cm, ips, kind) => ({ t: N11 - 600, type: 'under_ban', cidr, ck, cn, cm, tcp: '', udp: '', since: S11, n: ips.length, last: N11 - 600, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: ips.length, ips, drop: N11 - 600 + 7 * 86400, kind });
+      const RV11 = [UB(R11, 'ban', R11, 'all', ip11('2001:db8:60:1::a'), 'net6'), UB(A11, 'cl', 'oracle', 'all', ip11(A11), 'ip6')];
+      const EV11 = { t: N11 - 500, type: 'under_ban', cidr: R11, ck: 'ban', cn: R11, cm: 'all', tcp: '', udp: '', since: S11, n: 1, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: 1, ips: [{ ip: '2001:db8:60:1::a', host: '', why: '(sshd) Failed SSH login' }], kind: 'net6' };
+      const LK11 = Object.assign({}, V6B, { ip: A11, deny: '', temp: '', wl: '', lig: '', wfull: 0, st: { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] },
+        lvs: { '2001:db8:70:1::/64': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] }, '2001:db8:70::/56': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] }, '2001:db8:70::/48': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] } },
+        covers: [{ kind: 'cloud', what: 'oracle', mode: 'all', tcp: '', udp: '' }], ign6: null });
+      const r11 = async (route) => { const pd = route.request().postData() || '', pdd = decodeURIComponent(pd.replace(/\+/g, ' '));
+        const ip = (/(?:^|&)ip=([^&]+)/.exec(pdd) || [])[1] || '';
+        if (/^a=lookup/.test(pd) && ip === A11) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(LK11) });
+        const st = /^a=status(&|$)/.test(pd), ev = /^a=events(&|$)/.test(pd) && /(^|&)m=latest(&|$)/.test(pd) && !/(^|&)q=/.test(pd);
+        if (!st && !ev) return route.fallback();
+        let r; try { r = await route.fetch(); } catch (e) { return; }
+        let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+        if (j && j.ok && st) { j.v6 = j.v6 || { csf6: 1, n: 0, rows: [], inc: [] }; j.v6.csf6 = 1; j.v6.rv = RV11; }
+        if (j && j.ok && ev) j.events = (j.events || []).concat([EV11]);
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
+      await page.route('**/api.php', r11);
+      await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+      await page.waitForSelector('#ag-lb-rv .ag-item[data-row="' + R11 + '"]', { timeout: 30000 }).catch(() => {});
+      const ub11 = await page.evaluate((L) => L.map(a => { const r = document.querySelector('#ag-lb-rv .ag-item[data-row="' + a + '"]'); if (!r) return { a };
+        const p = r.querySelector('.ag-td-state [data-st]');
+        return { a, fam: r.getAttribute('data-fam'), st: p ? p.getAttribute('data-st') : '', pill: p ? p.textContent.trim() : '', why: ((r.querySelector('.ag-td-why') || {}).innerText || '').replace(/\s+/g, ' '),
+          note: ((r.querySelector('.ag-tr-note') || {}).innerText || '').replace(/\s+/g, ' ') }; }), [R11, A11]);
+      check('Kontrol edilecekler · IPv6 ban altında ihlal: aralık ve adres satırı koyu rozetle (leak, "Ban altında ihlal"), neden IP sayısı + servis, notta kapsamanın adı · kuralı · başlangıcı ve düşme sözü',
+        ub11.every(x => x.fam === '6' && x.st === 'leak' && x.pill === 'Ban altında ihlal' && /1 IP/.test(x.why) && /SSH/.test(x.why) && /tarihinden beri yürürlükte/.test(x.note)) &&
+        /aralık banı 2001:db8:60::\/48/.test(ub11[0].note) && /kiralık liste Oracle Cloud · her şey kapalı/.test(ub11[1].note), JSON.stringify(ub11));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-ub-genel', w); await shot('ipv6-ub-genel-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      const k11 = await v6ac(A11);
+      const kf11 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
+        return Array.from(d.querySelectorAll('.ag-fact')).filter(x => /kontrol/i.test((x.querySelector('.ag-fact-l') || {}).textContent || '')).map(x => x.innerText.replace(/\s+/g, ' '))[0] || ''; });
+      check('IPv6 adres kartı · Kontrol edilecekler kaydı (ban altında ihlal): kapsamanın adı ve başlangıcı, düşme sözü (IPv4 kartının bileşeni)',
+        !!k11 && /Ban altında ihlal/.test(kf11 || '') && /kiralık liste Oracle Cloud/.test(kf11 || '') && /listeden/i.test(kf11 || ''), JSON.stringify({ kf11 }));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-ub-kart', w); await shot('ipv6-ub-kart-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate(() => { document.querySelectorAll('.ag-drawer [data-dr="x"]').forEach(x => x.click()); });
+      await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+      if (await tik(page, '.ag-tabs [data-tab="history"]')) await sakin(page);
+      await page.waitForFunction((u) => ((document.querySelector('#ag-events') || {}).innerText || '').indexOf(u) >= 0, R11, { timeout: 30000 }).catch(() => {});
+      const e11 = await page.evaluate((a) => { const x = Array.from(document.querySelectorAll('#ag-events .ag-ev')).find(r => { const s = r.querySelector('.ag-ev-t .ag-cidr'); return s && s.textContent.trim() === a; });
+        const p = x && x.querySelector('.ag-ev-t .ag-pill'); return x ? { p: p ? p.textContent.trim() : '', st: p ? p.getAttribute('data-st') : '', d: ((x.querySelector('.ag-ev-d') || {}).textContent || '').trim() } : null; }, R11);
+      check('Geçmiş · IPv6 ban altında ihlal olayı rozetiyle (leak) ve ayrıntıda kapatan aralık banıyla', !!e11 && e11.p === 'Ban altında ihlal' && e11.st === 'leak' && /aralık banı 2001:db8:60::\/48/.test(e11.d), JSON.stringify(e11));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-ub-gecmis', w); await shot('ipv6-ub-gecmis-' + w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      if (await tik(page, '.ag-tabs [data-tab="overview"]')) await sakin(page);
+      await page.unroute('**/api.php', r11);
+      await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+    }
     // KİRALIK LİSTE / SAĞLAYICI KURALININ IPv6 İKİZİ (1.19.14, V8a): IPv6 adres kartının "Üst seviyeler" tablosunda ve aralık kartında kapsayan
     // kiralık liste / sağlayıcı satırları IPv4 kartının satırıyla (Kiralık liste · ad · "bu IP listede · kural", Sağlayıcı · AS · "sağlayıcı banı ·
     // kural" + sağlayıcının eylemleri), Şu an çipi kapsayan listeyi adıyla söyler. Veri motorun gerçek cevabının biçimiyle (durum tablosu v8a kökü)

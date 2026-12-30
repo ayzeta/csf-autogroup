@@ -3507,6 +3507,68 @@ mcheck "H24: IPv6 ikizi kurulamıyor (cloud/.v6fail) → art arda iki turda sağ
     "[ \"\$(cat '$W/out/h24a.1')\" = 0 ] && [ \$(hfe Rules6Fail) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Rules6Fail\",\"s\":\"warn\"' \"\$(EVF)\" && hmt | grep -q 'IPv6 ikizi (ip6tables mangle) kurulamıyor.*Sebep: IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can.t initialize ip6tables table .mangle.: Table does not exist' && [ \$(hok Rules6Fail) = 1 ]"
 h24r h24b 0
 mcheck "H24: kapı kapalıyken (CSF IPV6 = 0) eski .v6fail sağlık kaydı açmaz" "[ \$(hfe Rules6Fail) = 0 ]"
+# IPv6 KAPSAMA DEFTERİ VE BAN ALTINDA İHLAL (H23, 1.19.21): IPv4'ün kuralı (cov_decide) IPv6'da — defter ayrı dosyada (covers6), karar tek
+# işlevde (v6_count'un c6d'si). Kapsamalar: oracle "her şey" (2001:db8:70::/48), vultr yalnız web (/44), elle IPv6 aralık banı 2001:db8:60::/48.
+# İlk tur defteri kurar (başlangıç o an), sonra başlangıçlar 3 gün geri alınır: kapsamadan SONRA banlanan adres ban altında ihlal (olay
+# under_ban, Kontrol satırı, bildirim), ÖNCE banlanan sessiz, servisi kapatmayan listedeki adres normal sayılır. Gerçek CSF + trafik: asn\v21-gercek.sh
+v6ubk() {   # kök: v8mk + elle aralık banı; ilk tur (defter), başlangıçlar 3 gün geri
+    v8mk "$1" "$2"; kok_on || return 0
+    echo "2001:db8:60::/48 # elle aralik - $DT" >> "$D"; quiet
+    [ -s "$R/var/lib/csf_autogroup/covers6" ] && cp "$R/var/lib/csf_autogroup/covers6" "$W/out/$1.c0"
+    [ -s "$R/var/lib/csf_autogroup/covers6" ] && awk -F'|' -v b="$(( NOW - 3 * 86400 ))" 'BEGIN { OFS = "|" } { $NF = b; print }' "$R/var/lib/csf_autogroup/covers6" > "$R/c6.tmp" && mv "$R/c6.tmp" "$R/var/lib/csf_autogroup/covers6"
+    rm -rf "$R/mails"
+}
+D5=$(LC_ALL=C date -d '-5 days' '+%a %b %d %H:%M:%S %Y')
+mt1() { awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' "$R/mails1/01.eml" | base64 -d 2>/dev/null; }   # 2. turun e-postası
+v6ubk v6ub 1
+if kok_on; then
+    for x in a b c; do v6s 2001:db8:70:1::$x; done; run --action ignore 2001:db8:70:1::c 30 >/dev/null 2>&1   # oracle (her şey); ::c susturuldu
+    v6s 2001:db8:60:1::a                                              # elle aralık banının içinde
+    v6s 2001:db8:71:1::a                                              # yalnız vultr (web kapalı): SSH banı açık servis, sayılır
+    v6s 2001:db8:70:3::a "$D5"                                        # kapsamadan önce (5 gün önce; başlangıç 3 gün önce): sessiz
+    run --dry-run > "$W/out/v6ub.dr" 2>&1; grep -c '"type":"under_ban"' "$(EVF)" > "$W/out/v6ub.n0"; [ -e "$R/var/lib/csf_autogroup/under6.seen" ] && echo seen >> "$W/out/v6ub.n0"
+    quiet; run --status --json > "$W/out/v6ub.st" 2>/dev/null
+    run --lookup 2001:db8:71:1::a --json > "$W/out/v6ub.l1" 2>/dev/null; run --lookup 2001:db8:70:1::a --json > "$W/out/v6ub.l2" 2>/dev/null
+    mv "$R/mails" "$R/mails1" 2>/dev/null; quiet
+fi
+mcheck "IPv6 kapsama defteri: ayrı dosya (covers6), aralık banı ve yüklü liste kuralları anahtarıyla (32 hane / bit; kip ve portlar), ilk görülen o anla; IPv4 defterine girmez" \
+    "grep -q '^ban:20010db8006000000000000000000000/48|[0-9]*\$' '$W/out/v6ub.c0' && grep -q '^cl:oracle|all|' '$W/out/v6ub.c0' && grep -q '^cl:vultr|svc|80,443|443|[0-9]*\$' '$W/out/v6ub.c0' && grep -q '^asn:AS64777|exc|22||[0-9]*\$' '$W/out/v6ub.c0' && ! grep -q '2001:db8\|20010db8' '$R/var/lib/csf_autogroup/covers'"
+mcheck "IPv6 ban altında ihlal: kapsamadan sonra banlanan adres olay under_ban (aralıkta cidr aralık + kind net6, listede adressiz + kind ip6, alanlar IPv4'ünkiler); önce banlanan, açık servis ve susturulan adres yok" \
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\",\"ck\":\"ban\",\"cn\":\"2001:db8:60::/48\",\"cm\":\"all\",\"tcp\":\"\",\"udp\":\"\",\"since\":[0-9]*,\"n\":1,\"csfr\":0,.*\"ips\":\[{\"ip\":\"2001:db8:60:1::a\".*\"kind\":\"net6\"}\$' \"\$(EVF)\" && grep -q '\"type\":\"under_ban\",\"ck\":\"cl\",\"cn\":\"oracle\",\"cm\":\"all\",.*\"n\":2,.*\"ips\":\[{\"ip\":\"2001:db8:70:1::a\".*{\"ip\":\"2001:db8:70:1::b\".*\"kind\":\"ip6\"}\$' \"\$(EVF)\" && ! grep '\"type\":\"under_ban\"' \"\$(EVF)\" | grep -q -e '70:1::c' -e '71:1::a' -e '70:3::a' && [ \$(grep -c '\"type\":\"under_ban\"' \"\$(EVF)\") = 2 ]"
+mcheck "IPv6 ban altında ihlal: bildirim IPv4'ün bölümünde ve sözüyle (kapsamanın adı ve kuralı, yürürlük başlangıcı, adresler sebepleriyle)" \
+    "mt1 | grep -q 'kiralık liste Oracle Cloud · her şey kapalı · .* tarihinden beri yürürlükte -> 2 yeni IP' && mt1 | grep -q 'aralık banı 2001:db8:60::/48 · .* tarihinden beri yürürlükte -> 1 yeni IP' && mt1 | grep -q '^   - 2001:db8:70:1::a  *-  SSH' && mt1 | grep -q 'IPv6.da /64' && [ ! -e '$R/mails/01.eml' ]"
+mcheck "IPv6 Kontrol edilecekler: aralık başına (aralık banı) ve adres başına (liste) under_ban satırı, IPv4 satırının alanları + drop, sonda kind; susturulan adres yok" \
+    "python3 -c 'import sys, json; R = {x[\"cidr\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\"}; a = R.get(\"2001:db8:60::/48\"); b = R.get(\"2001:db8:70:1::a\"); sys.exit(0 if sorted(R) == [\"2001:db8:60::/48\", \"2001:db8:70:1::a\", \"2001:db8:70:1::b\"] and a[\"ck\"] == \"ban\" and a[\"n\"] == 1 and a[\"ips\"][0][\"svc\"] == \"ssh\" and a[\"drop\"] > a[\"last\"] and list(a)[-1] == \"kind\" and a[\"kind\"] == \"net6\" and b[\"ck\"] == \"cl\" and b[\"cn\"] == \"oracle\" and b[\"kind\"] == \"ip6\" and \"cr_iv\" in b else 1)' '$W/out/v6ub.st'"
+mcheck "IPv6 sayım aynı karardan: kapatan listedeki adres sayılmaz, servisi kapatmayan listedeki (açık servis) sayılır" \
+    "grep -q '\"b64\":{\"u\":\"2001:db8:71:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":1,' '$W/out/v6ub.l1' && grep -q '\"b64\":{\"u\":\"2001:db8:70:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":0,' '$W/out/v6ub.l2'"
+mcheck "IPv6 ban altında ihlal: deneme turu gösterir, olay ve işaret yazmaz; sonraki turda yeni adres yoksa yinelenmez (under6.seen)" \
+    "grep -q 'Ban altında ihlal (Geçmiş.e yazıldı): kiralık liste Oracle Cloud' '$W/out/v6ub.dr' && [ \"\$(cat '$W/out/v6ub.n0')\" = 0 ] && [ \$(grep -c '\"type\":\"under_ban\"' \"\$(EVF)\") = 2 ] && grep -qF '20010db800700001000000000000000a 20010db800700001000000000000000b	cl:oracle|all||' '$R/var/lib/csf_autogroup/under6.seen'"
+v6ubk v6ubf 1
+if kok_on; then
+    printf '%s %s\n' "$NOW" "IPv6 kuralları yüklenemedi" > "$R/var/lib/csf_autogroup/cloud/.v6fail"
+    for x in a b; do v6s 2001:db8:70:1::$x; done; quiet
+fi
+mcheck "IPv6 liste kuralı kurulamamışken (.v6fail) liste kapsama sayılmaz: listedeki adres için olay yok, defterde liste anahtarı yok" \
+    "! grep -q '\"type\":\"under_ban\"' \"\$(EVF)\" && ! grep -q '^cl:' '$R/var/lib/csf_autogroup/covers6' && grep -q '^ban:' '$R/var/lib/csf_autogroup/covers6'"
+v6ubk v6ubg 0
+if kok_on; then for x in a b; do v6s 2001:db8:70:1::$x; v6s 2001:db8:60:1::$x; done; quiet; fi
+mcheck "IPv6 kapı kapalıyken (CSF IPV6 = 0) defter tutulmaz, ban altında ihlal yok" \
+    "[ ! -e '$R/var/lib/csf_autogroup/covers6' ] && ! grep -q '\"type\":\"under_ban\"' \"\$(EVF)\" && [ ! -e '$W/out/v6ubg.c0' ]"
+# DUYURULAN IPv6 ARALIĞI GERÇEK ris6 VERİSİYLE (H14, 1.19.21): ris6-kesit.idx gerçek dizinden alınmış satırlar (2026-12-30, asn\h14-kesit.sh;
+# Meta 2a03:2880::/32 ve içinde duyurulan 2a03:2880::/36 ile /48'ler, Google / Hetzner /32, AWS 2600:1f18::/33 içindeki /35–/37). Birim =
+# /48'i bütünüyle içeren EN DAR duyurulan önek; kendisi /48 duyurulan adres (f007) duyurulan aralık birimine girmez. Aralık kartı aralığın
+# kendisi duyurulmuşsa onu birim sayar (önce ilk /48'ünün önekine bakıyordu: /32'nin kartında satır yoktu, ölçüldü asn\h14-olc.out)
+v7mk v6px 1
+if kok_on; then
+    ris6kur 2a032880000000000000000000000000 32 32934; cp "$REPO/tests/durum-tablosu/ris6-kesit.idx" "$R/var/lib/csf_autogroup/net/ris6.idx"
+    printf '%s\n' RULE6_PFX_ALL_ON=1 >> "$R/app/config.env"; run --lookup 2a03:2880::/32 --json > "$W/out/v6px.0" 2>/dev/null   # bansız aralığın kartı
+    for x in 1 2 3 4 5; do v6s 2a03:2880:f10$x::a; done; v6s 2a03:2880:f007::a; v6s 2a03:2880:1:1::a     # 5 ayrı /48 → /32; f007 kendi /48'i; 1:1 /36'da
+    quiet; run --lookup 2a03:2880::/32 --json > "$W/out/v6px.32" 2>/dev/null; run --lookup 2a03:2880::/36 --json > "$W/out/v6px.36" 2>/dev/null
+fi
+mcheck "duyurulan IPv6 aralığı (gerçek ris6 kesiti): en dar önek — 5 ayrı /48'teki adres /32'de sayılır, kendisi /48 duyurulan ve /36'daki adres /32'ye girmez; bildirim warnpfx lv pfx6" \
+    "grep -q '\"type\":\"warnpfx\",\"cidr\":\"2a03:2880::/32\",\"n\":5,.*\"lv\":\"pfx6\"' \"\$(EVF)\" && ! grep '\"cidr\":\"2a03:2880::/32\"' \"\$(EVF)\" | grep -q -e 'f007::a' -e '2a03:2880:1:1::a'"
+mcheck "duyurulan IPv6 aralığının kartı aralığın kendisini birim sayar (içinde daha dar duyuru olsa da; bansız aralıkta da): /32 ve /36 kartında kendi satırı" \
+    "python3 -c 'import sys, json; f = lambda p: [x for x in json.load(open(p)).get(\"up6\", []) if x[\"lv\"] == \"pfx6\"]; a = f(sys.argv[1]); b = f(sys.argv[2]); z = f(sys.argv[3]); sys.exit(0 if a and a[0][\"u\"] == \"2a03:2880::/32\" and a[0][\"pp\"][0][\"n\"] == 5 and b and b[0][\"u\"] == \"2a03:2880::/36\" and z and z[0][\"u\"] == \"2a03:2880::/32\" and z[0][\"pp\"][0][\"n\"] == 0 else 1)' '$W/out/v6px.32' '$W/out/v6px.36' '$W/out/v6px.0'"
 if [ -n "${AG_KOK:-}" ]; then              # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }
