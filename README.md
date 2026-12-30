@@ -548,7 +548,10 @@ its own:
   the ban guard, so attempts they drop are counted too. CSF clears the
   counters on every reload: the plugin reads them before its own reloads, and
   `csfpost.sh` puts the rule back afterwards. Its last attempt shows in the
-  state tip.
+  state tip. IPv6 ranges in `csf.deny` (`/16` to `/128`) get the same counter
+  in the IPv6 `mangle` table (`ag6_hits`) while CSF's `IPV6` setting is on and
+  the server has a public IPv6 address; their last attempt shows in the same
+  tip on the IPv6 row.
 - **Notifications** — an *Events and channels* table: seven kinds of event
   (firewall and plugin problems, list filling up, run notices, source problems, allowed-IP violations /
   open services / violations under a ban, combined services file problems, weekly summary) × two channels
@@ -998,7 +1001,12 @@ Imunify360 redirects UDP: where it doesn't, the extra rule changes nothing,
 because CSF drops that traffic anyway. Other traffic
 and this server's own outgoing connections are not touched. A `csfpost.sh`
 line puts it back when CSF restarts, and each run checks that it is still
-first. The rented-server lists use the same place (see below).
+first. The rented-server lists use the same place (see below). While CSF's
+`IPV6` setting is on and the server has a public IPv6 address, the same chain
+is set up in the IPv6 `mangle` table for IPv6 partial bans in `csf.deny` and
+CSF's IPv6 country / provider sets (`cc_6_…`), with the IPv6 allow entries
+in `ag6_allow`; if the IPv6 chain cannot be set up, the IPv4 one still
+applies, the reason is reported and the plugin tries again every hour.
 
 `bash tools/ban-leak.sh [HOURS]` (read only) checks the web logs of the last
 24 hours, or the hours given, for requests that reached the sites while a ban
@@ -1008,7 +1016,8 @@ only against a ban that closes that protocol's port. It also lists the
 rules that rewrite or accept traffic before CSF, and the banned addresses that
 sit inside an allow list (those bans have no effect). Requests to sites behind
 a CDN are listed separately, not as leaks: the firewall sees the CDN, not the
-visitor. The report is also saved to `/root/ban-leak-DATE.txt`.
+visitor. IPv6 clients are checked the same way against IPv6 bans, the IPv6
+rented-server list and provider sets and the IPv6 allow entries. The report is also saved to `/root/ban-leak-DATE.txt`.
 
 **Sites behind a CDN.** When a site's domain or its www name points to a CDN
 (QUIC.cloud, Cloudflare…) or another address instead of this server, its
@@ -1042,7 +1051,7 @@ table.
 | `csf.deny` or `csf.conf` missing | after two runs | firewall and plugin |
 | DNS lookups failing (the plugin turns them off for the run; bans whose allow check needs DNS are postponed) | after two runs | firewall and plugin |
 | A rule cannot be applied although its list is there: ban guard (`AG_GUARD`), rented-server list rule (`AG_CLOUD`), block counter (`ag_hits`) | after two runs | firewall and plugin |
-| The rented-server list and provider rule is applied for IPv4 but its IPv6 twin cannot be (only with CSF's `IPV6` on and a public IPv6 address; the record quotes `ip6tables`' own error, e.g. the IPv6 mangle table is missing on the legacy backend; the plugin tries again every hour) | after two runs | firewall and plugin |
+| A rule is applied for IPv4 but its IPv6 twin cannot be: rented-server list and provider rule (`AG_CLOUD`), ban guard (`AG_GUARD`), block counter (`ag6_hits`) (only with CSF's `IPV6` on and a public IPv6 address; the record names each rule with `ip6tables`' own error, e.g. the IPv6 mangle table is missing on the legacy backend; the plugin tries again every hour) | after two runs | firewall and plugin |
 | Rented-server list, allowed-service list, network data, owner data, Imunify360 list not refreshed for longer than its notification period | at once | source problems |
 | Imunify360 installed but its firewall rules cannot be read (no chain named `imunify…` reached from `INPUT`; a line with imunify in `nft list tables` is quoted) | after two runs | firewall and plugin |
 | Combined services file rejected by Apache, or the web server could not be reloaded | once per problem | combined services file |
@@ -1195,8 +1204,8 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 `denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, `groups6`, `.v6fail`, why the IPv6 rule could not be applied, and `.v6kept`, present while an earlier IPv6 rule is still in place), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
-`*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `dns.end`, `svcx.*`, `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
+`*.cache` files, `abuseipdb/c/`, `block_hits`, `block_hits6` (the same for IPv6 ranges), `own_blocks`, `perm_cls`,
+`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*`, `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,
@@ -1518,7 +1527,8 @@ address in them as `IPSET: Set:ag6_cloud Match:…`). The same `csfpost.sh` line
 puts both back after a CSF restart. The Providers tab shows a list's and a
 provider's IPv6 range count next to the IPv4 one while the IPv6 rule applies.
 Ranges wider than `/19` (rented-server lists) or `/29` (allowed services) are
-not taken; their number is shown on the box next to the IPv4 one. The ban guard and the block counter do not cover IPv6 yet.
+not taken; their number is shown on the box next to the IPv4 one. The ban guard and the block counter have IPv6 twins too
+(see *With Imunify360* and *Settings → Ban rules*); in the IPv6 `PREROUTING` the order is the same: counter, ban guard, rented-server list.
 
 **Boxes (rented servers and allowed services).** Both cards show their lists as
 boxes, built-in or your own alike. The built-in boxes are only a starting set:
@@ -1625,7 +1635,7 @@ server) and meant for occasional use, such as when a support ticket is opened:
   or provider sets), `v6_blocklist` (CSF block lists), `v6_imunify`
   (Imunify360). The plugin's rented-server lists and provider rules apply to
   IPv6 too (since 1.19.14) and are read like for IPv4 (`cloud_list`, `asn`,
-  `asn_ports`); the ban guard is IPv4 only (it adds no block of its own). While CSF's IPV6 setting
+  `asn_ports`); the ban guard (IPv4 and IPv6) adds no block of its own. While CSF's IPV6 setting
   is off, an IPv6 line in csf.deny or csf.allow is not reported as a block or
   an allow (CSF does not load it); temporary entries are still reported.
 - On an error the answer is `{"ok":false,…}` with HTTP 500; the caller should

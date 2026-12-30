@@ -725,6 +725,21 @@ vc=$(grep -c 'v6_cl_cover "' "$SHF")
 vd=$(for f in "$TD8"/*.sh; do awk -v F="${f##*/}" '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /IPV6/ && !/IPV6_WIDE/ && !/^[[:space:]]*#/ && fn != "ag_v6_gate()" { print F ":" FNR } /^}$/ { fn = "" }' "$f"; done | tr '\n' ' ')
 ve=$(awk '/^ag_v6_gate\(\) \{/ { p = 1 } p && /IPV6/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$TD8/allow-list.sh")
 vf=$(grep -cE '\bag_v6_gate\b' "$TD8/cloud-ban.sh" "$TD8/services-allow.sh" | awk -F: '{ s += $2 } END { print s + 0 }')
+# BAN KORUMASININ, SAYACIN VE SIZINTI RAPORUNUN IPv6 İKİZİ (V8b, 1.19.23): (a) üç araç da kapıya ag_v6_gate ile sorar (csf.conf'u kendisi
+# okumaz: yukarıdaki vd kuralı); (b) IPv6 adres katmanı araçlarda yalnız allow-list.sh'ın A6_AWK'ında (a6hex / a6span / a6text / a6net başka
+# araçta TANIMLANMAZ); (c) motorda sayacın IPv6 okuması tek yol: araç --read6 yalnız hits_capture'da, block_hits6 yalnız HITS6_FILE'da, HIT6
+# yalnız hits6_load'da dolar ve yalnız v6_rowj okur; IPv4 HIT dizisi IPv6 işlevlerinde (v6_*) okunmaz; (d) IPv6 arıza kayıtlarını
+# (.guard.v6fail / .hits.v6fail) motorda yalnız sağlık kaydı (Rules6Fail) okur
+vh=$(grep -lE '\bag_v6_gate\b' "$TD8/ban-guard.sh" "$TD8/block-hits.sh" "$TD8/ban-leak.sh" 2>/dev/null | grep -c .)
+vi=$(grep -lE '^function a6(hex|span|text|net)\(|function a6(hex|span|text|net)\(' "$TD8"/*.sh "$TD8"/*.pl 2>/dev/null | grep -v '/allow-list.sh$' | tr '\n' ' ')
+vj=$(grep -- '--read6' "$SHF" | grep -vc '^[[:space:]]*#'); vjf=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /--read6/ && !/^[[:space:]]*#/ { print fn }' "$SHF" | sort -u | tr '\n' ' ')
+vk=$(grep 'block_hits6' "$SHF" | grep -vc '^[[:space:]]*#'); vkd=$(grep -c '^HITS6_FILE="$(dirname "$SAYAC_FILE")/block_hits6"' "$SHF")
+vl=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /HIT6\[/ && !/^[[:space:]]*#/ && fn != "hits6_load()" && fn != "hits_capture()" && fn != "v6_rowj()" { print FNR }' "$SHF" | tr '\n' ' ')
+vm=$(awk '/^v6_[a-z_0-9]*\(\) *\{/ { p = 1 } /^[a-z_0-9]+\(\) *\{/ && !/^v6_/ { p = 0 } p && /(\$\{|[^A-Za-z0-9_])HIT\[\$/ { print FNR }' "$SHF" | tr '\n' ' ')
+vn=$(grep -nE 'GUARD6_FAIL|HITS6_FAIL' "$SHF" | grep -v '^[0-9]*:[[:space:]]*#' | grep -vE 'GUARD6_FAIL="|guard\) hf=|\*\) hf=' | cut -d: -f1 | tr '\n' ' ')
+if [ "$vh" != 3 ] || [ -n "$vi" ] || [ "$vj" != 1 ] || [ "$vjf" != "hits_capture() " ] || [ "$vk" != 1 ] || [ "$vkd" != 1 ] || [ -n "$vl" ] || [ -n "$vm" ] || [ -n "$vn" ]; then
+    echo "DÜŞTÜ: koruma / sayaç / sızıntı IPv6 ikizi tek kaynak değil (kapıya soran araç $vh / 3; A6_AWK dışında adres işlevi: ${vi:-yok}; --read6 $vj yer (${vjf:-yok}); block_hits6 $vk / tanım $vkd; HIT6 başka yerde: ${vl:-yok}; IPv6 işlevinde IPv4 HIT: ${vm:-yok}; arıza kaydı başka yerde: ${vn:-yok})"; F=$((F + 1))
+else echo "GEÇTİ: ban korumasının, sayacın ve sızıntı raporunun IPv6 ikizi tek kaynak (kapı ag_v6_gate, adres katmanı A6_AWK, sayaç okuması hits_capture → block_hits6 → v6_rowj, arıza kaydı yalnız Rules6Fail)"; fi
 fx() { awk -v n="$2" -v q="'" '$0 ~ "^function " n "[(]" { p = 1 } p && /^}/ { sub(q "$", ""); print; exit } p { print }' "$1"; }   # son işlevin kapanışı programın tırnağıyla biter
 vg=0; for fnm in a6hex a6span; do a1=$(fx "$SHF" "$fnm"); a2=$(fx "$TD8/allow-list.sh" "$fnm"); [ -n "$a1" ] && [ "$a1" = "$a2" ] || vg=$((vg + 1)); done
 if [ -n "$va" ] || [ "$vb" != 0 ] || [ "$vc" -lt 2 ] || [ -n "$vd" ] || [ "$ve" -lt 1 ] || [ "$vf" -lt 3 ] || [ "$vg" != 0 ]; then
@@ -902,12 +917,14 @@ else echo "GEÇTİ: Etkisini ölç servis sayısı yalnız servis tablosunda"; f
 # şeyi kesmez) → ag_rule kuyruğu + ag_chain_load. WEB GÜNLÜĞÜ LİSTESİ TEKİL: günlük ağacını tarayan her yer dosyayı aygıt:inode ile
 # tekilleştirir (cPanel aynı dosyayı iki yoldan gösterir; her istek iki kez sayılıyordu)
 TD="${TOOLS:-$D/tools}"
-za=$(grep -cE 'M -A "\$(CHAIN|X)"' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '{ s += $2 } END { print s + 0 }')
+# IPv6 ikizleri de (V8a kiralık liste, V8b ban koruması): ip6tables'a tek tek "-A" yazılmaz, XT_IPT=ip6tables ag_chain_load
+za=$(grep -cE '(M|I6) -A "\$(CHAIN|X)"' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '{ s += $2 } END { print s + 0 }')
 zl=$(grep -c 'ag_chain_load ' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '$2 >= 1 { s++ } END { print s + 0 }')
+z6=$(grep -c 'XT_IPT=ip6tables ag_chain_load ' "$TD/cloud-ban.sh" "$TD/ban-guard.sh" | awk -F: '$2 >= 1 { s++ } END { print s + 0 }')
 gf=$(grep -hE 'find -L "\$(dir|DIR)" -type f -mmin' "$SHF" "$TD"/*.sh | grep -c .); gu=$(grep -hE 'find -L "\$(dir|DIR)" -type f -mmin' "$SHF" "$TD"/*.sh | grep -c "%D:%i")
-if [ "$za" != 0 ] || [ "$zl" != 2 ] || [ "$gf" -lt 3 ] || [ "$gf" != "$gu" ]; then
-    echo "DÜŞTÜ: zincir tek işlemde / günlük listesi tekil (tek tek eklenen kural $za, ag_chain_load kullanan araç $zl/2, günlük taraması $gf, tekil olan $gu)"; F=$((F + 1))
-else echo "GEÇTİ: mangle zinciri tek işlemde yüklenir (2 araç), web günlüğü listesi aygıt:inode ile tekil ($gf yer)"; fi
+if [ "$za" != 0 ] || [ "$zl" != 2 ] || [ "$z6" != 2 ] || [ "$gf" -lt 3 ] || [ "$gf" != "$gu" ]; then
+    echo "DÜŞTÜ: zincir tek işlemde / günlük listesi tekil (tek tek eklenen kural $za, ag_chain_load kullanan araç $zl/2, IPv6'da $z6/2, günlük taraması $gf, tekil olan $gu)"; F=$((F + 1))
+else echo "GEÇTİ: mangle zinciri tek işlemde yüklenir (2 araç, IPv4 ve IPv6), web günlüğü listesi aygıt:inode ile tekil ($gf yer)"; fi
 # YEREL AĞ VERİSİ (1.18.0): (1) arama yardımcısı tools/net-lookup.pl yalnız net_q'da açılır (süreç başına tek yardımcı; ikinci bir okuyucu
 # dizinin biçimini ayrıca bilmek zorunda kalırdı). (2) OWN_SRC_CATALOG'daki her sahip kaynağının motorda own_q_<ad> / own_n_<ad> işlevi,
 # panelde iki dilde src_<ad>, os_<ad>_d ve stb_how_<ad> metni var (Sahip sorgusu tablosu satırı bunlardan çizer). (3) ağ verisinin dosya

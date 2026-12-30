@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.19.23
+
+- The ban guard (`AG_GUARD`) and the block counter have IPv6 twins in the IPv6 `mangle` table, while CSF's `IPV6`
+  setting is on and the server has a public IPv6 address. The guard copies IPv6 partial bans from `csf.deny` and CSF's
+  IPv6 country / provider sets (`cc_6_…`) ahead of any redirect, with the IPv6 allow entries in `ag6_allow`; the counter
+  (`ag6_hits`) counts attempts against IPv6 ranges in `csf.deny`, and an IPv6 ban row shows its last attempt in the same
+  tip as an IPv4 range. The order in the IPv6 `PREROUTING` is the same as for IPv4: counter, ban guard, rented-server
+  list. Without the gate nothing IPv6 is set up and IPv4 is unchanged.
+- If an IPv6 twin cannot be set up, the IPv4 rule still applies and the tool succeeds; the reason is kept and the plugin
+  tries again every hour. The health record for this now covers all three rules (rented-server list and provider rule,
+  ban guard, block counter) and names each one with its own reason.
+- `tools/ban-leak.sh` also checks IPv6 clients in the web logs against IPv6 bans (`csf.deny`, lfd's temporary bans,
+  `csf.tempban`), the IPv6 rented-server list and provider sets and the IPv6 allow entries.
+
 ## 1.19.22
 
 - The IPv6 address card has an *Announced range* row, like the IPv4 card: when the network data has an IPv6 file and the

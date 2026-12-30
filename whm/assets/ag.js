@@ -2580,7 +2580,8 @@ ip_unban_lfd: 'lfd set this ban; if lfd sees the same violation again after remo
     var ktip = r.k === 'auto' ? kindTip({ cidr: r.a, kind: g.kind }) : t('kind_' + g.kind + '_h');
     return '<div class="ag-item" data-row="' + esc(r.a) + '" data-fam="6"><div class="ag-tr">' +
       '<div class="ag-td ag-td-main">' + newDot(r.ts) + g6Addr(r) + '</div>' +
-      '<div class="ag-td ag-td-state"><span ' + stAttr(grpSt(g), '', ktip + (g.dnd ? ' ' + t('kind_dnd_h') : '')) + '>' + (g.dnd ? IC.lock : '') +
+      // son deneme (V8b, 1.19.23): IPv6 sayacının (ag6_hits) gördüğü son paket — IPv4 satırının aynı ipucu (g_hit)
+      '<div class="ag-td ag-td-state"><span ' + stAttr(grpSt(g), '', ktip + (g.dnd ? ' ' + t('kind_dnd_h') : '') + (r.hit ? ' · ' + t('g_hit', rel(r.hit)) : '')) + '>' + (g.dnd ? IC.lock : '') +
         '<span class="ag-pill-t">' + esc(t('kind_' + g.kind)) + '</span></span>' + (rule ? '<span class="ag-rule-t">' + esc(rule) + '</span>' : '') + '</div>' +
       '<div class="ag-td ag-td-own">' + ownNone(null) + '</div>' +
       '<div class="ag-td ag-num-c ag-num-0">—</div>' +

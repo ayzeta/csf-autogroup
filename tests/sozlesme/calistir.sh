@@ -65,7 +65,14 @@ ok "WHMCS: kiralık liste kümeleri ag_cloud ve ag_cl<N>" "grep -qE '^SET=ag_clo
 # eklentinin GrepParser'ı bu adı tanımaz (engel sayar) — IPv6 müşterisini kabul etmeye başlamadan önce orası güncellenir. Tarayıcı "ag6_"
 # önekini de görür (önce yalnız "ag_" arıyordu: IPv6 küme adı yeni ad sayılmadan geçerdi)
 ok "WHMCS: IPv6 kiralık liste kümeleri ag6_cloud ve ag6_cl<N>, zincir adları IPv4'tekiyle aynı" "grep -qE '^SET6=ag6_cloud( |\$)' tools/cloud-ban.sh && grep -q 'ag6_cl\$((g' tools/cloud-ban.sh && ! grep -qE 'AG6_|AG_CL6' tools/cloud-ban.sh"
-BILINEN='^(ag_hits|ag_cloud|ag_cl[0-9]*|ag6_cloud|ag6_cl[0-9]*|ag_allow|AG_GUARD|AG_CLOUD|AG_CLX[0-9]*|ag_cloud_nomatch)$'
+# 1.19.23 (V8b): ban korumasının ve blok sayacının IPv6 ikizi — SABİT LİSTE (ad değişirse bu kural düşer; o eklentinin oturumuna yazılır):
+# sayaç kümesi ag6_hits (ip6tables mangle PREROUTING'in başında EYLEMSİZ kural; csf -g "IPSET: Set:ag6_hits Match:<adres>" yazar, ölçüldü
+# scratchpad asn\h9b-csfg-11923.out — o eklentinin GrepParser'ı eylemsiz sayacı TAM AD eşleşmesiyle yalnız ag_hits için atlar: ag6_hits'i
+# engel sayar, YOL-HARITASI H9b), koruma zinciri IPv4'teki ad AG_GUARD (ip6tables mangle), izin kümesi ag6_allow (koruma zincirinde RETURN).
+# IPv4 adları DEĞİŞMEDİ: ag_hits, ag_allow, AG_GUARD, ag_cloud
+ok "WHMCS (V8b): IPv6 ikizlerinin adları sabit listede — sayaç ag6_hits (eylemsiz kural), koruma zinciri AG_GUARD, izin kümesi ag6_allow" "grep -qE '^SET6=ag6_hits( |\$)' tools/block-hits.sh && grep -q '^RULE6=(PREROUTING ! -i lo -m set --match-set \"\$SET6\" src)\$' tools/block-hits.sh && grep -qE '^ASET6=ag6_allow( |\$)' tools/ban-guard.sh && ! grep -qE 'AG6_|AG_GUARD6' tools/ban-guard.sh tools/block-hits.sh"
+ok "WHMCS (V8b): IPv4 adları değişmedi (ag_hits, ag_allow, AG_GUARD, ag_cloud)" "grep -qE '^SET=ag_hits MARK=' tools/block-hits.sh && grep -qE '^CHAIN=AG_GUARD MARK=.* ASET=ag_allow\$' tools/ban-guard.sh && grep -qE '^SET=ag_cloud CHAIN=AG_CLOUD ' tools/cloud-ban.sh"
+BILINEN='^(ag_hits|ag_cloud|ag_cl[0-9]*|ag6_cloud|ag6_cl[0-9]*|ag6_hits|ag6_allow|ag_allow|AG_GUARD|AG_CLOUD|AG_CLX[0-9]*|ag_cloud_nomatch|ag6_cloud_nomatch)$'
 ISLEV=$(grep -hoE '^(ag6?_[a-z0-9_]+)\(\)' tools/*.sh | tr -d '()' | sort -u)
 TUM=$(grep -hoE '\b(ag6?_[a-z0-9_]+|AG_[A-Z0-9_]+)\b' tools/*.sh | sort -u)
 YENI=$(printf '%s\n' "$TUM" | grep -vE "$BILINEN" | grep -vxF "$ISLEV" | tr '\n' ' ')

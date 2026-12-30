@@ -534,7 +534,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         { t: 'ip', a: '2001:db8::1', m: 'all', end: 0, src: '', cm: 'csf_autogroup: elle tekil ban (root) - do not delete - Sun Dec 20 18:13:09 2026', k: 'manual', ts: j.now - 7200 },
         { t: 'ip', a: '2001:db8::2', m: 'all', end: 0, src: '', cm: 'lfd: (sshd) Failed SSH login from 2001:db8::2 (-): 5 in the last 3600 secs - Sun Dec 20 18:13:09 2026', k: 'lfd', ts: j.now - 7000 },
         { t: 'ip', a: '2001:db8::3', m: 'all', end: 0, src: '', cm: 'test tekil - Sun Dec 20 18:13:09 2026', k: 'ext', ts: j.now - 6900 },
-        { t: 'cidr', a: '2001:db8:5::/64', m: 'all', end: 0, src: '', cm: 'test onek - Sun Dec 20 18:13:10 2026', k: 'ext', ts: j.now - 3 * 86400 },
+        // "hit" (1.19.23, V8b): IPv6 sayacının (ag6_hits) gördüğü son deneme, motorun alan sırasıyla nesnenin sonunda (durum tablosu v8bt kökü)
+        { t: 'cidr', a: '2001:db8:5::/64', m: 'all', end: 0, src: '', cm: 'test onek - Sun Dec 20 18:13:10 2026', k: 'ext', ts: j.now - 3 * 86400, hit: j.now - 7200 },
         { t: 'temp', a: '2001:db8:6::7', m: 'all', end: j.now + 3000, src: '', cm: 'lfd - (sshd) Failed SSH login from 2001:db8:6::7 (-): 5 in the last 3600 secs', k: 'lfd', ts: j.now - 600 },
         { t: 'temp', a: '2001:db8:6::8', m: 'all', end: j.now + 3000, src: '', cm: 'csf_autogroup: elle geçici tekil ban (root)', k: 'manual', ts: j.now - 600 },
         { t: 'temp', a: '2001:db8:7::/64', m: 'ports', tcp: '22', end: j.now + 3000, src: '', cm: 'gecici onek port', k: 'ext', ts: j.now - 600 },
@@ -2015,6 +2016,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
             const st = it.querySelector('.ag-td-state, .ag-td-until'), p = st && st.querySelector('[data-st]'), nc = it.querySelector('.ag-num-c'), wh = it.querySelector('.ag-when'), ow = it.querySelector('.ag-td-own'), ns = it.querySelector('.ag-own-s');
             rows[a] = { fam: it.getAttribute('data-fam') || '', link: !!it.querySelector('.ag-td-main .ag-cidr[data-ip]'), st: st ? st.textContent.replace(/\s+/g, ' ').trim() : '', c: p ? p.getAttribute('data-st') : '',
               pill: ((it.querySelector('.ag-td-state .ag-pill-t') || {}).textContent || '').trim(), rule: ((it.querySelector('.ag-td-state .ag-rule-t') || {}).textContent || '').trim(), lock: !!it.querySelector('.ag-td-state [data-st] svg'),
+              tip: p ? (p.getAttribute('title') || '') : '',
               n: nc ? nc.textContent.trim() : null, when: wh ? wh.textContent.trim() : null, own: ow ? ow.textContent.trim() : null, note: ns ? ns.textContent.trim() : '', menu: !!it.querySelector('[data-act="menu"]') }; });
           return { n: (c.querySelector('.ag-count') || {}).textContent || '', rows, ord }; };
         const kp = document.querySelector('.ag-kpi-go[data-sec="groups"]');
@@ -2038,6 +2040,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       GR('2001:db8:7::/64').pill === 'dış satır' && GR('2001:db8:7::/64').c === 'temp' && /^kapalı: SSH · .* kaldı · gecici onek port$/.test(GR('2001:db8:7::/64').rule) &&
       GR('2001:db8:c::/64').pill === 'kısmi' && GR('2001:db8:c::/64').c === 'part' && /^kapalı: .*(Web|80).* · kismi$/.test(GR('2001:db8:c::/64').rule) &&
       GR('2001:db8:5::/64').pill === 'dış satır' && GR('2001:db8:5::/64').c === 'perm' && GR('2001:db8:5::/64').rule === 'test onek' && GR('2001:db8::1').own === '—' && GR('2001:db8::1').n === '—' && GR('2001:db8:c::/64').when === '—' && /önce/.test(GR('2001:db8::1').when) && GR('2001:db8::1').fam === '6', JSON.stringify(vl.g && G6.map(a => [a, GR(a)])));
+    // 1.19.23 (V8b): IPv6 ban satırının son denemesi IPv4 aralık satırının aynı ipucuyla (g_hit, rozetin title'ı); denemesi olmayan satırda yok
+    check('IPv6 satırları · sayaç: son deneme rozetin ipucunda IPv4 satırınınki gibi ("son deneme: …"), denenmeyen satırda yok',
+      /son deneme: .*(önce|sa)/.test(GR('2001:db8:5::/64').tip || '') && !/son deneme/.test(GR('2001:db8::1').tip || ''), JSON.stringify({ g5: GR('2001:db8:5::/64').tip, g1: GR('2001:db8::1').tip }));
     // 1.19.9 (V6b-2): aralık satırının da menüsü var (Banı kaldır / Kalıcıya al); tek portluk (gelişmiş) aralık satırının yok
     // 1.19.11 (V6b-4): aralık da bağlantı (aralık kartı), port satırının aralığı da
     check('IPv6 satırları · tek adres bağlantı (IPv6 kartı), aralık bağlantı (aralık kartı) ve menülü, port satırı menüsüz; izin satırı bitiş · kim, not altta',

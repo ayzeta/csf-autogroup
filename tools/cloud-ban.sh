@@ -109,8 +109,8 @@ rules_del() {
 # (AG_CLOUD, AG_CLX<n>), kümeler ag6_cloud (birleşim) ve ag6_cl<n> (politika grubu; n IPv4'teki grup numarası). Yalnız IPv6 kapısı açıkken
 # (ag_v6_gate: CSF'te IPV6 = "1", sunucunun genel IPv6 adresi, ip6tables); kapalıyken ikiz kurulmaz, varsa kaldırılır — IPv4 kuralı aynı.
 # Muafiyetler IPv4'tekinin aynısı: izin listesinin IPv6 kayıtları (ag_allow_entries6) ve sunucunun IPv6 adresleri kümede nomatch, tek portluk
-# izin zincirde RETURN, CSF'in IPv6 CC_ALLOW kümeleri (cc_6_<kod>) RETURN. Ban koruması (ban-guard.sh) ve sayaç (block-hits.sh) IPv6'da yok:
-# atlama PREROUTING'in başına. CSF her yeniden yüklemede IPv6 mangle tablosunu da siler (ölçüldü); csfpost.sh'taki aynı --apply satırı
+# izin zincirde RETURN, CSF'in IPv6 CC_ALLOW kümeleri (cc_6_<kod>) RETURN. Ban korumasının (ban-guard.sh) ve sayacın (block-hits.sh) IPv6
+# ikizi de var (V8b, 1.19.23): sıra IPv4'teki gibi sayaç (ag6_hits) → AG_GUARD / AG_CLOUD. CSF her yeniden yüklemede IPv6 mangle tablosunu da siler (ölçüldü); csfpost.sh'taki aynı --apply satırı
 # ikisini birlikte geri kurar (yeni satır yok). groups6: IPv6 kümeleri, groups'la aynı biçim (ban-leak.sh groups'u okur, ona dokunulmaz)
 SET6=ag6_cloud
 I6() { ip6tables -t mangle "$@"; }
@@ -150,12 +150,13 @@ order6_ok() {    # 0: IPv6 atlaması mangle PREROUTING'te tek, önünde yalnız 
     s=$(I6 -S PREROUTING 2>/dev/null | grep -- '^-A PREROUTING ' | sed 's/[[:space:]]*$//')
     n=$(printf '%s\n' "$s" | grep -n -- "-j $CHAIN\$" | cut -d: -f1)
     [ -n "$n" ] && [ "$(printf '%s\n' "$n" | grep -c .)" -eq 1 ] || return 1
-    ! { [ "$n" -gt 1 ] && printf '%s\n' "$s" | head -n $(( n - 1 )) | grep -vqE -- '-j (AG_GUARD|AG_CLOUD)$|--match-set ag_hits src$'; }
+    ! { [ "$n" -gt 1 ] && printf '%s\n' "$s" | head -n $(( n - 1 )) | grep -vqE -- '-j (AG_GUARD|AG_CLOUD)$|--match-set ag6_hits src$'; }
 }
 order6_fix() {
     I6 -L "$CHAIN" -n >/dev/null 2>&1 || return 1
     order6_ok && return 0
-    XT_IPT=ip6tables ag_jump_place "$CHAIN" 1 || { log "$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
+    # sıra IPv4'teki gibi (V8b, 1.19.23): IPv6 sayacı (ag6_hits) varsa onun ardına, yoksa başa
+    XT_IPT=ip6tables ag_jump_place "$CHAIN" "$(XT_IPT=ip6tables hits_pos)" || { log "$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
     log "$(tx "IPv6 kuralı mangle PREROUTING zincirinin başına alındı" "IPv6 rule moved to the top of the mangle PREROUTING chain")"
 }
 check6() {       # --check'in IPv6 payı: kapı açık ve ikiz kuruluysa yerinde mi; kapı kapalıyken ikiz duruyorsa 1 (--sync kaldırır)

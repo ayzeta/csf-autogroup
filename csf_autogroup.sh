@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.22" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.23" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -989,7 +989,8 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_HR_CSF_SUBJ="CSF dosyası bulunamıyor"; M_HR_CSF_BODY="%s bulunamıyor; turlar çalışmıyor. Denetlenecek: CSF'in kurulu olup olmadığı ve dosyanın yeri."; M_HR_CSF_OK="CSF dosyaları yeniden bulunuyor"
   M_HR_DNS_SUBJ="DNS sorguları başarısız"; M_HR_DNS_BODY="DNS sorgularında art arda hata var (%s): sahip bilgisi ve izin listesindeki ad kayıtları doğrulanamıyor; izin denetimi doğrulanamadığı için %s ban ertelendi. Denetlenecek: sunucunun DNS çözücüsü (/etc/resolv.conf)."; M_HR_DNS_OK="DNS sorguları yeniden çalışıyor"
   M_HR_RULES_SUBJ="Kurallar uygulanamıyor"; M_HR_RULES_BODY="Şu kurallar güvenlik duvarına uygulanamıyor: %s. Sebep günlükteki araç satırlarında (%s); ipset ve iptables gerekir."; M_HR_R_guard="ban koruması (AG_GUARD)"; M_HR_R_cloud="kiralık liste kuralı (AG_CLOUD)"; M_HR_R_hits="blok sayacı (ag_hits)"; M_HR_RULES_OK="Kurallar yeniden uygulanabiliyor"
-  M_HR_RULES6_SUBJ="Kiralık liste ve sağlayıcı kuralının IPv6 ikizi kurulamıyor"; M_HR_RULES6_BODY="Kiralık liste ve sağlayıcı kuralı IPv4'te uygulanıyor, IPv6 ikizi (ip6tables mangle) kurulamıyor; IPv6 adreslerine bu kurallar uygulanmıyor. Sebep: %s. Eklenti saatte bir yeniden dener (günlük: %s)."; M_HR_RULES6_OK="Kiralık liste ve sağlayıcı kuralının IPv6 ikizi kuruldu"
+  M_HR_RULES6_SUBJ="Kuralların IPv6 ikizi kurulamıyor"; M_HR_RULES6_BODY="Şu kuralların IPv6 ikizi (ip6tables mangle) kurulamıyor: %s. Bu kurallar IPv4'te uygulanıyor, IPv6 adreslerine uygulanmıyor. Eklenti saatte bir yeniden dener (günlük: %s)."; M_HR_RULES6_OK="Kuralların IPv6 ikizi kuruldu"
+  M_HR_R6_ITEM="%s — sebep: %s"; M_HR_R6_cloud="kiralık liste ve sağlayıcı kuralı (AG_CLOUD)"; M_HR_R6_guard="ban koruması (AG_GUARD)"; M_HR_R6_hits="blok sayacı (ag6_hits)"
   M_DG_HR="Sorunlar: bu hafta %s sorun kaydı · şu an süren: %s"
   M_PANEL_GEN="Panel: %s → Eklentiler → CSF Auto-Group"
   M_DRY_ON="DENEME TURU — hiçbir şey değiştirilmeyecek, e-posta gönderilmeyecek"
@@ -1373,7 +1374,8 @@ else
   M_HR_CSF_SUBJ="A CSF file is missing"; M_HR_CSF_BODY="%s is missing; runs do not work. Check that CSF is installed and where the file is."; M_HR_CSF_OK="The CSF files are found again"
   M_HR_DNS_SUBJ="DNS lookups failing"; M_HR_DNS_BODY="DNS lookups keep failing (%s): owner data and the host names in the allow list cannot be verified; %s bans were postponed because the allow check could not be verified. Check the server's DNS resolver (/etc/resolv.conf)."; M_HR_DNS_OK="DNS lookups work again"
   M_HR_RULES_SUBJ="Rules cannot be applied"; M_HR_RULES_BODY="These rules cannot be applied to the firewall: %s. The reason is in the tool lines of the log (%s); ipset and iptables are needed."; M_HR_R_guard="ban guard (AG_GUARD)"; M_HR_R_cloud="rented-server list rule (AG_CLOUD)"; M_HR_R_hits="block counter (ag_hits)"; M_HR_RULES_OK="Rules are applied again"
-  M_HR_RULES6_SUBJ="The IPv6 twin of the rented-server list and provider rule cannot be applied"; M_HR_RULES6_BODY="The rented-server list and provider rule is applied for IPv4, but its IPv6 twin (ip6tables mangle) cannot be applied; these rules do not apply to IPv6 addresses. Reason: %s. The plugin tries again every hour (log: %s)."; M_HR_RULES6_OK="The IPv6 twin of the rented-server list and provider rule is applied"
+  M_HR_RULES6_SUBJ="The IPv6 twin of rules cannot be applied"; M_HR_RULES6_BODY="The IPv6 twin (ip6tables mangle) of these rules cannot be applied: %s. These rules are applied for IPv4, but not to IPv6 addresses. The plugin tries again every hour (log: %s)."; M_HR_RULES6_OK="The IPv6 twin of the rules is applied"
+  M_HR_R6_ITEM="%s — reason: %s"; M_HR_R6_cloud="rented-server list and provider rule (AG_CLOUD)"; M_HR_R6_guard="ban guard (AG_GUARD)"; M_HR_R6_hits="block counter (ag6_hits)"
   M_DG_HR="Problems: %s problem records this week · ongoing now: %s"
   M_PANEL_GEN="Panel: %s → Plugins → CSF Auto-Group"
   M_DRY_ON="DRY RUN — nothing will be changed, no email will be sent"
@@ -2784,28 +2786,53 @@ hits_load() {    # → HIT[CIDR] = en son deneme (epoch)
     [ -r "$HITS_FILE" ] || return 0
     while read -r c e; do [[ "$e" =~ ^[0-9]+$ ]] && HIT[$c]="$e"; done < "$HITS_FILE"
 }
+# IPv6 (V8b, 1.19.23): sayacın IPv6 ikizi (ag6_hits; araç yalnız IPv6 kapısı açıkken kurar) AYRI dosyada — IPv4 dosyasına IPv6 anahtarı
+# yazılmaz (IPv4 okuyucuları blk_old / durum satırı IPv6 bilmez). Satır "ADRES EPOCH", adres motorun tek yazımıyla (araç --read6 çevirir);
+# okuyan v6_rowj (IPv6 ban satırının "hit" alanı: panelin IPv4 satırındaki "son deneme" ipucunun aynısı)
+HITS6_FILE="$(dirname "$SAYAC_FILE")/block_hits6"
+# IPv6 ikizi kurulamayınca araçların arıza kaydı ("zaman sebep"; kiralık liste aracınınki CLOUD_DIR/.v6fail): ban koruması ve sayaç.
+# Okuyan yalnız sağlık kaydı Rules6Fail (tur sonu); araç ikiz kurulunca ya da kapı kapanınca siler
+GUARD6_FAIL="$(dirname "$SAYAC_FILE")/.guard.v6fail"; HITS6_FAIL="$(dirname "$SAYAC_FILE")/.hits.v6fail"
+declare -A HIT6=(); HIT6_LD=0
+hits6_load() {   # → HIT6[ADRES] = en son deneme (epoch); süreçte bir kez
+    local c e
+    HIT6=(); HIT6_LD=1
+    [ -r "$HITS6_FILE" ] || return 0
+    while read -r c e; do [[ "$e" =~ ^[0-9]+$ ]] && HIT6[$c]="$e"; done < "$HITS6_FILE"
+}
 hits_capture() { # sayaçları oku → paket gelen bloğa bugünün tarihi (küme kurulmaz). CSF her yüklemede kümeyi siler (ölçüldü):
     # eklentinin kendi csf -r'lerinden önce de çağrılır, aradaki denemeler kaybolmasın
     local tool="$SELF_DIR/tools/block-hits.sh" now c p tmp
     [ "$DRY" = 1 ] && return 0
-    [ -r "$tool" ] && command -v ipset >/dev/null 2>&1 && ipset list -n ag_hits >/dev/null 2>&1 || return 0
-    now=$(date +%s); hits_load
-    while read -r c p; do [ -n "$c" ] && HIT[$c]="$now"; done < <(DENY="$DENY_FILE" LOG_FILE="$LOG_FILE" bash "$tool" --read 2>/dev/null)
-    tmp="$HITS_FILE.tmp.$$"
-    for c in "${!HIT[@]}"; do (( now - HIT[$c] < (BLOCK_ACTIVE_DAYS + 30) * 86400 )) && echo "$c ${HIT[$c]}"; done | sort > "$tmp" && mv -f "$tmp" "$HITS_FILE"
+    [ -r "$tool" ] && command -v ipset >/dev/null 2>&1 || return 0
+    now=$(date +%s)
+    if ipset list -n ag_hits >/dev/null 2>&1; then
+        hits_load
+        while read -r c p; do [ -n "$c" ] && HIT[$c]="$now"; done < <(DENY="$DENY_FILE" LOG_FILE="$LOG_FILE" bash "$tool" --read 2>/dev/null)
+        tmp="$HITS_FILE.tmp.$$"
+        for c in "${!HIT[@]}"; do (( now - HIT[$c] < (BLOCK_ACTIVE_DAYS + 30) * 86400 )) && echo "$c ${HIT[$c]}"; done | sort > "$tmp" && mv -f "$tmp" "$HITS_FILE"
+    fi
+    # IPv6 ikizi: aynı kural, kendi dosyası (saklama süresi aynı)
+    if ipset list -n ag6_hits >/dev/null 2>&1; then
+        hits6_load
+        while read -r c p; do [ -n "$c" ] && HIT6[$c]="$now"; done < <(DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" LOG_FILE="$LOG_FILE" bash "$tool" --read6 2>/dev/null)
+        tmp="$HITS6_FILE.tmp.$$"
+        for c in "${!HIT6[@]}"; do (( now - HIT6[$c] < (BLOCK_ACTIVE_DAYS + 30) * 86400 )) && echo "$c ${HIT6[$c]}"; done | sort > "$tmp" && mv -f "$tmp" "$HITS6_FILE"
+    fi
 }
 hits_update() {  # sayaçları oku; sonra küme/kural/csfpost satırı güncellenir (sayaçlar sıfırlanır)
     local tool="$SELF_DIR/tools/block-hits.sh"
     [ -r "$tool" ] && command -v ipset >/dev/null 2>&1 || return 0
     hits_capture
-    # kurulamazsa sağlık kaydına (RulesFail): önce sonuç atılıyordu, sayaç günlerce sessizce eksik kalabiliyordu
-    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --sync >/dev/null 2>&1 9>&- || RULES_BAD+=" hits"
+    # kurulamazsa sağlık kaydına (RulesFail): önce sonuç atılıyordu, sayaç günlerce sessizce eksik kalabiliyordu. IPv6 ikizinin arızası
+    # aracın dönüşüne girmez (IPv4 sayacı kuruluysa 0), durum dizinindeki .hits.v6fail'den okunur (Rules6Fail)
+    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" STATE_DIR="$(dirname "$SAYAC_FILE")" timeout 60 bash "$tool" --sync >/dev/null 2>&1 9>&- || RULES_BAD+=" hits"
 }
 hits_remove() {  # duraklatma: sayan kural, küme ve csfpost satırı kaldırılır (kayıtlı tarihler kalır)
     local tool="$SELF_DIR/tools/block-hits.sh"
     [ -r "$tool" ] && command -v ipset >/dev/null 2>&1 || return 0
-    ipset list -n ag_hits >/dev/null 2>&1 || grep -qF "# csf_autogroup hits" "$CSF_POST" 2>/dev/null || return 0
-    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --remove >/dev/null 2>&1 9>&-
+    ipset list -n ag_hits >/dev/null 2>&1 || ipset list -n ag6_hits >/dev/null 2>&1 || grep -qF "# csf_autogroup hits" "$CSF_POST" 2>/dev/null || return 0
+    DENY="$DENY_FILE" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" STATE_DIR="$(dirname "$SAYAC_FILE")" timeout 60 bash "$tool" --remove >/dev/null 2>&1 9>&-
 }
 # Ban koruması (tools/ban-guard.sh): Imunify360'ın yönlendirdiği (DNAT) bağlantılarda CSF'in banları INPUT'un başında
 # uygulanır; yoksa gri / splash listesindeki banlı adres CSF'i atlayıp sitelere ulaşabiliyordu. Her turda denetlenir.
@@ -2822,7 +2849,8 @@ guard_update() {
 guard_remove() { # duraklatma: kural ve csfpost satırı kaldırılır
     local tool="$SELF_DIR/tools/ban-guard.sh"
     [ -r "$tool" ] || return 0
-    iptables -t mangle -L AG_GUARD -n >/dev/null 2>&1 || iptables -L AG_GUARD -n >/dev/null 2>&1 || grep -qF "# csf_autogroup guard" "$CSF_POST" 2>/dev/null || return 0
+    iptables -t mangle -L AG_GUARD -n >/dev/null 2>&1 || iptables -L AG_GUARD -n >/dev/null 2>&1 || ip6tables -t mangle -L AG_GUARD -n >/dev/null 2>&1 ||
+        ipset list -n ag6_allow >/dev/null 2>&1 || grep -qF "# csf_autogroup guard" "$CSF_POST" 2>/dev/null || return 0
     STATE="$(dirname "$SAYAC_FILE")/guard.sum" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --remove >/dev/null 2>&1 9>&-
 }
 blk_old() {      # CIDR EKLENME_EPOCH NOW → 0 = eski (kaldırılabilir), 2 = son BLOCK_ACTIVE_DAYS içinde denendi (HIT), 1 = değil.
@@ -7651,8 +7679,8 @@ do_ip_info() {
     if [ "$v6" = 1 ]; then
         # IPv6'da OKUNMAYANLAR (her biri yalnız o engel türü sunucuda varsa): CSF'in IPv6 ülke / sağlayıcı kümeleri (yalnız CC6_LOOKUPS
         # açıkken kurulur: csf 2315, 2619), CSF blok listeleri, Imunify360 listeleri. Eklentinin kiralık liste ve sağlayıcı kuralının
-        # IPv6 ikizi (V8a, 1.19.14) OKUNUR (do_lookup6 → v6_cl_cover: "cl" / "asn" öğeleri, by'da cloud_list / asn); ban koruması
-        # (AG_GUARD) IPv6'da yok — o kural yeni bir engel değil, CSF'in banını Imunify'dan önce uygular (boşluk sayılmaz). CSF'te IPV6
+        # IPv6 ikizi (V8a, 1.19.14) OKUNUR (do_lookup6 → v6_cl_cover: "cl" / "asn" öğeleri, by'da cloud_list / asn); ban korumasının
+        # IPv6 ikizi (AG_GUARD, V8b 1.19.23) yeni bir engel değil, CSF'in banını Imunify'dan önce uygular (boşluk sayılmaz; IPv4'teki gibi). CSF'te IPV6
         # kapalıyken dosyadaki IPv6 satırının kurala dönüşüp dönüşmediği ölçülmedi → o da boşluk
         [ "$L6_CSF6" = 1 ] || gaps+="${gaps:+,}\"csf_ipv6_off\""
         [ "$(conf_val CC6_LOOKUPS)" = 1 ] && [ -n "$(conf_val CC_DENY)$(conf_val CC_DENY_PORTS)" ] && gaps+="${gaps:+,}\"v6_geo\""
@@ -7771,7 +7799,10 @@ v6_rowj() {      # T A M TC UD EN X1 X2 TS → REPLY
     # "auto" (V7a, 1.19.12): eklentinin otomatik banı ("Auto-grouped …"; IPv4 listelerinin ölçütü) — Aktif banlar'da türü otomatik
     case "$cm" in *csf_autogroup:*) k=manual ;; Auto-grouped*) k=auto ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
     jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
-    REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")}"
+    # "hit" (V8b, 1.19.23; nesnenin SONUNDA): csf.deny ban satırına IPv6 sayacının (ag6_hits) gördüğü son deneme — IPv4 aralık satırının "hit"i
+    # (panel aynı ipucuyla: "son deneme"). Yalnız csf.deny satırında (sayaç yalnız onları sayar: tools/block-hits.sh)
+    local ht=""; case "$t" in ip|cidr) [ "$HIT6_LD" = 1 ] || hits6_load; ht="${HIT6[$a]:-}" ;; esac
+    REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")${ht:+,\"hit\":$(num "$ht")}}"
 }
 v6_json() {      # → REPLY
     local now i t a m tc ud en x1 x2 ts s rows="" inc="" n=0 csf6=0 fsp="" IFS=$' \t\n'
@@ -14833,10 +14864,17 @@ health_rec DnsFail "$hb" "$M_HR_DNS_SUBJ" "$(m "$M_HR_DNS_BODY" "${hx:-?}" "$hn"
 hx=""; for hy in $RULES_BAD; do hv="M_HR_R_$hy"; [[ ", $hx, " == *", ${!hv}, "* ]] || hx+="${hx:+, }${!hv}"; done
 jstr "${RULES_BAD# }"
 [ "$DRY" = 1 ] || health_rec RulesFail "$([ -n "$hx" ] && echo 1 || echo 0)" "$M_HR_RULES_SUBJ" "$(m "$M_HR_RULES_BODY" "$hx" "$LOG_FILE")" "$M_HR_RULES_OK" "what=$REPLY"
-# kiralık liste / sağlayıcı kuralının IPv6 ikizi kurulamıyor (H24, 1.19.19): IPv4 kuralı yerinde, araç arızayı sebebiyle CLOUD_DIR/.v6fail'e
-# yazar ("zaman sebep"; ikiz kurulunca ya da kapı kapanınca siler). Yalnız IPv6 kapısı açıkken; art arda iki turda
+# kuralların IPv6 ikizi kurulamıyor (H24, 1.19.19; V8b, 1.19.23 ban koruması ve sayaç da): IPv4 kuralı yerinde, araç arızayı sebebiyle kendi
+# kaydına yazar ("zaman sebep"; kiralık liste CLOUD_DIR/.v6fail, ban koruması .guard.v6fail, sayaç .hits.v6fail; ikiz kurulunca ya da kapı
+# kapanınca siler). Tek kayıt, gövdede kural başına ad ve sebep (RulesFail'in IPv4 kalıbı). Yalnız IPv6 kapısı açıkken; art arda iki turda
 hb=0; hx=""
-if [ -s "$CLOUD_DIR/.v6fail" ] && v6_gate; then hb=1; read -r _ hx < "$CLOUD_DIR/.v6fail"; fi
+if v6_gate; then
+    for hy in cloud guard hits; do
+        case "$hy" in cloud) hf="$CLOUD_DIR/.v6fail" ;; guard) hf="$GUARD6_FAIL" ;; *) hf="$HITS6_FAIL" ;; esac
+        [ -s "$hf" ] || continue
+        hz=""; read -r _ hz < "$hf"; hv="M_HR_R6_$hy"; hb=1; hx+="${hx:+; }$(m "$M_HR_R6_ITEM" "${!hv}" "${hz:-?}")"
+    done
+fi
 [ "$DRY" = 1 ] || health_rec Rules6Fail "$hb" "$M_HR_RULES6_SUBJ" "$(m "$M_HR_RULES6_BODY" "${hx:-?}" "$LOG_FILE")" "$M_HR_RULES6_OK"
 
 prof "turn sağlık"

@@ -227,6 +227,8 @@ N=$((N + 1)); if ms=$(bash "$H/mangle-sira.sh" 2>&1); then echo "  ✓ ${ms##*$'
 # ban-guard: CSF'in porta bağlı banlarının hepsi (TCP ve UDP, kısmi ban ve CC_DENY_PORTS) kopyalanır (ayrı betik, taklit iptables)
 N=$((N + 1)); if ms=$(timeout 60 bash "$H/guard-kural.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
 N=$((N + 1)); if ms=$(timeout 120 bash "$H/v6-kural.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
+# ban korumasının ve blok sayacının IPv6 ikizi (V8b; ayrı betik, taklit ipset / iptables / ip6tables)
+N=$((N + 1)); if ms=$(timeout 120 bash "$H/v6-koruma.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
 # posta portları: ss -ltnp tek çağrı + kısa süreli dosya (ayrı betik, taklit ss)
 N=$((N + 1)); if ms=$(bash "$H/mail-ss.sh" 2>&1); then echo "  ✓ ${ms##*$'\n'}"; else F=$((F + 1)); printf '%s\n' "$ms" | grep '✗'; fi
 # Etkisini ölç web dışı servisler: sunucuda ölçülen posta / FTP / cPanel ve gerçek OpenSSH satırlarıyla (ayrı betik)

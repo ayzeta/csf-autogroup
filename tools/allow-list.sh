@@ -63,7 +63,9 @@ ag_port_hit() {        # PORT ("a" ya da "a:b") LİSTE ("x,y:z,…") → 0: kesi
     return 1
 }
 hits_pos() {            # mangle PREROUTING'te zincirin ekleneceği sıra: banlı blok sayacı (block-hits.sh) en başta kalır
-    iptables -t mangle -S PREROUTING 2>/dev/null | grep -- '^-A PREROUTING ' | sed 's/[[:space:]]*$//' | head -n 1 | grep -q -- '--match-set ag_hits src$' && echo 2 || echo 1
+    # XT_IPT=ip6tables (V8b, 1.19.23): IPv6 tablosunda sayacın IPv6 ikizi ag6_hits'e bakılır; verilmezse IPv4 (çağrı ve sonuç değişmedi)
+    local ipt="${XT_IPT:-iptables}" s=ag_hits; [ "$ipt" = ip6tables ] && s=ag6_hits
+    "$ipt" -t mangle -S PREROUTING 2>/dev/null | grep -- '^-A PREROUTING ' | sed 's/[[:space:]]*$//' | head -n 1 | grep -q -- "--match-set $s src\$" && echo 2 || echo 1
 }
 ag_jump_place() {       # ZİNCİR SIRA → mangle PREROUTING'te atlama önce SIRA'ya eklenir, sonra öteki kopyaları silinir: arada
     # zincirin devre dışı kaldığı an yok (önce silip sonra eklemek, her yeniden yerleştirmede kiralık liste / banlı paketi geçiriyordu)

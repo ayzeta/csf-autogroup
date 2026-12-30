@@ -52,6 +52,8 @@ src_sum() {
     local c
     { grep -E '^(tcp|udp)\|in\|' "$CSF_DIR/csf.deny" 2>/dev/null; conf CC_DENY_PORTS; conf CC_DENY_PORTS_TCP; conf CC_DENY_PORTS_UDP
       for c in $(conf CC_DENY_PORTS | tr ',' ' '); do ipset list -n "cc_${c,,}" >/dev/null 2>&1 && echo "set:$c"; done
+      # IPv6 kapısı açıkken CSF'in IPv6 ülke / sağlayıcı kümeleri de (cc_6_<kod>; V8b). Kapı kapalıyken imza eskisiyle aynı (satır eklenmez)
+      if ag_v6_gate; then for c in $(conf CC_DENY_PORTS | tr ',' ' '); do ipset list -n "cc_6_${c,,}" >/dev/null 2>&1 && echo "set6:$c"; done; fi
       ag_allow_sum; } | cksum | cut -d' ' -f1
 }
 
@@ -80,6 +82,113 @@ order_fix() {
     while iptables -D INPUT ! -i lo -j "$CHAIN" 2>/dev/null; do :; done                 # eski sürümün yeri (filter)
     ag_jump_place "$CHAIN" "$(hits_pos)" || { log "$(tx "mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the mangle PREROUTING chain")"; return 1; }
     log "$(tx "kural mangle PREROUTING zincirinin başına alındı" "rule moved to the top of the mangle PREROUTING chain")"
+}
+# ── IPv6 İKİZİ (V8b, 1.19.23) ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+# IPv4 korumasının IPv6 karşılığı ip6tables mangle PREROUTING'te, aynı zincir adıyla (AG_GUARD); izin kümesi ag6_allow (inet6). Yalnız IPv6
+# kapısı açıkken (ag_v6_gate: CSF'te IPV6 = "1", sunucunun genel IPv6 adresi, ip6tables); kapalıyken kurulmaz, varsa kaldırılır — IPv4 kuralı,
+# kümesi ve durum imzası kapı kapalıyken öncekiyle aynı. Kopyalanan banlar IPv4'tekilerin ikizi (ÖLÇÜLDÜ, WSL CSF 16.33 IPV6=1, scratchpad
+# asn\v23-olc.sh): csf.deny'deki IPv6 kısmi ban "tcp|in|d=PORTLAR|s=ADRES[/n]" CSF'te ip6tables DENYIN'e "-s ADRES -p tcp --dport P -j DROP"
+# olarak girer (udp de, virgüllü portlar multiport); CC_DENY_PORTS'un IPv6 kümeleri cc_6_<kod> (CSF yalnız CC6_LOOKUPS açıkken kurar).
+# Muafiyetler IPv4'tekinin aynısı: izin listesinin IPv6 kayıtları (ag_allow_entries6: düz → kümede, tek portluk → RETURN), CSF'in IPv6 CC_ALLOW
+# kümeleri. Yalnız yeni bağlantı (sunucunun açtığı bağlantının cevabına dokunulmaz). /16'dan geniş kaynak izin listesindeki gibi port kuralıdır
+# (IPv4'teki /8 sınırının karşılığı), alınmaz. Gelişmiş satır CSF'in sırasıyla okunur (yön alanından sonraki ilk s= / d= port, sonraki adres):
+# IPv6 adresi iki nokta içerdiği için IPv4'teki "d=[0-9,:]" deseni adres alanını port sanabilirdi.
+# IPv6 KURULAMAZSA IPv4 kuralı geçerli kalır, araç başarılı döner; sebep durum dizinindeki .guard.v6fail'e ("zaman sebep"; kiralık liste
+# aracının cloud/.v6fail kalıbı). Motor sağlık kaydında söyler (Rules6Fail), --check saatte bir yeniden kurdurur
+I6() { ip6tables -t mangle "$@"; }
+ASET6=ag6_allow V6FAIL="$(dirname "$STATE")/.guard.v6fail" V6_WHY=""
+rules6_del() {   # IPv6 ikizinin hepsi: atlama, zincir, izin kümeleri, arıza kaydı. ip6tables / küme yoksa bir şey yapılmaz
+    if command -v ip6tables >/dev/null 2>&1; then
+        while I6 -D PREROUTING ! -i lo -j "$CHAIN" 2>/dev/null; do :; done
+        I6 -F "$CHAIN" 2>/dev/null; I6 -X "$CHAIN" 2>/dev/null
+    fi
+    ipset destroy "$ASET6" 2>/dev/null; ipset destroy "${ASET6}_t" 2>/dev/null
+    rm -f "$V6FAIL"
+    return 0
+}
+v6_fail_rec() {
+    local e; e=$(I6 -S PREROUTING 2>&1 >/dev/null | head -n 1)
+    printf '%s %s\n' "$(date +%s)" "${V6_WHY:-?}${e:+ ($e)}" > "$V6FAIL" 2>/dev/null
+    log "${V6_WHY:-?}${e:+ ($e)}"
+    return 0
+}
+v6_fail_due() {  # 0: IPv6 ikizi kurulamamış ve son denemeden bu yana bir saat geçti (--check yeniden kurdurur)
+    local t _; [ -s "$V6FAIL" ] && ag_v6_gate || return 1
+    read -r t _ < "$V6FAIL"; [[ "$t" =~ ^[0-9]+$ ]] || return 0
+    [ $(( $(date +%s) - t )) -ge 3600 ]
+}
+order6_ok() {    # 0: IPv6 atlaması mangle PREROUTING'te tek, önünde yalnız eklentinin zincirleri ve IPv6 sayacı
+    local s n
+    s=$(I6 -S PREROUTING 2>/dev/null | grep -- '^-A PREROUTING ' | sed 's/[[:space:]]*$//')
+    n=$(printf '%s\n' "$s" | grep -n -- "-j $CHAIN\$" | cut -d: -f1)
+    [ -n "$n" ] && [ "$(printf '%s\n' "$n" | grep -c .)" -eq 1 ] || return 1
+    ! { [ "$n" -gt 1 ] && printf '%s\n' "$s" | head -n $(( n - 1 )) | grep -vqE -- "-j ($OWN)\$|--match-set ag6_hits src\$"; }
+}
+order6_fix() {
+    I6 -L "$CHAIN" -n >/dev/null 2>&1 || return 1
+    order6_ok && return 0
+    XT_IPT=ip6tables ag_jump_place "$CHAIN" "$(XT_IPT=ip6tables hits_pos)" || { log "$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
+    log "$(tx "IPv6 kuralı mangle PREROUTING zincirinin başına alındı" "IPv6 rule moved to the top of the mangle PREROUTING chain")"
+}
+check6() {       # --check'in IPv6 payı: kapı açıkken ikiz yerinde mi (arıza kayıtlıysa saatte bir: v6_fail_due); kapı kapalıyken ikiz duruyorsa 1
+    if ag_v6_gate; then
+        [ -s "$V6FAIL" ] && return 0
+        order6_fix; return
+    fi
+    command -v ip6tables >/dev/null 2>&1 && I6 -L "$CHAIN" -n >/dev/null 2>&1 && return 1
+    ipset list -n "$ASET6" >/dev/null 2>&1 && return 1
+    [ -e "$V6FAIL" ] && return 1
+    return 0
+}
+deny6() {        # → "PROTOKOL ADRES PORT": csf.deny'deki IPv6 kısmi banları (gelen yön, CSF'in alan sırası), adres tek yazımla
+    LC_ALL=C awk "$A6_AWK"'
+        { l = $0; sub(/#.*/, "", l); gsub(/[ \t\r]/, "", l); if (l !~ /^(tcp|udp)\|in\|/) next
+          n = split(l, f, "|"); pk = ""; pv = ""; ak = ""; av = ""; u = 0
+          for (i = 3; i <= n; i++) {
+              if (f[i] ~ /^[ug]=/) u = 1
+              else if (f[i] ~ /^[sd]=/) { if (pk == "") { pk = substr(f[i], 1, 1); pv = substr(f[i], 3) } else if (ak == "") { ak = substr(f[i], 1, 1); av = substr(f[i], 3) } } }
+          if (u || pk != "d" || ak != "s" || index(av, ":") == 0) next
+          a = a6net(av); if (a == "" || A6B < 16) next
+          m = split(pv, x, ","); for (j = 1; j <= m; j++) if (x[j] ~ /^[0-9]+([_:][0-9]+)?$/) { gsub(/_/, ":", x[j]); print f[1], a, x[j] } }' "$CSF_DIR/csf.deny" 2>/dev/null
+}
+apply6() {       # apply'ın içinden: IPv6 izin kümesi ve AG_GUARD zinciri (ip6tables mangle). 0 kuruldu ya da kapı kapalı (kaldırıldı); 1 kurulamadı
+    ag_v6_gate || { rules6_del; return 0; }
+    V6_WHY=""
+    ip6tables -L LOCALINPUT -n >/dev/null 2>&1 || { V6_WHY="$(tx "CSF'in IPv6 kural takımı yüklü değil (ip6tables LOCALINPUT yok)" "CSF's IPv6 rule set is not loaded (no ip6tables LOCALINPUT chain)")"; return 1; }
+    ipset create "$ASET6" hash:net family inet6 hashsize 4096 maxelem 262144 -exist && ipset create "${ASET6}_t" hash:net family inet6 hashsize 4096 maxelem 262144 -exist ||
+        { V6_WHY="$(tx "IPv6 izin kümesi kurulamadı" "could not create the IPv6 allow set")"; return 1; }
+    ipset flush "${ASET6}_t"
+    local ents6 pr pa pp cs c cc p pt ports
+    ents6=$(ag_allow_entries6)
+    printf '%s\n' "$ents6" | awk -v s="${ASET6}_t" '$1 == "F" { print "add " s " " $2 " -exist" }' | ipset restore -exist ||
+        { V6_WHY="$(tx "IPv6 izin kümesi doldurulamadı" "could not fill the IPv6 allow set")"; return 1; }
+    ipset swap "${ASET6}_t" "$ASET6" && ipset destroy "${ASET6}_t"
+    ag_chain_new
+    ag_rule ! "$CHAIN" -m conntrack ! --ctstate NEW -j RETURN
+    ag_rule ! "$CHAIN" -m set --match-set "$ASET6" src -j RETURN
+    while read -r _ pr pa pp; do
+        [ -n "$pa" ] || continue
+        if [ "$pp" = all ]; then ag_rule ! "$CHAIN" -p "$pr" -s "$pa" -j RETURN
+        else ag_rule ! "$CHAIN" -p "$pr" -s "$pa" --dport "$pp" -j RETURN; fi
+    done < <(printf '%s\n' "$ents6" | grep '^P ')
+    for cs in $(ag_allow_sets6); do ag_rule ! "$CHAIN" -m set --match-set "$cs" src -j RETURN; done
+    while read -r pr pa p; do [ -n "$p" ] && ag_rule "$CHAIN" -p "$pr" -s "$pa" --dport "$p" -j DROP; done < <(deny6)
+    for pt in tcp udp; do
+        ports=$(conf "CC_DENY_PORTS_${pt^^}"); [ -n "$ports" ] || continue
+        for c in $(conf CC_DENY_PORTS | tr ',' ' '); do
+            cc="cc_6_${c,,}"; ipset list -n "$cc" >/dev/null 2>&1 || continue
+            for p in ${ports//,/ }; do ag_rule "$CHAIN" -p "$pt" -m set --match-set "$cc" src --dport "${p//_/:}" -j DROP; done
+        done
+    done
+    # 1: izin (RETURN) kuralı eklenemedi → zincir boşaltılır (izinli IPv6 adresi hiçbir durumda düşmesin); 3: bazı ban kuralları eksik
+    XT_IPT=ip6tables ag_chain_load "$CHAIN"
+    case $? in
+        0) ;;
+        3) order6_fix; V6_WHY="$(tx "bazı IPv6 ban kuralları eklenemedi" "some IPv6 ban rules could not be added")"; return 1 ;;
+        *) I6 -F "$CHAIN" 2>/dev/null; V6_WHY="$(tx "IPv6 kuralları yüklenemedi" "could not load the IPv6 rules")"; return 1 ;;
+    esac
+    order6_fix || { V6_WHY="$(tx "IPv6 mangle PREROUTING zincirine kural eklenemedi" "could not add the rule to the IPv6 mangle PREROUTING chain")"; return 1; }
+    return 0
 }
 apply() {
     command -v iptables >/dev/null 2>&1 && command -v ipset >/dev/null 2>&1 || return 1
@@ -129,6 +238,8 @@ apply() {
     # yüklemede kurallar ya hep birlikte girer ya hiç)
     ag_chain_load "$CHAIN"; case $? in 0) ;; 3) bad=1 ;; *) rfail; return 1 ;; esac
     order_fix || return 1
+    # IPv6 ikizi (V8b; kapı kapalıysa kaldırılır): kurulamazsa IPv4 kuralı yine geçerli, arıza .guard.v6fail'de
+    if apply6; then rm -f "$V6FAIL"; else v6_fail_rec; fi
     # eksik ban kuralı varsa durum dosyası yazılmaz: --check "kaynaklar değişti" der, sonraki tur yeniden kurar
     if [ "$bad" = 1 ]; then rm -f "$STATE"; log "$(tx "bazı ban kuralları eklenemedi; sonraki turda yeniden kurulacak" "some ban rules could not be added; they will be rebuilt on the next run")"; return 1; fi
     src_sum > "$STATE" 2>/dev/null
@@ -160,8 +271,8 @@ case "${1:-}" in
     --apply) date +%s >> "$(dirname "$STATE")/csfpost.times" 2>/dev/null; apply; exit $? ;;
     --sync) hook_add; apply; exit $? ;;
     # her turda: kural yerinde ve önde mi (sıra bozulmuşsa düzelt); kaynaklar değiştiyse 3 (yeniden kur)
-    --check) have "$CHAIN" || exit 1; grep -qF "$MARK" "$POST" 2>/dev/null || exit 1; order_fix || exit 1
+    --check) have "$CHAIN" || exit 1; grep -qF "$MARK" "$POST" 2>/dev/null || exit 1; order_fix || exit 1; check6 || exit 1; v6_fail_due && exit 3
              [ "$(cat "$STATE" 2>/dev/null)" = "$(src_sum)" ] || exit 3; exit 0 ;;
-    --remove) rules_del; hook_del; rm -f "$STATE"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
+    --remove) rules_del; rules6_del; hook_del; rm -f "$STATE"; log "$(tx "kaldırıldı" "removed")"; exit 0 ;;
     *) echo "$(tx "kullanım: $0 --apply | --sync | --check | --remove" "usage: $0 --apply | --sync | --check | --remove")" >&2; exit 2 ;;   # argümansız: kullanım stderr (eskiden stdout)
 esac

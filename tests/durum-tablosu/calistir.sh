@@ -3504,9 +3504,32 @@ h24r() { hrk "$1"; kok_on || return 0; echo "IPV6 = \"$2\"" >> "$R/etc/csf/csf.c
 h24r h24a 1
 kok_on && { rm -f "$R/var/lib/csf_autogroup/cloud/.v6fail"; quiet; }
 mcheck "H24: IPv6 ikizi kurulamıyor (cloud/.v6fail) → art arda iki turda sağlık kaydı Rules6Fail (uyarı), gövdede ip6tables'ın hatası; dosya kalkınca düzeldi" \
-    "[ \"\$(cat '$W/out/h24a.1')\" = 0 ] && [ \$(hfe Rules6Fail) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Rules6Fail\",\"s\":\"warn\"' \"\$(EVF)\" && hmt | grep -q 'IPv6 ikizi (ip6tables mangle) kurulamıyor.*Sebep: IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can.t initialize ip6tables table .mangle.: Table does not exist' && [ \$(hok Rules6Fail) = 1 ]"
+    "[ \"\$(cat '$W/out/h24a.1')\" = 0 ] && [ \$(hfe Rules6Fail) = 1 ] && grep -q '\"type\":\"health_fail\",\"k\":\"Rules6Fail\",\"s\":\"warn\"' \"\$(EVF)\" && hmt | grep -q 'IPv6 ikizi (ip6tables mangle) kurulamıyor: kiralık liste ve sağlayıcı kuralı (AG_CLOUD) .* sebep: IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can.t initialize ip6tables table .mangle.: Table does not exist' && [ \$(hok Rules6Fail) = 1 ]"
 h24r h24b 0
 mcheck "H24: kapı kapalıyken (CSF IPV6 = 0) eski .v6fail sağlık kaydı açmaz" "[ \$(hfe Rules6Fail) = 0 ]"
+# V8b (1.19.23): ban korumasının ve blok sayacının IPv6 ikizi kurulamazsa da aynı kayıt (Rules6Fail; araçlar durum dizininde .guard.v6fail /
+# .hits.v6fail bırakır — tests/senaryo/v6-koruma.sh). Gövdede her kuralın adı ve KENDİ sebebi (RulesFail'in IPv4 kalıbı). Eski motor yalnız
+# cloud/.v6fail'i okuyordu: kayıt açılmaz (düşer)
+h23r() { hrk "$1"; kok_on || return 0; echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"; local d="$R/var/lib/csf_autogroup"; mkdir -p "$d"
+    printf '%s %s\n' "$(date +%s)" "IPv6 izin kümesi kurulamadı" > "$d/.guard.v6fail"; printf '%s %s\n' "$(date +%s)" "IPv6 kümesi kurulamadı" > "$d/.hits.v6fail"
+    quiet; quiet; }
+h23r v8bh
+mcheck "V8b: ban korumasının ve sayacın IPv6 ikizi kurulamıyor → tek Rules6Fail kaydı, gövdede iki kural kendi adı ve sebebiyle" \
+    "[ \$(hfe Rules6Fail) = 1 ] && hmt | grep -q 'ban koruması (AG_GUARD) — sebep: IPv6 izin kümesi kurulamadı; blok sayacı (ag6_hits) — sebep: IPv6 kümesi kurulamadı'"
+# V8b: IPv6 blok sayacı (ag6_hits). Tur sayaçları okur (araç --read6, motorun tek yazımıyla) ve AYRI dosyaya yazar (block_hits6; IPv4 dosyasına
+# IPv6 girmez); durum çıktısının IPv6 ban satırı son denemeyi "hit" alanında taşır (nesnenin SONUNDA; panelin IPv4 satırındaki ipucu). Taklit
+# ipset kümeyi sayaçlarıyla verir; eski motorla iki kural düşer
+v8bt() { mkm "$1" 1; kok_on || return 0; echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"; mkdir -p "$R/bin"; cp -r "$REPO/tools" "$R/app/"   # sayaç aracı kökte
+    printf '%s\n' "2001:db8:a::/64 # Auto-grouped IPv6 /64 - $(LC_ALL=C date -d '2 days ago' '+%a %b %e %H:%M:%S %Y')" "2001:db8:b::/64 # Auto-grouped IPv6 /64 (deneme yok)" >> "$R/etc/csf/csf.deny"
+    printf '%s\n' '#!/bin/bash' 'case "$1 $2 $3" in "list -n ag6_hits") exit 0 ;; "list -n "*) exit 1 ;; esac' \
+        '[ "$1 $2" = "list ag6_hits" ] && { printf "%s\n" "Name: ag6_hits" "Members:" "2001:db8:a::/64 packets 5 bytes 400" "2001:db8:b::/64 packets 0 bytes 0"; exit 0; }' \
+        '[ "$1" = restore ] && cat > /dev/null' 'exit 0' > "$R/bin/ipset"; chmod +x "$R/bin/ipset"
+    quiet; run --status --json > "$W/out/$1.st" 2>/dev/null; }
+v8bt v8bt
+mcheck "V8b: tur IPv6 sayacını okur → block_hits6 (paket gören aralık, tek yazımla); IPv4 dosyasına IPv6 girmez" \
+    "grep -qE '^2001:db8:a::/64 [0-9]{10}\$' '$R/var/lib/csf_autogroup/block_hits6' && ! grep -q 2001:db8:b '$R/var/lib/csf_autogroup/block_hits6' && ! grep -q : '$R/var/lib/csf_autogroup/block_hits' 2>/dev/null"
+mcheck "V8b: durum çıktısının IPv6 ban satırında son deneme (\"hit\", nesnenin sonunda); denenmeyen satırda yok" \
+    "python3 -c 'import sys, json; r = {x[\"a\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rows\"]}; a = r[\"2001:db8:a::/64\"]; sys.exit(0 if a.get(\"hit\", 0) > 1700000000 and list(a)[-1] == \"hit\" and \"hit\" not in r[\"2001:db8:b::/64\"] else 1)' '$W/out/v8bt.st'"
 # IPv6 KAPSAMA DEFTERİ VE BAN ALTINDA İHLAL (H23, 1.19.21): IPv4'ün kuralı (cov_decide) IPv6'da — defter ayrı dosyada (covers6), karar tek
 # işlevde (v6_count'un c6d'si). Kapsamalar: oracle "her şey" (2001:db8:70::/48), vultr yalnız web (/44), elle IPv6 aralık banı 2001:db8:60::/48.
 # İlk tur defteri kurar (başlangıç o an), sonra başlangıçlar 3 gün geri alınır: kapsamadan SONRA banlanan adres ban altında ihlal (olay
