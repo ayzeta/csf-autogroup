@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.19" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.20" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -2541,7 +2541,7 @@ ic_track() {     # AYAR DURUM_ANAHTARI SORUN(1|0) KONU METİN DÜZELDİ_KONUSU �
 }
 # ── SAĞLIK KAYDI — TEK KAYIT (1.16.18) ─────────────────────────────────────────────────────────────────────────────────────────
 # Eklentinin bildirdiği HER arıza (güvenlik duvarı, liste doluluğu, yenilenemeyen kaynak, e-posta / Slack gönderimi, durum dizini, tur
-# kilidi, CSF dosyası, DNS, kuralların uygulanması) health_rec'ten geçer ve aynı yüzeylere düşer: Geçmiş olayı (başlayınca; sürerken günde
+# kilidi, CSF dosyası, DNS, kuralların uygulanması) health_rec'ten geçer ve aynı yüzeylere düşer: Geçmiş olayı (her başlayışta; sürerken günde
 # bir), e-posta (sürerken günde bir), Slack (başlayınca bir kez), panel (durum çıktısının "hrec"i: sağlık bandı ve Sunucu gereksinimleri
 # kartı) ve "düzeldi" (Slack, e-posta ve Geçmiş'te health_ok). Önce her arıza kendi yolunu kuruyordu: güvenlik duvarı ve liste doluluğu
 # Geçmiş'e yazılmıyor, "düzeldi" yalnız Slack'e gidiyor; gönderim, dizin, kilit, DNS ve kural arızaları yalnız günlükte kalıyordu.
@@ -2598,7 +2598,8 @@ hr_age() {       # DOSYA → REPLY = ilk başarısızlıktan beri geçen saniye,
     REPLY=$(( $(date +%s) - t0 )); HR_ERR="$e"
 }
 # health_rec ANAHTAR SORUN(0|1) KONU GÖVDE DÜZELDİ [olay alanı …] — Slack'e başka metin gidecekse çağıran HR_IS (konu) / HR_IB (metin)
-# verir; HR_NOLOG=1 gövdeyi günlüğe yazmaz (çağıran kendisi yazar). → HR_SENT=1: bugünün başlangıç bildirimi bu çağrıda yapıldı.
+# verir; HR_NOLOG=1 gövdeyi günlüğe yazmaz (çağıran kendisi yazar). → HR_SENT=1: bugünün başlangıç bildirimi bu çağrıda yapıldı;
+# HR_EVT=1: bu çağrıda Geçmiş olayı yazıldı (yeniden başlayış ya da günün ilk kaydı).
 # Deneme turu gösterir (e-posta parçası), kaydı / olayı / işareti yazmaz.
 health_rec() {
     local K="$1" bad="$2" subj="$3" body="$4" okm="$5"; shift 5
@@ -2617,10 +2618,21 @@ health_rec() {
         if [ "$a" = 1 ] || [ "$ns" -ge "$nmin" ]; then na=1; fi
     fi
     nday="${day:--}"      # boş alan yazılmaz: sekme IFS boşluğu sayıldığı için ardışık sekmeler okurken birleşir
-    # başlangıç (sürerken günde bir): e-posta, Geçmiş olayı, günlük — sayaçtaki işaret eski sürümlerin günde-bir işaretiyle aynı ad
-    if [ "$na" = 1 ] && [ "$dk" != - ] && [ "$day" != "$TODAY" ] && ! grep -qF "$dk $TODAY" "$SAYAC_FILE" 2>/dev/null; then
+    # başlangıç: e-posta günde bir (sayaçtaki işaret eski sürümlerin günde-bir işaretiyle aynı ad; yalnız bildirimi kısar); Geçmiş olayı
+    # ve günlük satırı her "arıza yok → var" geçişinde ve süren arızada günde bir (1.19.20, H34: önce olay da gün işaretine bağlıydı;
+    # aynı gün "düzeldi"den sonra yeniden başlayan arıza Geçmiş'e yazılmıyor, Geçmiş son durumu "düzeldi" gösteriyordu)
+    local hday=0 hnew=0
+    HR_EVT=0
+    if [ "$na" = 1 ] && [ "$dk" != - ]; then
+        [ "$day" != "$TODAY" ] && ! grep -qF "$dk $TODAY" "$SAYAC_FILE" 2>/dev/null && hday=1
+        [ "$a" = 0 ] && hnew=1
+    fi
+    if [ "$hday" = 1 ]; then
         if [[ "$ch" == *m* ]]; then [ "$urg" = 1 ] && MAIL_URGENT=1; mail_add "$subj" "$body" bad "IE_$cls" ic; fi
         cnt_add "$dk $TODAY"; nday="$TODAY"; HR_SENT=1
+    fi
+    if [ "$hday" = 1 ] || [ "$hnew" = 1 ]; then
+        HR_EVT=1
         if [ "$ev" = health_fail ]; then jstr "$subj"; js="$REPLY"; jstr "$body"; ev health_fail "" "k=\"$K\"" "s=\"$sev\"" "m=$js" "b=$REPLY" "$@"
         else ev "$ev" "" "$@"; fi
         [ "${HR_NOLOG:-0}" = 1 ] || log "$body"
@@ -7861,11 +7873,18 @@ ag6_cloud_set() {
     case "${AGC6_SET:-}" in 1) return 0 ;; 0) return 1 ;; esac
     ! command -v ipset >/dev/null 2>&1 || ipset list -n ag6_cloud >/dev/null 2>&1
 }
+v6_rule_up() {   # 0: aracın IPv6 arıza kaydı yok, ya da var ama önceki kurulumun zinciri yerinde (.v6kept). TEK ölçüt: v6_cl_files ve durumun g6'sı
+    [ ! -s "$CLOUD_DIR/.v6fail" ] || [ -e "$CLOUD_DIR/.v6kept" ]
+}
 v6_cl_files() {  # → V6CL_N (liste adları), V6CL_FS (IPv6 dosyaları, aynı sırayla): kuralı uygulanmış ve IPv6 dosyası dolu listeler — kiralık
     # listeler etkin sırayla, sonra sağlayıcılar. Listelerin IPv6 dosyasını (.txt6) bulan TEK yer (üyelik v6_cl_cover, sayım v6_count).
-    # Kapı kapalıysa ya da kural yüklü değilse boş, dönüş 1
+    # Kapı kapalıysa ya da kural yüklü değilse boş, dönüş 1. Aracın IPv6 arıza kaydı (CLOUD_DIR/.v6fail, H24) varken de kural yüklü sayılmaz
+    # (1.19.20, H36 — ölçüldü: legacy arka uçta IPv6 mangle tablosu yokken araç ag6_cloud kümesini kurar ama ip6tables kuralı kurulamaz;
+    # küme var diye IPv6 kartı ve ip_info adresi "kiralık liste kapatıyor" (blocked) gösteriyor, otomatik IPv6 sayımı adresi dışarıda bırakıyordu).
+    # Arıza bir YENİLEMEDE olduysa ve önceki kurulumun zinciri yerindeyse araç CLOUD_DIR/.v6kept bırakır: kural kesmeyi sürdürür, yüklü sayılır
     local IFS=$' \t\n' x nm=(); V6CL_N=(); V6CL_FS=()
     v6_gate && ag6_cloud_set || return 1
+    v6_rule_up || return 1
     [ "$CLOUD_ON" = 1 ] && for x in $CLOUD_ACTIVE; do nm+=("$x"); done
     asn_banned; for x in "${ASB_A[@]}"; do nm+=("as$x"); done
     for x in "${nm[@]}"; do [ -s "$CLOUD_DIR/$x.txt6" ] && { V6CL_N+=("$x"); V6CL_FS+=("$CLOUD_DIR/$x.txt6"); }; done
@@ -11066,7 +11085,7 @@ prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına s
     local cpot; cloud_pot; cpot="$REPLY"
     prof prov_cloudpot
     local CL_SSH CL_FTP; ssh_ports; CL_SSH="$REPLY"; ftp_passive; CL_FTP="$REPLY"   # kip penceresinin servis çipleri (SSH portu, FTP pasif aralığı)
-    jstr "$CLOUD_EXTRA"; o+=",\"cloud\":{\"extra\":$REPLY,\"pot\":$cpot,\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"sources\":\"$CLOUD_SOURCES\",\"tcp\":\"$CLOUD_TCP\",\"udp\":\"$CLOUD_UDP\",\"modes\":\"$CLOUD_MODES\",\"ssh\":\"$CL_SSH\",\"ftp_pasv\":\"$CL_FTP\",\"urls\":\"$CLOUD_URLS\",\"src\":[$cs],\"cat\":{$ccat},\"fcat\":{$cflt},\"lcat\":{$clnk},\"n\":$cn,\"g6\":$(v6_gate && echo 1 || echo 0)}"   # g6: IPv6 kapısı (1.19.14; kural IPv6'ya da uygulanıyor mu)
+    jstr "$CLOUD_EXTRA"; o+=",\"cloud\":{\"extra\":$REPLY,\"pot\":$cpot,\"on\":$([ "$CLOUD_BAN" = 1 ] && echo true || echo false),\"sources\":\"$CLOUD_SOURCES\",\"tcp\":\"$CLOUD_TCP\",\"udp\":\"$CLOUD_UDP\",\"modes\":\"$CLOUD_MODES\",\"ssh\":\"$CL_SSH\",\"ftp_pasv\":\"$CL_FTP\",\"urls\":\"$CLOUD_URLS\",\"src\":[$cs],\"cat\":{$ccat},\"fcat\":{$cflt},\"lcat\":{$clnk},\"n\":$cn,\"g6\":$(v6_gate && v6_rule_up && echo 1 || echo 0)}"   # g6: kural IPv6'ya da uygulanıyor mu (1.19.14 kapı; 1.19.20: + IPv6 kuralı yerinde, v6_rule_up)
     # ülke banı (1.16.34, salt okunur: ülke kodunu CSF'in ayarında kullanıcı yazar, eklenti dokunmaz): CC_DENY (her şey) ve
     # CC_DENY_PORTS (port listesi) içindeki iki harfli kodlar; n = CSF'in yüklediği aralık (cc_xx kümesi; -1 bilinmiyor), z = bölge
     # dosyasındaki aralık (-1 dosya yok: lfd henüz indirmedi)
@@ -14549,7 +14568,7 @@ h_why=""; [ "$H_CSF" = norules ] && [ -n "${CSF_FWLOST:-}" ] && { h_why="$(m "$M
 hfk=(); [ -n "$H_FAM" ] && hfk=("fam=\"$H_FAM\"")      # boş kural takımı (H33; yalnız IPv6 kapısı açıkken, olayın sonunda)
 HR_IS="$(m "$M_IC_FW" "${h_subj}")" HR_IB="$M_H_BODY $h_all" HR_NOLOG=1 \
     health_rec Firewall "$([ ${#h_msgs[@]} -gt 0 ] && echo 1 || echo 0)" "$h_subj" "$h_body" "$M_IC_FW_OK" "csf=\"$H_CSF\"" "lfd=\"$H_LFD\"" "${hfk[@]}"
-[ "$HR_SENT" = 1 ] && for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe de günde bir kez
+[ "$HR_EVT" = 1 ] && for hm in "${h_msgs[@]}"; do log "$(m "$M_H_LOG" "$hm")"; done          # günlüğe Geçmiş olayıyla birlikte
 # e-posta / Slack gönderilemiyor: ilk başarısız gönderimden HR_SEND_MIN sonra hâlâ gidemiyorsa (kuyruk 24 saate kadar yeniden dener).
 # E-posta arızası Slack'ten, Slack arızası e-postadan bildirilir (tablodaki KANAL); seçili olmayan kanal sorun sayılmaz
 hb=0; if mail_on && hr_age "$MAIL_ERR" && [ "$REPLY" -ge "$HR_SEND_MIN" ]; then hb=1; fi

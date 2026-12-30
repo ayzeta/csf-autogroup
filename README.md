@@ -1015,7 +1015,7 @@ CDN, that site's requests are treated as possibly behind it.
 ## Problems
 
 Every problem the plugin reports goes through one record and reaches the same places: a **History** entry
-when it starts (*Problem started*; repeated once a day while it lasts) and one when it is resolved (*Problem
+every time it starts, also again on the day it was resolved (*Problem started*; repeated once a day while it lasts) and one when it is resolved (*Problem
 resolved*, with how long it lasted), an **email** once a day while it lasts and one when it is resolved, a
 **Slack** message once when it starts and once when it is resolved, and a marker in the **status band** and
 in *Settings → Server → Server requirements* while it lasts. The weekly summary counts the week's problem
@@ -1182,7 +1182,7 @@ Cannot be rebuilt (back these up):
 | `abuseipdb/key` | the AbuseIPDB key (it is not in `config.env`) |
 
 Rebuilt by the next runs (no need to back up): `owners*` (owner data),
-`denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, `groups6`, and `.v6fail`, why the IPv6 rule could not be applied), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
+`denemeler` (tried accounts), `cloud/` (with `<list>.txt6`, a list's IPv6 ranges, `groups6`, `.v6fail`, why the IPv6 rule could not be applied, and `.v6kept`, present while an earlier IPv6 rule is still in place), `asn/` (the providers' address lists built from the network data; `asn/probe/` holds lists built on demand for providers that are not banned), `net/` (local network data: announced
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `own_blocks`, `perm_cls`,

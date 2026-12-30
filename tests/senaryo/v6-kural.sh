@@ -103,6 +103,20 @@ sed -i "s/^[0-9]* /$(( $(date +%s) - 4000 )) /" $R/c/.v6fail 2>/dev/null
 cbl $R --check; rc2=$?
 k "IPv6 ikizi kurulamıyor: taze arızada --check 0, bir saatten eski arızada 3 (yeniden kurdurur) ($rc1 / $rc2)" "$([ "$rc1" = 0 ] && [ "$rc2" = 3 ]; echo $?)"
 cb $R --sync
-k "IPv6 ikizi kurulunca .v6fail silinir, groups6 yazılır" "$([ ! -e $R/c/.v6fail ] && [ -s $R/c/groups6 ]; echo $?)"
+k "IPv6 ikizi hiç kurulamadıysa .v6kept yok; kurulunca .v6fail silinir, groups6 yazılır" "$([ ! -e $R/c/.v6kept ] && [ ! -e $R/c/.v6fail ] && [ -s $R/c/groups6 ]; echo $?)"
+# kurulu ikiz YENİLENEMEZSE (1.19.20): arıza zincire dokunulmadan önceyse (IPv6 kümesi doldurulamadı) önceki kurulumun zinciri yerinde →
+# .v6fail ile birlikte .v6kept (motor adresi yine listede sayar); arıza zincir yüklemesindeyse (yedek yol zinciri boşaltır) .v6kept YOK;
+# yeniden kurulunca ikisi de silinir
+B3=$T/bin3; mkdir -p $B3; cp $B/* $B3/
+printf '%s\n' '#!/bin/bash' 'if [ "$1" = restore ]; then d=$(cat); case "$d" in *inet6*) exit 1 ;; esac; printf "%s\n" "$d" | '"$B"'/ipset "$@"; exit $?; fi' 'exec '"$B"'/ipset "$@"' > $B3/ipset; chmod +x $B3/*
+LOGD=$R/log PATH="$B3:$PATH" CSF_DIR=$R/csf CSF_VAR=$R/var LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/c bash "$TL/cloud-ban.sh" --sync >/dev/null 2>&1
+k "kurulu IPv6 ikizi yenilenemezse (IPv6 kümesi doldurulamadı, zincire dokunulmadı) .v6fail ile birlikte .v6kept bırakılır" "$([ -s $R/c/.v6fail ] && [ -e $R/c/.v6kept ]; echo $?)"
+B4=$T/bin4; mkdir -p $B4; cp $B/* $B4/
+printf '%s\n' '#!/bin/bash' 'cat > /dev/null' "head -n 1 $T/le.txt >&2; exit 1" > $B4/ip6tables-restore
+printf '%s\n' '#!/bin/bash' 'case " $* " in *" -A "*) exit 1 ;; *" -D "*|*" -C "*) exit 1 ;; esac' 'exit 0' > $B4/ip6tables; chmod +x $B4/*
+LOGD=$R/log PATH="$B4:$PATH" CSF_DIR=$R/csf CSF_VAR=$R/var LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/c bash "$TL/cloud-ban.sh" --sync >/dev/null 2>&1
+k "arıza zincir yüklemesindeyse (yedek yol zinciri boşaltmış olabilir) zincir dursa da .v6kept bırakılmaz" "$([ -s $R/c/.v6fail ] && [ ! -e $R/c/.v6kept ]; echo $?)"
+cb $R --sync
+k "yeniden kurulunca .v6fail ve .v6kept silinir" "$([ ! -e $R/c/.v6fail ] && [ ! -e $R/c/.v6kept ]; echo $?)"
 [ "$F" = 0 ] && echo "  ✓ kiralık liste kuralının IPv6 ikizi ve izinli servislerin IPv6 satırları (taklit, gerçek kesitler)"
 exit "$F"

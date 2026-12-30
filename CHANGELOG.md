@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.19.20
+
+- A problem that came back on the same day after it had been reported as fixed (for example the firewall, a list
+  filling up or a source that cannot be downloaded) was not written to *History* again: the once-a-day marker that limits
+  the email also held back the *History* entry, so *History* showed the problem as fixed while it was back. Every time a
+  problem starts again it is now written to *History* (and the log); while it lasts, nothing new is written on each run.
+  The email is still sent at most once a day per problem, and Slack is unchanged.
+- The status band at the top of the panel took its title and its line below the title from two different orders: with
+  a firewall problem and no cron line for the plugin, the title said there is a problem with the firewall and the line
+  below it spoke only about the missing cron line. Both now come from one order (paused, firewall: CSF then lfd, other
+  serious problems, runs late, runs not scheduled); the missing cron line stays visible on its own chip.
+- When the IPv6 twin of the rented-server list and provider rule could not be applied (the IPv6 problem reported since
+  1.19.19), the address sets were still in place, and the plugin took that as the rule being applied: the IPv6 address
+  card and `ip_info` showed an IPv6 address as blocked by the list (measured with the legacy `iptables` backend and no
+  IPv6 mangle table), and the automatic IPv6 decision left such addresses out of its count. While the IPv6 rule is not
+  in place, IPv6 addresses are no longer counted as covered by a list; IPv4 is unchanged. When a refresh fails before
+  the existing IPv6 rule is touched, the earlier rule keeps working and the addresses stay counted as covered.
+
 ## 1.19.19
 
 - Right after a run, *Needs review* showed a skipped block without its reason (and offered a ban even when the block

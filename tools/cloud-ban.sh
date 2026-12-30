@@ -122,17 +122,22 @@ rules6_del() {   # IPv6 ikizinin hepsi: atlama, zincir, alt zincirler, kümeler.
         for x in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do I6 -F "$x" 2>/dev/null; I6 -X "$x" 2>/dev/null; done
     fi
     for x in $(ipset list -n 2>/dev/null | grep -E '^ag6_(cloud|cl[0-9]+)(_t)?$'); do ipset destroy "$x" 2>/dev/null; done
-    rm -f "$CACHE/groups6" "$CACHE/.v6fail"
+    rm -f "$CACHE/groups6" "$CACHE/.v6fail" "$CACHE/.v6kept"
     return 0
 }
 # IPv6 İKİZİ KURULAMAZSA (H24, 1.19.19): IPv4 kuralı yine geçerlidir — araç başarılı döner, IPv6 arızası sebebiyle CACHE/.v6fail'e yazılır
 # ("zaman sebep"; motorun sağlık kaydı Rules6Fail okur, --check saatte bir yeniden kurdurur). ÖLÇÜLDÜ (scratchpad asn\legacy-olc.sh: legacy
 # arka uç, çekirdekte IPv6 mangle tablosu yüklü değil): önce bütün araç 1 dönüyordu; IPv4 kuralı kurulu olduğu halde motor kiralık listeyi her
 # turda "kurulamadı" sayıp yeniden kuruyordu, indirme yolunda listeyi başarısız sayıyordu. Sebep: aracın adımı + ip6tables'ın kendi hatası
-V6_WHY=""
+V6_WHY=""; V6_TOUCH=0
 v6_fail_rec() {
     local e; e=$(I6 -S PREROUTING 2>&1 >/dev/null | head -n 1)
     printf '%s %s\n' "$(date +%s)" "${V6_WHY:-?}${e:+ ($e)}" > "$CACHE/.v6fail" 2>/dev/null
+    # önceki başarılı kurulumun zinciri yerinde mi (1.19.20): kural YENİLENEMEDİ ama eski kural kesmeyi sürdürüyorsa CACHE/.v6kept durur —
+    # motor (v6_cl_files) o zaman IPv6 adresini yine listede sayar; zincir hiç yoksa (ilk kurulum da olmadı) sayılmaz. Yalnız arıza zincire
+    # DOKUNULMADAN önceyse (V6_TOUCH=0: ipset yok, küme doldurulamadı): zincir yüklemesi başladıktan sonraki arızada yedek yol zinciri
+    # boşaltmış olabilir (ag_chain_load: -F, sonra kural kural), var olan zincir eksiksiz sayılmaz
+    if [ "$V6_TOUCH" = 0 ] && I6 -L "$CHAIN" -n >/dev/null 2>&1; then : > "$CACHE/.v6kept" 2>/dev/null; else rm -f "$CACHE/.v6kept"; fi
     return 0
 }
 v6_fail_due() {  # 0: IPv6 ikizi kurulamamış ve son denemeden bu yana bir saat geçti (--check yeniden kurdurur)
@@ -223,6 +228,7 @@ apply6() {       # apply'ın içinden (onun GK / GL / gmap / all_l değişkenler
         local gm="" gx; for gx in ${GL[g]}; do if [[ "$gx" =~ ^as[0-9]+$ ]]; then [ "${gm:-as}" = as ] && gm=as || gm=mix; else [ "${gm:-cl}" = cl ] && gm=cl || gm=mix; fi; done
         printf '%s %s %s %s %s\n' "$S" "$pk" "${pt:--}" "${pu:--}" "${gm:-cl}" >> "$CACHE/groups6.tmp.$$"
     done
+    V6_TOUCH=1
     XT_IPT=ip6tables ag_chain_load "${XC6[@]}" "$CHAIN" || { rm -f "$CACHE/groups6.tmp.$$"; V6_WHY="$(tx "IPv6 kuralları yüklenemedi" "could not load the IPv6 rules")"; log "$V6_WHY"; return 1; }
     for s in $(I6 -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^AG_CLX[0-9]+$/ { print $2 }'); do
         printf '%s\n' "${XC6[@]}" | grep -qx "$s" || { I6 -F "$s" 2>/dev/null; I6 -X "$s" 2>/dev/null; }
@@ -383,7 +389,7 @@ apply() {        # son listelerle ipset'i doldur, zinciri kur (değişmiş olsa 
     for s in $(ipset list -n 2>/dev/null | grep -E '^ag_cl[0-9]+$'); do printf '%s\n' "${GS[@]}" | grep -qx "$s" || ipset destroy "$s" 2>/dev/null; done
     order_fix || return 1
     # IPv6 ikizi (kapı kapalıysa ya da IPv6 aralığı yoksa kaldırılır); kurulamazsa IPv4 kuralı yine geçerli, arıza .v6fail'de (H24)
-    if apply6; then rm -f "$CACHE/.v6fail"; else v6_fail_rec; fi
+    if apply6; then rm -f "$CACHE/.v6fail" "$CACHE/.v6kept"; else v6_fail_rec; fi
     allow_sum > "$CACHE/.allowsum" 2>/dev/null
     return 0
 }

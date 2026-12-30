@@ -2454,13 +2454,44 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const want = fam === '6' ? "CSF'in IPv6 kuralları (ip6tables) yüklü değil: IPv6 banları uygulanmıyor" : 'CSF kuralları yüklü değil (IPv4 ve IPv6)';
       for (const w of [1280, 390]) {
         await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300);
-        // bandın alt sözü test makinesinde crontab satırı olmadığı için "cron yok" sözünü gösterir (önceliği daha yüksek): yalnız çipin ipucu
+        // çipin ipucu (bandın alt sözü aşağıdaki H35 bloğunda)
         const hz = await page.evaluate(() => ({ tips: [...document.querySelectorAll('.ag-hc')].map(x => x.title), band: (document.querySelector('.ag-band b') || {}).textContent || '' }));
         check('H33 güvenlik duvarı sözü boş takımı anar (fam ' + fam + ', ' + w + ' px): güvenlik duvarı çipinin ipucu', hz.tips.indexOf(want) >= 0, JSON.stringify(hz));
         await layoutChecks(page, 'fw-fam-' + fam.replace(/\s/g, ''), w); await shot('fw-fam-' + fam.replace(/\s/g, '') + '-' + w);
       }
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.unroute('**/api.php', rH);
+    }
+    // H35 (1.19.20): bandın başlığı ve alt sözü tek öncelik listesinden — güvenlik duvarı (CSF, sonra lfd) > turlar. Güvenlik duvarı sorunu
+    // varken crontab satırı da yoksa (cron_interval 0) alt söz güvenlik duvarını söyler; cron sözü çipinde kalır. Önce başlık güvenlik
+    // duvarı, alt söz yalnız cron'du (eski panelle düşer)
+    {
+      const CR = "Crontab'";
+      const H35 = [
+        { h: { csf: 'norules', lfd: 'ok', lfd_age: 600, fam: '6' }, sub: "CSF'in IPv6 kuralları (ip6tables) yüklü değil: IPv6 banları uygulanmıyor", ad: 'csf' },
+        { h: { csf: 'ok', lfd: 'down', lfd_age: 0 }, sub: 'lfd çalışmıyor: yeni ban gelmez', ad: 'lfd' },
+        { h: { csf: 'testing', lfd: 'down', lfd_age: 0 }, sub: 'CSF test modunda (TESTING = 1) · lfd çalışmıyor: yeni ban gelmez', ad: 'test-lfd' }
+      ];
+      for (const c of H35) {
+        const rB = async (route) => { const pd = route.request().postData() || ''; if (!/^a=status(&|$)/.test(pd)) return route.fallback();
+          let r; try { r = await route.fetch(); } catch (e) { return; } let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+          if (j && j.ok) { j.health = c.h; j.cron_interval = 0; j.enabled = true; j.running = false; }
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
+        await page.route('**/api.php', rB);
+        await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+        for (const w of [1280, 390]) {
+          await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300);
+          const bz = await page.evaluate(() => { const s = document.querySelector('.ag-band-s > div'); if (!s) return null;
+            const ch = [...s.querySelectorAll('.ag-hc')].map(x => ({ t: x.textContent, c: x.className, tip: x.title }));
+            return { b: (s.querySelector('b') || {}).textContent || '', sub: (s.querySelector(':scope > span') || {}).textContent || '', ch }; });
+          const cron = bz && bz.ch.filter(x => x.tip.indexOf(CR) === 0);
+          check('H35 bandın alt sözü güvenlik duvarını söyler, crontab satırı yokken de (' + c.ad + ', ' + w + ' px): başlık ile alt söz aynı sorundan, cron çipte (uyarı)',
+            !!bz && bz.b === 'Güvenlik duvarında sorun var' && bz.sub === c.sub && cron.length === 1 && / warn/.test(' ' + cron[0].c), JSON.stringify(bz));
+          await layoutChecks(page, 'band-h35-' + c.ad, w); await shot('band-h35-' + c.ad + '-' + w);
+        }
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.unroute('**/api.php', rB);
+      }
     }
     await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     // CSF'te IPV6 kapalı: csf.deny / csf.allow satırı kural değildir (ölçüldü, CSF 16.33) → listelerde yok; geçici liste kalır, eylem yok.

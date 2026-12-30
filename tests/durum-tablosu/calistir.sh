@@ -2731,6 +2731,12 @@ mcheck "sağlık kaydı: güvenlik duvarı düzelince Geçmiş'e health_ok (sür
     "[ \$(hok Firewall) = 1 ] && [ \$(hnm) = 2 ] && hmt | grep -q 'Güvenlik duvarı sorunu düzeldi (sorun' && [ \$(hsl 'Güvenlik duvarı sorunu düzeldi') = 1 ] && run --status --json 2>/dev/null | grep -q '\"hrec\":\[\],\"v6\":{'"
 kok_on && run --digest > "$W/out/hrfw.dg" 2>/dev/null
 mcheck "sağlık kaydı: haftalık özet haftanın sorun kayıtlarını sayar (süren yoksa '-')" "grep -q 'Sorunlar: bu hafta 1 sorun kaydı · şu an süren: -' '$W/out/hrfw.dg'"
+# 1.19.20 (H34): aynı gün "düzeldi"den sonra yeniden başlayan arıza Geçmiş'e yeniden yazılır (önce gün işareti olayı da kısıyordu: Geçmiş
+# son durumu "düzeldi" gösteriyordu); e-posta günde bir kalır, süren arızada her turda yeni olay yok. Eski motorla düşer (2. olay yok)
+hrk hrre; kok_on && { touch "$R/etc/csf/csf.disable"; quiet; quiet; rm -f "$R/etc/csf/csf.disable"; quiet; touch "$R/etc/csf/csf.disable"; quiet; hfe Firewall > "$W/out/hrre.1"; quiet; rm -f "$R/etc/csf/csf.disable"; }
+mcheck "sağlık kaydı: aynı gün düzeldikten sonra yeniden başlayan arıza Geçmiş'e yeniden yazılır (2 arıza + 1 düzeldi olayı), arıza e-postası günde bir" \
+    "[ \$(cat '$W/out/hrre.1') = 2 ] && [ \$(hok Firewall) = 1 ] && [ \$(hmt | grep -c 'CSF devre dışı (csf.disable)') = 1 ] && [ \$(hnm) = 2 ]"
+mcheck "sağlık kaydı: yeniden başlayan arıza sürerken sonraki turda yeni olay yazılmaz" "[ \$(hfe Firewall) = 2 ]"
 # kalıcı liste doluyor
 hrk hrlist; kok_on && { sed -i 's/^DENY_IP_LIMIT = .*/DENY_IP_LIMIT = "4"/' "$R/etc/csf/csf.conf"; for x in 1 2 3 4; do single 151.80.$x.9 sshd; done; quiet; }
 mcheck "sağlık kaydı: liste doluyor Geçmiş'e yazılır (doluluk yüzdesiyle), e-posta ve Slack gider" \
@@ -3211,6 +3217,18 @@ v8mk v8k 0
 if kok_on; then run --lookup 2001:db8:70::1 --json > "$W/out/v8k.1" 2>/dev/null; run --status --json > "$W/out/v8k.st" 2>/dev/null; fi
 mcheck "kapı kapalı (CSF IPV6=0): aynı IPv6 dosyaları kural sayılmaz (covers boş, durum kaydında liste yok), g6 0" \
     "grep -q '\"covers\":\[\]' '$W/out/v8k.1' && ! grep -q '\"t\":\"cl\"' '$W/out/v8k.1' && python3 -c 'import sys, json; sys.exit(0 if json.load(open(sys.argv[1]))[\"prov\"][\"cloud\"][\"g6\"] == 0 else 1)' '$W/out/v8k.st'"
+# 1.19.20 (H36): aracın IPv6 arıza kaydı (cloud/.v6fail) varken kümeler dursa da IPv6 kuralı kurulu sayılmaz — ölçüldü (WSL, legacy arka uç,
+# IPv6 mangle tablosu yok): araç ag6_cloud kümesini kurar, ip6tables kuralı kurulamaz; kart / ip_info adresi "kiralık liste kapatıyor"
+# (blocked) gösteriyordu (scratchpad asn\h36-kart-11920.out). Eski motorla düşer
+v8mk v8f 1
+if kok_on; then printf '%s %s\n' "$NOW" "IPv6 kuralları yüklenemedi (ip6tables v1.8.10 (legacy): can't initialize ip6tables table \`mangle': Table does not exist (do you need to insmod?))" > "$R/var/lib/csf_autogroup/cloud/.v6fail"
+    run --lookup 2001:db8:70::1 --json > "$W/out/v8f.1" 2>/dev/null; run --ip-info 2001:db8:70::1 > "$W/out/v8f.ii" 2>/dev/null; run --status --json > "$W/out/v8f.st" 2>/dev/null; fi
+mcheck "IPv6 ikizi kurulamamışken (cloud/.v6fail) küme dursa da IPv6 adresi kiralık listede sayılmaz: covers boş, durum kaydında liste yok, ip_info blocked değil" \
+    "grep -q '\"covers\":\[\]' '$W/out/v8f.1' && ! grep -q '\"t\":\"cl\"' '$W/out/v8f.1' && grep -q '\"blocked\":false' '$W/out/v8f.ii' && ! grep -q 'cloud_list' '$W/out/v8f.ii' && python3 -c 'import sys, json; sys.exit(0 if json.load(open(sys.argv[1]))[\"prov\"][\"cloud\"][\"g6\"] == 0 else 1)' '$W/out/v8f.st'"
+# arıza bir yenilemede olduysa ve önceki kurulumun zinciri yerindeyse (araç cloud/.v6kept bırakır) kural kesmeyi sürdürür: adres yine listede
+if kok_on; then : > "$R/var/lib/csf_autogroup/cloud/.v6kept"; run --lookup 2001:db8:70::1 --json > "$W/out/v8f.2" 2>/dev/null; run --ip-info 2001:db8:70::1 > "$W/out/v8f.i2" 2>/dev/null; run --status --json > "$W/out/v8f.s2" 2>/dev/null; fi
+mcheck "IPv6 kuralı yenilenemedi ama önceki kural yerinde (cloud/.v6kept): IPv6 adresi kiralık listede sayılır, ip_info blocked" \
+    "! grep -q '\"covers\":\[\]' '$W/out/v8f.2' && grep -q '\"blocked\":true' '$W/out/v8f.i2' && grep -q 'cloud_list' '$W/out/v8f.i2' && python3 -c 'import sys, json; sys.exit(0 if json.load(open(sys.argv[1]))[\"prov\"][\"cloud\"][\"g6\"] == 1 else 1)' '$W/out/v8f.s2'"
 # OTOMATİK IPv6 KARARI KAPATAN LİSTEYE BAKAR (1.19.16, H11; IPv4'te cov_decide'ın geniş kapsama kuralı): kuralı "her şey" olan ya da banın servisini
 # kapatan listenin içindeki adres hiçbir seviyede sayılmaz; servisi kapatmayan liste sayımı değiştirmez. oracle her şey (2001:db8:70::/48), vultr
 # yalnız web (2001:db8:70::/44): 70:1 bloğunun SSH banları oracle'da (sayılmaz), 71:1'inki yalnız vultr'da (web kapalı, SSH açık → sayılır),
