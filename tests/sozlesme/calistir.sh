@@ -88,7 +88,8 @@ ok "WHMCS: ban komutu yalnız range_auto / v6_unit (1.19.17: bütün IPv6 seviye
 SU="${AG_SELFUNBLOCK:-}"; [ -n "$SU" ] || for d in ../csf-selfunblock ../../../../csf-selfunblock /mnt/d/Projeler/csf-selfunblock; do [ -d "$d/modules/addons/csf_selfunblock" ] && { SU="$d"; break; }; done
 if [ -n "$SU" ] && [ -d "$SU/modules/addons/csf_selfunblock" ]; then
     L="$SU/modules/addons/csf_selfunblock/lib"
-    YAB=$(grep -rhoE '\b(ag_[a-z0-9]+|AG_[A-Z]+[A-Z0-9]*)\b' "$SU/tests/fixtures" 2>/dev/null | sort -u | grep -vE '^(ag_hits|ag_cloud|ag_cl[0-9]+|AG_GUARD|AG_CLOUD|AG_CLX[0-9]+)$' | tr '\n' ' ')
+    # ag_allow: ban korumasının izin kümesi, bizim ad — H45 iletiminden sonra o deponun örneklerine girdi (2026-12-30)
+    YAB=$(grep -rhoE '\b(ag_[a-z0-9]+|AG_[A-Z]+[A-Z0-9]*)\b' "$SU/tests/fixtures" 2>/dev/null | sort -u | grep -vE '^(ag_hits|ag_allow|ag_cloud|ag_cl[0-9]+|AG_GUARD|AG_CLOUD|AG_CLX[0-9]+)$' | tr '\n' ' ')
     ok "WHMCS deposu: örnek csf -g çıktılarındaki eklenti nesneleri bizim adlarımız (${YAB:-hepsi})" "[ -z \"\$YAB\" ]"
     ok "WHMCS deposu: istek adresi ve eylem adı bizimkiyle aynı" "grep -q \"/cgi/csf_autogroup/api.php\" \"$L/WhmClient.php\" && grep -q \"'a' => 'tempban_check'\" \"$L/WhmClient.php\""
     ok "WHMCS deposu: okuduğu alanlar (ok, rows, addr, until) cevabımızda var" "grep -q \"\\\$j\\['ok'\\]\" \"$L/WhmClient.php\" && grep -q \"\\\$r\\['addr'\\]\" \"$L/WhmClient.php\" && grep -q \"\\\$r\\['until'\\]\" \"$L/WhmClient.php\""

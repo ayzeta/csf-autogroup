@@ -1693,6 +1693,60 @@ kok_on && { echo "IE_SVCX=0" >> "$R/app/config.env"; sva 66.249.64.0/27 203.0.11
 mcheck "IE_SVCX=0: birleşik dosya sorunu e-posta göndermez, Geçmiş'e yine yazılır" "[ \"\$(rl)\" = 5 ] && [ \"\$(nm)\" = 3 ] && [ \"\$(nev)\" = 3 ]"
 kok_on && { sed -i 's/^SVC_EXPORT=1$/SVC_EXPORT=0/' "$R/app/config.env"; sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24 198.18.0.0/24; }; quiet
 mcheck "birleşik servis dosyası: kapalıyken yazılmaz (dosya olduğu gibi kalır)" "! grep -q '198.18.0.0/24' '$XF' && [ \"\$(rl)\" = 5 ]"
+# BİRLEŞİK DOSYANIN IPv6 İKİZİ (H10, 1.19.24): services-allow.sh'nin istisnalar düşülmüş IPv6 listesi (services/.export6) → services-all6.txt,
+# IPv4 dosyasıyla AYNI gövde (svcx_put): yalnız değişince, yarıdan fazla küçülen liste yazılmaz, Apache reddi (taklit: lin'de / WSL'de ölçülen
+# "/128" reddi) hatırlanır ve bildirilir; iki dosya birlikte değişince web sunucusu BİR kez yeniden yüklenir; IPv4 dosyası bayt bayt aynı (IPv6
+# satırı girmez); liste boşalırsa dosyaya dokunulmaz (eksik dosya Apache'nin yapılandırmasını kırar: ölçüldü). Eski motorla düşer
+mk cvsvx6
+if kok_on; then
+    SVA="$R/etc/csf/csf_autogroup.services.allow"; XF="$R/opt/csf-autogroup/services-all.txt"; XF6="$R/opt/csf-autogroup/services-all6.txt"; X6="$R/var/lib/csf_autogroup/services/.export6"
+    printf 'Include %s\n' "$SVA" >> "$A"; mkdir -p "${X6%/*}"
+    { printf '# google (https://example.invalid/g.json)\n'; printf '%s # csf_autogroup: service google-common\n' 66.249.64.0/27 203.0.113.10 2001:4860:4801:10::/64; } > "$SVA"
+    printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:11::/64 2001:db8::1 > "$X6"
+    printf '#!/bin/bash\necho "$*" >> "%s"\n' "$R/reload.log" > "$R/reload.sh"; chmod 755 "$R/reload.sh"
+    printf '%s\n' '#!/bin/bash' 'f=$(printf "%s" "$3" | sed -n "s/.*@ipMatchFromFile \([^\"]*\)\".*/\1/p")' \
+        'l=$(grep -n -m1 -E "/(32|128)$" "$f" | cut -d: -f1)' \
+        '[ -n "$l" ] && { echo "AH00526: Syntax error on line 1 of -c/-C directives:"; echo "Error creating rule: Could not add entry in line $l of file $f to IP list"; exit 1; }' \
+        'echo "Syntax OK"' > "$R/httpd.sh"; chmod 755 "$R/httpd.sh"
+    printf '%s\n' SVC_ALLOW=1 SVC_EXPORT=1 SVC_EXPORT_RELOAD=1 "SVCX_FILE=$XF" "SVCX_RELOAD_CMD=\"$R/reload.sh --graceful\"" "SVCX_HTTPD=$R/httpd.sh" >> "$R/app/config.env"
+    sed -i 's/^ALERT_MAIL=$/ALERT_MAIL=root@test.invalid/' "$R/app/config.env"
+    printf '%s\n' "SENDMAIL_BIN=$W/bin/sendmail" "DIGEST=0" "IE_RUN=0" "LFD_LOG=$R/lfd.log" >> "$R/app/config.env"; : > "$R/lfd.log"
+    rl() { grep -c . "$R/reload.log" 2>/dev/null || echo 0; }
+    nm() { grep -c sendmail "$R/mail_calls.log" 2>/dev/null || echo 0; }
+    mtn() { awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' "$R/mails/$1.eml" | base64 -d 2>/dev/null; }
+fi
+quiet
+mcheck "H10: IPv6 aralıkları ayrı dosyada (services-all6.txt, sıralı, tekrarsız); IPv4 dosyasına IPv6 girmez (önceki biçim); iki dosya birlikte yazılınca web sunucusu bir kez yeniden yüklenir" \
+    "[ \"\$(cat '$XF')\" = \"\$(printf '66.249.64.0/27\n203.0.113.10')\" ] && [ \"\$(cat '$XF6')\" = \"\$(printf '2001:4860:4801:10::/64\n2001:4860:4801:11::/64\n2001:db8::1')\" ] && [ \"\$(stat -c %a '$XF6')\" = 644 ] && [ \"\$(rl)\" = 1 ]"
+kok_on && printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:11::/64 2001:db8::1 2001:db8::2 > "$X6"; quiet
+mcheck "H10: yalnız IPv6 listesi değişince IPv6 dosyası yazılır ve web sunucusu yine bir kez yeniden yüklenir; IPv4 dosyası yazılmaz" "grep -qx '2001:db8::2' '$XF6' && [ \"\$(rl)\" = 2 ] && [ \"\$(grep -c 'Birleşik servis dosyası yazıldı: .*services-all.txt)' '$R/autogroup.log')\" = 1 ]"
+quiet
+mcheck "H10: liste değişmeyince IPv6 dosyası yazılmaz, yeniden yükleme yok" "[ \"\$(rl)\" = 2 ] && [ \"\$(grep -c 'services-all6.txt)' '$R/autogroup.log')\" = 2 ]"
+kok_on && printf '%s\n' 2001:db8::1 > "$X6"; quiet
+mcheck "H10: yeni IPv6 listesi öncekinin yarısından azsa yazılmaz (IPv4'ün kuralı)" "[ \"\$(grep -c . '$XF6')\" = 4 ] && [ \"\$(rl)\" = 2 ] && grep -q 'yeni liste 1 IP / aralık, öncekinin (4) yarısından az (.*services-all6.txt)' '$R/autogroup.log'"
+kok_on && : > "$X6"; quiet
+mcheck "H10: IPv6 listesi boşalınca dosyaya dokunulmaz (silinmez: eksik dosya Apache'nin yapılandırmasını kırar)" "[ \"\$(grep -c . '$XF6')\" = 4 ] && [ \"\$(rl)\" = 2 ]"
+kok_on && printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:11::/64 2001:db8::1 2001:db8::3/128 > "$X6"; quiet
+mcheck "H10: Apache IPv6 listesini reddederse yazılmaz, önceki kalır, svcx6.check; bildirim IPv6 dosyasını adlandırır, olayın sonunda dosya; durum çıktısında svcx6" \
+    "! grep -q '2001:db8::3' '$XF6' && [ \"\$(rl)\" = 2 ] && grep -q '^[0-9]* 1 ' '$R/var/lib/csf_autogroup/svcx6.check' && [ \"\$(nm)\" = 1 ] && mtn 01 | grep -q 'services-all6.txt' && grep '\"type\":\"svcx_fail\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"f\":\"[^\"]*services-all6.txt\"}\$' && run --config get --json 2>/dev/null | grep -q '\"svcx6\":{\"f\":\"$XF6\",\"n\":4,\"t\":[1-9][0-9]*,\"ct\":[1-9][0-9]*,\"cr\":1,\"ce\":\"Error creating rule'"
+quiet
+mcheck "H10: reddedilen IPv6 listesi aynen gelince yeniden denenmez, yeniden bildirilmez" "[ \"\$(nm)\" = 1 ] && [ \"\$(grep -c '\"type\":\"svcx_fail\"' '$R/var/lib/csf_autogroup/events.jsonl')\" = 1 ]"
+# H46: dışa aktarım açıkken IPv6 dosyası her zaman vardır — kaynaklarda IPv6 aralığı yoksa BOŞ (olmayan dosyayı okuyan kural Apache
+# yapılandırmasını kırar, boş dosya kabul edilir: ölçüldü). Boş dosya için yeniden yükleme yok. Eski motorla düşer
+mk cvsvx6e
+if kok_on; then
+    SVA="$R/etc/csf/csf_autogroup.services.allow"; XF="$R/opt/csf-autogroup/services-all.txt"; XF6="$R/opt/csf-autogroup/services-all6.txt"; X6="$R/var/lib/csf_autogroup/services/.export6"
+    printf 'Include %s\n' "$SVA" >> "$A"; mkdir -p "${X6%/*}"; : > "$X6"
+    { printf '# google (https://example.invalid/g.json)\n'; printf '%s # csf_autogroup: service google-common\n' 66.249.64.0/27 203.0.113.10; } > "$SVA"
+    printf '#!/bin/bash\necho "$*" >> "%s"\n' "$R/reload.log" > "$R/reload.sh"; chmod 755 "$R/reload.sh"
+    printf '%s\n' SVC_ALLOW=1 SVC_EXPORT=1 SVC_EXPORT_RELOAD=1 "SVCX_FILE=$XF" "SVCX_RELOAD_CMD=\"$R/reload.sh --graceful\"" "SVCX_HTTPD=/yok/httpd" "LFD_LOG=$R/lfd.log" >> "$R/app/config.env"; : > "$R/lfd.log"
+    rl() { grep -c . "$R/reload.log" 2>/dev/null || echo 0; }
+fi
+quiet
+mcheck "H46: IPv6 aralığı yokken IPv6 dosyası boş oluşur (644), IPv4 dosyası yazılır, yeniden yükleme yalnız IPv4 dosyası için bir kez" \
+    "[ -f '$XF6' ] && [ ! -s '$XF6' ] && [ \"\$(stat -c %a '$XF6')\" = 644 ] && [ \"\$(grep -c . '$XF')\" = 2 ] && [ \"\$(rl)\" = 1 ]"
+quiet
+mcheck "H46: boş IPv6 dosyası sonraki turda yeniden yazılmaz, yeniden yükleme yok" "[ -f '$XF6' ] && [ ! -s '$XF6' ] && [ \"\$(rl)\" = 1 ]"
 # AbuseIPDB (1.15.114): yerel taklit uç (abuse-sunucu.py) gerçek API'nin ölçülen cevaplarını verir. Anahtar ayrı dosyada (config.env'de
 # değil), standart girdiden; panel / Geçmiş / günlük yalnız son 4 karakteri görür; sonuç IP başına 24 sa önbellekte; tur ve durum sorgu yapmaz.
 mk cvab
@@ -3530,6 +3584,33 @@ mcheck "V8b: tur IPv6 sayacını okur → block_hits6 (paket gören aralık, tek
     "grep -qE '^2001:db8:a::/64 [0-9]{10}\$' '$R/var/lib/csf_autogroup/block_hits6' && ! grep -q 2001:db8:b '$R/var/lib/csf_autogroup/block_hits6' && ! grep -q : '$R/var/lib/csf_autogroup/block_hits' 2>/dev/null"
 mcheck "V8b: durum çıktısının IPv6 ban satırında son deneme (\"hit\", nesnenin sonunda); denenmeyen satırda yok" \
     "python3 -c 'import sys, json; r = {x[\"a\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rows\"]}; a = r[\"2001:db8:a::/64\"]; sys.exit(0 if a.get(\"hit\", 0) > 1700000000 and list(a)[-1] == \"hit\" and \"hit\" not in r[\"2001:db8:b::/64\"] else 1)' '$W/out/v8bt.st'"
+# ESKİ IPv6 BANLARI (H42, 1.19.24): eklentinin otomatik IPv6 aralık banları IPv4'ün ayarları ve kuralıyla eskir (blk_age tek çekirdek; son deneme
+# IPv6 sayacından, block_hits6). Satırlar: a eski otomatik → kalkar, f eski "from temp" → kalkar, b eski ama 5 gün önce denendi → kalır (günlük),
+# c eski "do not delete" → kalır, d eski elle ban → kalır, e yeni otomatik → kalır; aynı turda IPv4'ün eski bloğu da kalkar. Olay expire, kind
+# net6 SONDA; e-posta aynı bölüm. Durum çıktısının IPv6 satırında "old" (nesnenin sonunda) yalnız a ve f. IPV6 = "0" ve BLOCK_EXPIRE_AUTO=0
+# iken dokunulmaz; elle "--action expire" ikisini birlikte kaldırır. Eski motorla düşer
+h42k() {   # ad IPV6 OTO
+    mkm "$1" 1; kok_on || return 0; echo "IPV6 = \"$2\"" >> "$R/etc/csf/csf.conf"; [ "$3" = 1 ] && echo BLOCK_EXPIRE_AUTO=1 >> "$R/app/config.env"
+    local od; od=$(LC_ALL=C date -d '-400 days' '+%a %b %d %H:%M:%S %Y')
+    printf '%s\n' "2001:db8:a::/64 # Auto-grouped /64: 3 tekil ban - kalıcı ban - $od" "2001:db8:b::/64 # Auto-grouped /64: 3 tekil ban - kalıcı ban - $od" \
+        "2001:db8:c::/48 # Auto-grouped /48: 4 tekil ban - kalıcı ban - do not delete - $od" "2001:db8:d::/64 # csf_autogroup: elle /64 ban (root) - $od" \
+        "2001:db8:e::/56 # Auto-grouped /56: 4 tekil ban - kalıcı ban - $DT" "2001:db8:f::/64 # Auto-grouped from temp /64: 3 tekil ban, izlemede 2. geçici ban - kalıcı ban - $od" \
+        "151.80.8.0/24 # Auto-grouped /24: 3 kalıcı tekil nedeniyle kalıcı banlandı - $od" >> "$D"
+    printf '2001:db8:b::/64 %s\n' "$(( NOW - 5 * 86400 ))" > "$R/var/lib/csf_autogroup/block_hits6"
+    run --status --json > "$W/out/$1.st" 2>/dev/null
+}
+h42k h42a 1 1; quiet
+mcheck "H42: durum çıktısında IPv6 satırının \"old\"u (nesnenin sonunda) yalnız eski otomatik ve kalıcıya alınmış aralıkta; denenen, silinmez, elle ve yeni satırda yok" \
+    "python3 -c 'import sys, json; r = {x[\"a\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rows\"]}; o = sorted(a for a, x in r.items() if x.get(\"old\")); sys.exit(0 if o == [\"2001:db8:a::/64\", \"2001:db8:f::/64\"] and list(r[\"2001:db8:a::/64\"])[-1] == \"old\" else 1)' '$W/out/h42a.st'"
+mcheck "H42: tur (BLOCK_EXPIRE_AUTO=1) eski otomatik IPv6 aralık banlarını kaldırır, denenen / silinmez / elle / yeni olanlar kalır; IPv4'ün eski bloğu da kalkar" \
+    "! grep -q '^2001:db8:a::/64 ' '$D' && ! grep -q '^2001:db8:f::/64 ' '$D' && grep -q '^2001:db8:b::/64 ' '$D' && grep -q '^2001:db8:c::/48 ' '$D' && grep -q '^2001:db8:d::/64 ' '$D' && grep -q '^2001:db8:e::/56 ' '$D' && ! grep -q '^151.80.8.0/24 ' '$D'"
+mcheck "H42: olay expire (yaşıyla), kind net6 nesnenin sonunda; e-posta eski banlar bölümünde IPv6 satırı; günlükte 'hâlâ deneniyor'" \
+    "grep '\"type\":\"expire\",\"cidr\":\"2001:db8:a::/64\"' \"\$(EVF)\" | grep -q '\"age\":400,.*,\"kind\":\"net6\"}\$' && [ \$(evn expire 2001:db8:f::/64) = 1 ] && [ \$(evn expire 151.80.8.0/24) = 1 ] && ! grep '\"type\":\"expire\",\"cidr\":\"151.80.8.0/24\"' \"\$(EVF)\" | grep -q net6 && mtext | grep -q '2001:db8:a::/64 -> 400 gün önce eklenmişti' && grep -q 'Eski blok kaldırılmadı: 2001:db8:b::/64 hâlâ deneniyor, son deneme 5 gün önce' '$R/autogroup.log'"
+h42k h42b 0 1; quiet
+mcheck "H42: CSF'te IPV6 = 0 iken IPv6 satırına dokunulmaz (IPv4'ün eski bloğu kalkar)" "grep -q '^2001:db8:a::/64 ' '$D' && grep -q '^2001:db8:f::/64 ' '$D' && ! grep -q '^151.80.8.0/24 ' '$D' && [ \$(evn expire 2001:db8:a::/64) = 0 ]"
+h42k h42c 1 0; quiet
+mcheck "H42: BLOCK_EXPIRE_AUTO=0 iken tur kaldırmaz; elle '--action expire GÜN' IPv4 ve IPv6'yı birlikte kaldırır" \
+    "grep -q '^2001:db8:a::/64 ' '$D' && run --action expire 365 2>/dev/null | grep -q '3 eski blok banı kaldırıldı' && ! grep -q '^2001:db8:a::/64 ' '$D' && ! grep -q '^2001:db8:f::/64 ' '$D' && ! grep -q '^151.80.8.0/24 ' '$D' && grep -q '^2001:db8:b::/64 ' '$D'"
 # IPv6 KAPSAMA DEFTERİ VE BAN ALTINDA İHLAL (H23, 1.19.21): IPv4'ün kuralı (cov_decide) IPv6'da — defter ayrı dosyada (covers6), karar tek
 # işlevde (v6_count'un c6d'si). Kapsamalar: oracle "her şey" (2001:db8:70::/48), vultr yalnız web (/44), elle IPv6 aralık banı 2001:db8:60::/48.
 # İlk tur defteri kurar (başlangıç o an), sonra başlangıçlar 3 gün geri alınır: kapsamadan SONRA banlanan adres ban altında ihlal (olay

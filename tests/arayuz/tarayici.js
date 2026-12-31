@@ -1299,8 +1299,8 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     await page.waitForSelector(sxc, { timeout: 20000 }).catch(async () => console.log('  [tanı] birleşik dosya kartı 20 sn\'de çizilmedi · istekler: ' + apiSon(6)));
     const sx0 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli.off [data-k="SVC_EXPORT_RELOAD"]'), ref: !!document.querySelector('.ag-stb [data-cfg="SVC_REFRESH_DAYS"]') } : null; }, sxc);   // girişin kendisi (1.15.181'den beri seçim listesi; −/+ düğmesi yok)
     await page.click(sxc + ' [data-act="cfgchip"][data-k="SVC_EXPORT"][data-v="1"]').catch(() => {}); await page.waitForTimeout(400);
-    const sx1 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli:not(.off) [data-k="SVC_EXPORT_RELOAD"]'), yol: /services-all\.txt/.test(c.innerText), not: /restartsrv_httpd --graceful/.test(c.innerText), nosvc: /(Sağlayıcılar sekmesinde devre dışı|off on the Providers tab)/.test(c.innerText) } : null; }, sxc);
-    check('Ayarlar: birleşik servis dosyası kendi kartında, listelerin yenileme süreleri aynı bölümün Yenileme tablosunda (açınca yeniden yükleme seçeneği etkin, dosya yolu, izinli servisler kapalı notu)', !!sx0 && sx0.rl && sx0.ref && !!sx1 && sx1.rl && sx1.yol && sx1.not && sx1.nosvc, JSON.stringify([sx0, sx1]));
+    const sx1 = await page.evaluate((q) => { const c = document.querySelector(q); return c ? { rl: !!c.querySelector('.ag-bagli:not(.off) [data-k="SVC_EXPORT_RELOAD"]'), yol: /services-all\.txt/.test(c.innerText) && /services-all6\.txt/.test(c.innerText) && /(Dosya \(IPv6\)|File \(IPv6\))/i.test(c.innerText), not: /restartsrv_httpd --graceful/.test(c.innerText), nosvc: /(Sağlayıcılar sekmesinde devre dışı|off on the Providers tab)/.test(c.innerText) } : null; }, sxc);
+    check('Ayarlar: birleşik servis dosyası kendi kartında, listelerin yenileme süreleri aynı bölümün Yenileme tablosunda (açınca yeniden yükleme seçeneği etkin, dosya yolu — IPv6 dosyası da, H10 —, izinli servisler kapalı notu)', !!sx0 && sx0.rl && sx0.ref && !!sx1 && sx1.rl && sx1.yol && sx1.not && sx1.nosvc, JSON.stringify([sx0, sx1]));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'svc-birlesik', w); await shot('svc-birlesik-' + w); }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.click('[data-act="cfgdiscard"]').catch(() => {}); await page.waitForTimeout(400);
@@ -2528,6 +2528,36 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       }
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.unroute('**/api.php', rL);
+      await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+    }
+    // H42 (1.19.24): eski otomatik IPv6 aralık banı (motorun "old"u, blk_old6) IPv4 satırıyla AYNI süzgeç çipine, sayıya ve "eski banları
+    // kaldır" çubuğuna girer (önce panel IPv6 satırının old'unu okumuyor, çubuk yalnız IPv4 gruplarını sayıyordu). Eski panelle düşer
+    {
+      const OA = '2001:db8:4242::/64', ON = Math.floor(Date.now() / 1000);
+      const OROW = { t: 'cidr', a: OA, m: 'all', end: 0, src: '', cm: 'Auto-grouped /64: 3 tekil ban - kalıcı ban - Sun Dec 20 18:13:09 2025', k: 'auto', ts: ON - 400 * 86400, old: true };
+      // eski olmayan bir satır daha: çip, süzgeç listenin tamamına eşitken gizlenir (Tümü ile aynı)
+      const NROW = { t: 'cidr', a: '2001:db8:4243::/64', m: 'all', end: 0, src: '', cm: 'Auto-grouped /64: 3 tekil ban - kalıcı ban - Sun Dec 20 18:13:09 2026', k: 'auto', ts: ON - 86400 };
+      const rO = async (route) => { const pd = route.request().postData() || ''; if (!/^a=status(&|$)/.test(pd)) return route.fallback();
+        let r; try { r = await route.fetch(); } catch (e) { return; } let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
+        if (j && j.ok) { j.v6 = j.v6 || { csf6: 1, n: 0, rows: [], inc: [] }; j.v6.csf6 = 1; j.v6.rows = (j.v6.rows || []).filter(x => x.a !== OA && x.a !== NROW.a).concat([OROW, NROW]); j.v6.n = j.v6.rows.length; j.expire = { days: 365, auto: false }; }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
+      await page.route('**/api.php', rO);
+      await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
+      await page.waitForSelector('#ag-sec-groups .ag-item[data-row="' + OA + '"]', { timeout: 30000 }).catch(() => {});
+      await page.evaluate(() => { const c = document.querySelector('#ag-sec-groups [data-act="gf"][data-f="old"]'); if (c) c.click(); });
+      await page.waitForSelector('#ag-sec-groups .ag-oldbar', { timeout: 10000 }).catch(() => {});
+      for (const w of [1280, 390]) {
+        await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(300);
+        const o = await page.evaluate((a) => { const s = document.querySelector('#ag-sec-groups'); if (!s) return null;
+          const chip = s.querySelector('[data-act="gf"][data-f="old"]'), bar = s.querySelector('.ag-oldbar [data-act="expireall"]');
+          const rows = [...s.querySelectorAll('#ag-lb-g .ag-item')].map(x => x.getAttribute('data-row'));
+          return { chip: chip ? chip.textContent : null, on: !!(chip && chip.classList.contains('on')), n: bar ? +bar.getAttribute('data-n') : null, rows: rows, has: rows.indexOf(a) >= 0 }; }, OA);
+        check('H42 eski IPv6 aralık banı "Eski" süzgecinde, sayısı çubukta ve çipte (' + w + ' px)', !!o && o.on && o.has && o.n >= 1 && o.n === o.rows.length && new RegExp(String(o.n) + '$').test(o.chip || ''), JSON.stringify(o));
+        await layoutChecks(page, 'ipv6-eski-ban', w); await shot('ipv6-eski-ban-' + w);
+      }
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.evaluate(() => { const c = document.querySelector('#ag-sec-groups [data-act="gf"][data-f="all"]'); if (c) c.click(); });
+      await page.unroute('**/api.php', rO);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
     }
     // H33 (1.19.19): IPv6 kapısı açıkken motor boş kural takımını health.fam'da verir ("6", "4 6"); güvenlik duvarı çipinin ipucu ve tur

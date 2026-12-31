@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.19.24
+
+- Old automatic IPv6 range bans are removed like IPv4 ones: the same settings (`BLOCK_EXPIRE_DAYS`, `BLOCK_EXPIRE_AUTO`,
+  `BLOCK_ACTIVE_DAYS`) and the same rule (an automatic `csf.deny` line that is not "do not delete" and that the IPv6
+  counter has not seen tried recently), while CSF's `IPV6` setting is on. They show under the *Old* filter of *Active
+  bans* together with the IPv4 ones, the "remove old bans" button and the automatic run remove both, and History,
+  the run log and the email list them the same way. Lines added by hand, "do not delete" lines and lines in files
+  that `csf.deny` includes are left alone.
+- The combined services file has an IPv6 twin: with `SVC_EXPORT` on, the IPv6 ranges of the selected allowed-service
+  sources (exclusions left out) are written to `services-all6.txt` next to `services-all.txt`, single addresses
+  without `/128` (ModSecurity rejects it as it rejects `/32`). `services-all.txt` stays exactly as before. The IPv6
+  file follows the same rules (written only on change, not when it shrinks to less than half, Apache's configuration
+  test first, a rejected list remembered and reported); when both files change, the web server is reloaded once. It
+  is not deleted when the sources stop publishing IPv6 ranges, since a rule pointing at a missing file stops Apache
+  from starting, and for the same reason it exists from the first run, empty when no source publishes IPv6 ranges.
+  The settings card shows its path and state.
+- Exclusions from allowed services (`SVC_EXCEPT`) take IPv6 addresses and ranges (`/16`–`/128`) too; an IPv6
+  exclusion is cut out of the IPv6 ranges the same way an IPv4 one is.
+
 ## 1.19.23
 
 - The ban guard (`AG_GUARD`) and the block counter have IPv6 twins in the IPv6 `mangle` table, while CSF's `IPV6`

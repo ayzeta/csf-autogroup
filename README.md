@@ -683,7 +683,12 @@ notification. The rule only runs while CSF's `IPV6` setting is on and the
 server has a global IPv6 address; otherwise the IPv6 section is not shown in
 Settings. History, *Active bans*, *Watched*, the notifications and the IPv6
 cards show these bans like IPv4 block bans; the IPv6 address card's `/64` row
-and the `/64` range card show the rule count and the watch.
+and the `/64` range card show the rule count and the watch. Old-ban removal
+(`BLOCK_EXPIRE_DAYS`, `BLOCK_EXPIRE_AUTO`, `BLOCK_ACTIVE_DAYS`) applies to the
+automatic IPv6 range bans in `csf.deny` by the same rule (not "do not delete",
+not tried within `BLOCK_ACTIVE_DAYS` by the IPv6 counter), while CSF's `IPV6`
+setting is on; they appear under the *Old* filter of *Active bans* with the IPv4
+ones and the same button removes both.
 
 **IPv6 sites, networks and announced ranges.** Above the block the IPv6 rule
 reports by default; it has the same fields as the IPv4 upper levels and can ban
@@ -1205,7 +1210,7 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `block_hits6` (the same for IPv6 ranges), `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*`, `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
+`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,
@@ -1230,7 +1235,8 @@ Outside the state directory the plugin writes:
 - `/etc/csf/csf_autogroup.services.allow` while **Allowed services** is on
   (turning it off removes the file and its `Include` line);
 - `/opt/csf-autogroup/services-all.txt` when the combined services file is on
-  (`SVC_EXPORT`); turning that option off does not delete it;
+  (`SVC_EXPORT`), and `/opt/csf-autogroup/services-all6.txt` next to it (empty while no selected source
+  publishes IPv6 ranges); turning that option off does not delete them;
 - its log (`/var/log/csf_autogroup.log`), the logrotate file, the crontab line
   and the `csf-autogroup` command.
 
@@ -1443,7 +1449,8 @@ the box stays allowed (for example OpenAI without GPTBot). Google: crawlers
 for). Anthropic publishes one list for ClaudeBot (training), Claude-SearchBot
 and Claude-User, so its box allows all three together. **Exclusions** (`SVC_EXCEPT`) keep single addresses or ranges out of the
 allowed lists even when a list contains them; the rest of the list stays
-allowed. Use it when one address of a service keeps violating: a ban on an
+allowed. Exclusions can be IPv4 (an address or a `/8`–`/32` range) or IPv6 (an address or a `/16`–`/128`
+range); an IPv6 exclusion is cut out of the IPv6 ranges the same way. Use it when one address of a service keeps violating: a ban on an
 allowed address has no effect, because CSF applies allows first. The IP card,
 Needs review and History offer this in one step for such an address.
 
@@ -1462,8 +1469,17 @@ rejects it, the previous file stays and the reason is logged, shown in the
 settings and History and sent by email / Slack (Settings → Notifications,
 "Combined services file problems"; a failed web server reload too). ModSecurity reads the file only when it starts; with
 `SVC_EXPORT_RELOAD` the web server is reloaded with
-`/scripts/restartsrv_httpd --graceful` after each change. Turning the option
-off leaves the file as it is.
+`/scripts/restartsrv_httpd --graceful` after each change. The IPv6 ranges of the
+selected sources (exclusions left out) go to a second file in the same directory,
+`/opt/csf-autogroup/services-all6.txt`, one IPv6 address or range per line (single addresses without `/128`,
+which ModSecurity rejects like `/32`); `services-all.txt` itself never gets an IPv6 line. The IPv6 file is
+written whether or not the server has IPv6 itself (it is for the web server, not for CSF). It always exists while
+the option is on, empty when no source publishes IPv6 ranges, so a rule can point at it from the start; its
+content follows the same rules (only on change, not when it shrinks to less than half,
+Apache's test first); if the sources stop publishing IPv6 ranges the file is left as it is, because a
+ModSecurity rule pointing at a missing file stops Apache from starting. When both files change in the same
+run the web server is reloaded once. Turning the option
+off leaves the files as they are.
 
 The card shows when the lists were last downloaded and where each one comes
 from; a built-in source's address can be changed there if the provider moves

@@ -728,13 +728,14 @@ vf=$(grep -cE '\bag_v6_gate\b' "$TD8/cloud-ban.sh" "$TD8/services-allow.sh" | aw
 # BAN KORUMASININ, SAYACIN VE SIZINTI RAPORUNUN IPv6 İKİZİ (V8b, 1.19.23): (a) üç araç da kapıya ag_v6_gate ile sorar (csf.conf'u kendisi
 # okumaz: yukarıdaki vd kuralı); (b) IPv6 adres katmanı araçlarda yalnız allow-list.sh'ın A6_AWK'ında (a6hex / a6span / a6text / a6net başka
 # araçta TANIMLANMAZ); (c) motorda sayacın IPv6 okuması tek yol: araç --read6 yalnız hits_capture'da, block_hits6 yalnız HITS6_FILE'da, HIT6
-# yalnız hits6_load'da dolar ve yalnız v6_rowj okur; IPv4 HIT dizisi IPv6 işlevlerinde (v6_*) okunmaz; (d) IPv6 arıza kayıtlarını
+# yalnız hits6_load'da dolar ve yalnız v6_rowj, eski ban kararı (blk_old6) ve eski IPv6 banlarının günlük satırı (expire_blocks6; H42,
+# 1.19.24) okur; IPv4 HIT dizisi IPv6 işlevlerinde (v6_*) okunmaz; (d) IPv6 arıza kayıtlarını
 # (.guard.v6fail / .hits.v6fail) motorda yalnız sağlık kaydı (Rules6Fail) okur
 vh=$(grep -lE '\bag_v6_gate\b' "$TD8/ban-guard.sh" "$TD8/block-hits.sh" "$TD8/ban-leak.sh" 2>/dev/null | grep -c .)
 vi=$(grep -lE '^function a6(hex|span|text|net)\(|function a6(hex|span|text|net)\(' "$TD8"/*.sh "$TD8"/*.pl 2>/dev/null | grep -v '/allow-list.sh$' | tr '\n' ' ')
 vj=$(grep -- '--read6' "$SHF" | grep -vc '^[[:space:]]*#'); vjf=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /--read6/ && !/^[[:space:]]*#/ { print fn }' "$SHF" | sort -u | tr '\n' ' ')
 vk=$(grep 'block_hits6' "$SHF" | grep -vc '^[[:space:]]*#'); vkd=$(grep -c '^HITS6_FILE="$(dirname "$SAYAC_FILE")/block_hits6"' "$SHF")
-vl=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /HIT6\[/ && !/^[[:space:]]*#/ && fn != "hits6_load()" && fn != "hits_capture()" && fn != "v6_rowj()" { print FNR }' "$SHF" | tr '\n' ' ')
+vl=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /HIT6\[/ && !/^[[:space:]]*#/ && fn != "hits6_load()" && fn != "hits_capture()" && fn != "v6_rowj()" && fn != "blk_old6()" && fn != "expire_blocks6()" { print FNR }' "$SHF" | tr '\n' ' ')
 vm=$(awk '/^v6_[a-z_0-9]*\(\) *\{/ { p = 1 } /^[a-z_0-9]+\(\) *\{/ && !/^v6_/ { p = 0 } p && /(\$\{|[^A-Za-z0-9_])HIT\[\$/ { print FNR }' "$SHF" | tr '\n' ' ')
 vn=$(grep -nE 'GUARD6_FAIL|HITS6_FAIL' "$SHF" | grep -v '^[0-9]*:[[:space:]]*#' | grep -vE 'GUARD6_FAIL="|guard\) hf=|\*\) hf=' | cut -d: -f1 | tr '\n' ' ')
 if [ "$vh" != 3 ] || [ -n "$vi" ] || [ "$vj" != 1 ] || [ "$vjf" != "hits_capture() " ] || [ "$vk" != 1 ] || [ "$vkd" != 1 ] || [ -n "$vl" ] || [ -n "$vm" ] || [ -n "$vn" ]; then
@@ -950,5 +951,13 @@ bgl=$(grep -nE '9>&-[^#]*&[[:space:]]*(\)|#|$)' "$ME" | grep -v '^[0-9]*:[[:spac
 bgn=$(printf '%s\n' "$bgl" | grep -c .); bgk=$(printf '%s\n' "$bgl" | grep -v 'TMPDIR="${TMP_ORIG' | grep -c .)
 if [ "$bgn" -ge 2 ] && [ "$bgk" = 0 ]; then echo "GEÇTİ: arka plan işleri turun geçici kökünü kullanmaz ($bgn iş, TMPDIR=TMP_ORIG)"
 else echo "DÜŞTÜ: arka plan işi turun geçici kökünü devralıyor ($bgk / $bgn)"; printf '%s\n' "$bgl" | grep -v 'TMPDIR="${TMP_ORIG' | cut -c1-150; F=$((F + 1)); fi
+# "ESKİ BAN" KARARI TEK ÇEKİRDEK (H42, 1.19.24): BLOCK_EXPIRE_DAYS / BLOCK_ACTIVE_DAYS aritmetiği yalnız blk_age'de; IPv4 (blk_old) ve IPv6
+# (blk_old6) ona sorar — ikinci bir "eski mi" hesabı IPv6'yı (ya da IPv4'ü) öbüründen ayırırdı. IPv6 ban satırını csf.deny'den silen yol tek
+# (v6_deny_rm: Banı kaldır ve eski IPv6 banları); do_action6r kendi file_rewrite'ını yazmaz
+oka=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /(BLOCK_EXPIRE_DAYS[[:space:]]*\)\)|BLOCK_ACTIVE_DAYS \* 86400)/ { if (fn == "blk_age") n++; else print NR ": " fn } END { print "n=" n + 0 }' "$ME")
+okb=$(awk '/^blk_old6?\(\) *\{/ { f = $1 } f && /blk_age / { c[f] = 1 } /^\}/ { f = "" } END { print (("blk_old()" in c) && ("blk_old6()" in c)) ? 1 : 0 }' "$ME")
+okc=$(awk '/^do_action6r\(\) *\{/ { f = 1 } f && /file_rewrite "\$DENY_FILE"/ { n++ } f && /^\}/ { f = 0 } END { print n + 0 }' "$ME")
+if [ "$oka" = "n=2" ] && [ "$okb" = 1 ] && [ "$okc" = 0 ] && grep -q '^v6_deny_rm() ' "$ME"; then echo "GEÇTİ: eski ban kararı tek çekirdekte (blk_age; IPv4 ve IPv6), IPv6 ban satırını silen yol tek (v6_deny_rm)"
+else echo "DÜŞTÜ: eski ban kararı / IPv6 silme yolu tek değil (blk_age dışı: ${oka%n=*}; çekirdek ${oka##*n=}/2, blk_old+blk_old6 → blk_age $okb, do_action6r'de file_rewrite $okc)"; F=$((F + 1)); fi
 [ $F -eq 0 ] && echo "GEÇTİ: tek kaynak ($J)" || echo "DÜŞTÜ: $F kural"
 exit $F

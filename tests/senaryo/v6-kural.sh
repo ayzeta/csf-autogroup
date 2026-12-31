@@ -118,5 +118,19 @@ LOGD=$R/log PATH="$B4:$PATH" CSF_DIR=$R/csf CSF_VAR=$R/var LOG_FILE=$R/log/ag.lo
 k "arıza zincir yüklemesindeyse (yedek yol zinciri boşaltmış olabilir) zincir dursa da .v6kept bırakılmaz" "$([ -s $R/c/.v6fail ] && [ ! -e $R/c/.v6kept ]; echo $?)"
 cb $R --sync
 k "yeniden kurulunca .v6fail ve .v6kept silinir" "$([ ! -e $R/c/.v6fail ] && [ ! -e $R/c/.v6kept ]; echo $?)"
+# ── 7. İZİNLİ SERVİS İSTİSNASININ IPv6'sı VE BİRLEŞİK DOSYANIN IPv6 LİSTESİ (H10, 1.19.24): EXCEPT'in IPv6 girdisi IPv4'teki kuralla
+#    uygulanır (istisnayı içeren aralık istisna dışarıda kalacak en az parçaya bölünür, bütünüyle kapsanan aralık düşer); istisnalar düşülmüş
+#    IPv6 listesi kapıdan bağımsız CACHE/.export6'ya (eklentinin services-all6.txt'si). /48'den /56 çıkınca 8 parça (/49 … /56). Eski araçla düşer
+s8() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s8 CSF_BIN=/bin/true \
+    SRC="g8|198.51.100.0/30,2001:db8:5::/48,2001:db8:6::1,2001:db8:7::/64" EXCEPT="198.51.100.1 2001:db8:5:100::/56 2001:DB8:7::/64" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
+s8 $T/acik; s8 $T/kapali
+E8='2001:db8:5:1000::/52 2001:db8:5:2000::/51 2001:db8:5:200::/55 2001:db8:5:4000::/50 2001:db8:5:400::/54 2001:db8:5:8000::/49 2001:db8:5:800::/53 2001:db8:5::/56 2001:db8:6::1 '
+x=$(cat $T/kapali/s8/.export6 2>/dev/null | tr '\n' ' ')
+k "IPv6 istisnası: /48'den /56 çıkınca 8 parça, tek adres kalır, bütünüyle istisna edilen /64 düşer; liste kapı kapalıyken de yazılır ($x)" "$([ "$x" = "$E8" ]; echo $?)"
+k "kapı açıkken izinli servis dosyasına aynı parçalar girer (istisna edilen /56 ve /64 yok), IPv4 istisnası eskisi gibi; kapalıyken IPv6 satırı yok" \
+    "$(F8=$T/acik/csf/csf_autogroup.services.allow; [ "$(grep -c '^2001:db8:5:' $F8)" = 8 ] && ! grep -q '^2001:db8:5:100::/56' $F8 && ! grep -q '^2001:db8:7::' $F8 && grep -q '^2001:db8:6::1 ' $F8 \
+       && grep -q '^198.51.100.0 ' $F8 && grep -q '^198.51.100.2/31 ' $F8 && ! grep -q '^2001' $T/kapali/csf/csf_autogroup.services.allow && cmp -s $T/acik/s8/.export6 $T/kapali/s8/.export6; echo $?)"
+LOGD=$T/acik/log PATH="$B:$PATH" CSF_DIR=$T/acik/csf LOG_FILE=$T/acik/log/ag.log MSG_LANG=tr CACHE=$T/acik/s8 CSF_BIN=/bin/true OUT=$T/acik/csf/csf_autogroup.services.allow bash "$TL/services-allow.sh" --remove >/dev/null 2>&1
+k "--remove birleşik dosyanın IPv6 listesini de kaldırır" "$([ ! -e $T/acik/s8/.export6 ]; echo $?)"
 [ "$F" = 0 ] && echo "  ✓ kiralık liste kuralının IPv6 ikizi ve izinli servislerin IPv6 satırları (taklit, gerçek kesitler)"
 exit "$F"

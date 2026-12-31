@@ -25,5 +25,8 @@ names.forEach((n) => {
 if (!/autogroup\.bak/.test(un)) bad.push('Uninstall .autogroup.bak kopyalarını saymıyor');
 const opt = /SVCX_FILE="\$\{SVCX_FILE:-([^/}]*\/[^}]+)\}"/.exec(src);
 if (opt) { const d = path.posix.dirname(opt[1]); if (!un.includes(d)) bad.push('Uninstall ' + d + ' dizinini saymıyor'); }
+// birleşik dosyanın IPv6 ikizi (H10, 1.19.24): motorun yazdığı dosya adı README'nin dışarıya yazılanlar listesinde
+const opt6 = /SVCX6_FILE="\$\{SVCX6_FILE:-[^}]*\/([A-Za-z0-9._-]+)\}"/.exec(src);
+if (opt6 && !files.includes(opt6[1])) bad.push('Files and backup birleşik dosyanın IPv6 ikizini (' + opt6[1] + ') saymıyor');
 if (bad.length) { bad.forEach((x) => console.log('  ✗ ' + x)); process.exit(1); }
 console.log('  ✓ durum dosyaları belgede (' + names.size + ' ad)');

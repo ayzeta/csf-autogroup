@@ -20,7 +20,8 @@
 #
 # IPv6 (1.19.14): kaynakların IPv6 aralıkları da ayıklanır (CACHE/<ad>.txt6, durum satırının 8. alanı sayıları). Dosyaya yalnız IPv6 kapısı
 # açıkken girer (tools/allow-list.sh ag_v6_gate: CSF'te IPV6 = "1" ve sunucunun genel IPv6 adresi); kapalıyken dosya eskisiyle aynı.
-# EXCEPT ve dışa verilen birleşik liste (SVC_EXPORT) IPv4 kalır.
+# 1.19.24 (H10): EXCEPT'in IPv6 girdileri IPv6 aralıklarına da aynı kuralla uygulanır (except_filter6), ve istisnalar düşülmüş IPv6 listesi
+# kapıdan bağımsız CACHE/.export6'ya yazılır (eklentinin birleşik dosyasının IPv6 ikizi: services-all6.txt; web sunucusu kuralı içindir).
 #
 # Kendi kaynaklarınız: EXTRA dosyasına "ad|https://adres" satırları (her biri IP ya da CIDR listesi döndüren
 # bir adres, JSON ya da düz metin). Tek tek adres: "ad|1.2.3.4" ya da "ad|1.2.3.0/24".
@@ -65,6 +66,23 @@ except_filter() {
         BEGIN { m = split(ex, E, /[ 	]+/); for (i = 1; i <= m; i++) { if (E[i] !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/) continue
                     split(E[i], q, "/"); b = (q[2] == "" ? 32 : q[2] + 0); n++; EL[n] = v4(q[1]); EH[n] = EL[n] + 2 ^ (32 - b) - 1 } }
         { split($1, q, "/"); b = (q[2] == "" ? 32 : q[2] + 0); lo = v4(q[1]); lo = lo - lo % (2 ^ (32 - b)); part(lo, b) }'
+}
+# IPv6 ikizi (H10, 1.19.24): AYNI kural — istisnayı içeren aralık, istisna dışarıda kalacak şekilde en az parçaya bölünür, istisnanın
+# bütünüyle kapsadığı aralık düşer. 128 bit sayı awk'ta olmadığı için adres 32 haneli onaltılık dizgi (A6_AWK; karşılaştırma dizgi olarak),
+# ikiye bölmede ikinci yarı ağ adresinin b. biti 1 yapılarak bulunur. EXCEPT'in IPv4 girdileri burada, IPv6 girdileri except_filter'da yok sayılır
+except_filter6() {
+    [ -n "${EXCEPT// /}" ] || { cat; return; }
+    LC_ALL=C awk -v ex="${EXCEPT//,/ }" "$A6_AWK"'
+        function st(lo, hi,  i, o) { o = 0; for (i = 1; i <= n; i++) { if (EL[i] <= lo && EH[i] >= hi) return 2; if (EL[i] <= hi && EH[i] >= lo) o = 1 }; return o }
+        function setb(h, b,  f, v) { f = int(b / 4); v = index("0123456789abcdef", substr(h, f + 1, 1)) - 1 + 2 ^ (3 - b % 4)
+            return substr(h, 1, f) substr("0123456789abcdef", v + 1, 1) substr(h, f + 2) }
+        function part(lo, b,  hi, k) { a6span(lo, b); hi = A6HI; k = st(lo, hi)
+            if (k == 0) { print a6text(lo, b); return }
+            if (k == 2 || b >= 128) return
+            part(lo, b + 1); part(setb(lo, b), b + 1) }
+        BEGIN { m = split(ex, E, /[ 	]+/); for (i = 1; i <= m; i++) { if (index(E[i], ":") == 0 || a6net(E[i]) == "") continue
+                    n++; EL[n] = A6LO; EH[n] = A6HI } }
+        { if (a6net($1) == "") next; part(A6LO, A6B) }'
 }
 
 # Güvenlik duvarını açmadan uygulama: csf -r bütün kuralları silip yeniden kurar; o sürede (ölçüldü, CSF 16.33: 4,2 sn'lik yeniden
@@ -112,7 +130,7 @@ if [ "${1:-}" = "--remove" ]; then
         grep -vE "^Include[[:space:]]+$OUT([[:space:]]|$)|^# CSF Auto-Group: (yayımlanmış servis adresleri|published service addresses)" "$ALLOW" > "$ALLOW.tmp.$$" && cat "$ALLOW.tmp.$$" > "$ALLOW"; rm -f "$ALLOW.tmp.$$"; ch=1   # dil-tanı
     fi
     [ -e "$OUT" ] && { rm -f "$OUT"; ch=1; }
-    rm -f "$CACHE/status"
+    rm -f "$CACHE/status" "$CACHE/.export6"
     if [ "$ch" = 1 ]; then
         if [ "$lv" = 1 ]; then log "$(txf "kaldırıldı (Include satırı ve liste; izin kümesinden %s, csf -r gerekmedi)" "removed (Include line and list; %s taken out of the allow set, csf -r not needed)" "${LIVE_MSG:-}")"
         else "$CSF_BIN" -r >/dev/null 2>&1; log "$(tx "kaldırıldı (Include satırı ve liste)" "removed (Include line and list)")"; fi
@@ -125,7 +143,7 @@ st=""   # kaynak başına durum: ad|adres sayısı|son başarılı güncelleme|h
     l="${l%%#*}"; l="${l//[[:space:]]/}"; [[ "$l" == *"|"* ]] && SOURCES+=("$l")
 done < "$EXTRA"
 
-body=""; total=0; tot6=0
+body=""; total=0; tot6=0; exp6=""
 for s in "${SOURCES[@]}"; do
     name="${s%%|*}"; src="${s#*|}"; flt=""; lnk=""
     [[ "$src" == *"|"* ]] && { flt="${src#*|}"; src="${src%%|*}"; }   # süzgeç (tools/src-filter.pl, kiralık listelerle ortak)
@@ -176,11 +194,15 @@ for s in "${SOURCES[@]}"; do
     st+="$name|$n|$ot|$err|$ff|$wd|$mn|$n6|$wd6|29"$'\n'
     printf '%-20s %5s %s\n' "$name" "$n" "$(tx "IP / aralık" "IPs / ranges")"
     [ "$n" -gt 0 ] && body+="# $name ($src)"$'\n'"$(printf '%s\n' "$new" | except_filter | sed "s|\$| # csf_autogroup: service $name|")"$'\n'
-    # IPv6 aralıkları (V8a): yalnız IPv6 kapısı açıkken dosyaya girer (kapalıyken dosya eskisiyle aynı). EXCEPT IPv4'tür, IPv6'ya uygulanmaz
+    # IPv6 aralıkları (V8a): yalnız IPv6 kapısı açıkken dosyaya girer (kapalıyken dosya eskisiyle aynı). EXCEPT'in IPv6 girdileri (H10, 1.19.24)
+    # IPv4'teki kuralla düşülür (except_filter6); istisnalar düşülmüş liste kapıdan bağımsız birleşik dosyanın IPv6 listesine (exp6)
     # yalnız IPv6 yayımlayan kaynak (1.19.15): başlık satırı IPv6 satırlarının önünde (IPv4'ü varsa zaten yazıldı); dosyaya girenler sayılır
-    if [ "$n6" -gt 0 ] && ag_v6_gate; then
-        [ "$n" -gt 0 ] || body+="# $name ($src)"$'\n'
-        body+="$(printf '%s\n' "$new6" | sed "s|\$| # csf_autogroup: service $name|")"$'\n'; tot6=$(( tot6 + n6 ))
+    if [ "$n6" -gt 0 ]; then
+        f6=$(printf '%s\n' "$new6" | except_filter6); [ -n "$f6" ] && exp6+="$f6"$'\n'
+        if ag_v6_gate; then
+            [ "$n" -gt 0 ] || body+="# $name ($src)"$'\n'
+            [ -n "$f6" ] && body+="$(printf '%s\n' "$f6" | sed "s|\$| # csf_autogroup: service $name|")"$'\n'; tot6=$(( tot6 + n6 ))
+        fi
     fi
     total=$(( total + n ))
 done
@@ -189,6 +211,9 @@ if [ -s "$OUT" ] && [ "$(grep -vE '^# (güncellendi|updated) ' "$OUT")" = "${bod
 printf '%s\n' "$(txf "toplam %s IP / aralık · %s" "total %s IPs / ranges · %s" "$total" "$([ "$changed" = 1 ] && tx "değişecek" "will change" || tx "değişiklik yok" "no change")")"
 [ "$CHECK" = 1 ] && exit 0
 printf '%s' "$st" > "$CACHE/status.tmp.$$" 2>/dev/null && mv -f "$CACHE/status.tmp.$$" "$CACHE/status"
+# birleşik dosyanın IPv6 listesi (H10): kaynakların istisnalar düşülmüş IPv6 aralıkları, kapıdan bağımsız (eklenti services-all6.txt'yi bundan yazar;
+# boşsa da yazılır: eklenti "liste alındı, IPv6 aralığı yok" ile "araç henüz çalışmadı"yı ayırır). Nokta önekli: list_prune *.txt'yi budar
+printf '%s' "$exp6" | LC_ALL=C sort -u > "$CACHE/.export6.tmp.$$" 2>/dev/null && mv -f "$CACHE/.export6.tmp.$$" "$CACHE/.export6"
 [ $(( total + tot6 )) -gt 0 ] || { log "$(tx "hiç adres yok, dosyaya dokunulmadı" "no addresses, file left untouched")"; exit 1; }
 
 inc=0

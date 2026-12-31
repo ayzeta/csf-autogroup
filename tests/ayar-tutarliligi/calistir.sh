@@ -38,7 +38,7 @@ SVC=$(cat_of SVC_CATALOG); CLD=$(cat_of CLOUD_CATALOG)
     SUB=$(grep -oE '[a-z0-9-]+\|(https://[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\$[A-Z]+/)' "$ENG" | sed 's/|.*//' | awk -v svc=" $SVC " '{ b = $0; sub(/-.*/, "", b) } index(svc, " " b " ") && $0 ~ /-/' | sort -u)
     for x in $SUB; do printf 'SVC_SKIP\t%s\n' "$x"; done
     printf 'SVC_SKIP\t%s\n' "$(echo $SUB | tr ' ' ',')" ''
-    printf 'SVC_EXCEPT\t%s\n' '74.7.241.35' '74.7.241.35 74.7.243.0/24' '203.0.113.0/8 198.51.100.7/32' ''
+    printf 'SVC_EXCEPT\t%s\n' '74.7.241.35' '74.7.241.35 74.7.243.0/24' '203.0.113.0/8 198.51.100.7/32' '' '2001:db8::1 2001:db8:5::/48 74.7.241.35' '2001:db8:0:0:0:0:0:9/128'   # IPv6 (H10, 1.19.24)
     OSC=$(cat_of OWN_SRC_CATALOG); printf 'OWNER_SOURCES\t%s\n' "${OSC// /,}" '' 'ripestat,cymru'; for x in $OSC; do printf 'OWNER_SOURCES\t%s\n' "$x"; done
     printf 'CYMRU_DNS\t%s\n' '' 1.1.1.1 '2606:4700:4700::1111'
     # yerel ağ verisi (1.18.0): dosyalar (katalog, tek tek, boş = hiçbiri), yenileme / bildirim süresi, duyuru eşiği

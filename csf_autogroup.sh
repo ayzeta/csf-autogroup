@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.23" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.24" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -687,6 +687,9 @@ STATE_FREE_MIN_KB="${STATE_FREE_MIN_KB:-10240}"           # durum dizininde bund
 MODSEC_DB="${MODSEC_DB:-/var/cpanel/modsec/modsec.sqlite}"      # cPanel'in ModSecurity eşleşme kaydı (kural mesajları)
 MODSEC_CACHE="${MODSEC_CACHE:-$(dirname "$SAYAC_FILE")/modsec_msgs}"   # kural no → mesaj önbelleği
 SVCX_FILE="${SVCX_FILE:-/opt/csf-autogroup/services-all.txt}"
+# birleşik dosyanın IPv6 ikizi (H10, 1.19.24): IPv4 dosyası bayt bayt aynı kalır (dışarıdan okuyan ModSecurity kuralı / PHP); IPv6 aralıkları
+# aynı dizinde kendi dosyasında. Yol IPv4 dosyasının yolundan türer (tek tanım: SVCX_FILE)
+SVCX6_FILE="${SVCX6_FILE:-$(dirname "$SVCX_FILE")/services-all6.txt}"
 SVCX_RELOAD_CMD="${SVCX_RELOAD_CMD:-/scripts/restartsrv_httpd --graceful}"
 SVCX_HTTPD="${SVCX_HTTPD:-/usr/sbin/httpd}"   # birleşik dosyanın Apache denetimi (httpd -t -c); yoksa denetim yapılmaz
 CLOUD_ACTIVE="${CLOUD_SOURCES//,/ }"; for _x in $CLOUD_EXTRA; do CLOUD_ACTIVE+=" x-${_x%%|*}"; done   # etkin listelerin adları (ek listeler x- önekli)
@@ -1726,10 +1729,16 @@ cfg_check() {    # KEY VALUE → 0 geçerli (CFG_VAL = normalleştirilmiş değe
                 case ",$CFG_VAL," in *",$x,"*) ;; *) CFG_VAL+="${CFG_VAL:+,}$x" ;; esac
             done
             return 0 ;;
-        SVC_EXCEPT)               # IPv4 adres ya da /8–/32 aralık, boşlukla
-            local x re='^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$'; CFG_VAL=""
+        SVC_EXCEPT)               # IPv4 adres ya da /8–/32 aralık; IPv6 adres ya da /16–/128 aralık (H10, 1.19.24), boşlukla
+            local x re='^[0-9]{1,3}(\.[0-9]{1,3}){3}(/([89]|[12][0-9]|3[0-2]))?$' re6='^[0-9a-f:.]*:[0-9a-f:.]*(/(1[6-9]|[2-9][0-9]|1[01][0-9]|12[0-8]))?$'; CFG_VAL=""
             for x in ${v//,/ }; do
-                [[ "$x" =~ $re ]] || { CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "IPv4 / CIDR"); return 1; }
+                if [[ "$x" == *:* ]]; then          # IPv6: adres kısmı ip6_hex'ten geçmeli (tanımlıysa; deneme turu ayarı dosyanın başında okunur)
+                    x="${x,,}"
+                    [[ "$x" =~ $re6 ]] && { ! declare -F ip6_hex >/dev/null || ip6_hex "${x%%/*}"; } || { CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "IPv4 / IPv6 / CIDR"); return 1; }
+                    case " $CFG_VAL " in *" $x "*) ;; *) CFG_VAL+="${CFG_VAL:+ }$x" ;; esac
+                    continue
+                fi
+                [[ "$x" =~ $re ]] || { CFG_ERR=$(m "$M_CFG_BAD" "$k" "$x" "IPv4 / IPv6 / CIDR"); return 1; }
                 case " $CFG_VAL " in *" $x "*) ;; *) CFG_VAL+="${CFG_VAL:+ }$x" ;; esac
             done
             return 0 ;;
@@ -2853,12 +2862,22 @@ guard_remove() { # duraklatma: kural ve csfpost satırı kaldırılır
         ipset list -n ag6_allow >/dev/null 2>&1 || grep -qF "# csf_autogroup guard" "$CSF_POST" 2>/dev/null || return 0
     STATE="$(dirname "$SAYAC_FILE")/guard.sum" CSF_DIR="$CSF_DIR" CSF_VAR="$CSF_VAR" LOG_FILE="$LOG_FILE" timeout 60 bash "$tool" --remove >/dev/null 2>&1 9>&-
 }
-blk_old() {      # CIDR EKLENME_EPOCH NOW → 0 = eski (kaldırılabilir), 2 = son BLOCK_ACTIVE_DAYS içinde denendi (HIT), 1 = değil.
-    # Yalnız otomatik eklenmiş, "do not delete" olmayan /24 banı için çağrılır. expire_blocks ve durum çıktısının "old" alanı ikisi de
-    # bunu kullanır (panel önce aynı kuralı "30 gün" sabitiyle yeniden hesaplıyordu; ayar farklıysa sayı tutmuyordu)
-    [ -n "${HIT[$1]}" ] && (( $3 - HIT[$1] < BLOCK_ACTIVE_DAYS * 86400 )) && return 2
+# "ESKİ BAN" KARARININ TEK TANIMI (H42, 1.19.24): blk_age SON_DENEME EKLENME_EPOCH NOW → 0 = eski (kaldırılabilir), 2 = son
+# BLOCK_ACTIVE_DAYS içinde denendi (sayaç), 1 = değil. IPv4 (blk_old: sayaç HIT) ve IPv6 (blk_old6: sayaç HIT6) aynı aritmetikten; ikisinin
+# de okuyanı kaldırma (expire_blocks / expire_blocks6) ve durum çıktısının "old" alanı (IPv4 grup satırı, IPv6 satırı v6_rowj)
+blk_age() {
+    [ -n "$1" ] && (( $3 - $1 < BLOCK_ACTIVE_DAYS * 86400 )) && return 2
     [[ "${2:-0}" =~ ^[0-9]+$ ]] && [ "$2" -gt 86400 ] || return 1
     (( ($3 - $2) / 86400 >= BLOCK_EXPIRE_DAYS ))
+}
+blk_old() {      # CIDR EKLENME_EPOCH NOW → blk_age (son deneme IPv4 sayacından).
+    # Yalnız otomatik eklenmiş, "do not delete" olmayan /24 banı için çağrılır. expire_blocks ve durum çıktısının "old" alanı ikisi de
+    # bunu kullanır (panel önce aynı kuralı "30 gün" sabitiyle yeniden hesaplıyordu; ayar farklıysa sayı tutmuyordu)
+    blk_age "${HIT[$1]}" "$2" "$3"
+}
+blk_old6() {     # ARALIK(tek yazım) EKLENME_EPOCH NOW → blk_age (son deneme IPv6 sayacından: ag6_hits, HITS6_FILE)
+    [ "$HIT6_LD" = 1 ] || hits6_load
+    blk_age "${HIT6[$1]}" "$2" "$3"
 }
 expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır (yalnız otomatik eklenenler) → EXP_N, EXP_BODY
     local line tok ds ep age now list=() rc
@@ -2885,6 +2904,64 @@ expire_blocks() { # KİM → BLOCK_EXPIRE_DAYS'ten eski blok banlarını kaldır
             log "$(m "$M_EXP_FAIL" "$tok")"
         fi
     done
+    expire_blocks6 "$1"          # IPv6 ikizi (H42): aynı ayar, aynı kural, aynı sayaçlar (EXP_N / EXP_BODY)
+}
+# IPv6 (H42, 1.19.24): eklentinin otomatik IPv6 blok / aralık banları (csf.deny'nin kendi "Auto-grouped …" satırı: v6_cmk'nin "auto"su,
+# v6_unit'in yazdığı) aynı ayarlar ve aynı kuralla eskir — IPv4 expire_blocks'a IPv6 verilmez (CIDR4_RE). Satırlar IPv6 satırlarının tek
+# okuyucusundan (v6_scan; eklenme anı satır sonundaki CSF tarihi, deny_t), karar blk_old6, kaldırma IPv6 aralık banını kaldıran yol (v6_deny_rm:
+# do_action6r'nin Banı kaldır'ı). "do not delete" ve elle konan satıra, csf.deny'nin Include ettiği dosyalara dokunulmaz. Yalnız CSF'te IPV6 = "1"
+# iken: csf.deny'nin IPv6 satırı ancak o zaman kuraldır (IPV6 = "0" iken dosyaya dokunulmaz)
+expire_blocks6() { # KİM → EXP_N, EXP_BODY'ye ekler
+    local now i t a m tc ud en x1 x2 ts c age rc eby tok IFS=$' \t\n'
+    local -a list=(); local -A OK=() LEFT=()
+    [ "$(conf_val IPV6)" = 1 ] || return 0
+    printf -v now '%(%s)T' -1; hits6_load; v6_files
+    while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
+        [ "$t" = cidr ] && [ -z "$x1" ] || continue
+        tok=""; [[ "$x2" == *"#"* ]] && { tok="${x2#*#}"; tok="${tok# }"; }     # satırın notu (v6_rowj'un kuralı)
+        v6_cmk "$tok"; [ "$REPLY" = auto ] || continue
+        is_dnd "$x2" && continue
+        cidr6_range "$a" || continue
+        ip6_text "$R6_LO" "$R6_BITS"; c="$REPLY"
+        blk_old6 "$c" "$ts" "$now"; rc=$?
+        [ "$rc" = 2 ] && { logr "$(m "$M_EXP_ACTIVE" "$c" "$(( (now - HIT6[$c]) / 86400 ))")"; continue; }
+        # satırın dosyadaki ilk sözcüğü (v6_rng'in V6R_DENY kuralı): elle yazılmış uzun / büyük harfli satır da kendi yazımıyla silinir
+        tok="${x2#"${x2%%[![:space:]]*}"}"; tok="${tok%%[[:space:]]*}"
+        [ "$rc" = 0 ] && list+=("$c $R6_LO/$R6_HI $(( (now - ts) / 86400 )) $tok")
+    done < <(v6_scan "" "$now")
+    [ "${#list[@]}" -gt 0 ] || return 0
+    for i in "${list[@]}"; do read -r c a age tok <<< "$i"; v6_deny_rm "$c" "$tok" && OK[$c]=1; done
+    # denetim tek okumayla (öğe başına yeniden tarama yok): kaldırılan aralığın satırı dosyada kalmamalı
+    if [ "$DRY" != 1 ]; then
+        while IFS=$'\037' read -r i t a m tc ud en x1 x2 ts; do
+            [ "$t" = cidr ] && [ -z "$x1" ] && cidr6_range "$a" && LEFT["$R6_LO/$R6_HI"]=1
+        done < <(v6_scan "" "$now")
+    fi
+    for i in "${list[@]}"; do
+        read -r c a age tok <<< "$i"
+        if [ -n "${OK[$c]:-}" ] && [ -z "${LEFT[$a]:-}" ]; then
+            log "$(m "$M_EXP_LOG" "$c" "$age")"
+            EXP_N=$((EXP_N + 1)); EXP_BODY+="$(m "$M_EXP_LINE" "$c" "$age")$NL"
+            jstr "$1"; eby="$REPLY"; ev_ips_of "$c"
+            ev expire "$c" "age=$age" "by=$eby" ${REPLY:+"ips=$REPLY"} "kind=\"net6\""
+        else
+            log "$(m "$M_EXP_FAIL" "$c")"
+        fi
+    done
+}
+# IPv6 BAN SATIRININ csf.deny'den KALDIRILMASI — TEK YOL (H42, 1.19.24; do_action6r'nin Banı kaldır'ı ve eski IPv6 banları). Ölçüldü (V6b-2,
+# asn\v6-onek.sh): csf -dr "do not delete" satırını kaldırmaz → satırlar dosyadaki yazımlarıyla silinir (file_rewrite), kural CSF'in kümesinden
+# ağ adresiyle çıkarılır (CSF kümeye ağ adresini koyar); küme yoksa (LF_IPSET kapalı) ya da çıkarılamıyorsa csf -r. Denetim çağıranda (v6_rng / v6_own)
+v6_deny_rm() {   # YAZIM SATIRLAR(dosyadaki ilk sözcükler, satır başına) → 0 = dosya yeniden yazıldı
+    [ "$DRY" = 1 ] && { echo "      [dry-run] csf.deny: $1"; return 0; }
+    local tf; tf=$(mktemp) || return 1
+    printf '%s\n' "${2%$'\n'}" > "$tf"
+    file_rewrite "$DENY_FILE" "$tf" /dev/null "" || { rm -f "$tf"; return 1; }
+    rm -f "$tf"
+    if command -v ipset >/dev/null 2>&1 && ipset -q test chain_6_DENY "$1" 2>/dev/null; then
+        ipset -q del chain_6_DENY "$1" 2>/dev/null || csf_run -r
+    else csf_run -r; fi
+    return 0
 }
 # Güvenlik duvarının durumu. systemd'nin "csf" servisine bakılmaz: kurallar yüklüyken bile "failed"
 # görünebiliyor (sunucuda görüldü). → H_CSF: ok|missing|off|testing|norules|unknown, H_LFD: ok|down,
@@ -7797,12 +7874,20 @@ v6_rowj() {      # T A M TC UD EN X1 X2 TS → REPLY
     # tarihi (deny_t), geçici listede 1. alan; yoksa 0. Panelin Aktif banlar / Elle izinler listeleri hangi IPv6 satırını alacağına
     # bununla karar verir (alan adı "t" değil: "t" satırın türü)
     # "auto" (V7a, 1.19.12): eklentinin otomatik banı ("Auto-grouped …"; IPv4 listelerinin ölçütü) — Aktif banlar'da türü otomatik
-    case "$cm" in *csf_autogroup:*) k=manual ;; Auto-grouped*) k=auto ;; lfd:*|lfd\ -*) k=lfd ;; *) k=ext ;; esac
+    v6_cmk "$cm"; k="$REPLY"
     jstr "$a"; ja="$REPLY"; jstr "$src"; js="$REPLY"; jstr "$cm"; jc="$REPLY"
     # "hit" (V8b, 1.19.23; nesnenin SONUNDA): csf.deny ban satırına IPv6 sayacının (ag6_hits) gördüğü son deneme — IPv4 aralık satırının "hit"i
     # (panel aynı ipucuyla: "son deneme"). Yalnız csf.deny satırında (sayaç yalnız onları sayar: tools/block-hits.sh)
     local ht=""; case "$t" in ip|cidr) [ "$HIT6_LD" = 1 ] || hits6_load; ht="${HIT6[$a]:-}" ;; esac
-    REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")${ht:+,\"hit\":$(num "$ht")}}"
+    # "old" (H42, 1.19.24; nesnenin SONUNDA): eklentinin otomatik aralık banı "eski" — expire_blocks6'nın ölçütü (blk_old6; csf.deny'nin kendi
+    # satırı, "do not delete" değil). IPv4 grup satırının "old"u: panel aynı süzgeç, sayı ve "eski banları kaldır" eylemiyle
+    local od=""; if [ "$t" = cidr ] && [ "$k" = auto ] && [ -z "$x1" ] && ! is_dnd "$x2"; then
+        local onow; printf -v onow '%(%s)T' -1; blk_old6 "$a" "$ts" "$onow" && od=1; fi
+    REPLY="{\"t\":\"$t\",\"a\":$ja,\"m\":\"$m\"${tc:+,\"tcp\":\"$tc\"}${ud:+,\"udp\":\"$ud\"},\"end\":$(num "$en"),\"src\":$js,\"cm\":$jc,\"k\":\"$k\",\"ts\":$(num "$ts")${ht:+,\"hit\":$(num "$ht")}${od:+,\"old\":true}}"
+}
+# satırı kim koydu — TEK TANIM (v6_rowj'un "k"sı; eski IPv6 banlarını kaldıran expire_blocks6 da yalnız "auto"ya dokunur): NOT → REPLY
+v6_cmk() {
+    case "$1" in *csf_autogroup:*) REPLY=manual ;; Auto-grouped*) REPLY=auto ;; lfd:*|lfd\ -*) REPLY=lfd ;; *) REPLY=ext ;; esac
 }
 v6_json() {      # → REPLY
     local now i t a m tc ud en x1 x2 ts s rows="" inc="" n=0 csf6=0 fsp="" IFS=$' \t\n'
@@ -11197,7 +11282,8 @@ svc_enforce() {  # FORCE(1 = listeleri şimdi yenile) → izinli servisleri kur 
     [ -r "$tool" ] || return 0
     if [ "$SVC_ALLOW" = 1 ]; then
         svc_srclist; sig=$(printf '%s|%s' "$REPLY" "$SVC_EXCEPT" | cksum | cut -d' ' -f1)
-        if [ "${1:-0}" = 1 ] || [ "$inc" = 0 ] || [ ! -s "$SVC_OUT" ] || [ "$(cat "$sigf" 2>/dev/null)" != "$sig" ]; then
+        # birleşik dosyanın IPv6 listesi (services/.export6, H10 1.19.24) henüz yoksa da bir kez (önceki sürümden güncellenen sunucu: imza değişmedi)
+        if [ "${1:-0}" = 1 ] || [ "$inc" = 0 ] || [ ! -s "$SVC_OUT" ] || [ "$(cat "$sigf" 2>/dev/null)" != "$sig" ] || { [ "$SVC_EXPORT" = 1 ] && [ ! -e "$cache/.export6" ]; }; then
             # son deneme başarısızsa (sunucu dışarı bağlanamıyor, kaynaklar boş) zorlanmadıkça saatte birden sık denenmez
             local lf; lf=$(cat "$cache/.fail" 2>/dev/null)
             if [ "${1:-0}" = 1 ] || ! [[ "$lf" =~ ^[0-9]+$ ]] || [ $(( $(date +%s) - lf )) -ge 3600 ]; then
@@ -11219,27 +11305,57 @@ svcx_httpd_ok() {
     timeout 60 "$SVCX_HTTPD" -t -c "SecRule REMOTE_ADDR \"@ipMatchFromFile $1\" \"id:99989,phase:1,pass,nolog\"" 2>&1 9>&-
 }
 svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler açıkken): CSF'e giden son liste → SVCX_FILE, yalnız değişince
-    [ "$SVC_EXPORT" = 1 ] && [ "$SVC_ALLOW" = 1 ] && [ -r "$SVC_OUT" ] || return 0
-    local new n prev d tmp out rc
-    # /32 eksiz yazılır: Apache mod_security2 @ipMatchFromFile "a.b.c.d/32" satırını reddediyor (lin'de ölçüldü: AH00526
-    # "Could not add entry … to IP list"); öteki önekler aynen
-    new=$(awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { sub(/\/32$/, "", $1); print $1 }' "$SVC_OUT" | sort -u | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n)
-    n=$(printf '%s\n' "$new" | grep -c .)
-    [ "$n" -gt 0 ] || return 0
-    if [ -s "$SVCX_FILE" ]; then
-        [ "$(cat "$SVCX_FILE")" = "$new" ] && return 0
-        prev=$(grep -c . "$SVCX_FILE")
-        # yarım kalan bir liste (kaynak indirilemedi, filtre boş döndü) ModSecurity muafiyetini daraltmasın: öncekinin yarısından azsa yazılmaz
-        [ $(( n * 2 )) -ge "$prev" ] || { log "$(m "$M_SVCX_SHRINK" "$n" "$prev" "$SVCX_FILE")"; return 0; }
+    # IPv6 ikizi (H10, 1.19.24): izinli servislerin IPv6 aralıkları (istisnalar düşülmüş; services-allow.sh'nin services/.export6'sı — IPv6
+    # kapısından bağımsız: dosya web sunucusu kuralı içindir, CSF kuralı değil) → SVCX6_FILE. İki dosya AYNI gövdeden (svcx_put: yalnız
+    # değişince, yarıdan fazla küçülen liste yazılmaz, Apache denetimi, reddedilen liste hatırlanır); web sunucusu biri ya da ikisi değişince
+    # TEK kez yeniden yüklenir. IPv4 dosyası öncekiyle bayt bayt aynı (IPv6 satırı girmez)
+    [ "$SVC_EXPORT" = 1 ] && [ "$SVC_ALLOW" = 1 ] || return 0
+    local new out rc ch=0 d; d="$(dirname "$SAYAC_FILE")"
+    if [ -r "$SVC_OUT" ]; then
+        # /32 eksiz yazılır: Apache mod_security2 @ipMatchFromFile "a.b.c.d/32" satırını reddediyor (lin'de ölçüldü: AH00526
+        # "Could not add entry … to IP list"); öteki önekler aynen
+        new=$(awk '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(\/[0-9]+)?$/ { sub(/\/32$/, "", $1); print $1 }' "$SVC_OUT" | sort -u | sort -t. -k1,1n -k2,2n -k3,3n -k4,4n)
+        svcx_put "$SVCX_FILE" "$new" "$d/svcx.check" && ch=1
     fi
-    # Apache'nin reddettiği liste aynen geldiyse yeniden denenmez (her tur httpd -t ve aynı sorun için yeni kayıt olmasın): svcx.check
-    # satırı "zaman sonuç özet [hata]", sonuç 1 = reddedildi
-    local ck="$(dirname "$SAYAC_FILE")/svcx.check" cko kh ckt ckr ckh
+    # IPv6: tek adres /128'siz (araç a6text ile yazar; ölçüldü, WSL httpd 2.4.62 + mod_security 2.9.6: "2001:db8::1/128" /32 gibi reddedilir,
+    # "2001:db8::1", "2001:db8::/32" ve "2001:db8::5/64" kabul). Liste boşsa dosyaya dokunulmaz (IPv4 kuralı; yoksa yazılmaz)
+    if [ -r "$d/services/.export6" ]; then
+        new=$(grep -a ':' "$d/services/.export6" | LC_ALL=C sort -u)
+        svcx_put "$SVCX6_FILE" "$new" "$d/svcx6.check" && ch=1
+    fi
+    # dışa aktarım açıkken IPv6 dosyası HER ZAMAN vardır (H46): IPv6 aralığı yoksa boş. Ölçüldü (httpd 2.4.62 + mod_security 2.9.6): olmayan
+    # dosyayı okuyan kural Apache yapılandırmasını reddettirir, boş dosya kabul edilir. Boş dosyanın oluşması yeniden yükleme gerektirmez
+    if [ ! -e "$SVCX6_FILE" ]; then
+        local xd; xd=$(dirname "$SVCX6_FILE")
+        { mkdir -p "$xd" && chmod 755 "$xd" && : > "$SVCX6_FILE.tmp.$$" && chmod 644 "$SVCX6_FILE.tmp.$$" && mv -f "$SVCX6_FILE.tmp.$$" "$SVCX6_FILE"; } 2>/dev/null \
+            || { rm -f "$SVCX6_FILE.tmp.$$"; log "$(m "$M_SVCX_FAIL" "$SVCX6_FILE")"; }
+    fi
+    if [ "$ch" = 1 ] && [ "$SVC_EXPORT_RELOAD" = 1 ]; then
+        # komut ertelenirse ("Restarts are currently deferred") bekleyip yeniden dener: zaman aşımı geniş (ölçülen birkaç saniye)
+        out=$(timeout 180 $SVCX_RELOAD_CMD 2>&1 9>&-); rc=$?
+        printf '%s %s %s\n' "$(date +%s)" "$rc" "$(printf '%s' "$out" | grep -a . | tail -n 1 | tr -d '\r' | cut -c1-300)" > "$d/svcx.reload"
+        if [ "$rc" = 0 ]; then log "$(m "$M_SVCX_RELOAD" "$SVCX_RELOAD_CMD")"; else log "$(m "$M_SVCX_RELOADF" "$SVCX_RELOAD_CMD" "$rc" "$(printf '%s' "$out" | tail -n 1)")"; fi
+    fi
+    return 0
+}
+svcx_put() {     # DOSYA YENİ_LİSTE DENETİM_DOSYASI → 0 = dosya yazıldı (değişti); birleşik dosyaların (IPv4, IPv6) TEK yazıcısı
+    local f="$1" new="$2" ck="$3" n prev d tmp
+    n=$(printf '%s\n' "$new" | grep -c .)
+    [ "$n" -gt 0 ] || return 1
+    if [ -s "$f" ]; then
+        [ "$(cat "$f")" = "$new" ] && return 1
+        prev=$(grep -c . "$f")
+        # yarım kalan bir liste (kaynak indirilemedi, filtre boş döndü) ModSecurity muafiyetini daraltmasın: öncekinin yarısından azsa yazılmaz
+        [ $(( n * 2 )) -ge "$prev" ] || { log "$(m "$M_SVCX_SHRINK" "$n" "$prev" "$f")"; return 1; }
+    fi
+    # Apache'nin reddettiği liste aynen geldiyse yeniden denenmez (her tur httpd -t ve aynı sorun için yeni kayıt olmasın): denetim dosyası
+    # (IPv4 svcx.check, IPv6 svcx6.check) satırı "zaman sonuç özet [hata]", sonuç 1 = reddedildi
+    local cko kh ckt ckr ckh
     kh=$(printf '%s\n' "$new" | cksum | tr -d ' ')
-    [ -r "$ck" ] && read -r ckt ckr ckh _ < "$ck" && [ "$ckr" = 1 ] && [ "$ckh" = "$kh" ] && return 0
-    d=$(dirname "$SVCX_FILE"); mkdir -p "$d" && chmod 755 "$d" || { log "$(m "$M_SVCX_FAIL" "$SVCX_FILE")"; return 0; }
-    tmp="$SVCX_FILE.tmp.$$"
-    { printf '%s\n' "$new" > "$tmp" && chmod 644 "$tmp"; } || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$SVCX_FILE")"; return 0; }
+    [ -r "$ck" ] && read -r ckt ckr ckh _ < "$ck" && [ "$ckr" = 1 ] && [ "$ckh" = "$kh" ] && return 1
+    d=$(dirname "$f"); mkdir -p "$d" && chmod 755 "$d" || { log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
+    tmp="$f.tmp.$$"
+    { printf '%s\n' "$new" > "$tmp" && chmod 644 "$tmp"; } || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
     # Apache denetimi (httpd ve ModSecurity varsa): yeni liste @ipMatchFromFile'a verilip yapılandırma sınanır; geçmezse önceki dosya
     # kalır (bir kural bu dosyayı okuyorsa bozuk liste Apache'nin sonraki yeniden başlatılışını kırardı). Aynı sınama tek adreslik dosyayla
     # da geçmiyorsa (ModSecurity yüklü değil, yapılandırma zaten bozuk) denetim yapılamıyor demektir, liste yazılır.
@@ -11250,21 +11366,15 @@ svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler a
                 rm -f "$tmp" "$tmp.b"
                 cko=$(printf '%s' "$cko" | grep -a . | tail -n 1 | tr -d '\r' | cut -c1-300)
                 printf '%s 1 %s %s\n' "$(date +%s)" "$kh" "$cko" > "$ck"
-                log "$(m "$M_SVCX_BAD" "$n" "$SVCX_FILE" "$cko")"; return 0
+                log "$(m "$M_SVCX_BAD" "$n" "$f" "$cko")"; return 1
             fi
             rm -f "$tmp.b"
         fi
         printf '%s 0 %s\n' "$(date +%s)" "$kh" > "$ck"
     else rm -f "$ck"      # httpd yok (kaldırıldı): eski bir red kaydı sorun olarak kalmasın
     fi
-    mv -f "$tmp" "$SVCX_FILE" || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$SVCX_FILE")"; return 0; }
-    log "$(m "$M_SVCX_WROTE" "$n" "$SVCX_FILE")"
-    if [ "$SVC_EXPORT_RELOAD" = 1 ]; then
-        # komut ertelenirse ("Restarts are currently deferred") bekleyip yeniden dener: zaman aşımı geniş (ölçülen birkaç saniye)
-        out=$(timeout 180 $SVCX_RELOAD_CMD 2>&1 9>&-); rc=$?
-        printf '%s %s %s\n' "$(date +%s)" "$rc" "$(printf '%s' "$out" | grep -a . | tail -n 1 | tr -d '\r' | cut -c1-300)" > "$(dirname "$SAYAC_FILE")/svcx.reload"
-        if [ "$rc" = 0 ]; then log "$(m "$M_SVCX_RELOAD" "$SVCX_RELOAD_CMD")"; else log "$(m "$M_SVCX_RELOADF" "$SVCX_RELOAD_CMD" "$rc" "$(printf '%s' "$out" | tail -n 1)")"; fi
-    fi
+    mv -f "$tmp" "$f" || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
+    log "$(m "$M_SVCX_WROTE" "$n" "$f")"
     return 0
 }
 prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına sayı, son güncelleme) ve sağlayıcı banı (set boyutları)
@@ -11949,13 +12059,16 @@ svc_health() {   # izinli servis kaynaklarından uyarı süresinden uzun süredi
 }
 svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yeniden yüklenemedi → bildirim (IE_SVCX e-posta, IC_SVCX Slack) ve
     # Geçmiş; her sorun (denetim ya da yeniden yükleme anı) bir kez bildirilir, svcx.told'da tutulur. Düzelince Slack'e "düzeldi".
-    local d kt=0 kr=0 ke="" rt=0 rc=0 re="" key="" subj="" body="" f; d=$(dirname "$SAYAC_FILE"); f="$d/svcx.told"
+    local d kt=0 kr=0 ke="" rt=0 rc=0 re="" key="" subj="" body="" f kt6=0 kr6=0 ke6=""; d=$(dirname "$SAYAC_FILE"); f="$d/svcx.told"
     if [ "$SVC_EXPORT" = 1 ] && [ "$SVC_ALLOW" = 1 ]; then
         [ -r "$d/svcx.check" ] && read -r kt kr _ ke < "$d/svcx.check"
+        [ -r "$d/svcx6.check" ] && read -r kt6 kr6 _ ke6 < "$d/svcx6.check"     # IPv6 dosyasının denetimi (H10, 1.19.24): aynı kayıt, söz dosyayı adlandırır
         [ -r "$d/svcx.reload" ] && read -r rt rc re < "$d/svcx.reload"
     fi
-    if [ "$kr" = 1 ]; then
-        key="c$kt"; subj="$M_SVCX_BAD_SUBJ"; body=$(m "$M_SVCX_BAD_BODY" "$SVCX_FILE" "$ke")
+    if [ "$kr" = 1 ] || [ "$kr6" = 1 ]; then
+        subj="$M_SVCX_BAD_SUBJ"
+        [ "$kr" = 1 ] && { key="c$kt"; body=$(m "$M_SVCX_BAD_BODY" "$SVCX_FILE" "$ke"); }
+        [ "$kr6" = 1 ] && { key+="${key:+ }c6$kt6"; body+="${body:+$NL}$(m "$M_SVCX_BAD_BODY" "$SVCX6_FILE" "$ke6")"; }
     elif [[ "$rc" =~ ^[0-9]+$ ]] && [ "$rc" != 0 ]; then
         key="r$rt"; subj="$M_SVCX_RLF_SUBJ"; body=$(m "$M_SVCX_RLF_BODY" "$SVCX_RELOAD_CMD" "$rc" "$re")
     fi
@@ -11963,7 +12076,9 @@ svcx_health() {  # birleşik servis dosyası: Apache reddi / web sunucusu yenide
         mail_add "$subj" "$body" bad IE_SVCX ic
         [ "$DRY" = 1 ] || echo "$key" > "$f"     # deneme turu gösterir, bildirildi işaretini yazmaz
         local k; if [ "${key:0:1}" = c ]; then k=chk; else k=rl; fi
-        jstr "${ke:-$re}"; ev svcx_fail "" "k=\"$k\"" "err=$REPLY" "rc=\"${rc//[^0-9]/}\""
+        # IPv6 dosyasının reddi (yalnız o): olayın sonunda dosyanın yolu (IPv4 olayı öncekiyle aynı)
+        local fx=(); [ "$kr" != 1 ] && [ "$kr6" = 1 ] && { jstr "$SVCX6_FILE"; fx=("f=$REPLY"); }
+        jstr "${ke:-${ke6:-$re}}"; ev svcx_fail "" "k=\"$k\"" "err=$REPLY" "rc=\"${rc//[^0-9]/}\"" "${fx[@]}"
     fi
     # sağlık kaydı: başlangıcı yukarısı bildirir (sorun başına bir kez; tabloda GÜN "-"), kayıt Slack'i ve "düzeldi"yi yürütür
     health_rec SvcxFail "$([ -n "$key" ] && echo 1 || echo 0)" "$subj" "$body" "$M_SVCX_OK"
@@ -12361,15 +12476,9 @@ do_action6r() {  # AD ÖNEK (do_action6'dan; kilit alınmış): banpfx (yalnız 
             if [ -z "$BLAYER" ] && [ -n "$hp" ] && [ -n "$ht" ]; then act_out 1 "$(m "$M_A_TWO" "$t")"; return; fi
             [ "$BLAYER" = temp ] && hp=""; [ "$BLAYER" = perm ] && ht=""
             if [ -n "$hp" ]; then
-                # satırlar dosyadaki yazımlarıyla silinir ("do not delete" olsa da: csf -dr onu kaldırmaz), kural kümeden ağ adresiyle
-                # çıkarılır (CSF kümeye ağ adresini koyar); küme yoksa ya da çıkarılamıyorsa csf -r
-                tf=$(mktemp) || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
-                printf '%s' "$hp" > "$tf"
-                file_rewrite "$DENY_FILE" "$tf" /dev/null "" || { rm -f "$tf"; act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
-                rm -f "$tf"
-                if command -v ipset >/dev/null 2>&1 && ipset -q test chain_6_DENY "$t" 2>/dev/null; then
-                    ipset -q del chain_6_DENY "$t" 2>/dev/null || csf_run -r
-                else csf_run -r; fi
+                # satırlar dosyadaki yazımlarıyla silinir ("do not delete" olsa da), kural kümeden çıkarılır: tek yol v6_deny_rm (eski IPv6
+                # banlarını kaldıran expire_blocks6 da aynı yoldan)
+                v6_deny_rm "$t" "$hp" || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
                 v6_rng "$lo" "$hi"; [ -z "$V6R_DENY" ] || { act_out 1 "$(m "$M_A_UNBANFAIL" "$t" "csf.deny")"; return; }
             elif [ -n "$ht" ]; then
                 while IFS= read -r tok; do [ -n "$tok" ] && csf_run -trd "$tok"; done <<< "$V6R_TTOK"     # her satır kendi yazımıyla
@@ -14052,6 +14161,9 @@ do_config() {
                 local xr=0 xc="" xe=""; [ -r "$(dirname "$SAYAC_FILE")/svcx.reload" ] && read -r xr xc xe < "$(dirname "$SAYAC_FILE")/svcx.reload"
                 local kt=0 kr=0 ke=""; [ -r "$(dirname "$SAYAC_FILE")/svcx.check" ] && read -r kt kr _ ke < "$(dirname "$SAYAC_FILE")/svcx.check"
                 jstr "$SVCX_FILE"; o+=",\"svcx\":{\"f\":$REPLY,\"n\":$(num "$(grep -c . "$SVCX_FILE" 2>/dev/null)"),\"t\":$(num "$(stat -c %Y "$SVCX_FILE" 2>/dev/null)"),\"rt\":$(num "$xr"),\"rc\":\"${xc//[^0-9]/}\",\"ct\":$(num "$kt"),\"cr\":$(num "$kr")"; jstr "$ke"; o+=",\"ce\":$REPLY"; jstr "$xe"; o+=",\"re\":$REPLY}"
+                # IPv6 dosyası (H10, 1.19.24): yol, satır sayısı, son yazım, son denetim (yeniden yükleme ortak: svcx'teki)
+                local kt6=0 kr6=0 ke6=""; [ -r "$(dirname "$SAYAC_FILE")/svcx6.check" ] && read -r kt6 kr6 _ ke6 < "$(dirname "$SAYAC_FILE")/svcx6.check"
+                jstr "$SVCX6_FILE"; o+=",\"svcx6\":{\"f\":$REPLY,\"n\":$(num "$(grep -c . "$SVCX6_FILE" 2>/dev/null)"),\"t\":$(num "$(stat -c %Y "$SVCX6_FILE" 2>/dev/null)"),\"ct\":$(num "$kt6"),\"cr\":$(num "$kr6")"; jstr "$ke6"; o+=",\"ce\":$REPLY}"
                 slack_url; o+=",\"slack\":$([ -n "$REPLY" ] && echo true || echo false)"
                 # lfd'nin geçici ban süreleri (saniye; en kısa ve en uzun): LF_TRIGGER açıksa LF_TRIGGER_PERM, değilse açık
                 # her tetikleyicinin (LF_X > 0) LF_X_PERM'i; 1 kalıcı demek, yalnız 1'den büyükler geçici süredir
