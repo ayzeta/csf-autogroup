@@ -72,8 +72,9 @@ cp $R/c/active $T/act0; cp $R/c/ports $T/ports0; echo l3 > $R/c/active; echo "p 
 cb $R --sync
 k "yalnız IPv6 liste tek etkin listeyken kural kurulur: IPv6 kümesinde ve ip6tables akışında (önce IPv4 listesi boş diye bütün kural kaldırılıyordu)" "$(grep -q '^add ag6_cloud_t 2001:4860:4801:10::/64' $R/log/ipset && grep -q -- '-m set --match-set ag6_cloud src' $R/log/ip6tr; echo $?)"
 cp $T/act0 $R/c/active; cp $T/ports0 $R/c/ports
-SRC="l4|file://$T/a6.json" ONLY=l4 cb $R; n4=$(grep -c . $R/c/l4.txt6 2>/dev/null)
-SRC="l4|file://$T/a6k.json" ONLY=l4 cb $R
+cp $T/a6.json $T/a6s.json; SRC="l4|file://$T/a6s.json" ONLY=l4 cb $R; n4=$(grep -c . $R/c/l4.txt6 2>/dev/null)
+# AYNI adres, içerik küçüldü (H50, 1.19.25: adres değişirse küçülme ilk seferde kabul edilir — yeni bir indirme arızası değil)
+cp $T/a6k.json $T/a6s.json; SRC="l4|file://$T/a6s.json" ONLY=l4 cb $R
 k "yalnız IPv6 kiralık liste: öncekinin yarısından küçük IPv6 listesi reddedilir (shrink:1:7), önceki 7 önek kalır" "$([ "$n4" = 7 ] && [ "$(grep -c . $R/c/l4.txt6)" = 7 ] && grep -q '^l4|0|[0-9]*|shrink:1:7|[1-9]' $R/c/status; echo $?)"
 s6() { local R=$1; LOGD=$R/log PATH="$B:$PATH" CSF_DIR=$R/csf LOG_FILE=$R/log/ag.log MSG_LANG=tr CACHE=$R/s6 CSF_BIN=/bin/true SRC="g6|2001:db8:6::1,2001:db8:7::/64" bash "$TL/services-allow.sh" >/dev/null 2>&1; }
 s6 $T/acik; s6 $T/kapali

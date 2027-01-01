@@ -719,7 +719,12 @@ else echo "GEÇTİ: ban geçmişi birleştirmesi tek tanım (IPv4 ve IPv6 aynı 
 # tek tanım: csf.conf'un IPV6 satırını yalnız ag_v6_gate okur, kuralı kuran / dosyaya yazan her yer ona sorar; (d) araçların a6hex / a6span'ı
 # motorun AWK_A6'sıyla harfi harfine aynı (araç motoru çağırmaz: ikiz kopya, burada eşitlenir)
 TD8="${TOOLS:-$D/tools}"
-va=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /txt6/ && !/^[[:space:]]*#/ && fn != "v6_cl_files()" && fn != "prov_json()" && fn != "asn_lists()" && fn != "do_status()" { print FNR ": " fn }' "$SHF" | tr '\n' ' ')
+# v6_svc_of (H49, 1.19.25): İZİNLİ SERVİSİN (services/, kiralık liste değil) .txt6 / .export6 tek okuyucusu — ayrı aile; kendi kuralı aşağıda
+va=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /txt6/ && !/^[[:space:]]*#/ && fn != "v6_cl_files()" && fn != "prov_json()" && fn != "asn_lists()" && fn != "do_status()" && fn != "v6_svc_of()" { print FNR ": " fn }' "$SHF" | tr '\n' ' ')
+# izinli servisin IPv6 listesi (services/.export6): motorda yalnız birleşik dosya (svc_export) ve adres sorgusu (v6_svc_of) okur (H49)
+vsx=$(awk '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /\.export6/ && !/^[[:space:]]*#/ && fn != "svc_export()" && fn != "v6_svc_of()" && fn != "svc_enforce()" { print FNR ": " fn }' "$SHF" | tr '\n' ' ')
+if [ -n "$vsx" ]; then echo "DÜŞTÜ: izinli servisin IPv6 listesini (.export6) svc_export / v6_svc_of / svc_enforce dışında okuyan: $vsx"; F=$((F + 1))
+else echo "GEÇTİ: izinli servisin IPv6 listesi (.export6) tek okuyucuyla (birleşik dosya svc_export, adres sorgusu v6_svc_of)"; fi
 vb=$(awk '/^do_lookup6r?\(\) \{/ { p = 1 } p && /cloud_(cover|prefill|has|ranges)/ && !/^[[:space:]]*#/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
 vc=$(grep -c 'v6_cl_cover "' "$SHF")
 vd=$(for f in "$TD8"/*.sh; do awk -v F="${f##*/}" '/^[a-z_0-9]+\(\) *\{/ { fn = $1 } /IPV6/ && !/IPV6_WIDE/ && !/^[[:space:]]*#/ && fn != "ag_v6_gate()" { print F ":" FNR } /^}$/ { fn = "" }' "$f"; done | tr '\n' ' ')

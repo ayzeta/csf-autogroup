@@ -86,32 +86,39 @@ fetch_to() {     # DOSYA ADRES SÜRE UA → 0 = liste TAMAMEN indi (DOSYA'da); d
 }
 # Yeni liste kabul edilsin mi: boş liste ve öncekinin yarısından küçük liste kabul edilmez (yarıda kalmış ya da bozuk indirme
 # önceki iyi listeyi silmesin); ama aynı küçük sayı ÜST ÜSTE 3 KEZ gelirse kaynak gerçekten küçülmüştür, kabul edilir.
-# DİZİN AD YENİ ÖNCEKİ [YAZMA: 1 = sayaç dosyasına yaz] → 0 kabul, 1 ret (FETCH_CODE boşsa sebebi "empty" / "noflt" / "shrink:Y:Ö"
-# çağıran koyar). Sayaç DİZİN/AD.shrink ("sayı|kaç kez").
+# KAYNAK TANIMI (H50, 1.19.25): verilmişse (aracın kaynak satırı "ad|adres|süzgeç|desen") özeti DİZİN/AD.src'de tutulur; tanım son kabulden
+# beri DEĞİŞTİYSE (yönetici adresi ya da süzgeci değiştirdi) küçülme ilk seferde kabul edilir. Ölçüldü (asn\h50-olc-11924.out): önce
+# bilerek küçük listeye çevrilen kaynak iki kez reddediliyordu (izinli serviste araç yalnız ayar değişince ve günlük yenilemede çalışır — svc_enforce: yani günlerce). Özet dosyası yoksa
+# (önceki sürüm) tanım değişmemiş sayılır. Boş liste tanım değişse de kabul edilmez.
+# DİZİN AD YENİ ÖNCEKİ [YAZMA: 1 = sayaç / özet dosyasına yaz] [KAYNAK TANIMI] → 0 kabul, 1 ret (FETCH_CODE boşsa sebebi "empty" / "noflt" /
+# "shrink:Y:Ö" çağıran koyar). Sayaç DİZİN/AD.shrink ("sayı|kaç kez").
 list_accept() {
-    local d="$1" nm="$2" n="$3" prev="$4" wr="${5:-1}" shr sc sn
+    local d="$1" nm="$2" n="$3" prev="$4" wr="${5:-1}" def="${6:-}" shr sc sn ds="" os=""
     shr="$d/$nm.shrink"
-    if [ "$n" -gt 0 ] && [ "$prev" -gt 0 ] && [ "$n" -lt $(( prev / 2 )) ]; then
+    if [ -n "$def" ]; then ds=$(printf '%s' "$def" | cksum | cut -d' ' -f1); os=$(cat "$d/$nm.src" 2>/dev/null); fi
+    if [ "$n" -gt 0 ] && [ "$prev" -gt 0 ] && [ "$n" -lt $(( prev / 2 )) ] && { [ -z "$os" ] || [ "$os" = "$ds" ]; }; then
         sc=$(cut -d'|' -f2 "$shr" 2>/dev/null); sn=$(cut -d'|' -f1 "$shr" 2>/dev/null)
         if [ "$sn" = "$n" ]; then sc=$(( ${sc:-0} + 1 )); else sc=1; fi
         [ "$wr" = 1 ] && printf '%s|%s\n' "$n" "$sc" > "$shr"
-        [ "$sc" -ge 3 ] && return 0
-        return 1
+        [ "$sc" -ge 3 ] || return 1
+    else
+        rm -f "$shr" 2>/dev/null
+        [ "$n" -gt 0 ] || return 1
     fi
-    rm -f "$shr" 2>/dev/null
-    [ "$n" -gt 0 ]
+    [ -n "$ds" ] && [ "$wr" = 1 ] && [ "$os" != "$ds" ] && { printf '%s\n' "$ds" > "$d/$nm.src.tmp.$$" && mv -f "$d/$nm.src.tmp.$$" "$d/$nm.src" || rm -f "$d/$nm.src.tmp.$$"; }
+    return 0
 }
 # Kaynağın kabul kararı — iki araçta tek işlev (1.19.15). IPv4 listesi list_accept'in kuralıyla; IPv4'ü boş kaynak (önceki IPv4 listesi de
 # yokken ve indirme hatasız) YALNIZ IPv6 YAYIMLIYORSA IPv6 listesi aynı kuralla kabul edilir: boş değil, öncekinin yarısından küçük değil
 # (aynı küçük sayı üst üste 3 kez gelirse kabul; sayaç DİZİN/AD.6.shrink). Önce böyle bir kaynak "empty" diye reddediliyordu (IPv6 listesi
 # IPv4'ün kabulüne bağlıydı). IPv4'ü olan kaynakta karar list_accept'inkiyle birebir aynı.
-# DİZİN AD N ÖNCEKİ YENİ_IPv6_LİSTESİ ÖNCEKİ_IPv6_DOSYASI [YAZMA] → 0 kabul, 1 ret (IPv6 listesi küçüldüyse FETCH_CODE "shrink:Y:Ö")
+# DİZİN AD N ÖNCEKİ YENİ_IPv6_LİSTESİ ÖNCEKİ_IPv6_DOSYASI [YAZMA] [KAYNAK TANIMI] → 0 kabul, 1 ret (IPv6 listesi küçüldüyse FETCH_CODE "shrink:Y:Ö")
 list_accept46() {
-    local d="$1" nm="$2" n="$3" prev="$4" wr="${7:-1}" n6 p6=0
-    list_accept "$d" "$nm" "$n" "$prev" "$wr" && return 0
+    local d="$1" nm="$2" n="$3" prev="$4" wr="${7:-1}" def="${8:-}" n6 p6=0
+    list_accept "$d" "$nm" "$n" "$prev" "$wr" "$def" && return 0
     [ "$n" = 0 ] && [ "$prev" = 0 ] && [ -z "$FETCH_CODE" ] || return 1
     n6=$(printf '%s' "$5" | grep -c .); [ -s "$6" ] && p6=$(grep -c . "$6")
-    list_accept "$d" "$nm.6" "$n6" "$p6" "$wr" && return 0
+    list_accept "$d" "$nm.6" "$n6" "$p6" "$wr" "$def" && return 0
     [ "$n6" -gt 0 ] && FETCH_CODE="shrink:$n6:$p6"
     return 1
 }

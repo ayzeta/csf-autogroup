@@ -1210,7 +1210,7 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `block_hits6` (the same for IPv6 ranges), `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
+`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file; `svcx.sig` the settings each combined file was last written with), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,
@@ -1437,7 +1437,8 @@ first, so they pass country and provider bans, on every port. Lists are
 downloaded again as often as set under **Refresh** in the card (default every
 day, in the first run after the refresh hour, 04:00 by default); a list that fails to download, arrives incomplete
 (the connection dropped or timed out, or the JSON is cut off), or returns far fewer
-addresses than before, keeps its previous version, and the log says why; ranges wider than /16 are
+addresses than before, keeps its previous version, and the log says why (a list that really shrank is taken
+when the same size comes three times in a row, or at once when the source's address or filter was changed); ranges wider than /16 are
 refused (Microsoft 365: up to /12).
 
 Google and OpenAI publish several lists, one per kind of visitor; each shows as
@@ -1452,7 +1453,10 @@ allowed lists even when a list contains them; the rest of the list stays
 allowed. Exclusions can be IPv4 (an address or a `/8`–`/32` range) or IPv6 (an address or a `/16`–`/128`
 range); an IPv6 exclusion is cut out of the IPv6 ranges the same way. Use it when one address of a service keeps violating: a ban on an
 allowed address has no effect, because CSF applies allows first. The IP card,
-Needs review and History offer this in one step for such an address.
+Needs review and History offer this in one step for such an address. The IPv6 address card says when an address is
+in an allowed service's IPv6 ranges and offers the same exclusion; those ranges reach CSF only while CSF's `IPV6`
+setting is on and the server has a public IPv6 address, and otherwise the card says that the allow is not in CSF
+(bans apply to the address).
 
 **Combined services file** (`SVC_EXPORT`, off by default; Settings → Sources
 and refresh → Allowed-service lists): the same addresses CSF allows
@@ -1461,8 +1465,10 @@ and refresh → Allowed-service lists): the same addresses CSF allows
 (single addresses without `/32`, which Apache's ModSecurity rejects in an IP
 list), so a ModSecurity rule (`@ipMatchFromFile`, which takes a single file) or
 PHP inside CageFS can treat them as verified services. The file is written
-only when the list changes, and not at all when the new list has less than
-half of the previous one's lines (a failed download should not narrow it).
+only when the list changes. A new list with less than half of the previous one's lines is kept out
+only while the settings that decide the list (sources, their addresses and filters, exclusions) are
+unchanged and one of the sources could not be fetched in the last download; a source removed in the
+settings, a new exclusion or a source that really shrank is written at once.
 When Apache is installed, the new list is first checked with Apache's
 configuration test (`httpd -t` with a temporary rule reading it); if Apache
 rejects it, the previous file stays and the reason is logged, shown in the
@@ -1475,9 +1481,9 @@ selected sources (exclusions left out) go to a second file in the same directory
 which ModSecurity rejects like `/32`); `services-all.txt` itself never gets an IPv6 line. The IPv6 file is
 written whether or not the server has IPv6 itself (it is for the web server, not for CSF). It always exists while
 the option is on, empty when no source publishes IPv6 ranges, so a rule can point at it from the start; its
-content follows the same rules (only on change, not when it shrinks to less than half,
-Apache's test first); if the sources stop publishing IPv6 ranges the file is left as it is, because a
-ModSecurity rule pointing at a missing file stops Apache from starting. When both files change in the same
+content follows the same rules (only on change, the same shrink rule, Apache's test first); when the
+selected sources no longer have IPv6 ranges it is emptied, never deleted, because a ModSecurity rule
+pointing at a missing file stops Apache from starting. When both files change in the same
 run the web server is reloaded once. Turning the option
 off leaves the files as they are.
 

@@ -177,11 +177,24 @@ if command -v python3 >/dev/null 2>&1; then
     else F=$((F + 1)); echo "  ✗ indirme kitaplığı:$kx"; fi
     # gerçekten küçülen liste (1.15.134): aynı küçük sayı üst üste 3 kez gelirse kabul edilir — izinli serviste vardı, kiralık listede
     # yoktu (küçülen kiralık liste hiç güncellenmiyordu). Gerçek araçla, file:// kaynak
-    N=$((N + 1)); for i in $(seq 0 9); do echo "198.51.$((100 + i)).0/24"; done > "$TD/c/g.txt"; rm -f "$TD/c/g.shrink"
+    N=$((N + 1)); for i in $(seq 0 9); do echo "198.51.$((100 + i)).0/24"; done > "$TD/c/g.txt"; rm -f "$TD/c/g.shrink" "$TD/c/g.src"   # kaynak tanımı özeti (H50): önceki sınamaların adresi "değişti" sayılmasın
     printf '203.0.113.0/24\n203.0.114.0/24\n' > "$TD/kucuk.txt"; kr=""
     for k in 1 2 3; do SRC="g|file://$TD/kucuk.txt" CACHE="$TD/c" LOG_FILE="$TD/log" NOAPPLY=1 bash "$REPO/tools/cloud-ban.sh" >/dev/null 2>&1; kr+="$(grep -c . "$TD/c/g.txt") "; done
     if [ "$kr" = "10 10 2 " ]; then echo "  ✓ kiralık liste gerçekten küçülünce 3. üst üste aynı indirmede kabul edilir (satır: $kr)"
     else F=$((F + 1)); echo "  ✗ kiralık liste küçülme kuralı: satır sayıları $kr (beklenen 10 10 2)"; fi
+    # H50 (1.19.25): yönetici kaynağın ADRESİNİ (tanımını) değiştirdiyse küçülme ilk seferde kabul (önce iki kez reddediliyordu; ölçüm
+    # asn\h50-olc-11924.out); aynı tanımla yarıdan fazla küçülme yine reddedilir. Gerçek araçla, file:// kaynak. Eski araçla "10 10 10 10"
+    for i in $(seq 0 9); do echo "198.51.$((100 + i)).0/24"; done > "$TD/buyuk.txt"; kr=""
+    for x in buyuk kucuk buyuk buyuk2; do
+        [ "$x" = buyuk2 ] && { printf '203.0.113.0/24\n' > "$TD/buyuk.txt"; x=buyuk; }
+        SRC="g|file://$TD/$x.txt" CACHE="$TD/c" LOG_FILE="$TD/log" NOAPPLY=1 bash "$REPO/tools/cloud-ban.sh" >/dev/null 2>&1; kr+="$(grep -c . "$TD/c/g.txt") "
+    done
+    N=$((N + 1))
+    if [ "$kr" = "10 2 10 10 " ]; then echo "  ✓ kaynağın adresi değişince küçülme ilk seferde kabul, aynı adreste yarı küçülme reddedilir (satır: $kr)"
+    else F=$((F + 1)); echo "  ✗ kaynak tanımı değişince küçülme: satır sayıları $kr (beklenen 10 2 10 10)"; fi
+    N=$((N + 1)); kx=""
+    for tf in services-allow.sh cloud-ban.sh; do grep -qE 'list_accept46 "\$CACHE" .*"\$s"; then' "$REPO/tools/$tf" || kx+=" $tf"; done
+    if [ -z "$kx" ]; then echo "  ✓ iki araç kabul kuralına kaynak satırını (tanımı) verir"; else F=$((F + 1)); echo "  ✗ kaynak tanımını vermeyen araç:$kx"; fi
     kill "$KP" 2>/dev/null; wait "$KP" 2>/dev/null; rm -rf "$TD"
 else echo "  - indirme denetimi atlandı (python3 yok)"; fi
 # tek tırnaklı programın (awk …) içindeki yorumda kesme işareti tırnağı kapatır; bash -n yakalamaz (dört kez oldu)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.19.25
+
+- The combined services files (`services-all.txt`, `services-all6.txt`) follow changes made on purpose. A new list
+  with less than half of the previous one's lines used to be refused every time, so removing a large source, adding an
+  exclusion or a source that really shrank left the old ranges in the file for good. Now such a list is kept out only
+  while the settings that decide it are unchanged and one of the sources could not be fetched in the last download
+  (the one case the per-source check cannot cover: a source with no previous list that fails); otherwise it is
+  written, and an IPv6 list that becomes empty empties the file (the file is never deleted).
+- Rented-server lists and allowed services take a smaller list at once when the source's address or filter was
+  changed in the settings; before, it was refused like a broken download until the same size came three times in a
+  row. A smaller list from an unchanged source still needs the three downloads.
+- The IPv6 address card shows when the address is in an allowed service's IPv6 ranges (the service and the range),
+  says when that allow is not in CSF (CSF's `IPV6` setting off or no public IPv6 address on the server, so bans apply
+  to the address) and offers *Exclude from allowed services* like the IPv4 card. The plain-text lookup shows the same.
+  The exclusion window names the service by its shown name (for example "Googlebot", not the source's internal name).
+
 ## 1.19.24
 
 - Old automatic IPv6 range bans are removed like IPv4 ones: the same settings (`BLOCK_EXPIRE_DAYS`, `BLOCK_EXPIRE_AUTO`,

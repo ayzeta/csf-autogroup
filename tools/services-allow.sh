@@ -173,7 +173,7 @@ for s in "${SOURCES[@]}"; do
     wd=$(cat "$IPV4_WIDE_F" 2>/dev/null); [[ "$wd" =~ ^[0-9]+$ ]] || wd=0; rm -f "$IPV4_WIDE_F"
     wd6=$(cat "$IPV6_WIDE_F" 2>/dev/null); [[ "$wd6" =~ ^[0-9]+$ ]] || wd6=0; rm -f "$IPV6_WIDE_F"
     ot=$(stat -c %Y "$old" 2>/dev/null || echo 0); err=""
-    if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)"; then
+    if ! list_accept46 "$CACHE" "$name" "$n" "$prev" "$new6" "${old}6" "$([ "$CHECK" = 0 ] && echo 1 || echo 0)" "$s"; then
         # sebep kodu durum dosyasına (panel, bildirim): indirme hatası fetch_to'dan; indi ama aralık çıkmadıysa / küçüldüyse burada
         [ -n "$FETCH_CODE" ] || { if [ "$n" -gt 0 ]; then FETCH_CODE="shrink:$n:$prev"; elif [ -n "$flt" ] && [ "$flt" != "-" ]; then FETCH_CODE="noflt"; else FETCH_CODE="empty"; fi; }
         log "$(txf "%s: geçerli adres alınamadı ya da beklenenden az (%s%s, önceki %s; %s); önceki liste korunuyor" "%s: no valid addresses received or fewer than expected (%s%s, previous %s; %s); keeping the previous list" "$name" "${FETCH_ERR:+$FETCH_ERR; }" "$n" "$prev" "$FETCH_CODE")"

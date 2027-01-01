@@ -1725,7 +1725,7 @@ mcheck "H10: liste değişmeyince IPv6 dosyası yazılmaz, yeniden yükleme yok"
 kok_on && printf '%s\n' 2001:db8::1 > "$X6"; quiet
 mcheck "H10: yeni IPv6 listesi öncekinin yarısından azsa yazılmaz (IPv4'ün kuralı)" "[ \"\$(grep -c . '$XF6')\" = 4 ] && [ \"\$(rl)\" = 2 ] && grep -q 'yeni liste 1 IP / aralık, öncekinin (4) yarısından az (.*services-all6.txt)' '$R/autogroup.log'"
 kok_on && : > "$X6"; quiet
-mcheck "H10: IPv6 listesi boşalınca dosyaya dokunulmaz (silinmez: eksik dosya Apache'nin yapılandırmasını kırar)" "[ \"\$(grep -c . '$XF6')\" = 4 ] && [ \"\$(rl)\" = 2 ]"
+mcheck "H10: IPv6 listesi boşalınca (aracın durum dosyası yok = kaynak arızası sayılır, H50) dosyaya dokunulmaz (silinmez: eksik dosya Apache'nin yapılandırmasını kırar)" "[ \"\$(grep -c . '$XF6')\" = 4 ] && [ \"\$(rl)\" = 2 ]"
 kok_on && printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:11::/64 2001:db8::1 2001:db8::3/128 > "$X6"; quiet
 mcheck "H10: Apache IPv6 listesini reddederse yazılmaz, önceki kalır, svcx6.check; bildirim IPv6 dosyasını adlandırır, olayın sonunda dosya; durum çıktısında svcx6" \
     "! grep -q '2001:db8::3' '$XF6' && [ \"\$(rl)\" = 2 ] && grep -q '^[0-9]* 1 ' '$R/var/lib/csf_autogroup/svcx6.check' && [ \"\$(nm)\" = 1 ] && mtn 01 | grep -q 'services-all6.txt' && grep '\"type\":\"svcx_fail\"' '$R/var/lib/csf_autogroup/events.jsonl' | grep -q '\"f\":\"[^\"]*services-all6.txt\"}\$' && run --config get --json 2>/dev/null | grep -q '\"svcx6\":{\"f\":\"$XF6\",\"n\":4,\"t\":[1-9][0-9]*,\"ct\":[1-9][0-9]*,\"cr\":1,\"ce\":\"Error creating rule'"
@@ -1747,6 +1747,31 @@ mcheck "H46: IPv6 aralığı yokken IPv6 dosyası boş oluşur (644), IPv4 dosya
     "[ -f '$XF6' ] && [ ! -s '$XF6' ] && [ \"\$(stat -c %a '$XF6')\" = 644 ] && [ \"\$(grep -c . '$XF')\" = 2 ] && [ \"\$(rl)\" = 1 ]"
 quiet
 mcheck "H46: boş IPv6 dosyası sonraki turda yeniden yazılmaz, yeniden yükleme yok" "[ -f '$XF6' ] && [ ! -s '$XF6' ] && [ \"\$(rl)\" = 1 ]"
+# H50 (1.19.25): yarıdan fazla küçülme YALNIZ kaynak arızasında reddedilir — ayar imzası (services/.sig: aracın son başarılı çalışmasının kaynakları
+# + istisnaları) son yazımdan beri aynı VE aracın durum dosyasında alınamayan kaynak var. Ayarlar değiştiyse (yönetici kaynağı kaldırdı, istisna
+# ekledi) ya da bütün kaynaklar alındıysa (kaynak gerçekten küçüldü: aracın kaynak başına kuralı) yazılır, boş liste de (IPv6: boş dosya).
+# Ölçüm asn\h50-olc-11924.out (gerçek araç, HTTPS): indirme arızasında araç önceki listeyi korur. Eski motorla (her yarı küçülmeyi reddeder) düşer
+mk cvsvx50
+if kok_on; then
+    SVA="$R/etc/csf/csf_autogroup.services.allow"; XF="$R/opt/csf-autogroup/services-all.txt"; XF6="$R/opt/csf-autogroup/services-all6.txt"
+    SD="$R/var/lib/csf_autogroup/services"; X6="$SD/.export6"
+    printf 'Include %s\n' "$SVA" >> "$A"; mkdir -p "$SD"
+    sva() { { printf '# google (https://example.invalid/g.json)\n'; for x in "$@"; do printf '%s # csf_autogroup: service google-common\n' "$x"; done; } > "$SVA"; }
+    sst() { printf '%s\n' "google-common|4|$NOW|$1|0" > "$SD/status"; printf '%s' "$2" > "$SD/.sig"; }   # aracın durum dosyası (4. alan hata) ve svc_enforce'un imzası
+    sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24; printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:11::/64 2001:db8::1 > "$X6"; sst "" 111
+    printf '#!/bin/bash\necho "$*" >> "%s"\n' "$R/reload.log" > "$R/reload.sh"; chmod 755 "$R/reload.sh"
+    printf '%s\n' SVC_ALLOW=1 SVC_EXPORT=1 SVC_EXPORT_RELOAD=1 "SVCX_FILE=$XF" "SVCX_RELOAD_CMD=\"$R/reload.sh --graceful\"" "SVCX_HTTPD=/yok/httpd" "LFD_LOG=$R/lfd.log" >> "$R/app/config.env"; : > "$R/lfd.log"
+    rl() { grep -c . "$R/reload.log" 2>/dev/null || echo 0; }
+fi
+quiet
+mcheck "H50: ilk yazımda ayar imzası svcx.sig'e (iki dosyanın anahtarıyla) yazılır" "[ \"\$(grep -c . '$XF')\" = 4 ] && [ \"\$(grep -c . '$XF6')\" = 3 ] && grep -qx 'svcx 111' '$R/var/lib/csf_autogroup/svcx.sig' && grep -qx 'svcx6 111' '$R/var/lib/csf_autogroup/svcx.sig'"
+kok_on && { sva 192.0.2.8; printf '%s\n' 2001:db8::1 > "$X6"; sst http:404 111; }; quiet
+mcheck "H50: ayarlar aynı ve bir kaynak alınamadı: yarıdan fazla küçülen liste yazılmaz (iki dosya), sebep günlükte" "[ \"\$(grep -c . '$XF')\" = 4 ] && [ \"\$(grep -c . '$XF6')\" = 3 ] && [ \"\$(rl)\" = 1 ] && grep -q 'yarısından az (.*services-all.txt): ayarlar değişmedi ve izinli servis kaynaklarından biri alınamadı' '$R/autogroup.log'"
+kok_on && sst http:404 222; quiet
+mcheck "H50: ayarlar değişti (yönetici kaynağı kaldırdı): kaynak arızası sürse de küçülen liste yazılır, imza yenilenir" "[ \"\$(cat '$XF')\" = 192.0.2.8 ] && [ \"\$(cat '$XF6')\" = 2001:db8::1 ] && [ \"\$(rl)\" = 2 ] && grep -qx 'svcx 222' '$R/var/lib/csf_autogroup/svcx.sig'"
+kok_on && { sva 66.249.64.0/27 203.0.113.10 192.0.2.8 198.51.100.0/24; sst "" 222; }; quiet
+kok_on && { sva 203.0.113.10; : > "$X6"; sst "" 222; }; quiet
+mcheck "H50: ayarlar aynı ama bütün kaynaklar alındı (kaynak gerçekten küçüldü): küçülen liste yazılır; boşalan IPv6 listesi dosyayı boşaltır (silmez)" "[ \"\$(cat '$XF')\" = 203.0.113.10 ] && [ -f '$XF6' ] && [ ! -s '$XF6' ] && [ \"\$(rl)\" = 4 ]"
 # AbuseIPDB (1.15.114): yerel taklit uç (abuse-sunucu.py) gerçek API'nin ölçülen cevaplarını verir. Anahtar ayrı dosyada (config.env'de
 # değil), standart girdiden; panel / Geçmiş / günlük yalnız son 4 karakteri görür; sonuç IP başına 24 sa önbellekte; tur ve durum sorgu yapmaz.
 mk cvab
@@ -2329,6 +2354,30 @@ mcheck "IPv6 sorgu: kaydı olmayan adres → none; bozuk adres reddedilir (çık
     "v6 2001:db8:ffff::1 | grep -q '\"deny\":\"\",\"temp\":\"\",\"wl\":\"\".*\"st\":{\"e\":\"none\",\"k\":\[\]}' && run --lookup '2001:db8:::1' --json 2>/dev/null | grep -q '\"ok\":false,\"error\":\"Geçersiz IPv6 adresi' && v6 '2001:db8::1/64' | grep -q '^{\"ok\":true,\"ip\":\"2001:db8::/64\",\"fam\":6,\"bits\":64,' &&run --lookup 2001:db8:5::abcd 2>/dev/null | grep -q '^  csf.deny  *2001:db8:5::/64 # test onek'"
 mcheck "IPv6 satırları dururken IPv4 sorgusu ve durum çıktısı eskisi gibi (IPv4 tekili banlı; durum geçerli JSON, IPv6 satırı listelere girmez)" \
     "run --lookup 151.80.9.5 --json 2>/dev/null | grep -q '\"ip\":\"151.80.9.5\".*\"st\":{\"e\":\"ban\"' && run --status --json 2>/dev/null | python3 -c 'import sys, json; d = json.load(sys.stdin); sys.exit(0 if \"2001\" not in json.dumps(d.get(\"groups\", [])) else 1)'"
+# İZİNLİ SERVİSİN IPv6 ARALIĞI (H49, 1.19.25): IPv6 adres sorgusu adresin izinli servisin IPv6 aralığında olduğunu söyler ("svc6", nesnenin
+# sonunda): liste aracın istisnalar düşülmüş IPv6 listesinden (services/.export6, kapıdan bağımsız), ad kaynağın .txt6'sından; "csf" izin CSF'te
+# kural mı (izinli servis dosyasında IPv6 satırı + CSF'te IPV6=1) — ayrı bilgi, kart yanlış güvence vermesin. İstisnadaki adreste alan yok.
+# Panelin "İzinli servislerden hariç tut" eylemi SVC_EXCEPT'e IPv6 adresini yazar. Eski motorla (alan yok) düşer
+mk v6svc
+if kok_on; then
+    SD="$R/var/lib/csf_autogroup/services"; SVA="$R/etc/csf/csf_autogroup.services.allow"; mkdir -p "$SD"
+    printf '%s\n' "google-common|2|$NOW||0|0|16|2|0|29" > "$SD/status"
+    printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:20::/64 > "$SD/google-common.txt6"
+    printf '%s\n' 2001:4860:4801:10::/64 2001:4860:4801:20::/127 2001:4860:4801:20::4 > "$SD/.export6"   # 20::5 istisnada (aracın except_filter6'sının çıktısı)
+    { printf '# google-common (https://example.invalid/g.json)\n'; printf '%s # csf_autogroup: service google-common\n' 2001:4860:4801:10::/64; } > "$SVA"
+    printf 'Include %s\n' "$SVA" >> "$A"
+    printf '%s\n' SVC_ALLOW=1 SVC_EXPORT=1 "SVC_EXCEPT=2001:4860:4801:20::5" >> "$R/app/config.env"
+    v6() { run --lookup "$1" --json 2>/dev/null; }
+fi
+mcheck "H49: IPv6 adresi izinli servisin IPv6 aralığında: kaynak ve aralık; CSF'te IPv6 kapalıyken izin CSF'te değil (csf 0), düz metin bunu söyler" \
+    "v6 2001:4860:4801:10::7 | grep -q ',\"svc6\":{\"n\":\"google-common\",\"r\":\"2001:4860:4801:10::/64\",\"csf\":0,\"x\":1}}\$' && run --lookup 2001:4860:4801:10::7 2>/dev/null | grep -q 'izinli servis .*(2001:4860:4801:10::/64) · izin CSF.e girmiyor'"
+mcheck "H49: istisnadaki adres (SVC_EXCEPT) izinli servis sayılmaz; listede olmayan adreste alan yok" \
+    "! v6 2001:4860:4801:20::5 | grep -q svc6 && v6 2001:4860:4801:20::4 | grep -q '\"svc6\":{\"n\":\"google-common\",\"r\":\"2001:4860:4801:20::4\"' && ! v6 2001:db8:77::1 | grep -q svc6"
+kok_on && echo 'IPV6 = "1"' >> "$R/etc/csf/csf.conf"
+mcheck "H49: CSF'te IPv6 açık ve izinli servis dosyasında satır varken izin CSF'te (csf 1); düz metin ham dosya satırını yinelemez" \
+    "v6 2001:4860:4801:10::7 | grep -q '\"st\":{\"e\":\"alw\".*,\"svc6\":{\"n\":\"google-common\",\"r\":\"2001:4860:4801:10::/64\",\"csf\":1,\"x\":1}}\$' && run --lookup 2001:4860:4801:10::7 2>/dev/null | grep -q 'izinli servis .*(2001:4860:4801:10::/64)\$' && ! run --lookup 2001:4860:4801:10::7 2>/dev/null | grep -q 'services.allow'"
+mcheck "H49: hariç tutma eylemi (panel: SVC_EXCEPT ayarı) IPv6 adresini kabul eder ve yazar" \
+    "run --config set 'SVC_EXCEPT=2001:4860:4801:20::5 2001:4860:4801:10::7' >/dev/null 2>&1 && grep -q '^SVC_EXCEPT=.*2001:4860:4801:10::7' '$R/app/config.env'"
 # IPv6 WHMCS UCU (V3, 1.19.3): --ip-info <IPv6> aynı sözleşmeyle cevap verir; kaynak IPv6 sorgusunun kaydı. Okunmayan engel türü "gaps"e
 # yazılır (complete false → çağıran kendi yoluna düşer). Satır biçimleri v6lk kökündekiyle aynı ölçümden
 mk v6ii

@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.24" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.25" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -910,7 +910,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
   M_AVIOL_SUBJ="%s izinli IP'den ihlal"; M_AVIOL_BODY="lfd'nin ban eşiğine ulaşan ama banlanmayan ya da banı işlemeyen IP'ler (izinli, yoksayılan ya da sunucunun kendi adresi); IP başına günde bir kez:"
-  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"; M_WL_SVC="izinli servis %s (%s)"
+  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"; M_WL_SVC="izinli servis %s (%s)"; M_V6_SVCOFF="izin CSF'e girmiyor (IPv6 izin satırları yalnız CSF'te IPv6 açık ve sunucunun genel IPv6 adresi varken yazılır): banlar bu adrese işler"
   # günlüklerde denenenler (acct_text; panelde ac_*)
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
   M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"; M_ACCT_MORE="ve %s tane daha"
@@ -1147,7 +1147,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_BKL_BAD="Liste adı ya da işlem geçersiz (beklenen: AD on|off)"; M_BKL_NONE="%s listesi csf.blocklists dosyasında yok"; M_BKL_NOTMINE="%s listesini eklenti etkinleştirmedi; elle etkinleştirilen listeyi eklenti devre dışı bırakmaz (csf.blocklists dosyasından kaldırılır)"; M_BKL_ON="%s blok listesi etkinleştirildi; csf ve lfd yeniden başladı, lfd listeyi indiriyor"; M_BKL_OFF="%s blok listesi devre dışı bırakıldı; csf ve lfd yeniden başladı"
   M_NB_BAD="İşlem geçersiz (beklenen: on ya da off; csf.conf'ta LF_NETBLOCK satırı olmalı)"; M_NB_NOTMINE="lfd'nin ağ banını (LF_NETBLOCK) eklenti kapatmadı; eklenti yalnız kendi kapattığını geri açar"
   M_NB_OFF="lfd'nin ağ banı (LF_NETBLOCK) devre dışı bırakıldı; lfd yeniden başladı"; M_NB_ON="lfd'nin ağ banı (LF_NETBLOCK) yeniden etkinleştirildi; lfd yeniden başladı"
-  M_SVCX_WROTE="Birleşik servis dosyası yazıldı: %s IP / aralık (%s)"; M_SVCX_SHRINK="Birleşik servis dosyası yazılmadı: yeni liste %s IP / aralık, öncekinin (%s) yarısından az (%s)"; M_SVCX_FAIL="Birleşik servis dosyası yazılamadı (%s)"; M_SVCX_RELOAD="Web sunucusu yeniden yüklendi: %s"; M_SVCX_RELOADF="Web sunucusu yeniden yüklenemedi: %s (çıkış %s): %s"; M_SVCX_BAD="Birleşik servis dosyası yazılmadı: Apache yeni listeyi (%s adres) ModSecurity kuralında kabul etmedi, önceki dosya korunuyor (%s): %s"
+  M_SVCX_WROTE="Birleşik servis dosyası yazıldı: %s IP / aralık (%s)"; M_SVCX_SHRINK="Birleşik servis dosyası yazılmadı: yeni liste %s IP / aralık, öncekinin (%s) yarısından az (%s): ayarlar değişmedi ve izinli servis kaynaklarından biri alınamadı, önceki dosya korunuyor"; M_SVCX_FAIL="Birleşik servis dosyası yazılamadı (%s)"; M_SVCX_RELOAD="Web sunucusu yeniden yüklendi: %s"; M_SVCX_RELOADF="Web sunucusu yeniden yüklenemedi: %s (çıkış %s): %s"; M_SVCX_BAD="Birleşik servis dosyası yazılmadı: Apache yeni listeyi (%s adres) ModSecurity kuralında kabul etmedi, önceki dosya korunuyor (%s): %s"
   M_H_NOREASON="geçici ban (günlükte sebep yok)"
   M_CFG_BAD="Geçersiz değer: %s = %s (%s olmalı)"
   M_CFG_RANGE="%s–%s arası bir tam sayı"
@@ -1298,7 +1298,7 @@ else
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
   M_AVIOL_SUBJ="%s violations from allowed IPs"; M_AVIOL_BODY="IPs that reached lfd's ban threshold but were not banned or whose ban does not work (allowed, ignored or the server's own address); once per IP per day:"
-  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"
+  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"; M_V6_SVCOFF="the allow is not in CSF (IPv6 allow lines are written only while IPv6 is on in CSF and the server has a public IPv6 address): bans apply to this address"
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
   M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"; M_ACCT_MORE="and %s more"
   M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"; M_SVCN_manual="manual ban"
@@ -1531,7 +1531,7 @@ else
   M_BKL_BAD="Invalid list name or action (expected: NAME on|off)"; M_BKL_NONE="List %s is not in csf.blocklists"; M_BKL_NOTMINE="List %s was not turned on by the plugin; the plugin does not turn off a list turned on by hand (turn it off in csf.blocklists)"; M_BKL_ON="Blocklist %s turned on; csf and lfd restarted, lfd is downloading the list"; M_BKL_OFF="Blocklist %s turned off; csf and lfd restarted"
   M_NB_BAD="Invalid action (expected: on or off; csf.conf must have an LF_NETBLOCK line)"; M_NB_NOTMINE="lfd's network ban (LF_NETBLOCK) was not turned off by the plugin; the plugin only turns back on what it turned off"
   M_NB_OFF="lfd's network ban (LF_NETBLOCK) turned off; lfd restarted"; M_NB_ON="lfd's network ban (LF_NETBLOCK) turned back on; lfd restarted"
-  M_SVCX_WROTE="Combined services file written: %s IPs / ranges (%s)"; M_SVCX_SHRINK="Combined services file not written: the new list has %s IPs / ranges, less than half of the previous %s (%s)"; M_SVCX_FAIL="Combined services file could not be written (%s)"; M_SVCX_RELOAD="Web server reloaded: %s"; M_SVCX_RELOADF="Web server reload failed: %s (exit %s): %s"; M_SVCX_BAD="Combined services file not written: Apache did not accept the new list (%s addresses) in a ModSecurity rule, the previous file is kept (%s): %s"
+  M_SVCX_WROTE="Combined services file written: %s IPs / ranges (%s)"; M_SVCX_SHRINK="Combined services file not written: the new list has %s IPs / ranges, less than half of the previous %s (%s): the settings did not change and one of the allowed-service sources could not be fetched, the previous file is kept"; M_SVCX_FAIL="Combined services file could not be written (%s)"; M_SVCX_RELOAD="Web server reloaded: %s"; M_SVCX_RELOADF="Web server reload failed: %s (exit %s): %s"; M_SVCX_BAD="Combined services file not written: Apache did not accept the new list (%s addresses) in a ModSecurity rule, the previous file is kept (%s): %s"
   M_H_NOREASON="temp ban (no reason in the log)"
   M_CFG_BAD="Invalid value: %s = %s (must be %s)"
   M_CFG_RANGE="a whole number from %s to %s"
@@ -8832,7 +8832,7 @@ v6_stray_health() {
 }
 declare -A L6_CM=() L6_INC=()
 do_lookup6() {
-    local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t=""
+    local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t="" svcin=0
     L6_CM=(); L6_INC=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0; L6_CL=""
     local -a KS=("" "" "" "" "" "") FU=(0 0 0 0 0 0) PA=(0 0 0 0 0 0) AF=(-1 -1 -1 -1 -1 -1) AS=("" "" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
@@ -8896,6 +8896,8 @@ do_lookup6() {
             allow|tallow)     # düz izin ve portsuz geçici izin: bütün portlar (ff 1); gelişmiş satır tek portluk (ff 0)
                 [ "$m" = all ] && s=1 || s=0
                 if [ "$s" -gt "${AF[i]}" ]; then AF[i]=$s; AS[i]="$x1"; fi
+                # izinli servisin IPv6 izni CSF'te kural (H49, 1.19.25): satır eklentinin izinli servis dosyasından (SVC_OUT; yalnız IPv6 kapısı açıkken yazılır)
+                [ "$i" = 1 ] && [ "$t" = allow ] && [[ "$x1" == "${SVC_OUT##*/}: "* ]] && svcin=1
                 if [ "$i" = 1 ] && { [ -z "$wl" ] || [ "$s" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$s; fi
                 # adresin KENDİ izni (elle kaldırılabilen): csf.allow'daki düz satırı ya da portsuz geçici izni
                 if [ "$i" = 1 ] && [ "$s" = 1 ] && [ "$a" = "$txt" ]; then
@@ -8956,6 +8958,7 @@ do_lookup6() {
         v6_card "$h"; o+="$REPLY"     # /64'ün kural sayımı ve izlemesi (V7a) + site / ağ satırları (V7b; kapı kapalıysa yok): nesnenin sonunda
         v6_ignj "$h" "$h"; o+="$REPLY"     # susturma (V7b): adresi ya da onu içine alan önek
         v6_stray_j "$h" "$h"; o+="$REPLY"  # CSF artığı kural (H16): adresi kapsayan, temizleyen komutla (nesnenin sonunda)
+        v6_svc_of "$h" "$svcin"; o+="$REPLY"   # izinli servisin IPv6 aralığı (H49): listede mi, izin CSF'te mi (nesnenin sonunda)
         o+="}"
         printf '%s\n' "$o"
     else
@@ -8964,6 +8967,11 @@ do_lookup6() {
         [ -n "$px" ]   && lk_row "$M_L_PREFIX" "${UN[3]}"       # duyurulan aralık (H37): IPv4 sorgusunun yeri ve etiketiyle (IPv6'da ülke yok)
         [ -n "$deny" ] && lk_row "$M_L_DENY" "$deny"
         [ -n "$temp" ] && lk_row "$M_L_TEMP" "$temp"
+        # izinli servis (H49): kaydı varsa adı ve aralığıyla (IPv4 sorgusunun sözü, wl_short); izinli servis dosyasının ham satırı yinelenmez
+        if v6_svc_of "$h" "$svcin"; then
+            svc_label "$V6SVC_N"; s=$(m "$M_WL_SVC" "$REPLY" "$V6SVC_R"); [ "$svcin" = 1 ] || s+=" · $M_V6_SVCOFF"; lk_row "$M_L_WL" "$s"
+            [[ "$wl" == "${SVC_OUT##*/}: "* ]] && wl=""
+        fi
         [ -n "$wl" ]   && { wl_short "$wl"; lk_row "$M_L_WL" "$REPLY"; }
         [ -n "$lig" ]  && lk_row "$M_L_WL" "$lig"
         v6_cl_rows "$L6_CL"
@@ -8992,6 +9000,33 @@ v6_ign_row() {   # LO HI → düz metin sorgunun susturma satırı (IPv4 sorgusu
     ign6_covers "$1" "$2" || return 0
     if [ "$IGN6_UNTIL" = "$IGN_FOREVER" ]; then REPLY="$M_FOREVER"; else stamp_text "$IGN6_UNTIL" day; fi
     lk_row "$M_L_IGN" "$IGN6_HIT → $REPLY"
+}
+# İZİNLİ SERVİSİN IPv6 ARALIĞI — TEK OKUYUCU (H49, 1.19.25): HEX IZIN_CSF'TE(0|1) → REPLY = ',"svc6":{"n":KAYNAK,"r":ARALIK,"csf":0|1,"x":0|1}'
+# (yoksa boş, dönüş 1); V6SVC_N / V6SVC_R. "Listede" bilgisi aracın istisnalar düşülmüş IPv6 listesinden (services/.export6; IPv6 kapısından
+# bağımsız — istisnaya alınmış adres orada yoktur); kaynağın adı o aralığı taşıyan kaynak listesinden (services/AD.txt6; yalnız aracın durum
+# dosyasındaki güncel kaynaklar). "csf": izin CSF'te kural mı — ayrı bilgi: izinli servisin IPv6 aralığı CSF'e yalnız IPv6 kapısı açıkken girer
+# (services-allow.sh ag_v6_gate); kapalıyken adres listede olsa da banlar ona işler. Çağıran v6_scan'in satırından verir (do_lookup6 svcin).
+# "x": birleşik dosya (services-all6.txt) açık. İzinli servisler kapalıyken (SVC_ALLOW=0) alan yok
+v6_svc_of() {
+    local h="$1" sd n r=""; local -a fl=()
+    REPLY=""; V6SVC_N=""; V6SVC_R=""
+    [ "$SVC_ALLOW" = 1 ] || return 1
+    sd="$(dirname "$SAYAC_FILE")/services"
+    [ -s "$sd/.export6" ] || return 1
+    if [ -r "$sd/status" ]; then
+        while IFS='|' read -r n _; do [[ "$n" =~ ^[A-Za-z0-9._-]+$ ]] && [ -s "$sd/$n.txt6" ] && fl+=("N=$n" "$sd/$n.txt6"); done 2>/dev/null < "$sd/status"
+    fi
+    r=$(LC_ALL=C awk -v h="$h" "$AWK_A6"'
+        function hit(x,   q, b, y) { split(x, q, "/"); b = (q[2] == "" ? 128 : q[2] + 0); y = a6hex(q[1]); if (y == "" || b < 1 || b > 128) return 0
+            a6span(y, b); return (A6LO "" <= h "") && (A6HI "" >= h "") }
+        FNR == 1 { fi++; if (fi > 1 && r == "") exit }
+        fi == 1 { if (r == "" && hit($1)) r = $1; next }
+        nm == "" && hit($1) { nm = N }
+        END { if (r != "") print r "|" nm }' "$sd/.export6" "${fl[@]}" 2>/dev/null)
+    [ -n "$r" ] || return 1
+    V6SVC_R="${r%%|*}"; V6SVC_N="${r#*|}"
+    jstr "$V6SVC_N"; n="$REPLY"; jstr "$V6SVC_R"
+    REPLY=",\"svc6\":{\"n\":$n,\"r\":$REPLY,\"csf\":$([ "$2" = 1 ] && echo 1 || echo 0),\"x\":$([ "$SVC_EXPORT" = 1 ] && echo 1 || echo 0)}"
 }
 # ── IPv6 ARALIK KARTI (V6b-4, 1.19.11) ───────────────────────────────────────────────────────────────────────────────────────────────
 # --lookup <IPv6 önek> (/1–/127): aralığın KENDİ satırları (own: aralığı birebir yazan csf.deny / port / geçici / izin satırı), onu bütünüyle
@@ -9970,9 +10005,10 @@ list_prune() {   # DİZİN AD… → DİZİN'deki AD.txt / AD.fail / AD.st dosya
     local d="$1" f n; shift
     [ -d "$d" ] || return 0
     local -A K=(); for n in "$@"; do [ -n "$n" ] && K[$n]=1; done
-    for f in "$d"/*.txt "$d"/*.fail "$d"/*.st; do
+    # AD.src / AD.6.src (H50, 1.19.25): kaynak tanımının özeti (tools/fetch-lib.sh list_accept); IPv6 kaynağınınki "AD.6" adıyla
+    for f in "$d"/*.txt "$d"/*.fail "$d"/*.st "$d"/*.src; do
         [ -f "$f" ] || continue
-        n="${f##*/}"; n="${n%.*}"
+        n="${f##*/}"; n="${n%.*}"; [[ "$f" == *.6.src ]] && n="${n%.6}"
         [ -n "$n" ] && [ -z "${K[$n]+x}" ] && rm -f "$f"
     done
     return 0
@@ -11307,10 +11343,16 @@ svcx_httpd_ok() {
 svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler açıkken): CSF'e giden son liste → SVCX_FILE, yalnız değişince
     # IPv6 ikizi (H10, 1.19.24): izinli servislerin IPv6 aralıkları (istisnalar düşülmüş; services-allow.sh'nin services/.export6'sı — IPv6
     # kapısından bağımsız: dosya web sunucusu kuralı içindir, CSF kuralı değil) → SVCX6_FILE. İki dosya AYNI gövdeden (svcx_put: yalnız
-    # değişince, yarıdan fazla küçülen liste yazılmaz, Apache denetimi, reddedilen liste hatırlanır); web sunucusu biri ya da ikisi değişince
+    # değişince, yarıdan fazla küçülme yalnız kaynak arızasında reddedilir (H50), Apache denetimi, reddedilen liste hatırlanır); web sunucusu biri ya da ikisi değişince
     # TEK kez yeniden yüklenir. IPv4 dosyası öncekiyle bayt bayt aynı (IPv6 satırı girmez)
     [ "$SVC_EXPORT" = 1 ] && [ "$SVC_ALLOW" = 1 ] || return 0
     local new out rc ch=0 d; d="$(dirname "$SAYAC_FILE")"
+    # KÜÇÜLME KARARININ GİRDİLERİ (H50, 1.19.25; kural svcx_put'ta): listeyi belirleyen ayarların imzası — svc_enforce'un services/.sig'i,
+    # aracın SON BAŞARILI çalışmasının kaynakları (adres / süzgeç / desen) + istisnaları; dosyanın en son hangi imzayla yazıldığı svcx.sig'de
+    # ("anahtar imza", anahtar denetim dosyasının adı: svcx / svcx6) — ve aracın son çalışmasında alınamayan kaynak var mı (services/status
+    # 4. alan; dosya yoksa "var" sayılır)
+    SVCX_SIG=$(cat "$d/services/.sig" 2>/dev/null); SVCX_SIG="${SVCX_SIG:--}"; SVCX_SIGF="$(dirname "$SAYAC_FILE")/svcx.sig"
+    SVCX_ERR=1; [ -r "$d/services/status" ] && SVCX_ERR=$(awk -F'|' '$4 != "" { e = 1 } END { print e + 0 }' "$d/services/status" 2>/dev/null)
     if [ -r "$SVC_OUT" ]; then
         # /32 eksiz yazılır: Apache mod_security2 @ipMatchFromFile "a.b.c.d/32" satırını reddediyor (lin'de ölçüldü: AH00526
         # "Could not add entry … to IP list"); öteki önekler aynen
@@ -11318,7 +11360,7 @@ svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler a
         svcx_put "$SVCX_FILE" "$new" "$d/svcx.check" && ch=1
     fi
     # IPv6: tek adres /128'siz (araç a6text ile yazar; ölçüldü, WSL httpd 2.4.62 + mod_security 2.9.6: "2001:db8::1/128" /32 gibi reddedilir,
-    # "2001:db8::1", "2001:db8::/32" ve "2001:db8::5/64" kabul). Liste boşsa dosyaya dokunulmaz (IPv4 kuralı; yoksa yazılmaz)
+    # "2001:db8::1", "2001:db8::/32" ve "2001:db8::5/64" kabul). Boş liste: dosya varsa küçülme kuralıyla (svcx_put, H50) boşaltılır, yoksa aşağıda boş kurulur
     if [ -r "$d/services/.export6" ]; then
         new=$(grep -a ':' "$d/services/.export6" | LC_ALL=C sort -u)
         svcx_put "$SVCX6_FILE" "$new" "$d/svcx6.check" && ch=1
@@ -11339,14 +11381,24 @@ svc_export() {   # birleşik servis dosyası (SVC_EXPORT=1 ve izinli servisler a
     return 0
 }
 svcx_put() {     # DOSYA YENİ_LİSTE DENETİM_DOSYASI → 0 = dosya yazıldı (değişti); birleşik dosyaların (IPv4, IPv6) TEK yazıcısı
-    local f="$1" new="$2" ck="$3" n prev d tmp
-    n=$(printf '%s\n' "$new" | grep -c .)
-    [ "$n" -gt 0 ] || return 1
-    if [ -s "$f" ]; then
-        [ "$(cat "$f")" = "$new" ] && return 1
+    local f="$1" new="$2" ck="$3" n prev d tmp key osig
+    n=$(printf '%s' "$new" | grep -c .)
+    key="${ck##*/}"; key="${key%.check}"
+    osig=$(awk -v k="$key" '$1 == k { print $2; exit }' "$SVCX_SIGF" 2>/dev/null)
+    if [ -e "$f" ]; then
+        if [ "$(cat "$f")" = "$new" ]; then svcx_sig_put "$key" "$osig"; return 1; fi
         prev=$(grep -c . "$f")
-        # yarım kalan bir liste (kaynak indirilemedi, filtre boş döndü) ModSecurity muafiyetini daraltmasın: öncekinin yarısından azsa yazılmaz
-        [ $(( n * 2 )) -ge "$prev" ] || { log "$(m "$M_SVCX_SHRINK" "$n" "$prev" "$f")"; return 1; }
+        # KÜÇÜLME KURALI — iki dosyada TEK kural (H50, 1.19.25). Yeni liste öncekinin yarısından azsa (boş liste dahil) yalnız şu durumda
+        # ARIZA sayılır, önceki dosya kalır: listeyi belirleyen ayarlar son yazımdan beri DEĞİŞMEDİ ve aracın son çalışmasında alınamayan
+        # kaynak VAR. Ölçüldü (asn\h50-olc-11924.out, gerçek HTTPS bağlantısı): indirme hatasında ve yarıda kesilen indirmede araç o kaynağın
+        # önceki listesini korur (liste küçülmez); gerçekten küçülen kaynağı araç kaynak başına kuralıyla (list_accept) kabul eder. Bu korumanın
+        # yakaladığı tek durum kaynağın önceki listesi de yokken alınamamasıdır. Önce her yarı küçülme reddediliyordu: yöneticinin kaldırdığı
+        # kaynak, eklediği istisna ve gerçekten küçülen kaynak dosyada sonsuza kadar kalıyordu (imza hiç değişmediği için hiç yazılmıyordu).
+        # svcx.sig'de kayıt yoksa (önceki sürümden güncellenen sunucu) ayarlar değişmemiş sayılır
+        if [ $(( n * 2 )) -lt "$prev" ] && [ "${osig:-$SVCX_SIG}" = "$SVCX_SIG" ] && [ "$SVCX_ERR" = 1 ]; then
+            log "$(m "$M_SVCX_SHRINK" "$n" "$prev" "$f")"; return 1; fi
+    else
+        [ "$n" -gt 0 ] || return 1        # olmayan dosya boş listeyle kurulmaz (IPv6'nın boş dosyasını svc_export kurar: H46)
     fi
     # Apache'nin reddettiği liste aynen geldiyse yeniden denenmez (her tur httpd -t ve aynı sorun için yeni kayıt olmasın): denetim dosyası
     # (IPv4 svcx.check, IPv6 svcx6.check) satırı "zaman sonuç özet [hata]", sonuç 1 = reddedildi
@@ -11355,7 +11407,7 @@ svcx_put() {     # DOSYA YENİ_LİSTE DENETİM_DOSYASI → 0 = dosya yazıldı (
     [ -r "$ck" ] && read -r ckt ckr ckh _ < "$ck" && [ "$ckr" = 1 ] && [ "$ckh" = "$kh" ] && return 1
     d=$(dirname "$f"); mkdir -p "$d" && chmod 755 "$d" || { log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
     tmp="$f.tmp.$$"
-    { printf '%s\n' "$new" > "$tmp" && chmod 644 "$tmp"; } || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
+    { printf '%s' "${new:+$new$'\n'}" > "$tmp" && chmod 644 "$tmp"; } || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }   # boş liste: boş dosya (Apache kabul eder, H46)
     # Apache denetimi (httpd ve ModSecurity varsa): yeni liste @ipMatchFromFile'a verilip yapılandırma sınanır; geçmezse önceki dosya
     # kalır (bir kural bu dosyayı okuyorsa bozuk liste Apache'nin sonraki yeniden başlatılışını kırardı). Aynı sınama tek adreslik dosyayla
     # da geçmiyorsa (ModSecurity yüklü değil, yapılandırma zaten bozuk) denetim yapılamıyor demektir, liste yazılır.
@@ -11374,8 +11426,13 @@ svcx_put() {     # DOSYA YENİ_LİSTE DENETİM_DOSYASI → 0 = dosya yazıldı (
     else rm -f "$ck"      # httpd yok (kaldırıldı): eski bir red kaydı sorun olarak kalmasın
     fi
     mv -f "$tmp" "$f" || { rm -f "$tmp"; log "$(m "$M_SVCX_FAIL" "$f")"; return 1; }
-    log "$(m "$M_SVCX_WROTE" "$n" "$f")"
+    log "$(m "$M_SVCX_WROTE" "$n" "$f")"; svcx_sig_put "$key" "$osig"
     return 0
+}
+svcx_sig_put() { # ANAHTAR ESKİ_İMZA → svcx.sig'de anahtarın imzası bugünkü SVCX_SIG olur (dosya bu ayarlarla yazıldı ya da onlarla aynı); aynıysa dokunulmaz
+    [ "$2" = "$SVCX_SIG" ] && return 0
+    local t="$SVCX_SIGF.tmp.$$"
+    { awk -v k="$1" '$1 != k' "$SVCX_SIGF" 2>/dev/null; printf '%s %s\n' "$1" "$SVCX_SIG"; } > "$t" && mv -f "$t" "$SVCX_SIGF" || rm -f "$t"
 }
 prov_json() {    # → REPLY = durum JSON'u: izinli servisler (kaynak başına sayı, son güncelleme) ve sağlayıcı banı (set boyutları)
     local IFS=$' \t\n'     # durum çıktısı IFS=, ile çağırır; buradaki döngüler boşlukla bölünür

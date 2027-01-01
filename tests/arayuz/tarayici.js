@@ -297,7 +297,10 @@ async function layoutChecks(page, label, width) {
     const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
     while ((n = w.nextNode())) { const e = n.parentElement; if (!e || !e.offsetWidth || e.closest('pre, code, details, .ag-mono, textarea, .ag-out, .ag-commits')) continue;
       if (!e.closest('#ag-app, .ag-modal, .ag-drawer')) continue;
-      const m = n.textContent.match(/\b20\d\d-\d\d-\d\d\b|\b\d{1,2}\.\d{1,2}\.20\d\d\b/); if (m) R.push(n.textContent.trim().slice(0, 60)); }
+      // stamp()'in başka yıldan kaydı yılla yazması ("27.12.2026 14:27", yıl bu yıl değil) ham tarih değil: yıl dönümünde (2027-01-01)
+      // birkaç gün önceki test kayıtları bu biçimi alıp kuralı 61 yerde düşürüyordu. Bu yılın tarihi ya da saatsiz yazım yine yakalanır
+      const y0 = new Date().getFullYear(), tx = n.textContent.replace(/\b(\d{2})\.(\d{2})\.(20\d\d) \d{2}:\d{2}\b/g, function (s, a, b, y) { return +y !== y0 ? '' : s; });
+      const m = tx.match(/\b20\d\d-\d\d-\d\d\b|\b\d{1,2}\.\d{1,2}\.20\d\d\b/); if (m) R.push(n.textContent.trim().slice(0, 60)); }
     return R; });
   check(`${label} · ${width} px · tarih ham (YYYY-AA-GG / GG.AA.YYYY) yazılmıyor`, iso.length === 0, iso.slice(0, 3).join(' | '));
   // tıklanan iki öğe üst üste binmez (dar ekranda sığmayan düğmenin yanındakinin üstüne taşması)
@@ -1666,7 +1669,16 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         b64: { u: '2001:db8:ff:1::/64', on: 1, pp: [{ p: 'all', n: 3, t: 3, r: 1, hit: 1, self: 1 }], win: 7, watch: null },
         // ağ (/48): motor sayacı sıfır yolu da "self" ile verir (gor-v17 kökünde ölçüldü); sayım çizilmez, satırın notu kalmalı
         up6: [{ lv: 's56', u: '2001:db8:ff::/56', on: 1, pp: [{ p: 'all', n: 3, t: 3, r: 2, u: 3, su: 2, hit: 1, self: 1 }] },
-          { lv: 'n48', u: '2001:db8:ff::/48', on: 1, pp: [{ p: 'all', n: 0, t: 4, r: 3, u: 0, su: 2, self: 1 }] }] })
+          { lv: 'n48', u: '2001:db8:ff::/48', on: 1, pp: [{ p: 'all', n: 0, t: 4, r: 3, u: 0, su: 2, self: 1 }] }] }),
+      // H49 (1.19.25): izinli servisin IPv6 aralığındaki adres — motorun "svc6" alanı (durum tablosu v6svc kökünün cevabı). Kapı kapalıyken izin
+      // CSF'te değil (csf 0: CSF'te IPv6 kapalı, satır yok); kapı açıkken izinli servis dosyasının satırı CSF'te (csf 1, durum izinli)
+      '2001:4860:4801:10::7': Object.assign({}, V6B, { ip: '2001:4860:4801:10::7', deny: '', temp: '', wl: '', lig: '', wfull: 0, csf6: 0, st: { e: 'none', k: [] },
+        lvs: { '2001:4860:4801:10::/64': { e: 'none', k: [] }, '2001:4860:4801::/56': { e: 'none', k: [] }, '2001:4860:4801::/48': { e: 'none', k: [] } },
+        svc6: { n: 'google-common', r: '2001:4860:4801:10::/64', csf: 0, x: 1 } }),
+      '2001:4860:4801:11::7': Object.assign({}, V6B, { ip: '2001:4860:4801:11::7', deny: '', temp: '', wl: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64 (csf_autogroup: service google-common)', lig: '', wfull: 1,
+        st: { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64' } },
+        lvs: { '2001:4860:4801:11::/64': { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64' } }, '2001:4860:4801::/56': { e: 'none', k: [] }, '2001:4860:4801::/48': { e: 'none', k: [] } },
+        svc6: { n: 'google-common', r: '2001:4860:4801:11::/64', csf: 1, x: 1 } })
     };
     const v6r = async (route) => { const pd = route.request().postData() || ''; const m = /(?:^|&)ip=([^&]+)/.exec(pd); const ip = m ? decodeURIComponent(m[1]) : '';
       if (/^a=lookup/.test(pd) && V6F[ip]) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(V6F[ip]) });
@@ -1688,6 +1700,27 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       JSON.stringify({ kt: kt && kt.blr, ka: ka && ka.blr, blf: ka && ka.blf }));
     for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-gecmis', w); }
     await page.setViewportSize({ width: 1280, height: 900 });
+    // H49 (1.19.25): izinli servisin IPv6 aralığındaki adres — İzin listesi satırı IPv4 kartının sözüyle (izinli servis <ad> (<aralık>)), izin CSF'te
+    // değilse bunu söyler (yanlış güvence yok), "İzinli servislerden hariç tut" düğmesi IPv4'ün menü öğesinden (data-act svcexc, hedef adres);
+    // kapı açıkken izinli servis dosyasının ham satırı yinelenmez. Düğme IPv4'ün penceresini açar, izin CSF'te değilse pencere sözü buna göre
+    const sv6 = async () => page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
+      const b = d.querySelector('[data-act="svcexc"]');
+      return { b: b ? { t: b.getAttribute('data-t'), n: b.getAttribute('data-n'), off: b.getAttribute('data-off'), tx: b.textContent.trim() } : null }; }).catch(() => null);
+    const kv0 = await v6ac('2001:4860:4801:10::7'); const kv0b = await sv6();
+    check('IPv6 kartı · H49: izinli servisin IPv6 aralığındaki adres — İzin listesi satırı servis adı ve aralıkla, izin CSF\'te değil sözü, hariç tut düğmesi (hedef adres)',
+      !!kv0 && /izinli servis Googlebot \(2001:4860:4801:10::\/64\)/.test(kv0.wl) && /CSF'e girmiyor/.test(kv0.wl) && /services-all6\.txt/.test(kv0.wl) &&
+      !!kv0b && !!kv0b.b && kv0b.b.t === '2001:4860:4801:10::7' && kv0b.b.n === 'google-common' && kv0b.b.off === '1' && /hariç tut/.test(kv0b.b.tx), JSON.stringify({ wl: kv0 && kv0.wl, b: kv0b }));
+    for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-kart-svc', w); }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(() => { const b = document.querySelector('.ag-drawer[data-fam="6"] [data-act="svcexc"]'); if (b) b.click(); });
+    await page.waitForSelector('.ag-modal', { timeout: 5000 }).catch(() => {});
+    const mx = await page.evaluate(() => { const m = document.querySelector('.ag-modal'); return m ? m.innerText : ''; }).catch(() => '');
+    check('IPv6 kartı · H49: hariç tut düğmesi IPv4\'ün penceresini açar; izin CSF\'te değilken pencere banların zaten işlediğini söyler', /2001:4860:4801:10::7 izinli servislerden hariç tutulsun mu/.test(mx) && /CSF'e girmediği için banlar bu adrese zaten işler/.test(mx) && /Googlebot listesinde/.test(mx) && !/google-common/.test(mx), mx.slice(0, 300));
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.ag-modal'), null, { timeout: 5000 }).catch(() => {});
+    const kv1 = await v6ac('2001:4860:4801:11::7'); const kv1b = await sv6();
+    check('IPv6 kartı · H49: izin CSF\'te (IPv6 kapısı açık) — "girmiyor" sözü yok, izinli servis dosyasının ham satırı yinelenmez, düğme izin sözüyle',
+      !!kv1 && /izinli servis Googlebot \(2001:4860:4801:11::\/64\)/.test(kv1.wl) && !/girmiyor/.test(kv1.wl) && !/services\.allow/.test(kv1.wl) && !!kv1b && !!kv1b.b && kv1b.b.off === null,
+      JSON.stringify({ wl: kv1 && kv1.wl, b: kv1b }));
     // CSF artığı kural (H16): çip kuralın adıyla, "CSF artığı kural" satırı zincirleri ve temizleyen komutu gösterir (komut kesilmez, taşmaz)
     const sx = async () => page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
       const f = Array.from(d.querySelectorAll('.ag-fact')).filter(x => ((x.querySelector('.ag-fact-l') || {}).textContent || '').trim() === 'CSF artığı kural')[0] || null;
