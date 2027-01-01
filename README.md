@@ -206,15 +206,31 @@ settings, with no prompts. `config.env` is left untouched.
   counting window (`LF_INTERVAL`) before the ban, by the plugin or by hand
   (`csf -r`, `csf -ra`; the firewall is open for a few seconds while it
   reloads, and the rented-server rule cuts new connections only, so a
-  connection opened meanwhile stays up), or the site the IP hit is behind a
-  CDN (the firewall sees the CDN, not the visitor). The CDN cause is found for
-  IPv6 addresses too: Apache writes the client as `ADDRESS:port`, and the port
-  is dropped the way lfd drops it (`LF_APACHE_ERRPORT`).
-  When every new IP of such a record hit a site behind a CDN and none of them
-  was banned while CSF was reloading, the record shows as *Behind a CDN*
-  instead (its own finding name, filter and amber badge): it is not a leak, so
-  it is not sent by email or Slack and the weekly summary does not count it;
-  History and *Needs review* still keep it.
+  connection opened meanwhile stays up). For a web ban (ModSecurity) the plugin
+  also measures who brought the requests to the server, from the lines of lfd's
+  counting window before the ban: the web server's error log (`MODSEC_LOG`;
+  LiteSpeed writes `[CLIENT:port#vhost]` for a direct connection and
+  `[CONNECTING:port>CLIENT#vhost]` when another address brought the request;
+  Apache writes port `0` in `[client ADDRESS:0]` when mod_remoteip took the
+  address from a header, and `[peer …]` when `%{c}a` is in `ErrorLogFormat`) and
+  the Imunify360 WebShield access log (`WEBSHIELD_LOG`, default
+  `/var/log/imunify360-webshield/access.log`; `PEER:` is the connecting
+  address, needed when the connecting address in the error log is WebShield
+  itself). A single direct line counts as direct. The row names the intermediary
+  (by the allowed service's name when it is in an allowed-service list, e.g.
+  "QUIC.cloud (address)"), or says who brought the request could not be measured
+  and which sources were looked at. Whether the site the IP hit is behind a CDN
+  is shown as information only. The same holds for IPv6 addresses (Apache
+  writes the client as `ADDRESS:port`; the port is dropped the way lfd drops it,
+  `LF_APACHE_ERRPORT`).
+  When an intermediary (a CDN or another proxy) brought the requests of every
+  new IP of such a record and none of them was banned while CSF was reloading,
+  the record shows as *Behind a CDN* instead (its own finding name, filter and
+  amber badge): the ban cannot cut those requests, so it is not a leak, it is
+  not sent by email or Slack and the weekly summary does not count it; History
+  and *Needs review* still keep it. In a mixed record the email and Slack list
+  and count only the IPs not brought by an intermediary, with one line for the
+  others.
   Every row says the latest date it drops off the list by itself if nothing new comes:
   the review period (*Days kept in the list*, default 7 days) after its last attempt,
   warning or violation. Rows are re-checked against today's data and drop earlier
@@ -569,7 +585,7 @@ its own:
   server-IP, open-service and violation-under-a-ban rows of *Needs review*,
   sent once per IP, range or ban per day (an ignored IP only once its failed
   attempts reach lfd's own threshold within `LF_INTERVAL`; a violation under a ban only when
-  a new IP shows up, and not when all its new IPs came from behind a CDN) and never for what you muted. Both go by email at the end
+  a new IP shows up, and not when an intermediary such as a CDN brought the requests of all its new IPs) and never for what you muted. Both go by email at the end
   of the run and on Slack collected into at most one message per
   `SLACK_BATCH_MIN` minutes (default 60); problems (firewall and plugin, list
   filling up, sources) go to Slack right away (once when they start and once when
@@ -1215,7 +1231,7 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `block_hits6` (the same for IPv6 ranges), `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file; `svcx.sig` the settings each combined file was last written with), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
+`temp.since`, `csfpost.times`, `via` (who brought the requests of a violation under a ban, as measured from the logs), `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file; `svcx.sig` the settings each combined file was last written with), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,

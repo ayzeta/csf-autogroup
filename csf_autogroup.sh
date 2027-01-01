@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.26" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.27" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -586,6 +586,7 @@ CSF_POST="$CSF_DIR/csfpost.sh"; [ "$CSF_DIR" = /etc/csf ] && [ -e /usr/local/csf
 CSF_VAR="${CSF_VAR:-/var/lib/csf}"               # csf.tempban / csf.tempallow / csf.g*
 LOG_FILE="${LOG_FILE:-/var/log/csf_autogroup.log}"
 LFD_LOG="${LFD_LOG:-/var/log/lfd.log}"           # lfd'nin günlüğü: PERMBLOCK alan IP'nin önceki geçici ban sebebi buradan
+WEBSHIELD_LOG="${WEBSHIELD_LOG:-/var/log/imunify360-webshield/access.log}"   # Imunify360 WebShield erişim günlüğü: isteği bağlayan adres (PEER; H52)
 LOGROTATE_CONF="${LOGROTATE_CONF:-/etc/logrotate.d/csf_autogroup}"   # varsa günlüğü logrotate döndürür (install.sh yazar)
 SAYAC_FILE="${SAYAC_FILE:-/var/lib/csf_autogroup/counter}"
 LOCK_FILE="${LOCK_FILE:-${SAYAC_FILE}.lock}"
@@ -669,6 +670,7 @@ SEEN6_FILE="${SEEN6_FILE:-$(dirname "$SAYAC_FILE")/v6.seen}"          # IPv6 bir
 IGNORE6_FILE="${IGNORE6_FILE:-$(dirname "$SAYAC_FILE")/ignored6}"     # susturulan IPv6 adres / önekleri (V7b): "32hane/bit bitiş kim başlangıç" (IPv4 dosyasına girmez)
 PLUGIN_DIR="${PLUGIN_DIR:-/usr/local/cpanel/whostmgr/docroot/cgi/csf_autogroup}"   # eklenti kurulu mu?
 CDN_FILE="${CDN_FILE:-$(dirname "$SAYAC_FILE")/cdn_sites}"          # CDN arkasındaki siteler (tools/cdn-sites.sh, günde bir)
+VIA_FILE="${VIA_FILE:-$(dirname "$SAYAC_FILE")/via}"                # isteği kim getirdi (via_load): "adres|ban anı|sonuç|aracılar"
 NET_DIR="${NET_DIR:-$(dirname "$SAYAC_FILE")/net}"                  # yerel ağ verisi dizinleri (tools/net-data.sh; 1.18.0)
 OWNERS_FILE="${OWNERS_FILE:-$(dirname "$SAYAC_FILE")/owners}"      # /24 → ASN önbelleği (30 gün)
 IMUNIFY_BIN="${IMUNIFY_BIN:-$(command -v imunify360-agent 2>/dev/null)}"   # yoksa Imunify kısmı atlanır
@@ -929,7 +931,10 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_UNDER_SUBJ="%s ban altında ihlal"; M_UNDER_BODY="Bir ban ihlal edilen servisi kapatırken lfd'nin sonradan banladığı IP'ler (eşiklere sayılmaz); ban başına günde bir kez, yalnız yeni IP'ler:"
   M_UNDER_L="%s · %s tarihinden beri yürürlükte -> %s yeni IP"; M_UNDER_CSFR="   %s IP: banından önceki %s dk içinde CSF yeniden yüklendi (en son %s); yüklenirken güvenlik duvarı birkaç saniye açık kalır%s"
   M_UNDER_CSFR_CL="; kiralık liste kuralı yalnız yeni bağlantıyı keser, o arada açılan bağlantı sürer"
-  M_UNDER_CDN="   %s IP: hedeflediği site CDN arkasında: %s; güvenlik duvarı ziyaretçiyi değil CDN'i görür, ban bu istekleri kesemez"
+  M_UNDER_CDN="   %s IP: hedeflediği site CDN arkasında (%s), ama isteği CDN getirmedi ya da kimin getirdiği ölçülemedi"
+  M_UNDER_VX="   İsteği kimin getirdiği ölçülemedi: %s (bakılan: %s)"
+  M_UNDER_VIA="   Ayrıca %s IP'nin isteğini bir aracı sunucu getirdi (%s): ban bu istekleri kesemez, listede yok"
+  M_VIA_NOREAD="okunamadı"; M_VIA_NOADDR="adresini günlüğe yazmayan bir aracı"
   M_CDN_OTHER="başka adres"
   M_UK_ban="aralık banı %s"; M_UK_temp="geçici aralık banı %s"; M_UK_part="kısmi ban %s"; M_UK_asn="sağlayıcı banı %s"; M_UK_cc="ülke banı %s"; M_UK_cl="kiralık liste %s"; M_UK_bk="blok listesi %s"
   M_DG_RV="Son 7 günün kontrol kayıtları: %s izinli IP'den ihlal kaydı · %s açık servis kaydı · %s ban altında ihlal kaydı"
@@ -1318,7 +1323,10 @@ else
   M_UNDER_SUBJ="%s violations under a ban"; M_UNDER_BODY="IPs lfd banned later although a ban already closed the service they hit (not counted towards thresholds); once per ban per day, new IPs only:"
   M_UNDER_L="%s · in force since %s -> %s new IPs"; M_UNDER_CSFR="   %s IPs: CSF was reloaded in the %s min before their ban (last at %s); the firewall is open for a few seconds while it reloads%s"
   M_UNDER_CSFR_CL="; the rented-server rule cuts new connections only, so a connection opened meanwhile stays up"
-  M_UNDER_CDN="   %s IPs: the site they hit is behind a CDN: %s; the firewall sees the CDN, not the visitor, so the ban cannot cut these requests"
+  M_UNDER_CDN="   %s IPs: the site they hit is behind a CDN (%s), but the request did not come through the CDN or who brought it could not be measured"
+  M_UNDER_VX="   Who brought the request could not be measured: %s (looked at: %s)"
+  M_UNDER_VIA="   Also %s IPs had their requests brought by an intermediary server (%s): the ban cannot cut these requests, not listed"
+  M_VIA_NOREAD="unreadable"; M_VIA_NOADDR="an intermediary that does not log its address"
   M_CDN_OTHER="another address"
   M_UK_ban="range ban %s"; M_UK_temp="temporary range ban %s"; M_UK_part="partial ban %s"; M_UK_asn="provider ban %s"; M_UK_cc="country ban %s"; M_UK_cl="rented-server list %s"; M_UK_bk="blocklist %s"
   M_DG_RV="Review records of the last 7 days: %s allowed-IP violation records · %s open-service records · %s violation-under-a-ban records"
@@ -2299,15 +2307,17 @@ part_open_events() {
 # bir, yalnız daha önce bildirilmemiş IP'lerle (yeni IP yoksa yinelenmez). İşaret dosyası under.seen: "gün<TAB>IP'ler<TAB>anahtar".
 # Banın anında csf -r çalışıyorsa söylenir: yükleme sırasında güvenlik duvarı kısa süre açık kalır (ölçüldü, CSF 16.33: ~2,7 sn).
 # Kaynak tur kayıtları (run olayının csfr / csfr_t alanları: turun kendi yüklemeleri ve izinli servis aracınınki) ve süren tur.
-# CDN ARKASINDAN GELEN (H51, 1.19.26) — TEK TANIM: kaydın BÜTÜN yeni IP'leri CDN arkasındaki bir siteyi hedeflemiş (cdn_hit) ve hiçbiri CSF
-# yeniden yüklenirken banlanmamış (csfr 0). Güvenlik duvarı bu istekleri CDN'in adresinden görür, ban onları kesemez: sızıntı değil.
-# Olay türü yine under_ban (dış sözleşme: tür / durum adları değişmez), ayrım olayın n / cdn / csfr alanlarından. Karar üç yerde aynı
-# alanlarla: bu işlev (bildirim), AWK_UBC ubcdn (haftalık özetin sayısı) ve panelin ubCdn'i (rozet, süzgeç). Bildirime (e-posta / Slack)
-# girmez; olay Geçmiş'e yine yazılır, Kontrol edilecekler satırı yine kurulur. Karışık kayıt (bir IP bile CDN dışı ya da csf -r) eskisi gibi
-ub_cdn() { [ "${2:-0}" -gt 0 ] && [ "${2:-0}" -ge "${1:-0}" ] && [ "${3:-0}" -eq 0 ]; }     # N CDN CSFR → 0: CDN arkasından gelen
+# CDN ARKASINDAN GELEN — TEK TANIM (H51 1.19.26; ölçüye bağlandı H52 1.19.27): kaydın BÜTÜN yeni IP'lerinin isteğini bir aracı (CDN, vekil)
+# bağlayıp getirmiş (via_of "via": günlükte ölçülen bağlanan adres) ve hiçbiri CSF yeniden yüklenirken banlanmamış (csfr 0). Ban bu istekleri
+# kesemez: sızıntı değil. Hedef sitenin CDN arkasında olması (cdn_hit) artık karar DEĞİL, yalnız bilgi. Olay türü yine under_ban (dış sözleşme:
+# tür / durum adları değişmez), ayrım olayın n / via / csfr alanlarından; "via" alanı olmayan eski kayıtta 1.19.26 kuralı (cdn). Karar üç
+# yerde aynı alanlarla: bu işlev (bildirim), AWK_UBC ubcdn (haftalık özetin sayısı) ve panelin ubCdn'i (rozet, süzgeç). Karışık kayıtta
+# bildirim yalnız aracı üzerinden gelmeyen IP'leri listeler ve sayar (ub_mail; ölçülemeyenler bakılan kaynaklarla), olay bütün IP'leri taşır
+ub_cdn() { [ "${2:-0}" -gt 0 ] && [ "${2:-0}" -ge "${1:-0}" ] && [ "${3:-0}" -eq 0 ]; }     # N VIA CSFR → 0: CDN arkasından gelen
 AWK_UBC='function ubcdn(l,  n, c, r) { n = c = r = 0
     if (match(l, /"n":[0-9]+/)) n = substr(l, RSTART + 4, RLENGTH - 4) + 0
-    if (match(l, /"cdn":[0-9]+/)) c = substr(l, RSTART + 6, RLENGTH - 6) + 0
+    if (match(l, /"via":[0-9]+/)) c = substr(l, RSTART + 6, RLENGTH - 6) + 0
+    else if (match(l, /"cdn":[0-9]+/)) c = substr(l, RSTART + 6, RLENGTH - 6) + 0
     if (match(l, /"csfr":[0-9]+/)) r = substr(l, RSTART + 7, RLENGTH - 7) + 0
     return c > 0 && c >= n && r == 0 }'
 under_events() {
@@ -2319,18 +2329,23 @@ under_events() {
     for ip in "${!SGL_U[@]}"; do t0="${SGL_U[$ip]%%|*}"; key="${SGL_U[$ip]#*|}"; UK[$key]+=" $ip"; UT[$key]="$t0"; done
     [ -r "$seenf" ] && while IFS=$'\t' read -r d s x; do [ -n "$x" ] && { SD[$x]="$d"; SI[$x]="$s"; }; done < "$seenf"
     [ "${#UK[@]}" -gt 0 ] && csfr_wins
+    # isteği kim getirdi: bütün adaylar bir kez (via_load günlükleri bir kez okur)
+    for ip in "${!SGL_U[@]}"; do
+        if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then tb="${SGL_T[$ip]:-0}"; q="${SINGLE_NOTE[$ip]}"; else tb="${TEL_T[$ip]:-0}"; q="${TEL_NOTE[$ip]}"; fi
+        ub_cls "$ip" "$q"; via_want "$ip" "$tb" "$REPLY"
+    done
+    [ "${#VIA_Q[@]}" -gt 0 ] && via_load
     while IFS= read -r key; do
         [ -n "$key" ] || continue
         kd="${key%%:*}"; nm="${key#*:}"; nm="${nm%%|*}"
         case "$kd" in ban|temp|part) ign_covers "$nm" && continue ;; esac     # susturulan aralık: olay ve bildirim yok
-        nw=""; cnt=0; cr=0; crt=0; cd=0; cds=""
+        nw=""; cnt=0; ua_reset
         for ip in $(printf '%s\n' ${UK[$key]} | sort -V); do
             [[ " ${SI[$key]} " == *" $ip "* ]] && continue
             ign_covers "$ip" && continue
             nw+=" $ip"; cnt=$((cnt + 1))
             if [ -n "${SINGLE_NOTE[$ip]+x}" ]; then tb="${SGL_T[$ip]:-0}"; q="${SINGLE_NOTE[$ip]}"; else tb="${TEL_T[$ip]:-0}"; q="${TEL_NOTE[$ip]}"; fi
-            csfr_hit "$tb" && { cr=$((cr + 1)); [ "$REPLY" -gt "$crt" ] && crt=$REPLY; }
-            cdn_hit "$ip" "$q" && { cd=$((cd + 1)); [[ ", $cds, " == *", $REPLY, "* ]] || cds+="${cds:+, }$REPLY"; }
+            ua_add 4 "$ip" "$tb" "$q"
         done
         [ "$cnt" -gt 0 ] || continue
         [ "${SD[$key]}" = "$TODAY" ] && continue                             # kapsama başına günde bir: kalanlar yarın
@@ -2339,17 +2354,15 @@ under_events() {
         cov_parts "$key"; jstr "$nm"; b="$REPLY"
         case "$kd" in ban|temp|part) d="$nm" ;; *) d="" ;; esac
         # alanlar Kontrol edilecekler satırıyla aynı: ck tür, cn ad, cm kip, tcp / udp kapattığı portlar, since kapsamanın başlangıcı
-        # sebepler (ikisi de ölçülen olay; mail, Slack ve panel aynı alanlardan): csfr / cr_t / cr_iv — banın sayım penceresinde CSF
-        # yeniden yüklendi (kaç IP, en son yükleme, pencere dk); cdn / cdn_s — hedeflenen site CDN arkasında (kaç IP, "site (kim)")
-        jstr "$cds"
-        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=$cd" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J"
+        # sebepler (ölçülen olaylar; mail, Slack ve panel aynı alanlardan): csfr / cr_t / cr_iv — banın sayım penceresinde CSF yeniden
+        # yüklendi (kaç IP, en son yükleme, pencere dk); cdn / cdn_s — hedeflenen site CDN arkasında (bilgi); SONDA (1.19.27) via / via_s —
+        # isteği bir aracı getirdi (kaç IP, aracılar), vx / vq — kimin getirdiği ölçülemedi (kaç IP, bakılan kaynaklar)
+        jstr "$UA_CDS"; cds="$REPLY"; ua_json
+        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$cds" "total=$IPS_TOTAL" "ips=$IPS_J" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ"
         SD[$key]="$TODAY"; SI[$key]+="$nw"
-        if ub_cdn "$cnt" "$cd" "$cr"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; continue; fi     # CDN arkasından gelen: bildirilmez (H51)
+        if ub_cdn "$cnt" "$UA_VN" "$UA_CR"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; continue; fi     # CDN arkasından gelen: bildirilmez (H51, H52)
         log "$(m "$M_UNDER" "$desc" "$cnt")"
-        UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
-        [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
-        [ "$cd" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$cd" "${cds//(other)/($M_CDN_OTHER)}")")
-        UB_MAIL+=("${x%$NL}"); UB_N=$((UB_N + cnt))
+        ip_lines "$UA_M" mix 1; ub_mail "$desc" "$t0" "$kd" "$REPLY"     # bildirim yalnız aracı üzerinden gelmeyen IP'lerle
     done < <(printf '%s\n' "${!UK[@]}" | sort)
     # işaretler yalnız yürürlükteki kapsamalar için tutulur (kapsama kalkınca defterle birlikte düşer)
     [ "$DRY" = 1 ] && return 0          # deneme turu hesaplar ve bildirimi gösterir; olay (ev) ve işaret yazılmaz
@@ -5306,6 +5319,181 @@ cdn_match() {    # ANAHTAR SEBEP → cdn_hit / cdn_hit6'nın ortak çekirdeği: 
     done
     return 1
 }
+# ── İSTEĞİ KİM GETİRDİ (H52, 1.19.27) — TEK SORU, TEK İŞLEV ───────────────────────────────────────────────────────────────────────────
+# Ban altında ihlalde (web sebepli ban) soru: banın sebebi olan web isteklerini sunucuya KİM bağlayıp getirdi. Cevap adres başına:
+#   direct  bağlanan, banlanan adresin kendisi: ban bu bağlantıyı kesmeliydi (gerçek sızıntı)
+#   via     başka bir adres bağlayıp getirdi (CDN, vekil): ban bu istekleri kesemez; biliniyorsa aracının adresi
+#   unk     ölçülemedi: kaynakların hiçbirinde pencere içinde satırı yok ya da kaynak okunamadı
+# Kaynak kataloğu (ölçüldü 2027-01-01: lin LiteSpeed + WebShield, WSL httpd 2.4.62 + mod_security 2.9.6; örnekler tests/durum-tablosu/via-*.txt):
+#   1. web sunucusu hata günlüğü (csf.conf MODSEC_LOG; acct_build ile aynı dosyalar):
+#      LiteSpeed "[İSTEMCİ:port#sanal]" doğrudan, "[BAĞLANAN:port>İSTEMCİ#sanal]" aracı üzerinden; BAĞLANAN geri döngü ya da sunucunun
+#      kendi adresiyse aracı yerel bir vekildir (Imunify360 WebShield), satır karar vermez: asıl bağlanan 2. kaynaktan.
+#      Apache "[client ADRES:0]" (mod_remoteip adresi başlıktan aldı) aracı üzerinden, aracının adresi yazılmaz; sıfırdan farklı port
+#      doğrudan; portsuz "[client ADRES]" (LiteSpeed biçimi) karar vermez. ErrorLogFormat'ta "[peer %{c}a]" varsa bağlanan oradan
+#      (varsayılan biçimde yok). IPv6 adreste port lfd kuralıyla (apache_errport)
+#   2. Imunify360 WebShield erişim günlüğü (WEBSHIELD_LOG ve dönen kopyaları): ilk alan istemci, "PEER:" bağlanan
+# Pencere: banın anından geriye lfd sayım penceresi (COV_PAY) + 2 dk, ileri 2 dk. Karar: pencerede bir doğrudan satır bile varsa direct
+# (tedbirli: gerçek sızıntı kaçmasın); yoksa aracı satırı varsa via; hiç satır yoksa unk. Yalnız web sınıfı sorulur (SSH, posta sorulmaz:
+# bugünkü gibi gerçek ihlal). TOPLU ÖN HESAP: çağıran adayları via_want ile toplar, via_load günlükleri BİR kez okur (adres başına tarama
+# yok); sonuç VIA_FILE'da ("adres|ban anı|sonuç|aracılar", REVIEW_DAYS + 1 gün): panelin durum istekleri aynı adresi yeniden okumaz.
+# Aracının adı izin listesinin okuyucularından (IPv4 wl_overlap, IPv6 v6_svc_of): izinli servis listesindeyse servisin görünen adı.
+# Adres anahtarı IPv4 yazımı ya da IPv6 32 hane (IPv6 yeni yol: IPv4 okuyucusuna IPv6 verilmez)
+declare -A VIA_Q=() VIA_R=() VIA_A=() VIA_C=() VIA_NM=(); VIA_LD=""; VIA_SRC=""; VIA_FL=(); VIA_TOL=()
+AWK_VIA='
+BEGIN { n = split(q, Q, " "); for (i = 1; i <= n; i++) { split(Q[i], f, ","); LO[f[1]] = f[2] + 0; HI[f[1]] = f[3] + 0 }
+    split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", mo, " "); for (i = 1; i <= 12; i++) MO[mo[i]] = i; lz = zsec(lz) }
+function zsec(z,   s) { if (z !~ /^[-+][0-9][0-9][0-9][0-9]$/) return 0; s = substr(z, 2, 2) * 3600 + substr(z, 4, 2) * 60; return substr(z, 1, 1) == "-" ? -s : s }
+function vk(a) { sub(/^\[/, "", a); sub(/\]$/, "", a); if (index(a, ":")) return a6hex(a); return a }
+function loc(a) { a = vk(a); return a ~ /^127\./ || a == "00000000000000000000000000000001" }
+function hit(k, t) { return (k in LO) && t >= LO[k] && t <= HI[k] }
+function con(k, a,   x) { x = vk(a); if (x == "" || index(" " C[k] " ", " " x " ")) return; C[k] = C[k] (C[k] != "" ? " " : "") x }
+function nport(x) { if (x ~ /^\[.*\]:[0-9]+$/) { sub(/\]:[0-9]+$/, "", x); sub(/^\[/, "", x) } else sub(/:[0-9]+$/, "", x); return x }
+function who(c, a, t,   k) { k = vk(c); if (k == "" || !hit(k, t)) return; if (vk(a) == k) D[k] = 1; else if (loc(a)) L[k] = 1; else con(k, a) }
+# LiteSpeed: "2027-01-01 12:39:04.012094 [NOTICE] [PID] [T6] [BAGLANAN:port>ISTEMCI#sanal:443] ..." ya da "[ISTEMCI:port#sanal:443]"
+/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ {
+    if (!match($0, /\[[^] ]+#[^] ]*\]/)) next
+    tk = substr($0, RSTART + 1, RLENGTH - 2); tk = substr(tk, 1, index(tk, "#") - 1)
+    t = mktime(substr($0, 1, 4) " " substr($0, 6, 2) " " substr($0, 9, 2) " " substr($0, 12, 2) " " substr($0, 15, 2) " " substr($0, 18, 2))
+    if ((p = index(tk, ">")) > 0) who(substr(tk, p + 1), nport(substr(tk, 1, p - 1)), t); else { c = nport(tk); who(c, c, t) }
+    next }
+# Apache: "[Fri Jan 01 12:39:04.012022 2027] [...] [client ADRES:port] ..."; port 0 = adres istek basligindan (mod_remoteip)
+/^\[[A-Z][a-z][a-z] [A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9][.0-9]* [0-9][0-9][0-9][0-9]\]/ {
+    s = substr($0, 2, index($0, "]") - 2); split(s, w, / +/); split(w[4], h, ":")
+    t = mktime(w[5] " " MO[w[2]] " " w[3] " " h[1] " " h[2] " " int(h[3]))
+    if (!match($0, /\[client [^] ]+\]/)) next
+    x = substr($0, RSTART + 8, RLENGTH - 9)
+    if (!(x ~ /^[0-9.]+:[0-9]+$/ || (index(x, ":") && x ~ /:[0-9]+$/ && ep == 2))) next
+    pt = x; sub(/^.*:/, "", pt); c = x; sub(/:[0-9]+$/, "", c)
+    k = vk(c); if (k == "" || !hit(k, t)) next
+    if (match($0, /\[peer [^] ]+\]/)) { who(c, nport(substr($0, RSTART + 6, RLENGTH - 7)), t); if (pt + 0 == 0) V0[k] = 1; next }
+    if (pt + 0 == 0) V0[k] = 1; else D[k] = 1
+    next }
+# WebShield: "ISTEMCI - - [01/Jan/2027:12:39:04 +0300] \"GET ...\" ... PEER:BAGLANAN"
+index($0, " PEER:") {
+    if (!match($0, /\[[0-9][0-9]\/[A-Z][a-z][a-z]\/[0-9][0-9][0-9][0-9]:[0-9][0-9]:[0-9][0-9]:[0-9][0-9] [-+][0-9][0-9][0-9][0-9]\]/)) next
+    s = substr($0, RSTART + 1, RLENGTH - 2)
+    t = mktime(substr(s, 8, 4) " " MO[substr(s, 4, 3)] " " substr(s, 1, 2) " " substr(s, 13, 2) " " substr(s, 16, 2) " " substr(s, 19, 2)) + lz - zsec(substr(s, 22, 5))
+    match($0, / PEER:[^ ]+/); pe = substr($0, RSTART + 6, RLENGTH - 6); gsub(/"/, "", pe)
+    who($1, pe, t); next }
+END { for (k in LO) if ((k in D) || (k in V0) || (k in L) || (k in C)) print k "|" ((k in D) ? 1 : 0) "|" ((k in V0) ? 1 : 0) "|" ((k in L) ? 1 : 0) "|" C[k] }'
+via_want() {     # ADRES BAN_ANI SINIF → yalnız web sınıfı soruya girer (aynı adres birden çok kez: en geç ban anı); ban anı bilinmiyorsa unk
+    [ "$3" = web ] || return 0
+    [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -gt 0 ] || { [ -n "${VIA_R[$1]+x}" ] || { VIA_R[$1]=unk; VIA_A[$1]=""; }; return 0; }
+    [ "${VIA_Q[$1]:-0}" -ge "$2" ] || VIA_Q[$1]=$2
+}
+via_srcs() {     # → VIA_SRC = bakılan kaynaklar (yazım: "yol, yol"; okunamayan "yol (-)"); VIA_FL = okunacak dosyalar (BAŞLANGIÇ'tan sonra değişen dönmüş kopyalar dahil)
+    local f r d b s=""; VIA_FL=()
+    f=$(conf_val MODSEC_LOG); s="${f:-MODSEC_LOG}"; [ -n "$f" ] && [ -r "${f%% *}" ] || s+=" (-)"
+    acct_files MODSEC_LOG && VIA_FL+=("${ACCT_FL[@]}")
+    f="$WEBSHIELD_LOG"; s+=", $f"
+    if [ -n "$f" ] && [ -r "$f" ]; then VIA_FL+=("$f"); d=$(dirname "$f"); b=$(basename "$f")
+        while IFS= read -r r; do [ -r "$r" ] && VIA_FL+=("$r"); done < <(find "$d" -maxdepth 1 -name "$b[-.]*" -newermt "@${1:-0}" 2>/dev/null | sort)
+    else s+=" (-)"; fi
+    VIA_SRC="$s"
+}
+via_self() {     # ADRES (anahtar biçimi) → 0 = sunucunun kendi adresi (aracı yerel bir vekil: karar vermez); adres okuyucuları wl (IPv4) / srv6_load
+    local a
+    if [[ "$1" == *.* ]]; then ip2int "$1"; self_overlap "$REPLY" "$REPLY"; return; fi
+    srv6_load; for a in "${SRV6_HEX[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1
+}
+via_load() {     # VIA_Q'daki adresler → VIA_R[adres] = direct | via | unk, VIA_A[adres] = aracıların adresleri (virgüllü; "?" = adresi yazılmamış)
+    local IFS=$' \t\n' k t r a x lo=0 now pf="" q="" z; local -a miss=(); local -A VD=() V0=() VC=()
+    printf -v now '%(%s)T' -1
+    if [ -z "$VIA_LD" ]; then VIA_LD=1
+        [ -r "$VIA_FILE" ] && while IFS='|' read -r k t r a; do [ -n "$r" ] && VIA_C["$k|$t"]="$r|$a"; done < "$VIA_FILE"
+    fi
+    cov_pay
+    for k in "${!VIA_Q[@]}"; do
+        [ -n "${VIA_R[$k]+x}" ] && continue
+        t="${VIA_Q[$k]}"
+        if [ -n "${VIA_C[$k|$t]+x}" ]; then r="${VIA_C[$k|$t]}"; VIA_R[$k]="${r%%|*}"; VIA_A[$k]="${r#*|}"; continue; fi
+        miss+=("$k"); x=$(( t - COV_PAY - 120 )); q+=" $k,$x,$(( t + 120 ))"; { [ "$lo" = 0 ] || [ "$x" -lt "$lo" ]; } && lo=$x
+        if [[ "$k" == *.* ]]; then pf+="$k"$'\n'; else ip6_text "$k"; pf+="$REPLY"$'\n'; fi
+    done
+    via_srcs "$lo"
+    [ "${#miss[@]}" -gt 0 ] || return 0
+    if [ "${#VIA_FL[@]}" -gt 0 ]; then
+        apache_errport; printf -v z '%(%z)T' -1
+        while IFS='|' read -r k t r x a; do [ -n "$k" ] && { VD[$k]=$t; V0[$k]=$r; VC[$k]=$a; }; done < <(
+            for x in "${VIA_FL[@]}"; do zcat -f "$x" 2>/dev/null; done | { LC_ALL=C grep -aiF -f <(printf '%s' "$pf") || true; } |
+            LC_ALL=C awk -v q="$q" -v ep="$REPLY" -v lz="$z" "$AWK_A6$AWK_VIA")
+    fi
+    for k in "${miss[@]}"; do
+        r=unk; a=""
+        if [ "${VD[$k]:-0}" = 1 ]; then r=direct
+        else
+            for x in ${VC[$k]}; do via_self "$x" && continue; a+="${a:+,}$x"; done
+            if [ -n "$a" ]; then r=via; elif [ "${V0[$k]:-0}" = 1 ]; then r=via; a="?"; fi
+        fi
+        VIA_R[$k]=$r; VIA_A[$k]=$a
+        # önbelleğe yalnız penceresi kapanmış ve kaynağı olan soru: sonradan yazılacak satır sonucu değiştirmesin
+        [ "${#VIA_FL[@]}" -gt 0 ] && [ $(( VIA_Q[$k] + 120 )) -lt "$now" ] && VIA_C["$k|${VIA_Q[$k]}"]="$r|$a"
+    done
+    [ "$DRY" = 1 ] && return 0          # deneme turu hesaplar, dosya yazmaz
+    local cut=$(( now - (REVIEW_DAYS + 1) * 86400 )) out=""
+    for k in "${!VIA_C[@]}"; do t="${k#*|}"; [ "$t" -ge "$cut" ] 2>/dev/null && out+="$k|${VIA_C[$k]}"$'\n'; done
+    if [ -n "$out" ]; then { printf '%s' "$out" > "$VIA_FILE.tmp.$$" && mv -f "$VIA_FILE.tmp.$$" "$VIA_FILE"; } 2>/dev/null || rm -f "$VIA_FILE.tmp.$$"
+    else rm -f "$VIA_FILE" 2>/dev/null; fi
+    return 0
+}
+via_name() {     # ADRES (anahtar biçimi) → REPLY = "ad (adres)" izinli servis listesindeyse, değilse adres; "?" aynen
+    [ "$1" = "?" ] && { REPLY="?"; return 0; }
+    [ -n "${VIA_NM[$1]+x}" ] && { REPLY="${VIA_NM[$1]}"; return 0; }
+    local t n=""
+    if [[ "$1" == *.* ]]; then t="$1"; ip2int "$1"
+        wl_overlap "$REPLY" "$REPLY" && [[ "$WL_HIT" =~ services\.allow\ \(([^\)]+)\): ]] && { svc_label "${BASH_REMATCH[1]}"; n="$REPLY"; }
+    else ip6_text "$1"; t="$REPLY"; v6_svc_of "$1" && [ -n "$V6SVC_N" ] && { svc_label "$V6SVC_N"; n="$REPLY"; }; fi
+    if [ -n "$n" ]; then REPLY="$n ($t)"; else REPLY="$t"; fi
+    VIA_NM[$1]="$REPLY"
+}
+via_of() {       # ADRES → REPLY = direct | via | unk | "" (sorulmadı: web sınıfı değil); VIA_TOL = aracıların adları (via_name; "?" adresi yazılmamış)
+    local a r; VIA_TOL=()
+    r="${VIA_R[$1]:-}"
+    if [ -z "$r" ] && [ -n "${VIA_Q[$1]+x}" ]; then via_load; r="${VIA_R[$1]:-}"; fi
+    if [ "$r" = via ]; then for a in ${VIA_A[$1]//,/ }; do via_name "$a"; VIA_TOL+=("$REPLY"); done; fi
+    REPLY="$r"
+}
+ub_cls() {       # IP SEBEP → REPLY = banın servis sınıfı (cov_prep'in COV_K'sı; PERMBLOCK'ta önceki geçici banın servisi)
+    local k="${COV_K[$1]:-}"
+    [ -n "$k" ] || k=$(printf '%s\n' "$2" | LC_ALL=C awk "$AWK_CLS"' { print cls($0) }')
+    if [ "$k" = repeat ]; then perm_cls "$1"; k="${REPLY:-repeat}"; fi
+    REPLY="$k"
+}
+# BAN ALTINDA İHLAL KAYDININ IP'LERİ — TEK TOPLAYICI (1.19.27): IPv4 / IPv6 olayı ve Kontrol edilecekler satırı aynı işlevden sayar.
+#   UA_N IP, UA_CR / UA_CRT CSF yeniden yüklenmesi (csfr_hit), UA_CD / UA_CDS hedeflenen site CDN arkasında (cdn_hit / cdn_hit6; bilgi, karar
+#   değil), UA_VN / UA_VS aracı üzerinden gelen (via_of) ve aracılar, UA_VX / UA_XI ölçülemeyen, UA_M / UA_MN bildirime girecek IP'ler
+#   (aracı üzerinden gelmeyen ya da CSF yüklenirken banlanan), UA_MCD / UA_MCDS onlardan hedefi CDN arkasında olanlar
+ua_reset() { UA_N=0; UA_CR=0; UA_CRT=0; UA_CD=0; UA_CDS=""; UA_VN=0; UA_VS=""; UA_VX=0; UA_XI=""; UA_M=""; UA_MN=0; UA_MCD=0; UA_MCDS=""; }
+ua_add() {       # AİLE ANAHTAR BAN_ANI SEBEP (AİLE 4: anahtar IPv4; 6: 32 hane) — via_want / via_load önce çağrılmış olmalı
+    local k="$2" c=0 d="" v x
+    UA_N=$((UA_N + 1))
+    csfr_hit "$3" && { c=1; UA_CR=$((UA_CR + 1)); [ "$REPLY" -gt "$UA_CRT" ] && UA_CRT=$REPLY; }
+    if [ "$1" = 6 ]; then cdn_hit6 "$k" "$4"; else cdn_hit "$k" "$4"; fi && { d="$REPLY"; UA_CD=$((UA_CD + 1)); [[ ", $UA_CDS, " == *", $d, "* ]] || UA_CDS+="${UA_CDS:+, }$d"; }
+    via_of "$k"; v="$REPLY"
+    case "$v" in
+        via) UA_VN=$((UA_VN + 1)); for x in "${VIA_TOL[@]}"; do [[ ", $UA_VS, " == *", $x, "* ]] || UA_VS+="${UA_VS:+, }$x"; done ;;
+        unk) UA_VX=$((UA_VX + 1)); [ "$UA_VX" -le 10 ] && { if [ "$1" = 6 ]; then ip6_text "$k"; x="$REPLY"; else x="$k"; fi; UA_XI+="${UA_XI:+, }$x"; } ;;
+    esac
+    if [ "$v" != via ] || [ "$c" = 1 ]; then
+        UA_M+=" $k"; UA_MN=$((UA_MN + 1))
+        [ -n "$d" ] && { UA_MCD=$((UA_MCD + 1)); [[ ", $UA_MCDS, " == *", $d, "* ]] || UA_MCDS+="${UA_MCDS:+, }$d"; }
+    fi
+    return 0
+}
+ua_json() {      # → REPLY = olayın / satırın sonuna eklenecek alanlar (yeni alanlar SONDA): via, via_s, vx, vq (bakılan kaynaklar; yalnız vx > 0)
+    # (UA_JS / UA_JQ: via_s / vq JSON dizgisi — olayın ev anahtarları için)
+    jstr "$UA_VS"; UA_JS="$REPLY"; jstr "$([ "$UA_VX" -gt 0 ] && printf '%s' "$VIA_SRC")"; UA_JQ="$REPLY"
+    REPLY="\"via\":$UA_VN,\"via_s\":$UA_JS,\"vx\":$UA_VX,\"vq\":$UA_JQ"
+}
+ub_mail() {      # AÇIKLAMA BAŞLANGIÇ TÜR IP_SATIRLARI → kaydın bildirim bölümü (UB_MAIL): yalnız UA_M'deki IP'ler sayılır ve listelenir; aracı
+    # üzerinden gelenler tek satırda; ölçülemeyenler bakılan kaynaklarla. IP_SATIRLARI: UA_M'nin ip_lines / ip6_lines çıktısı
+    UB_MAIL+=("$(m "$M_UNDER_L" "$1" "$(stamp_text "@$2"; printf '%s' "$REPLY")" "$UA_MN")")
+    [ "$UA_CR" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$UA_CR" "$(( CW_IV / 60 ))" "$(stamp_text "@$UA_CRT"; printf '%s' "$REPLY")" "$([ "$3" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
+    [ "$UA_MCD" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$UA_MCD" "${UA_MCDS//(other)/($M_CDN_OTHER)}")")
+    [ "$UA_VX" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_VX" "$UA_XI$([ "$UA_VX" -gt 10 ] && printf ' (+%s)' "$(( UA_VX - 10 ))")" "${VIA_SRC//(-)/($M_VIA_NOREAD)}")")
+    [ "$(( UA_N - UA_MN ))" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_VIA" "$(( UA_N - UA_MN ))" "${UA_VS//\?/$M_VIA_NOADDR}")")
+    UB_MAIL+=("${4%$NL}"); UB_N=$((UB_N + UA_MN))
+}
 # ── Ağ (/16) sayımı: TEK HESAP (tur uyarısı, Kontrol edilecekler, IP kartı) ─────────────────────────────────────────────
 # Sayılan tekiller: kalıcı tekiller (izinli — ban işlemeyen — ve kalıcı tekil penceresinden eski olanlar hariç) ve geçici eşiğin
 # saydığı tekiller (temp_elig). Kendi bloğu eşiği aşmış (blok banına giden) tekil ağda sayılmaz: blok ile ele alınır. Her IP bir kez
@@ -6511,22 +6699,24 @@ do_status() {
         URK[$urk]="$uxa"; URI[$urk]+=" $uip"
         { [ -z "${URT[$urk]}" ] || [ "$ut" -lt "${URT[$urk]}" ]; } && URT[$urk]=$ut
         [ "$ut" -gt "${URL[$urk]:-0}" ] && URL[$urk]=$ut
-        # sebepler olayla (under_events) aynı işlevlerden: CSF yeniden yüklenmesi, CDN arkasındaki site
-        csfr_hit "$ut" && { URC[$urk]=$(( ${URC[$urk]:-0} + 1 )); [ "$REPLY" -gt "${URR[$urk]:-0}" ] && URR[$urk]=$REPLY; }
-        cdn_hit "$uip" "$uq" && { UCD[$urk]=$(( ${UCD[$urk]:-0} + 1 )); [[ ", ${UCS[$urk]}, " == *", $REPLY, "* ]] || UCS[$urk]+="${UCS[$urk]:+, }$REPLY"; }
+        ub_cls "$uip" "$uq"; via_want "$uip" "$ut" "$REPLY"     # isteği kim getirdi: adaylar toplanır, günlükler aşağıda bir kez
     done
+    [ "${#VIA_Q[@]}" -gt 0 ] && via_load
     for urk in $(printf '%s\n' "${!URK[@]}" | sort -V); do
         [ -n "$urk" ] || continue
-        cov_parts "${URK[$urk]#*|}"; uj=""; aan=0
+        cov_parts "${URK[$urk]#*|}"; uj=""; aan=0; ua_reset
         for uip in $(printf '%s\n' ${URI[$urk]} | sort -V); do
-            aan=$((aan + 1)); [ "$aan" -le 40 ] || continue
+            aan=$((aan + 1))
             if [ -n "${SINGLE_NOTE[$uip]+x}" ]; then ut="${SGL_T[$uip]:-0}"; uq="${SINGLE_NOTE[$uip]}"; elif [ -n "${UXT[$uip]+x}" ]; then ut="${UXT[$uip]}"; uq="${UXN[$uip]}"; else ut="${TEL_T[$uip]:-0}"; uq="${TEL_NOTE[$uip]}"; fi
+            # sebepler olayla (under_events) aynı toplayıcıdan (ua_add): CSF yeniden yüklenmesi, CDN arkasındaki site, isteği kim getirdi
+            ua_add 4 "$uip" "$ut" "$uq"
+            [ "$aan" -le 40 ] || continue
             usv="${COV_K[$uip]:-other}"; if [ "$usv" = repeat ]; then perm_cls "$uip"; usv="${REPLY:-repeat}"; fi
             short_reason "$uq" "$uip"; jstr "$REPLY"; uq="$REPLY"; jstr "${OWN_L[${uip%.*}]}"
             uj+="${uj:+,}{\"ip\":\"$uip\",\"host\":\"\",\"why\":$uq,\"svc\":\"$usv\",\"t\":$ut,\"owner\":$REPLY,\"asn\":\"${OWN_A[${uip%.*}]}\",\"cc\":\"${OWN_C[${uip%.*}]}\",\"pfx\":\"${OWN_P[${uip%.*}]}\"}"
         done
-        jstr "${UCS[$urk]}"; uri="$REPLY"; jstr "$CVN"
-        ubj="\"ck\":\"$CVK\",\"cn\":$REPLY,\"cm\":\"$CVM\",\"tcp\":\"$CVT\",\"udp\":\"$CVU\",\"since\":${URK[$urk]%%|*},\"n\":$aan,\"last\":${URL[$urk]},\"csfr\":${URC[$urk]:-0},\"cr_t\":${URR[$urk]:-0},\"cr_iv\":$(( CW_IV / 60 )),\"cdn\":${UCD[$urk]:-0},\"cdn_s\":$uri,\"total\":$aan,\"ips\":[$uj]"
+        jstr "$UA_CDS"; uri="$REPLY"; ua_json; uxa="$REPLY"; jstr "$CVN"
+        ubj="\"ck\":\"$CVK\",\"cn\":$REPLY,\"cm\":\"$CVM\",\"tcp\":\"$CVT\",\"udp\":\"$CVU\",\"since\":${URK[$urk]%%|*},\"n\":$aan,\"last\":${URL[$urk]},\"csfr\":$UA_CR,\"cr_t\":$UA_CRT,\"cr_iv\":$(( CW_IV / 60 )),\"cdn\":$UA_CD,\"cdn_s\":$uri,\"total\":$aan,\"ips\":[$uj],$uxa"
         # adresin satırı varsa ona eklenir ("seen" olup satırı düşmüş adres kendi satırını alır)
         rv_attach "$urk" ub "$ubj" || { seen[$urk]=1; review+=("{\"t\":${URT[$urk]},\"type\":\"under_ban\",\"cidr\":\"$urk\",$ubj,\"drop\":$(( ${URL[$urk]} + REVIEW_DAYS * 86400 ))}"); }
         rtext+=("$(printf '%-18s %s · %s' "$urk" "under_ban" "$aan")")
@@ -8168,23 +8358,24 @@ v6_ub_group() {
 v6_ub_rows() {   # (v6_count'tan sonra) → REPLY = Kontrol edilecekler'in IPv6 "under_ban" satırları (IPv4 satırının alanlarıyla), satır başına bir
     # (\n ile). Pencere v6_count'unki (banı son REVIEW_DAYS içinde); sebepler IPv4'ün ölçütüyle: csfr_hit (CSF yeniden yüklenmesi — IPv6
     # zinciri de csf -r'de silinip csfpost'ta geri gelir) ve CDN arkasındaki site (cdn_hit6, H39 1.19.22: IPv4'ün cdn_hit kuralı)
-    local IFS=$' \t\n' sa h a t t0 tl n ips cr crt jw b o="" cd cds
+    local IFS=$' \t\n' sa h a t t0 tl n ips jw b o="" ux
     REPLY=""; [ ${#UB6H[@]} -gt 0 ] || return 0
     csfr_wins; v6_ub_group
+    for h in "${UB6H[@]}"; do via_want "$h" "${UB6_T[$h]}" "${UB6_V[$h]}"; done; [ "${#VIA_Q[@]}" -gt 0 ] && via_load   # isteği kim getirdi (IPv4 ile aynı işlev)
     for sa in "${UBR[@]}"; do
         v6_keytxt "${UBR_K[$sa]}"; cov_parts "$REPLY"
-        t0=0; tl=0; n=0; ips=""; cr=0; crt=0; cd=0; cds=""
+        t0=0; tl=0; n=0; ips=""; ua_reset
         for h in ${UBR_H[$sa]}; do
             n=$((n + 1)); t="${UB6_T[$h]}"; { [ "$t0" = 0 ] || [ "$t" -lt "$t0" ]; } && t0=$t; [ "$t" -gt "$tl" ] && tl=$t
-            csfr_hit "$t" && { cr=$((cr + 1)); [ "$REPLY" -gt "$crt" ] && crt=$REPLY; }
-            cdn_hit6 "$h" "${UB6_R[$h]}" && { cd=$((cd + 1)); [[ ", $cds, " == *", $REPLY, "* ]] || cds+="${cds:+, }$REPLY"; }
+            ua_add 6 "$h" "$t" "${UB6_R[$h]}"     # IPv4 satırının toplayıcısı (csfr_hit, cdn_hit6, via_of)
             [ "$n" -le 40 ] || continue
             ip6_text "$h"; a="$REPLY"; short_reason "${UB6_R[$h]}" "$a"; jstr "$REPLY"; jw="$REPLY"
             ips+="${ips:+,}{\"ip\":\"$a\",\"host\":\"\",\"why\":$jw,\"svc\":\"${UB6_V[$h]:-other}\",\"t\":$t}"
         done
         jstr "$CVN"; b="$REPLY"
         o+="{\"t\":$t0,\"type\":\"under_ban\",\"cidr\":\"${UBR_C[$sa]}\",\"ck\":\"$CVK\",\"cn\":$b,\"cm\":\"$CVM\",\"tcp\":\"$CVT\",\"udp\":\"$CVU\",\"since\":$(num "${UB6_S[${UBR_H[$sa]%% *}]}"),\"n\":$n,\"last\":$tl"
-        jstr "$cds"; o+=",\"csfr\":$cr,\"cr_t\":$crt,\"cr_iv\":$(( CW_IV / 60 )),\"cdn\":$cd,\"cdn_s\":$REPLY,\"total\":$n,\"ips\":[$ips],\"drop\":$(( tl + REVIEW_DAYS * 86400 )),\"kind\":\"$([[ "$sa" == ip:* ]] && echo ip6 || echo net6)\"}"$'\n'
+        ua_json; ux="$REPLY"; jstr "$UA_CDS"
+        o+=",\"csfr\":$UA_CR,\"cr_t\":$UA_CRT,\"cr_iv\":$(( CW_IV / 60 )),\"cdn\":$UA_CD,\"cdn_s\":$REPLY,\"total\":$n,\"ips\":[$ips],\"drop\":$(( tl + REVIEW_DAYS * 86400 )),\"kind\":\"$([[ "$sa" == ip:* ]] && echo ip6 || echo net6)\",$ux}"$'\n'
     done
     REPLY="$o"
 }
@@ -8195,34 +8386,31 @@ v6_ub_rows() {   # (v6_count'tan sonra) → REPLY = Kontrol edilecekler'in IPv6 
 v6_ub_events() {
     v6_gate || return 0
     v6_count ""
-    local IFS=$' \t\n' key h d s x nw cnt cr crt t0 desc tk kd b cd cds
+    local IFS=$' \t\n' key h d s x nw cnt t0 desc tk kd b
     local -A UK=() SD=() SI=()
-    for h in "${UB6H[@]}"; do UK[${UB6_K[$h]}]+=" $h"; done
+    for h in "${UB6H[@]}"; do UK[${UB6_K[$h]}]+=" $h"; via_want "$h" "${UB6_T[$h]}" "${UB6_V[$h]}"; done
     [ -r "$UNDER6_SEEN" ] && while IFS=$'\t' read -r d s x; do [ -n "$x" ] && { SD[$x]="$d"; SI[$x]="$s"; }; done < "$UNDER6_SEEN"
     [ "${#UK[@]}" -gt 0 ] && csfr_wins
+    [ "${#VIA_Q[@]}" -gt 0 ] && via_load      # isteği kim getirdi: günlükler bir kez (IPv4 ile aynı işlev)
     while IFS= read -r key; do
         [ -n "$key" ] || continue
         v6_keytxt "$key"; tk="$REPLY"; kd="${key%%:*}"
         case "$kd" in ban|temp) cidr6_range "${tk#*:}" && ign6_covers "$R6_LO" "$R6_HI" && continue; d="${tk#*:}" ;; *) d="" ;; esac   # susturulan aralık
-        nw=""; cnt=0; cr=0; crt=0; cd=0; cds=""
+        nw=""; cnt=0; ua_reset
         for h in $(printf '%s\n' ${UK[$key]} | LC_ALL=C sort); do
             [[ " ${SI[$key]} " == *" $h "* ]] && continue
             ign6_covers "$h" "$h" && continue
             nw+=" $h"; cnt=$((cnt + 1)); U6_R["UB|$h"]="${UB6_R[$h]}"; t0="${UB6_S[$h]}"
-            csfr_hit "${UB6_T[$h]}" && { cr=$((cr + 1)); [ "$REPLY" -gt "$crt" ] && crt=$REPLY; }
-            cdn_hit6 "$h" "${UB6_R[$h]}" && { cd=$((cd + 1)); [[ ", $cds, " == *", $REPLY, "* ]] || cds+="${cds:+, }$REPLY"; }   # H39: IPv4 under_events'in kuralı
+            ua_add 6 "$h" "${UB6_T[$h]}" "${UB6_R[$h]}"      # IPv4 under_events'in toplayıcısı (csfr_hit, cdn_hit6, via_of)
         done
         [ "$cnt" -gt 0 ] || continue
         [ "${SD[$key]}" = "$TODAY" ] && continue                             # kapsama başına günde bir: kalanlar yarın
         cov_text "$tk"; desc="$REPLY"; cov_parts "$tk"; jstr "$CVN"; b="$REPLY"
-        ip6_lines "$nw" UB; x="$REPLY"; jstr "$cds"
-        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=$cd" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\""
-        if ub_cdn "$cnt" "$cd" "$cr"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; SD[$key]="$TODAY"; SI[$key]+="$nw"; continue; fi   # CDN arkasından gelen (H51): bildirilmez
+        ip6_lines "$nw" UB; x="$REPLY"; ua_json; jstr "$UA_CDS"
+        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\"" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ"
+        if ub_cdn "$cnt" "$UA_VN" "$UA_CR"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; SD[$key]="$TODAY"; SI[$key]+="$nw"; continue; fi   # CDN arkasından gelen (H51, H52): bildirilmez
         log "$(m "$M_UNDER" "$desc" "$cnt")"
-        UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
-        [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
-        [ "$cd" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$cd" "${cds//(other)/($M_CDN_OTHER)}")")
-        UB_MAIL+=("${x%$NL}"); UB_N=$((UB_N + cnt)); MAIL_V6=1     # e-postanın alt notu IPv6 birimlerini de söyler (mail_gloss)
+        ip6_lines "$UA_M" UB; ub_mail "$desc" "$t0" "$kd" "$REPLY"; MAIL_V6=1     # bildirim yalnız aracı üzerinden gelmeyenler; alt not IPv6 birimleri (mail_gloss)
         SD[$key]="$TODAY"; SI[$key]+="$nw"
     done < <(printf '%s\n' "${!UK[@]}" | LC_ALL=C sort)
     [ "$DRY" = 1 ] && return 0

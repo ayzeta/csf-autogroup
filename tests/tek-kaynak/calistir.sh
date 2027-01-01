@@ -863,10 +863,26 @@ cb2=$(awk '/^v6_card\(\) \{/ { p = 1 } p && /PFX:\) continue/ { n++ } p && /^}$/
 cb3=$(grep -c "s.lv === 'pfx6' ? t('lv_pfx')" "$J")
 cb4=$(grep -c '^cdn_match() {' "$SHF"); cb5=$(awk '/^cdn_hit6?\(\) \{/ { p = 1 } p && /cdn_match "/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
 cb6b=$(awk '/^cdn_match\(\) \{/ { p = 1 } p && /ACCTW\[\$1\]/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
-cb7=$(awk '/^(v6_ub_rows|v6_ub_events)\(\) \{/ { p = 1 } p && /cdn_hit6 "\$h"/ { a++ } p && /(cdn=0|"cdn":0|cdn_hit ")/ { b++ } p && /^}$/ { p = 0 } END { print (a == 2 && b == 0) ? 1 : 0 }' "$SHF")
+# 1.19.27 (H52): kaydın IP başına sebepleri tek toplayıcıda (ua_add: csfr_hit, cdn_hit / cdn_hit6, via_of); IPv6 yolları ona "6" ile sorar
+cb7=$(awk '/^(v6_ub_rows|v6_ub_events)\(\) \{/ { p = 1 } p && /ua_add 6 "\$h"/ { a++ } p && /(cdn=0|"cdn":0|cdn_hit "|cdn_hit6 ")/ { b++ } p && /^}$/ { p = 0 } END { print (a == 2 && b == 0) ? 1 : 0 }' "$SHF")
 if [ "$cb1" = 1 ] && [ "$cb2" = 0 ] && [ "$cb3" = 1 ] && [ "$cb4" = 1 ] && [ "$cb5" = 2 ] && [ "$cb6b" -ge 1 ] && [ "$cb7" = 1 ]; then
     echo "GEÇTİ: IPv6 adres kartının duyurulan aralığı tek önek sorusundan ve tek sayımdan; IPv6 CDN sebebi IPv4'ün çekirdeğinden (cdn_match)"
-else echo "DÜŞTÜ: IPv6 duyurulan aralık / CDN sebebi tek kaynak değil (do_lookup6 v6_pfx_load $cb1/1, v6_card adres kartında PFX atlıyor $cb2/0, panel satır adı lv pfx6 $cb3/1, cdn_match tanımı $cb4/1, cdn_hit / cdn_hit6 → cdn_match $cb5/2, cdn_match ACCTW okur $cb6b/1+, IPv6 olay / satır cdn_hit6'dan $cb7/1)"; F=$((F + 1)); fi
+else echo "DÜŞTÜ: IPv6 duyurulan aralık / CDN sebebi tek kaynak değil (do_lookup6 v6_pfx_load $cb1/1, v6_card adres kartında PFX atlıyor $cb2/0, panel satır adı lv pfx6 $cb3/1, cdn_match tanımı $cb4/1, cdn_hit / cdn_hit6 → cdn_match $cb5/2, cdn_match ACCTW okur $cb6b/1+, IPv6 olay / satır ua_add 6'dan $cb7/1)"; F=$((F + 1)); fi
+# İSTEĞİ KİM GETİRDİ TEK İŞLEV (H52, 1.19.27): soru (via_of) ve günlük okuması (via_load, AWK_VIA) bir kez tanımlı; via_of'a yalnız kaydın toplayıcısı
+# (ua_add) sorar; dört yol (IPv4 olayı ve Kontrol satırı, IPv6 satırı ve olayı) ua_add'den sayar — kendisi csfr_hit / cdn_hit çağırmaz; bildirim
+# bölümü tek kurucudan (ub_mail; M_UNDER_L yalnız orada); WebShield günlüğü ve "PEER:" alanı yalnız kaynak kataloğunda (via_srcs, AWK_VIA); panelin
+# kararı ubCdn'de "via" alanından (eski kayıt cdn). Eski motorda via_of / ua_add yok: düşer
+cv1=$(grep -cE '^(via_of|via_load|via_want|ua_add|ub_mail)\(\) \{' "$SHF"); cv2=$(grep -c "^AWK_VIA='" "$SHF")
+cv3=$(grep -v '^ *#' "$SHF" | grep -cE '(^|[^_a-z])via_of "')
+cv3b=$(awk '/^ua_add\(\) \{/ { p = 1 } p && /via_of "/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+cv4=$(grep -cE 'ua_add [46] "\$(ip|uip|h)"' "$SHF")
+cv5=$(awk '/^(under_events|v6_ub_rows|v6_ub_events)\(\) \{/ { p = 1 } p && /(csfr_hit|cdn_hit6?) "/ { n++ } p && /^}$/ { p = 0 } END { print n + 0 }' "$SHF")
+cv6=$(grep -c '"\$M_UNDER_L"' "$SHF"); cv7=$(grep -cE '^ *ip6?_lines "\$UA_M" [^;]*; ub_mail ' "$SHF")
+cv8=$(grep -v '^ *#' "$SHF" | grep -c 'WEBSHIELD_LOG'); cv9=$(grep -c 'PEER:' "$SHF")
+cv10=$(grep -c 'function ubCdn(u) { if (!u) return false; var v = u.via != null ? +u.via : +u.cdn;' "$J")
+if [ "$cv1" = 5 ] && [ "$cv2" = 1 ] && [ "$cv3" = 1 ] && [ "$cv3b" = 1 ] && [ "$cv4" = 4 ] && [ "$cv5" = 0 ] && [ "$cv6" = 1 ] && [ "$cv7" = 2 ] && [ "$cv8" = 2 ] && [ "$cv9" -ge 1 ] && [ "$cv10" = 1 ]; then
+    echo "GEÇTİ: isteği kim getirdi tek işlev (via_of / via_load; dört yol ua_add'den, bildirim ub_mail'den, WebShield yalnız kaynak kataloğunda, panel ubCdn via alanından)"
+else echo "DÜŞTÜ: isteği kim getirdi tek işlev değil (tanımlar $cv1/5, AWK_VIA $cv2/1, via_of çağrısı $cv3/1 (ua_add'de $cv3b/1), ua_add çağıran yol $cv4/4, yollarda doğrudan csfr_hit / cdn_hit $cv5/0, M_UNDER_L $cv6/1, ub_mail çağrısı $cv7/2, WEBSHIELD_LOG $cv8/2, PEER $cv9/1+, panel ubCdn via $cv10/1)"; F=$((F + 1)); fi
 # CSF ARTIĞI IPv6 KURALI TEK OKUYUCU (H16, 1.19.17): ip6tables kural dökümü motorda yalnız v6_stray_pass'de okunur (turda v6_stray_scan'den; aday varsa ikinci kez), sonuç
 # dosyası (v6stray) yalnız v6_stray_scan'de yazılır ve v6_stray_load'da okunur; kart, durum, ip_info ve sağlık kaydı o dosyadan. Eklenti
 # CSF'in kuralını SİLMEZ: motorda "ip6tables -D" yalnız kullanıcıya verilen komut metninde (v6_stray_cmd) geçer. Panel S.v6.stray'i yalnız

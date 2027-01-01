@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.19.27
+
+- *Behind a CDN* is now measured instead of assumed. For a violation under a ban caused by web requests, the plugin
+  reads who brought those requests to the server in lfd's counting window before the ban: the web server's error
+  log (LiteSpeed writes `[CLIENT:port#vhost]` for a direct connection and `[CONNECTING:port>CLIENT#vhost]` when
+  another address brought the request; Apache writes port `0` in `[client ADDRESS:0]` when mod_remoteip took the
+  address from a header, and `[peer …]` when `%{c}a` is in `ErrorLogFormat`) and the Imunify360 WebShield access log
+  (`PEER:`; new setting `WEBSHIELD_LOG`, default `/var/log/imunify360-webshield/access.log`), which is needed when
+  the connecting address in the error log is WebShield itself. One direct line is enough to count as direct.
+  Before, a record was treated as *Behind a CDN* whenever the site hit was behind a CDN, so a request that bypassed
+  the CDN and reached the server directly (a real leak) was hidden the same way.
+- A record is *Behind a CDN* only when an intermediary brought the requests of all its new IPs and none of them was
+  banned while CSF was reloading. The row, History and the card name the intermediary ("QUIC.cloud (address)" when
+  it is in an allowed-service list, otherwise its address); when nothing in the logs says who brought a request, the
+  row says so and lists the sources it looked at, and the IP is reported like any other. That the hit site is behind
+  a CDN is kept as information only.
+- In a mixed record the email and Slack now list and count only the IPs not brought by an intermediary, with one
+  line for the others; before, the whole record was reported with all its IPs.
+- The range card's question for a range ban whose record is *Behind a CDN* says the requests came through a CDN or
+  another intermediary server instead of only "banned for violations after the ban began".
+- New event fields at the end of `under_ban`: `via` (how many IPs an intermediary brought), `via_s` (the
+  intermediaries), `vx` (how many could not be measured) and `vq` (the sources looked at). Older records without
+  `via` keep the 1.19.26 rule. The same holds for IPv6.
+
 ## 1.19.26
 
 - A violation under a ban whose new IPs all hit a site behind a CDN (and none of them was banned while CSF was

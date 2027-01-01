@@ -358,10 +358,33 @@ for c in "csf.allow → csf_autogroup.services.allow (google-common): 66.249.64.
 # CDN arkasından gelen (H51, 1.19.26): bildirimin kararı (ub_cdn) ile haftalık özetin sayısı (AWK_UBC ubcdn) aynı alanlardan aynı sonucu verir
 eval "$(awk '/^ub_cdn\(\) *\{/ { print; exit }' "$REPO/csf_autogroup.sh")"
 eval "$(awk '/^AWK_UBC=/ { p = 1 } p { print } p && /\}'"'"'$/ { exit }' "$REPO/csf_autogroup.sh")"
-for c in "2 2 0 1" "3 2 0 0" "2 2 1 0" "1 0 0 0" "1 1 0 1" "0 0 0 0"; do set -- $c; N=$((N + 1))
+# 1.19.27 (H52): karar "via" (isteği bir aracı getirdi, ölçülen) alanından; cdn (hedef site CDN arkasında) yalnız bilgi. "via" alanı olmayan
+# eski kayıtta 1.19.26 kuralı (cdn). Sütunlar: n via csfr cdn beklenen
+for c in "2 2 0 0 1" "3 2 0 3 0" "2 2 1 0 0" "1 0 0 1 0" "1 1 0 0 1" "0 0 0 0 0"; do set -- $c; N=$((N + 1))
     b=0; ub_cdn "$1" "$2" "$3" && b=1
+    a=$(printf '{"t":1,"type":"under_ban","cidr":"","ck":"cl","cn":"gcp","since":1,"n":%s,"csfr":%s,"cr_t":0,"cdn":%s,"cdn_s":"x","ips":[{"ip":"1.2.3.4","n":9}],"via":%s,"via_s":"y","vx":0,"vq":""}\n' "$1" "$3" "$4" "$2" | awk "$AWK_UBC"' { print ubcdn($0) ? 1 : 0 }')
+    if [ "$b" = "$5" ] && [ "$a" = "$5" ]; then echo "  ✓ ub_cdn / ubcdn n=$1 via=$2 csfr=$3 cdn=$4 → $5"; else F=$((F + 1)); echo "  ✗ ub_cdn n=$1 via=$2 csfr=$3 cdn=$4 → bash $b awk $a (beklenen $5)"; fi; done
+for c in "2 2 0 1" "3 2 0 0" "2 2 1 0"; do set -- $c; N=$((N + 1))     # eski kayıt (via yok): cdn kuralı
     a=$(printf '{"t":1,"type":"under_ban","cidr":"","ck":"cl","cn":"gcp","since":1,"n":%s,"csfr":%s,"cr_t":0,"cdn":%s,"cdn_s":"x","ips":[{"ip":"1.2.3.4","n":9}]}\n' "$1" "$3" "$2" | awk "$AWK_UBC"' { print ubcdn($0) ? 1 : 0 }')
-    if [ "$b" = "$4" ] && [ "$a" = "$4" ]; then echo "  ✓ ub_cdn / ubcdn n=$1 cdn=$2 csfr=$3 → $4"; else F=$((F + 1)); echo "  ✗ ub_cdn n=$1 cdn=$2 csfr=$3 → bash $b awk $a (beklenen $4)"; fi; done
+    if [ "$a" = "$4" ]; then echo "  ✓ ubcdn eski kayıt n=$1 cdn=$2 csfr=$3 → $4"; else F=$((F + 1)); echo "  ✗ ubcdn eski kayıt n=$1 cdn=$2 csfr=$3 → $a (beklenen $4)"; fi; done
+# İSTEĞİ KİM GETİRDİ (H52, 1.19.27): AWK_VIA GERÇEK satırlarla (tests/durum-tablosu/via-ornek.txt: lin LiteSpeed + WebShield, WSL Apache +
+# mod_security; satırlar olduğu gibi). Çıktı "adres|doğrudan|aracı adressiz|yerel vekil|aracılar". Beklenen: 34.88.137.180 LiteSpeed satırında
+# bağlanan 127.0.0.1 (yerel vekil, karar vermez) + WebShield PEER 65.109.39.175 (aracı); 43.242.116.138 LiteSpeed doğrudan; 127.0.0.2 Apache
+# gerçek port (doğrudan; "[peer]" aynı adres); 203.0.113.9 ve 198.51.100.7 Apache port 0 (mod_remoteip: aracı, adresi yazılmaz; ELF satırında
+# peer 127.0.0.1 yerel). Pencere dışındaki satır sayılmaz (ikinci sorgu: pencere 1 sn). Zaman dilimi satırın kendisinden (WebShield +0300)
+eval "$(awk '/^AWK_VIA=/ { p = 1 } p { print } p && /\}'"'"'$/ { exit }' "$REPO/csf_autogroup.sh")"
+VO="$REPO/tests/durum-tablosu/via-ornek.txt"
+vt() { TZ=Europe/Istanbul date -d "$1" +%s; }
+V1=$(vt '2027-01-01 12:39:04'); V2=$(vt '2027-01-01 15:41:50'); V3=$(vt '2027-01-01 17:59:00')
+vq=" 34.88.137.180,$((V1 - 60)),$((V1 + 60)) 43.242.116.138,$((V2 - 60)),$((V2 + 60)) 127.0.0.2,$((V3 - 60)),$((V3 + 60)) 203.0.113.9,$((V3 - 60)),$((V3 + 60)) 198.51.100.7,$((V3 - 60)),$((V3 + 60)) 9.9.9.9,$((V3 - 60)),$((V3 + 60))"
+N=$((N + 1)); r=$(grep -v '^#' "$VO" | cut -f4- | TZ=Europe/Istanbul LC_ALL=C awk -v q="$vq" -v ep=2 -v lz=+0300 "$AWK_A6$AWK_VIA" | LC_ALL=C sort | tr '\n' ' ')
+w="127.0.0.2|1|0|0| 198.51.100.7|0|1|0| 203.0.113.9|0|1|1| 34.88.137.180|0|0|1|65.109.39.175 43.242.116.138|1|0|0| "
+if [ "$r" = "$w" ]; then echo "  ✓ AWK_VIA gerçek satırlar: $r"; else F=$((F + 1)); echo "  ✗ AWK_VIA gerçek satırlar → «$r» (beklenen «$w»)"; fi
+N=$((N + 1)); r=$(grep -v '^#' "$VO" | cut -f4- | TZ=Europe/Istanbul LC_ALL=C awk -v q=" 34.88.137.180,$((V1 + 5)),$((V1 + 6))" -v ep=2 -v lz=+0300 "$AWK_A6$AWK_VIA")
+if [ -z "$r" ]; then echo "  ✓ AWK_VIA pencere dışındaki satırı saymaz"; else F=$((F + 1)); echo "  ✗ AWK_VIA pencere dışı → «$r»"; fi
+N=$((N + 1)); r=$(grep -v '^#' "$VO" | cut -f4- | TZ=UTC LC_ALL=C awk -v q="$vq" -v ep=2 -v lz=+0000 "$AWK_A6$AWK_VIA" | grep '^34\.88')
+if [ "$r" = "34.88.137.180|0|0|0|65.109.39.175" ]; then echo "  ✓ AWK_VIA WebShield satırının zaman dilimi satırdan (+0300: UTC sunucuda da pencerede), LiteSpeed satırı yerel saat (kayar)"
+else F=$((F + 1)); echo "  ✗ AWK_VIA zaman dilimi → «$r»"; fi
 # stamp_text (1.16.67): bildirim ve düz metin çıktının gün + saati tek işlevden, panelin stamp biçimi (TR "05.10 14:20", EN "Oct 5, 14:20");
 # başka yıldan kayıtta yıl da; "day" ile yalnız gün. Önce altı yerde elle "%d.%m %H:%M" (EN e-postada da)
 YS=$(date '+%Y'); TS1=$(date -d "$YS-10-05 14:20" '+%s'); TS0=$(date -d "2020-10-05 14:20" '+%s')

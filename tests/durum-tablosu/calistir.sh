@@ -45,7 +45,7 @@ mk() {   # ad → temiz kök: boş listeler, sınırlar, taklit araçlar
     mkdir -p "$W/lib/ConfigServer"; cp "$REPO/tests/durum-tablosu/LookUpIP.pm" "$W/lib/ConfigServer/LookUpIP.pm"
     printf '%s\n' "MSG_LANG=tr" "ALERT_MAIL=" "DENY_FILE=$D" "CSF_CONF=$R/etc/csf/csf.conf" "CSF_BIN=$W/bin/csf" \
         "CSF_VAR=$R/var/lib/csf" "LOG_FILE=$R/autogroup.log" "SAYAC_FILE=$C" "IMUNIFY_BIN=$W/bin/imunify360-agent" "CSF_LIB=$W/lib" \
-        "RULE_B24_SLOW_ON=0" "LFD_LOG=$R/lfd.log" "OWNER_SOURCES=cymru,ripestat" > "$R/app/config.env"   # sahip sırası sabit: taklit Cymru bütün deneme adreslerini, taklit RIPEstat yalnız 151.80'i bilir
+        "RULE_B24_SLOW_ON=0" "LFD_LOG=$R/lfd.log" "OWNER_SOURCES=cymru,ripestat" "WEBSHIELD_LOG=$R/ws.log" > "$R/app/config.env"   # sahip sırası sabit: taklit Cymru bütün deneme adreslerini, taklit RIPEstat yalnız 151.80'i bilir; WebShield günlüğü kökün kendi (yoksa yok: makinenin gerçeği okunmaz)
     : > "$R/lfd.log"
     # LFD_LOG her kökte KENDİ boş dosyası (1.16.8): ayarsız kök makinenin GERÇEK /var/log/lfd.log'unu okuyordu — aynı makinede gerçek CSF
     # testi koşarken (ya da test makinesinin kendi banlarıyla) ilgisiz kökte izinli IP ihlali doğuyor, o da deneme önbelleğini ilk turda
@@ -1562,19 +1562,34 @@ mk cvcdn; cvcdn
 mcheck "ban altında ihlal sebebi: hedeflenen site CDN arkasında (cdn_sites) → olayda kaç IP ve site; CDN'siz IP sayılmaz" "grep -q '\"type\":\"under_ban\",\"ck\":\"cc\".*\"n\":2,.*\"cdn\":1,\"cdn_s\":\"www.site-c.example (Cloudflare)\"' \"\$(EVF)\""
 mcheck "ban altında ihlal satırı: aynı CDN sebebi Kontrol edilecekler satırında (IP başına)" "rvrow 151.80.7.1 | grep -q '\"cdn\":1,\"cdn_s\":\"www.site-c.example (Cloudflare)\"' && rvrow 151.80.8.1 | grep -q '\"cdn\":0,'"
 mkm cvcdnm 1; cvcdn
-mcheck "ban altında ihlal maili: CDN sebebi satırı (panelle aynı alanlardan)" "mtext | grep -q '1 IP: hedeflediği site CDN arkasında: www.site-c.example (Cloudflare);'"
+# 1.19.27 (H52): CDN arkasındaki site artık karar değil; iki IP'nin isteğini kimin getirdiği ölçülemedi (yalnız LiteSpeed'in portsuz ModSecurity
+# satırı var, WebShield günlüğü yok) → bildirilir, satırda bakılan kaynaklar
+mcheck "ban altında ihlal maili: CDN sebebi satırı gerçeğe göre (site CDN arkasında ama istek ölçülemedi) ve ölçülemeyen IP'ler bakılan kaynaklarla" "mtext | grep -q '1 IP: hedeflediği site CDN arkasında (www.site-c.example (Cloudflare)), ama isteği CDN getirmedi ya da kimin getirdiği ölçülemedi' && mtext | grep -qF 'İsteği kimin getirdiği ölçülemedi: 151.80.7.1, 151.80.8.1 (bakılan: $R/error_log, $R/ws.log (okunamadı))'"
 mkm cvcsfm 1; printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800
 echo "$CR4" > "$R/var/lib/csf_autogroup/csfpost.times"; single 151.80.7.9 sshd "$(pdt now)"; quiet
 mcheck "ban altında ihlal maili: CSF yeniden yüklenme sebebi saatiyle" "mtext | grep -q \"1 IP: banından önceki 60 dk içinde CSF yeniden yüklendi (en son \$(date -d @$CR4 '+%d.%m %H:%M'))\""
 # CDN ARKASINDAN GELEN (H51, 1.19.26): kaydın BÜTÜN yeni IP'leri CDN arkasındaki siteyi hedeflemiş ve hiçbiri CSF yüklenirken banlanmamış →
 # sızıntı değil: olay (Geçmiş, tür yine under_ban) ve Kontrol satırı kalır, e-posta / Slack bölümüne girmez, haftalık özetin sayısına girmez.
 # Karışık kayıt (cvcdnm: 2 IP'nin biri CDN'li) eskisi gibi bildirilir. Karışık tur: CDN'li kayıt düşer, öteki kayıt bildirilir (konu sayısı 1)
-cvcdn1() {      # cvcdn'in tek IP'lisi: yalnız CDN arkasındaki siteyi hedefleyen 151.80.7.1
+# 1.19.27 (H52): "CDN arkasından gelen" artık ÖLÇÜLÜR — isteği bir aracının getirdiği günlükte görülmeli (via_of). Satırlar GERÇEK örneklerden
+# (via-ornek.txt; vl adresi ve zamanı değiştirir): LiteSpeed satırında bağlanan 127.0.0.1 (WebShield), WebShield PEER 65.109.39.175 (aracı)
+VO="$H/via-ornek.txt"
+vl() {   # ETİKET İSTEMCİ [BAĞLANAN] → via-ornek.txt'teki gerçek satır, şimdiki zamanla; istemci / bağlanan adres verilenle
+    LC_ALL=C awk -F'\t' -v tg="$1" -v c="$2" -v p="${3:-}" -v ls="$(date '+%F %T.000000')" -v ws="$(LC_ALL=C date '+%d/%b/%Y:%H:%M:%S %z')" -v ap="$DTA" '
+        function rep(s, a, b,   i, o) { if (a == "" || b == "") return s; o = ""; while ((i = index(s, a)) > 0) { o = o substr(s, 1, i - 1) b; s = substr(s, i + length(a)) } return o s }
+        $1 == tg { s = $4; s = rep(s, $2, c); s = rep(s, $3, p)
+            sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]\.[0-9]+/, ls, s)
+            sub(/\[[0-9][0-9]\/[A-Z][a-z][a-z]\/[0-9]+:[0-9:]+ [-+][0-9]+\]/, "[" ws "]", s)
+            sub(/^\[[A-Z][a-z][a-z] [A-Z][a-z][a-z] [0-9]+ [0-9:.]+ [0-9]+\]/, "[" ap "]", s)
+            print s; exit }' "$VO"
+}
+cvcdn1() {      # cvcdn'in tek IP'lisi: yalnız CDN arkasındaki siteyi hedefleyen 151.80.7.1, isteği QUIC.cloud benzeri aracı getirdi (ölçülen)
     printf '%s\n' 'CC_DENY_PORTS = "FR"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' "MODSEC_LOG = \"$R/error_log\"" >> "$R/etc/csf/csf.conf"
     printf '%s\n' "#t|$(date +%s)" 'site-c.example|www.site-c.example|192.0.2.80|Cloudflare' > "$R/var/lib/csf_autogroup/cdn_sites"
     [ -n "${1:-}" ] && printf '%s\n' "151.80.50.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"    # karışık tur: ayrıca tam aralık banı
     quiet; cvback 172800
     printf '%s\n' "[$DTA] [error] [client 151.80.7.1] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1302\"] [msg \"WP LOGIN\"] [hostname \"www.site-c.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
+    vl LS_VIA 151.80.7.1 >> "$R/error_log"; vl WS 151.80.7.1 >> "$R/ws.log"
     single 151.80.7.1 mod_security "$(pdt now)"; [ -n "${1:-}" ] && single 151.80.50.9 sshd "$(pdt now)"; quiet
 }
 mkm ubcdn 1; kok_on && { cvcdn1; run --digest > "$W/out/ubcdn.dg" 2>&1; }
@@ -3711,11 +3726,11 @@ fi
 mcheck "IPv6 kapsama defteri: ayrı dosya (covers6), aralık banı ve yüklü liste kuralları anahtarıyla (32 hane / bit; kip ve portlar), ilk görülen o anla; IPv4 defterine girmez" \
     "grep -q '^ban:20010db8006000000000000000000000/48|[0-9]*\$' '$W/out/v6ub.c0' && grep -q '^cl:oracle|all|' '$W/out/v6ub.c0' && grep -q '^cl:vultr|svc|80,443|443|[0-9]*\$' '$W/out/v6ub.c0' && grep -q '^asn:AS64777|exc|22||[0-9]*\$' '$W/out/v6ub.c0' && ! grep -q '2001:db8\|20010db8' '$R/var/lib/csf_autogroup/covers'"
 mcheck "IPv6 ban altında ihlal: kapsamadan sonra banlanan adres olay under_ban (aralıkta cidr aralık + kind net6, listede adressiz + kind ip6, alanlar IPv4'ünkiler); önce banlanan, açık servis ve susturulan adres yok" \
-    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\",\"ck\":\"ban\",\"cn\":\"2001:db8:60::/48\",\"cm\":\"all\",\"tcp\":\"\",\"udp\":\"\",\"since\":[0-9]*,\"n\":1,\"csfr\":0,.*\"ips\":\[{\"ip\":\"2001:db8:60:1::a\".*\"kind\":\"net6\"}\$' \"\$(EVF)\" && grep -q '\"type\":\"under_ban\",\"ck\":\"cl\",\"cn\":\"oracle\",\"cm\":\"all\",.*\"n\":2,.*\"ips\":\[{\"ip\":\"2001:db8:70:1::a\".*{\"ip\":\"2001:db8:70:1::b\".*\"kind\":\"ip6\"}\$' \"\$(EVF)\" && ! grep '\"type\":\"under_ban\"' \"\$(EVF)\" | grep -q -e '70:1::c' -e '71:1::a' -e '70:3::a' && [ \$(grep -c '\"type\":\"under_ban\"' \"\$(EVF)\") = 2 ]"
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\",\"ck\":\"ban\",\"cn\":\"2001:db8:60::/48\",\"cm\":\"all\",\"tcp\":\"\",\"udp\":\"\",\"since\":[0-9]*,\"n\":1,\"csfr\":0,.*\"ips\":\[{\"ip\":\"2001:db8:60:1::a\".*\"kind\":\"net6\",\"via\":0,\"via_s\":\"\",\"vx\":0,\"vq\":\"\"}\$' \"\$(EVF)\" && grep -q '\"type\":\"under_ban\",\"ck\":\"cl\",\"cn\":\"oracle\",\"cm\":\"all\",.*\"n\":2,.*\"ips\":\[{\"ip\":\"2001:db8:70:1::a\".*{\"ip\":\"2001:db8:70:1::b\".*\"kind\":\"ip6\",\"via\":0,\"via_s\":\"\",\"vx\":0,\"vq\":\"\"}\$' \"\$(EVF)\" && ! grep '\"type\":\"under_ban\"' \"\$(EVF)\" | grep -q -e '70:1::c' -e '71:1::a' -e '70:3::a' && [ \$(grep -c '\"type\":\"under_ban\"' \"\$(EVF)\") = 2 ]"
 mcheck "IPv6 ban altında ihlal: bildirim IPv4'ün bölümünde ve sözüyle (kapsamanın adı ve kuralı, yürürlük başlangıcı, adresler sebepleriyle)" \
     "mt1 | grep -q 'kiralık liste Oracle Cloud · her şey kapalı · .* tarihinden beri yürürlükte -> 2 yeni IP' && mt1 | grep -q 'aralık banı 2001:db8:60::/48 · .* tarihinden beri yürürlükte -> 1 yeni IP' && mt1 | grep -q '^   - 2001:db8:70:1::a  *-  SSH' && mt1 | grep -q 'IPv6.da /64' && [ ! -e '$R/mails/01.eml' ]"
 mcheck "IPv6 Kontrol edilecekler: aralık başına (aralık banı) ve adres başına (liste) under_ban satırı, IPv4 satırının alanları + drop, sonda kind; susturulan adres yok" \
-    "python3 -c 'import sys, json; R = {x[\"cidr\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\"}; a = R.get(\"2001:db8:60::/48\"); b = R.get(\"2001:db8:70:1::a\"); sys.exit(0 if sorted(R) == [\"2001:db8:60::/48\", \"2001:db8:70:1::a\", \"2001:db8:70:1::b\"] and a[\"ck\"] == \"ban\" and a[\"n\"] == 1 and a[\"ips\"][0][\"svc\"] == \"ssh\" and a[\"drop\"] > a[\"last\"] and list(a)[-1] == \"kind\" and a[\"kind\"] == \"net6\" and b[\"ck\"] == \"cl\" and b[\"cn\"] == \"oracle\" and b[\"kind\"] == \"ip6\" and \"cr_iv\" in b else 1)' '$W/out/v6ub.st'"
+    "python3 -c 'import sys, json; R = {x[\"cidr\"]: x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\"}; a = R.get(\"2001:db8:60::/48\"); b = R.get(\"2001:db8:70:1::a\"); sys.exit(0 if sorted(R) == [\"2001:db8:60::/48\", \"2001:db8:70:1::a\", \"2001:db8:70:1::b\"] and a[\"ck\"] == \"ban\" and a[\"n\"] == 1 and a[\"ips\"][0][\"svc\"] == \"ssh\" and a[\"drop\"] > a[\"last\"] and list(a)[-5:] == [\"kind\", \"via\", \"via_s\", \"vx\", \"vq\"] and a[\"kind\"] == \"net6\" and b[\"ck\"] == \"cl\" and b[\"cn\"] == \"oracle\" and b[\"kind\"] == \"ip6\" and \"cr_iv\" in b else 1)' '$W/out/v6ub.st'"
 mcheck "IPv6 sayım aynı karardan: kapatan listedeki adres sayılmaz, servisi kapatmayan listedeki (açık servis) sayılır" \
     "grep -q '\"b64\":{\"u\":\"2001:db8:71:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":1,' '$W/out/v6ub.l1' && grep -q '\"b64\":{\"u\":\"2001:db8:70:1::/64\",\"on\":1,\"pp\":\[{\"p\":\"all\",\"n\":0,' '$W/out/v6ub.l2'"
 mcheck "IPv6 ban altında ihlal: deneme turu gösterir, olay ve işaret yazmaz; sonraki turda yeni adres yoksa yinelenmez (under6.seen)" \
@@ -3791,11 +3806,15 @@ v6cdn() {
     printf '%s\n' "#t|$NOW" 'site6.example|www.site6.example|192.0.2.81|Cloudflare' > "$R/var/lib/csf_autogroup/cdn_sites"
     [ -n "${2:-}" ] && echo "$(LC_ALL=C date '+%b %e %H:%M:%S') h lfd[1]: LF_APACHE_ERRPORT: Set to [$2]" >> "$R/lfd.log"
     local a
+    local pt=51234; [ "${3:-}" = only ] && pt=0      # only (H52): mod_remoteip biçimi (port 0 = aracı üzerinden; WSL httpd ölçümü via-ornek.txt AP_RIP0)
+    # günlük ve ban satırı O ANIN tarihiyle (1.19.27): tam koşu ~70 dk sürer, koşunun başında sabitlenen $DTA / $DT ile satır banın sayım
+    # penceresinin (LF_INTERVAL + 2 dk; via_of) dışına düşüyordu — kök süzgeçli koşuda geçip tam koşuda düştü
+    local ta tn; ta=$(LC_ALL=C date '+%a %b %d %H:%M:%S.000000 %Y'); tn=$(LC_ALL=C date '+%a %b %d %H:%M:%S %Y')
     for a in 2001:db8:60:1::b 2a03:2880::5; do
-        printf '%s\n' "[$DTA] [:error] [pid 3:tid 4] [client $a:51234] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1234\"] [hostname \"www.site6.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
+        printf '%s\n' "[$ta] [:error] [pid 3:tid 4] [client $a:$pt] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1234\"] [hostname \"www.site6.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
     done
-    printf '%s\n' "2001:db8:60:1::b # lfd: (mod_security) mod_security (id:1234) triggered by 2001:db8:60:1::b (Unknown): 1 in the last 3600 secs - $DT" >> "$D"
-    [ "${3:-}" = only ] || printf '%s\n' "2001:db8:60:1::c # lfd: (sshd) Failed SSH login from 2001:db8:60:1::c (Unknown): 10 in the last 3600 secs - $DT" >> "$D"   # only: yalnız CDN'li adres (H51)
+    printf '%s\n' "2001:db8:60:1::b # lfd: (mod_security) mod_security (id:1234) triggered by 2001:db8:60:1::b (Unknown): 1 in the last 3600 secs - $tn" >> "$D"
+    [ "${3:-}" = only ] || printf '%s\n' "2001:db8:60:1::c # lfd: (sshd) Failed SSH login from 2001:db8:60:1::c (Unknown): 10 in the last 3600 secs - $tn" >> "$D"   # only: yalnız CDN'li adres (H51)
     rm -f "$R/var/lib/csf_autogroup/denemeler"     # ilk turun (günlük yokken) kurduğu önbellek 10 dk geçerli: bu tur yeniden kursun
     quiet; run --status --json > "$W/out/$1.st" 2>/dev/null; run --inside 2.0.0.0/8 --json > "$W/out/$1.in" 2>/dev/null
 }
@@ -3803,17 +3822,62 @@ v6cdn v6cdn
 mcheck "IPv6 ban altında ihlal sebebi: hedeflenen site CDN arkasında (Apache [client ADRES:port], port lfd'nin kuralıyla atılır) → olayda kaç adres ve site; CDN'siz adres sayılmaz" \
     "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"n\":2,.*\"cdn\":1,\"cdn_s\":\"www.site6.example (Cloudflare)\",.*\"kind\":\"net6\"' \"\$(EVF)\""
 mcheck "IPv6 ban altında ihlal satırı (Kontrol edilecekler) ve e-postası aynı CDN sebebiyle (IPv4'ün sözü)" \
-    "python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"cdn_s\"] == \"www.site6.example (Cloudflare)\" else 1)' '$W/out/v6cdn.st' && mtext | grep -q '1 IP: hedeflediği site CDN arkasında: www.site6.example (Cloudflare);'"
+    "python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"cdn_s\"] == \"www.site6.example (Cloudflare)\" else 1)' '$W/out/v6cdn.st' && mtext | grep -q '1 IP: hedeflediği site CDN arkasında (www.site6.example (Cloudflare)), ama isteği CDN getirmedi'"
 mcheck "IPv4 aralık penceresinin günlük denemeleri IPv6 anahtarını saymaz (H40: \"2a03:…\" 2.0.0.0/8'e sayılıyordu)" \
     "grep -q '\"tries\":{}' '$W/out/v6cdn.in' && grep -qP '^2a03:2880::5\t' '$R/var/lib/csf_autogroup/denemeler'"
 v6cdn v6cdn1 1
 mcheck "IPv6 CDN sebebi: lfd günlüğünde LF_APACHE_ERRPORT 1 iken port atılmaz (lfd de atmaz): CDN sebebi yok" \
     "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"cdn\":0,\"cdn_s\":\"\",' \"\$(EVF)\""
-# CDN ARKASINDAN GELEN — IPv6 ikizi (H51, 1.19.26): kaydın bütün yeni adresleri CDN arkasındaki siteyi hedeflemiş, csf -r yok → olay (Geçmiş)
-# ve Kontrol satırı var, e-posta bölümü yok (IPv4'ün kuralı ub_cdn; günlükte "bildirilmez")
+# CDN ARKASINDAN GELEN — IPv6 ikizi (H51, 1.19.26; ölçüye bağlandı H52 1.19.27): kaydın bütün yeni adreslerinin isteğini bir aracı getirmiş
+# (Apache "[client ADRES:0]", mod_remoteip), csf -r yok → olay (Geçmiş) ve Kontrol satırı var, e-posta bölümü yok (IPv4'ün kuralı ub_cdn)
 v6cdn v6cdnc "" only
-mcheck "IPv6 CDN arkasından gelen: olay ve Kontrol satırı var (n 1, cdn 1, csfr 0), ban altında ihlal e-postası yok, günlükte bildirilmez sözü" \
-    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"n\":1,\"csfr\":0,.*\"cdn\":1,.*\"kind\":\"net6\"' \"\$(EVF)\" && python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"n\"] == 1 and R[0][\"csfr\"] == 0 else 1)' '$W/out/v6cdnc.st' && ! amtext | grep -q 'ihlal edilen servisi kapatırken' && grep -q 'CDN arkasından gelen (Geçmiş.e yazıldı, bildirilmez)' '$R/autogroup.log'"
+mcheck "IPv6 CDN arkasından gelen: olay ve Kontrol satırı var (n 1, cdn 1, csfr 0, via 1 — alanlar kind'dan SONRA), ban altında ihlal e-postası yok, günlükte bildirilmez sözü" \
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"n\":1,\"csfr\":0,.*\"cdn\":1,.*\"kind\":\"net6\",\"via\":1,\"via_s\":\"?\",\"vx\":0,' \"\$(EVF)\" && python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"n\"] == 1 and R[0][\"csfr\"] == 0 and R[0][\"via\"] == 1 and list(R[0])[-1] == \"vq\" else 1)' '$W/out/v6cdnc.st' && ! amtext | grep -q 'ihlal edilen servisi kapatırken' && grep -q 'CDN arkasından gelen (Geçmiş.e yazıldı, bildirilmez)' '$R/autogroup.log'"
+# İSTEĞİ KİM GETİRDİ (H52, 1.19.27): her kaynak biçimi GERÇEK satırla (via-ornek.txt). Kök: FR ülke banı Web'i kapatırken 151.80.7.1 ModSecurity'den
+# banlandı (ban altında ihlal); isteği kimin getirdiği hata günlüğünden (LiteSpeed / Apache) ve WebShield günlüğünden. Doğrudan → bildirilir;
+# aracı üzerinden → CDN arkasından gelen (bildirilmez, aracı adıyla: izinli servis listesinde QUIC.cloud); ölçülemedi → bildirilir, bakılan
+# kaynaklarla; karışık kayıtta bildirim yalnız aracı üzerinden gelmeyen IP'lerle. Kök sonu: olay alanları via / via_s / vx / vq SONDA
+h52k() {   # AD [sl] → FR ülke banı (Web) + cdn_sites (bilgi) + QUIC.cloud benzeri izinli servis (65.109.39.0/24); sl: Slack taklidi de
+    if [ "${2:-}" = sl ]; then hrk "$1"; else mkm "$1" 1; fi; kok_on || return 0
+    printf '%s\n' 'CC_DENY_PORTS = "FR"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' "MODSEC_LOG = \"$R/error_log\"" >> "$R/etc/csf/csf.conf"
+    printf '%s\n' "#t|$(date +%s)" 'site-c.example|www.site-c.example|192.0.2.80|Cloudflare' > "$R/var/lib/csf_autogroup/cdn_sites"
+    printf '%s\n' '65.109.39.0/24 # csf_autogroup: service quiccloud' > "$R/etc/csf/csf_autogroup.services.allow"; printf 'Include %s\n' "$R/etc/csf/csf_autogroup.services.allow" >> "$A"
+    quiet; cvback 172800; : > "$R/error_log"
+}
+h52m() { local x=151.80.7.1; [ "${2:-}" = 8 ] && x=151.80.8.1; vl LS_MODSEC "$x" >> "$R/error_log"; single "$x" mod_security "$(pdt now)"   # [_ 8]: ban (ModSecurity, LiteSpeed'in portsuz satırı)
+    rm -f "$R/var/lib/csf_autogroup/denemeler"; }    # ilk turun (günlük yokken) kurduğu deneme önbelleği 10 dk geçerli: bu tur yeniden kursun (CDN bilgisi)
+h52e() { grep '"type":"under_ban"' "$(EVF)" | tail -n 1; }
+h52k h52lsd; kok_on && { vl LS_DIRECT 151.80.7.1 >> "$R/error_log"; h52m; quiet; }
+mcheck "H52 LiteSpeed doğrudan satırı ([İSTEMCİ:port#site]): gerçek ban altında ihlal — bildirilir (CDN satırı 'ama isteği CDN getirmedi'), olayda via 0 / vx 0 SONDA" \
+    "h52e | grep -q '\"cdn\":1,.*\"via\":0,\"via_s\":\"\",\"vx\":0,\"vq\":\"\"}\$' && mtext | grep -q '151.80.7.1' && mtext | grep -q 'ama isteği CDN getirmedi' && ! mtext | grep -q 'ölçülemedi:' && ! grep -q 'CDN arkasından gelen (Geçmiş' '$R/autogroup.log'"
+h52k h52lsv; kok_on && { vl LS_VIA 151.80.7.1 >> "$R/error_log"; vl WS 151.80.7.1 >> "$R/ws.log"; h52m; quiet; run --digest > "$W/out/h52lsv.dg" 2>&1; }
+mcheck "H52 LiteSpeed aracı satırı (bağlanan 127.0.0.1 = WebShield) + WebShield PEER: aracı üzerinden — olay via 1, aracı izinli servisin adıyla (QUIC.cloud), bildirim yok, özet 0" \
+    "h52e | grep -q '\"via\":1,\"via_s\":\"QUIC.cloud (65.109.39.175)\",\"vx\":0,' && ! amtext | grep -q 'ihlal edilen servisi kapatırken' && grep -q 'CDN arkasından gelen (Geçmiş.e yazıldı, bildirilmez)' '$R/autogroup.log' && grep -q '· 0 ban altında ihlal kaydı' '$W/out/h52lsv.dg'"
+mcheck "H52 Kontrol edilecekler satırı aynı alanlarla (via / via_s SONDA)" "rvrow 151.80.7.1 | grep -q '\"type\":\"under_ban\".*\"via\":1,\"via_s\":\"QUIC.cloud (65.109.39.175)\",\"vx\":0,\"vq\":\"\"'"
+h52k h52lsl; kok_on && { vl LS_VIA 151.80.7.1 >> "$R/error_log"; h52m; quiet; }
+mcheck "H52 yalnız yerel vekil (LiteSpeed bağlanan 127.0.0.1) + WebShield günlüğü yok: karar vermez → ölçülemedi, bildirilir (bakılan kaynaklar, okunamayan işaretli)" \
+    "h52e | grep -q '\"via\":0,\"via_s\":\"\",\"vx\":1,\"vq\":\"$R/error_log, $R/ws.log (-)\"}\$' && mtext | grep -qF 'İsteği kimin getirdiği ölçülemedi: 151.80.7.1 (bakılan: $R/error_log, $R/ws.log (okunamadı))'"
+h52k h52ap0; kok_on && { vl AP_RIP0 151.80.7.1 >> "$R/error_log"; single 151.80.7.1 mod_security "$(pdt now)"; quiet; }
+mcheck "H52 Apache port 0 ([client ADRES:0], mod_remoteip): aracı üzerinden, aracının adresi yazılmamış ('?') → bildirilmez" \
+    "h52e | grep -q '\"via\":1,\"via_s\":\"?\",\"vx\":0,' && [ ! -e '$R/mails/01.eml' ]"
+h52k h52apd; kok_on && { vl AP_DIRECT 151.80.7.1 >> "$R/error_log"; single 151.80.7.1 mod_security "$(pdt now)"; quiet; }
+mcheck "H52 Apache gerçek port ([client ADRES:port]): doğrudan → bildirilir" "h52e | grep -q '\"via\":0,\"via_s\":\"\",\"vx\":0,' && mtext | grep -q '151.80.7.1'"
+h52k h52old; kok_on && { vl AP_DIRECT 151.80.7.1 | sed -E "s/^\[[^]]+\]/[$(LC_ALL=C date -d '-3 hours' '+%a %b %d %H:%M:%S.000000 %Y')]/" >> "$R/error_log"; h52m; quiet; }
+mcheck "H52 pencere: banın sayım penceresinden (LF_INTERVAL + 2 dk) eski doğrudan satır sayılmaz → ölçülemedi" "h52e | grep -q '\"via\":0,\"via_s\":\"\",\"vx\":1,'"
+mkm h52ssh 1; kok_on && { printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800; single 151.80.7.1 sshd "$(pdt now)"; quiet; }
+mcheck "H52 web sınıfı olmayan ban (SSH) için soru sorulmaz: via 0 / vx 0, bildirilir (bugünkü gibi)" "h52e | grep -q '\"via\":0,\"via_s\":\"\",\"vx\":0,\"vq\":\"\"}\$' && mtext | grep -q '151.80.7.1' && ! mtext | grep -q 'ölçülemedi'"
+h52k h52mix sl; kok_on && { vl LS_VIA 151.80.7.1 >> "$R/error_log"; vl WS 151.80.7.1 >> "$R/ws.log"; h52m; h52m _ 8; quiet; }
+mcheck "H52 karışık kayıt: olay iki IP'yi taşır (n 2, via 1, vx 1); e-posta ve Slack yalnız aracı üzerinden gelmeyen IP'yi sayar ve listeler, aracı üzerinden gelen tek satırda" \
+    "h52e | grep -q '\"n\":2,.*\"via\":1,\"via_s\":\"QUIC.cloud (65.109.39.175)\",\"vx\":1,' && hmt | grep -q '151.80.8.1' && ! hmt | grep -q '151.80.7.1' && hmt | grep -qF \"Ayrıca 1 IP'nin isteğini bir aracı sunucu getirdi (QUIC.cloud (65.109.39.175))\" && [ \$(hsl '151.80.8.1') -ge 1 ] && [ \$(hsl '151.80.7.1') = 0 ] && [ \$(hsl 'aracı sunucu getirdi') -ge 1 ]"
+h52k h52slv sl; kok_on && { vl LS_VIA 151.80.7.1 >> "$R/error_log"; vl WS 151.80.7.1 >> "$R/ws.log"; h52m; quiet; }
+mcheck "H58 Slack yolu: bütün IP'leri aracı üzerinden gelen kayıt Slack'e de gitmez (e-posta yok, Slack kuyruğu / mesajı yok); olay yazılır" \
+    "[ \$(uev) = 1 ] && ! amtext | grep -q 'ihlal edilen servisi kapatırken' && [ \$(hsl 'ban altında ihlal') = 0 ] && [ \$(hsl '151.80.7.1') = 0 ] && ! grep -q '151.80.7.1' '$R/var/lib/csf_autogroup/slack_queue' 2>/dev/null"
+# aralık banı kapsamasında aynı karar (H60 görmesi bu kökle: aralık kartının sorusu): tam /24 banının içinde aracı üzerinden gelen tekil
+mkm h52rng 1; kok_on && { printf '%s\n' "MODSEC_LOG = \"$R/error_log\"" >> "$R/etc/csf/csf.conf"; printf '%s\n' '65.109.39.0/24 # csf_autogroup: service quiccloud' > "$R/etc/csf/csf_autogroup.services.allow"
+    printf 'Include %s\n' "$R/etc/csf/csf_autogroup.services.allow" >> "$A"; printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800
+    vl LS_VIA 151.80.7.1 >> "$R/error_log"; vl WS 151.80.7.1 >> "$R/ws.log"; h52m; quiet; }
+mcheck "H52 aralık banında aynı karar: /24 banının içinde aracı üzerinden gelen tekil → aralığın satırı CDN arkasından gelen (via 1), bildirim yok" \
+    "rvrow 151.80.7.0/24 | grep -q '\"type\":\"under_ban\",\"cidr\":\"151.80.7.0/24\",\"ck\":\"ban\".*\"via\":1,\"via_s\":\"QUIC.cloud (65.109.39.175)\"' && ! amtext | grep -q 'ihlal edilen servisi kapatırken'"
 if [ -n "${AG_KOK:-}" ]; then             # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

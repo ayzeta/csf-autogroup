@@ -223,6 +223,12 @@ for (const lang of ['tr', 'en']) {
       const ok = (AG.ubCdn(e) ? 1 : 0) === w && (w ? /data-st="warn"/.test(p) || /ag-pill-dw|ag-pill-warn/.test(p) : /leak/.test(p)) && p.indexOf(AG.t(w ? 'ev_under_cdn' : 'ev_under_ban')) >= 0 && k === (w ? 'ubc' : 'ub');
       if (!ok) ubE.push(n + '/' + c + '/' + r + ' → ' + p + ' ' + k);
     });
+    // 1.19.27 (H52): "via" alanı olan kayıtta karar via'dan (ölçülen aracı); cdn (hedef site CDN arkasında) yalnız bilgi — ters değerle sınanır
+    ubT.forEach(([n, c, r, w]) => {
+      const e = { type: 'under_ban', cidr: '198.51.100.9', ck: 'cc', cn: 'FR', n: n, cdn: c > 0 ? 0 : n, csfr: r, via: c, via_s: 'x', vx: 0, vq: '' };
+      const k = AG.rvKind(e);
+      if ((AG.ubCdn(e) ? 1 : 0) !== w || k !== (w ? 'ubc' : 'ub')) ubE.push('via ' + n + '/' + c + '/' + r + ' → ' + k);
+    });
   } else ubE.push('ubCdn / evPill / rvKind yok');
   chk('CDN arkasından gelen tek kural: motor ub_cdn ↔ panel ubCdn aynı tabloda; rozet adı, rengi (leak değil) ve Kontrol süzgeci ondan', motUb && !ubE.length, (motUb ? '' : 'motorda ub_cdn kuralı değişti · ') + ubE.join(' | '));
   // 1.16.40: arızanın adı ve motorun konusu yan yana yazılınca ad bir kez (hrLine / hrDet); çubuk, sorun satırı ve Geçmiş satırı
