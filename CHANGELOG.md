@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.19.26
+
+- A violation under a ban whose new IPs all hit a site behind a CDN (and none of them was banned while CSF was
+  reloading) is no longer reported as a leak: the firewall sees those requests from the CDN's address, so the ban
+  cannot cut them. Such a record is not sent by email or Slack any more and the weekly summary does not count it; it
+  still goes into History and *Needs review*, under its own name *Behind a CDN* (amber badge, its own filter in both
+  lists, its own glossary entry). A record with even one IP outside the CDN, or one banned during a CSF reload, is
+  reported as before. The event type stays `under_ban`. The same holds for IPv6.
+- Allowed-service sub-lists have one name everywhere: email, Slack, the plain-text lookup and History now use the
+  panel's names ("Googlebot", "Special bots", "GPTBot", "ChatGPT user requests" …) instead of "Google · common" and
+  the like.
+- The IPv6 address card's block / site / network rows and the IPv6 range card name an allowed service's IPv6 allow by
+  the service ("the allowed service Googlebot") instead of the raw file name `csf_autogroup.services.allow`; the file
+  name stays in the tooltip.
+- On phones up to 420 px wide, the finding badge of a *Needs review* row sits under the address (it was beside it, which
+  cut a longer address off).
+
 ## 1.19.25
 
 - The combined services files (`services-all.txt`, `services-all6.txt`) follow changes made on purpose. A new list

@@ -565,6 +565,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       j.review = j.review || [];
       if (!mute('198.51.100.200')) j.review.push({ t: d1, type: 'under_ban', cidr: '198.51.100.200', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1, csfr: 1, cr_t: d1 - 240, cr_iv: 60, cdn: 1, cdn_s: 'www.site-c.example (other)', total: 1,
         ips: [uip('198.51.100.200', 'mod_security (id:2008) triggered', 'web')] });
+      // CDN arkasından gelen (H51, 1.19.26): bütün IP'leri CDN arkasındaki siteyi hedeflemiş, csf -r yok → ayrı bulgu adı, amber rozet, kendi süzgeci
+      if (!mute('198.51.100.201')) j.review.push({ t: d1 - 30, type: 'under_ban', cidr: '198.51.100.201', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1 - 30, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 1, cdn_s: 'www.site-c.example (other)', total: 1,
+        ips: [uip('198.51.100.201', 'mod_security (id:2008) triggered', 'web')] });
       // 1.16.57: bu IP'nin kendi geçici banı (canlıdaki gibi: kiralık listede ihlal, sonra lfd geçici banladı) → Şu an "geçici banlı",
       // kalan süre çipin altında. Önce çipin içindeydi, dar sütunda çip üç satırlık bir kütleye dönüyordu (canlı, 20.38.175.95)
       if (!j.sts || Array.isArray(j.sts)) j.sts = {};
@@ -1420,6 +1423,19 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('ban altında ihlal satırı: rozet ve not (kapatan: kiralık liste AWS, kapattığı Web; sebepler: CSF yeniden yüklenmesi + kiralık liste yalnız yeni bağlantı, CDN arkasındaki site ve "other" çevrilmiş)',
       /^(Ban altında ihlal|Violation under a ban) \| .*AWS · (kapalı|closed): Web.*(CSF yeniden yüklendi|CSF was reloaded).*(kiralık liste kuralı yalnız yeni|rented-server rule cuts new).*(CDN arkasında: www\.site-c\.example \(başka adres\)|behind a CDN: www\.site-c\.example \(another address\))/.test(ub.a), ub.a);
     check('ban altında ihlal eki: şüpheli ağ satırının Durum sütununda ikinci rozet, notta açıklaması (2 IP, kısmi ban), tek satır', /^(Şüpheli ağ|Suspicious network) ?(Ban altında ihlal|Violation under a ban) \| (Ban altında ihlal|Violation under a ban): 2 IP/.test(ub.b) && ub.nb === 1, ub.b + ' · satır ' + ub.nb);
+    // CDN arkasından gelen (H51, 1.19.26): bütün IP'leri CDN arkasındaki siteyi hedeflemiş, csf -r yok → ayrı bulgu adı, amber (warn, koyu leak değil),
+    // açıklaması aynı (CDN sebebi); csf -r sebebi de olan kayıt (198.51.100.200) ban altında ihlal kalır. Süzgeç çipi "ubc" yalnız o satırı gösterir
+    const cdn = await page.evaluate(() => { const r = document.querySelector('.ag-item[data-row="198.51.100.201"]'), p = r && r.querySelector('.ag-td-state [data-st]'), q = document.querySelector('.ag-item[data-row="198.51.100.200"] .ag-td-state [data-st]');
+      return r ? { pill: p ? p.textContent.trim() : '', st: p ? p.getAttribute('data-st') : '', note: (r.querySelector('.ag-tr-note') || {}).textContent || '', st0: q ? q.getAttribute('data-st') : '',
+        chip: !!document.querySelector('#ag-sec-review [data-act="rvf"][data-f="ubc"]') } : null; });
+    check('Kontrol edilecekler · CDN arkasından gelen: ayrı bulgu adı, amber rozet (leak değil), notta CDN sebebi; csf -r sebepli kayıt ban altında ihlal kalır; "ubc" süzgeç çipi',
+      !!cdn && /^(CDN arkasından gelen|Behind a CDN)$/.test(cdn.pill) && cdn.st === 'warn' && /CDN/.test(cdn.note) && cdn.st0 === 'leak' && cdn.chip, JSON.stringify(cdn));
+    if (cdn && cdn.chip) {
+      await tik(page, '#ag-sec-review [data-act="rvf"][data-f="ubc"]'); await page.waitForTimeout(400);
+      const fr = await page.evaluate(() => Array.from(document.querySelectorAll('#ag-lb-rv .ag-item[data-row]')).map(r => r.getAttribute('data-row')));
+      check('Kontrol edilecekler · "CDN arkasından gelen" süzgeci yalnız o kaydı gösterir', fr.length >= 1 && fr.every(c => c === '198.51.100.201'), fr.join(', '));
+      await tik(page, '#ag-sec-review [data-act="rvf"][data-f="all"]'); await page.waitForTimeout(400);
+    }
     // tek kural (rvStates): satırın bütün durumları Durum sütununda rozet; not bölümü yalnız açıklama — rozet taşımaz
     const np = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-tbl .ag-tr-note [data-st], .ag-tbl .ag-tr-note .ag-pill')).map(e => e.textContent.trim()).join(', '));
     check('durum standardı: Kontrol edilecekler satırlarının not bölümünde rozet yok (durumlar Durum sütununda)', np === '', np);
@@ -1677,8 +1693,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         svc6: { n: 'google-common', r: '2001:4860:4801:10::/64', csf: 0, x: 1 } }),
       '2001:4860:4801:11::7': Object.assign({}, V6B, { ip: '2001:4860:4801:11::7', deny: '', temp: '', wl: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64 (csf_autogroup: service google-common)', lig: '', wfull: 1,
         st: { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64' } },
-        lvs: { '2001:4860:4801:11::/64': { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64' } }, '2001:4860:4801::/56': { e: 'none', k: [] }, '2001:4860:4801::/48': { e: 'none', k: [] } },
-        svc6: { n: 'google-common', r: '2001:4860:4801:11::/64', csf: 1, x: 1 } })
+        lvs: { '2001:4860:4801:11::/64': { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64', svc: 'google-common' } }, '2001:4860:4801::/56': { e: 'none', k: [] }, '2001:4860:4801::/48': { e: 'none', k: [] } },
+        svc6: { n: 'google-common', r: '2001:4860:4801:11::/64', csf: 1, x: 1 } }),
+      // H54 (1.19.26): IPv6 aralık kartı — izinli servis satırı (motorun v6_rowj biçimi: src dosya adı, cm "csf_autogroup: service AD")
+      '2001:4860:4801:11::/64': { ok: true, ip: '2001:4860:4801:11::/64', fam: 6, bits: 64, self: false, deny: '', temp: '', wl: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64 (csf_autogroup: service google-common)', wfull: 1, lig: '',
+        st: { e: 'alw', k: [], al: { ff: 1, src: 'csf_autogroup.services.allow: 2001:4860:4801:11::/64' } },
+        own: [{ t: 'allow', a: '2001:4860:4801:11::/64', m: 'all', end: 0, src: 'csf_autogroup.services.allow', cm: 'csf_autogroup: service google-common', k: 'manual', ts: 0 }], cov: [], in: [], in_n: 0, csf6: 1, covers: [] }
     };
     const v6r = async (route) => { const pd = route.request().postData() || ''; const m = /(?:^|&)ip=([^&]+)/.exec(pd); const ip = m ? decodeURIComponent(m[1]) : '';
       if (/^a=lookup/.test(pd) && V6F[ip]) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(V6F[ip]) });
@@ -1721,6 +1741,20 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('IPv6 kartı · H49: izin CSF\'te (IPv6 kapısı açık) — "girmiyor" sözü yok, izinli servis dosyasının ham satırı yinelenmez, düğme izin sözüyle',
       !!kv1 && /izinli servis Googlebot \(2001:4860:4801:11::\/64\)/.test(kv1.wl) && !/girmiyor/.test(kv1.wl) && !/services\.allow/.test(kv1.wl) && !!kv1b && !!kv1b.b && kv1b.b.off === null,
       JSON.stringify({ wl: kv1 && kv1.wl, b: kv1b }));
+    // H54 (1.19.26): birim (blok) satırının izin kaynağı servisin adıyla (durum kaydının al.svc), ham dosya adı ekranda yok (yalnız ipucunda)
+    check('IPv6 kartı · H54: blok satırının izin kaynağı "izinli servis Googlebot (aralık)", ham dosya adı ekranda yok',
+      !!kv1 && /izinli servis Googlebot \(2001:4860:4801:11::\/64\)/.test(kv1.rows[0].s) && !/services\.allow/.test(kv1.txt), JSON.stringify(kv1 && { rows: kv1.rows }));
+    {
+      await page.evaluate(() => { document.querySelectorAll('.ag-drawer [data-dr="x"]').forEach(x => x.click()); });
+      await page.waitForFunction(() => !document.querySelector('.ag-drawer'), null, { timeout: 5000 }).catch(() => {});
+      await page.fill('#ag-lk-ip', '2001:4860:4801:11::/64'); await page.press('#ag-lk-ip', 'Enter');
+      await page.waitForFunction(() => { const d = document.querySelector('.ag-drawer[data-v6r]'); return d && !d.querySelector('.ag-skel'); }, null, { timeout: 30000 }).catch(() => {});
+      const rg54 = await page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-v6r]'); return d ? d.innerText.replace(/\s+/g, ' ') : ''; });
+      check('IPv6 aralık kartı · H54: izin kaynağı ve kayıt tablosu servisin adıyla ("izinli servis Googlebot"), ham dosya adı ve yorumu ekranda yok',
+        /izinli servis Googlebot/.test(rg54) && !/services\.allow/.test(rg54) && !/csf_autogroup: service|service google-common/.test(rg54), rg54.slice(0, 500));
+      for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-aralik-svc', w); }
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
     // CSF artığı kural (H16): çip kuralın adıyla, "CSF artığı kural" satırı zincirleri ve temizleyen komutu gösterir (komut kesilmez, taşmaz)
     const sx = async () => page.evaluate(() => { const d = document.querySelector('.ag-drawer[data-fam="6"]'); if (!d) return null;
       const f = Array.from(d.querySelectorAll('.ag-fact')).filter(x => ((x.querySelector('.ag-fact-l') || {}).textContent || '').trim() === 'CSF artığı kural')[0] || null;
@@ -2443,8 +2477,11 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const N11 = Math.floor(Date.now() / 1000), R11 = '2001:db8:60::/48', A11 = '2001:db8:70:1::a', S11 = N11 - 3 * 86400;
       const ip11 = (a) => [{ ip: a, host: '', why: '(sshd) Failed SSH login', svc: 'ssh', t: N11 - 600 }];
       const UB = (cidr, ck, cn, cm, ips, kind) => ({ t: N11 - 600, type: 'under_ban', cidr, ck, cn, cm, tcp: '', udp: '', since: S11, n: ips.length, last: N11 - 600, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: ips.length, ips, drop: N11 - 600 + 7 * 86400, kind });
-      const RV11 = [UB(R11, 'ban', R11, 'all', ip11('2001:db8:60:1::a'), 'net6'), UB(A11, 'cl', 'oracle', 'all', ip11(A11), 'ip6')];
+      // CDN arkasından gelen (H51, 1.19.26): IPv6 adres satırı ve Geçmiş olayı (cdn = n, csfr 0) ayrı bulgu adıyla, amber
+      const C11 = '2001:db8:71:1::a', UBC = Object.assign(UB(C11, 'cl', 'oracle', 'all', ip11(C11), 'ip6'), { cdn: 1, cdn_s: 'www.site-c.example (other)' });
+      const RV11 = [UB(R11, 'ban', R11, 'all', ip11('2001:db8:60:1::a'), 'net6'), UB(A11, 'cl', 'oracle', 'all', ip11(A11), 'ip6'), UBC];
       const EV11 = { t: N11 - 500, type: 'under_ban', cidr: R11, ck: 'ban', cn: R11, cm: 'all', tcp: '', udp: '', since: S11, n: 1, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: 1, ips: [{ ip: '2001:db8:60:1::a', host: '', why: '(sshd) Failed SSH login' }], kind: 'net6' };
+      const EV11C = { t: N11 - 450, type: 'under_ban', cidr: '2001:db8:72::/48', ck: 'ban', cn: '2001:db8:72::/48', cm: 'all', tcp: '', udp: '', since: S11, n: 1, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 1, cdn_s: 'www.site-c.example (other)', total: 1, ips: [{ ip: '2001:db8:72:1::a', host: '', why: 'mod_security (id:2008) triggered' }], kind: 'net6' };
       const LK11 = Object.assign({}, V6B, { ip: A11, deny: '', temp: '', wl: '', lig: '', wfull: 0, st: { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] },
         lvs: { '2001:db8:70:1::/64': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] }, '2001:db8:70::/56': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] }, '2001:db8:70::/48': { e: 'ban', k: [{ t: 'cl', a: 'oracle', m: 'all', end: 0 }] } },
         covers: [{ kind: 'cloud', what: 'oracle', mode: 'all', tcp: '', udp: '' }], ign6: null });
@@ -2456,7 +2493,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         let r; try { r = await route.fetch(); } catch (e) { return; }
         let j = null; try { j = await r.json(); } catch (e) { return route.fulfill({ response: r }); }
         if (j && j.ok && st) { j.v6 = j.v6 || { csf6: 1, n: 0, rows: [], inc: [] }; j.v6.csf6 = 1; j.v6.rv = RV11; }
-        if (j && j.ok && ev) j.events = (j.events || []).concat([EV11]);
+        if (j && j.ok && ev) j.events = (j.events || []).concat([EV11, EV11C]);
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) }); };
       await page.route('**/api.php', r11);
       await page.reload({ waitUntil: 'networkidle', timeout: 90000 }); await ready(page); await sakin(page);
@@ -2468,6 +2505,9 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       check('Kontrol edilecekler · IPv6 ban altında ihlal: aralık ve adres satırı koyu rozetle (leak, "Ban altında ihlal"), neden IP sayısı + servis, notta kapsamanın adı · kuralı · başlangıcı ve düşme sözü',
         ub11.every(x => x.fam === '6' && x.st === 'leak' && x.pill === 'Ban altında ihlal' && /1 IP/.test(x.why) && /SSH/.test(x.why) && /tarihinden beri yürürlükte/.test(x.note)) &&
         /aralık banı 2001:db8:60::\/48/.test(ub11[0].note) && /kiralık liste Oracle Cloud · her şey kapalı/.test(ub11[1].note), JSON.stringify(ub11));
+      const uc11 = await page.evaluate((a) => { const r = document.querySelector('#ag-lb-rv .ag-item[data-row="' + a + '"]'), p = r && r.querySelector('.ag-td-state [data-st]');
+        return r ? { st: p ? p.getAttribute('data-st') : '', pill: p ? p.textContent.trim() : '', note: ((r.querySelector('.ag-tr-note') || {}).innerText || '').replace(/\s+/g, ' ') } : null; }, C11);
+      check('Kontrol edilecekler · IPv6 CDN arkasından gelen: ayrı bulgu adı, amber rozet (leak değil), notta CDN sebebi', !!uc11 && uc11.pill === 'CDN arkasından gelen' && uc11.st === 'warn' && /CDN arkasında/.test(uc11.note), JSON.stringify(uc11));
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-ub-genel', w); await shot('ipv6-ub-genel-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 });
       const k11 = await v6ac(A11);
@@ -2484,6 +2524,20 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
       const e11 = await page.evaluate((a) => { const x = Array.from(document.querySelectorAll('#ag-events .ag-ev')).find(r => { const s = r.querySelector('.ag-ev-t .ag-cidr'); return s && s.textContent.trim() === a; });
         const p = x && x.querySelector('.ag-ev-t .ag-pill'); return x ? { p: p ? p.textContent.trim() : '', st: p ? p.getAttribute('data-st') : '', d: ((x.querySelector('.ag-ev-d') || {}).textContent || '').trim() } : null; }, R11);
       check('Geçmiş · IPv6 ban altında ihlal olayı rozetiyle (leak) ve ayrıntıda kapatan aralık banıyla', !!e11 && e11.p === 'Ban altında ihlal' && e11.st === 'leak' && /aralık banı 2001:db8:60::\/48/.test(e11.d), JSON.stringify(e11));
+      // CDN arkasından gelen olay (H51): rozeti kendi adıyla ve amber; Geçmiş süzgeci "ubc" onu gösterir, "ub" göstermez
+      const ec11 = await page.evaluate(() => { const x = Array.from(document.querySelectorAll('#ag-events .ag-ev')).find(r => { const s = r.querySelector('.ag-ev-t .ag-cidr'); return s && s.textContent.trim() === '2001:db8:72::/48'; });
+        const p = x && x.querySelector('.ag-ev-t .ag-pill'); return x ? { p: p ? p.textContent.trim() : '', st: p ? p.getAttribute('data-st') : '', chip: !!document.querySelector('[data-act="ef"][data-f="ubc"]') } : null; });
+      let ecf = null;
+      if (ec11 && ec11.chip) {
+        await tik(page, '[data-act="ef"][data-f="ubc"]'); await page.waitForTimeout(400);
+        ecf = await page.evaluate(() => Array.from(document.querySelectorAll('#ag-events .ag-ev')).map(r => ((r.querySelector('.ag-ev-t .ag-pill') || {}).textContent || '').trim()).filter(Boolean));
+        await tik(page, '[data-act="ef"][data-f="ub"]'); await page.waitForTimeout(400);
+        ecf = { ubc: ecf, ub: await page.evaluate(() => Array.from(document.querySelectorAll('#ag-events .ag-ev')).map(r => ((r.querySelector('.ag-ev-t .ag-pill') || {}).textContent || '').trim()).filter(Boolean)) };
+        await tik(page, '[data-act="ef"][data-f="all"]'); await page.waitForTimeout(400);
+      }
+      check('Geçmiş · CDN arkasından gelen olay kendi adıyla (amber); süzgeci "ubc" yalnız onu, "ub" onsuz gösterir',
+        !!ec11 && ec11.p === 'CDN arkasından gelen' && ec11.st === 'warn' && !!ecf && ecf.ubc.length >= 1 && ecf.ubc.every(x => x === 'CDN arkasından gelen') && ecf.ub.indexOf('CDN arkasından gelen') < 0 && ecf.ub.length >= 1,
+        JSON.stringify({ ec11, ecf }));
       for (const w of [1280, 390]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(250); await layoutChecks(page, 'ipv6-ub-gecmis', w); await shot('ipv6-ub-gecmis-' + w); }
       await page.setViewportSize({ width: 1280, height: 900 });
       if (await tik(page, '.ag-tabs [data-tab="overview"]')) await sakin(page);

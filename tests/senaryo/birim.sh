@@ -301,9 +301,12 @@ for c in "000 0" "007 7" "200 200" "0 0" "x 0" "12345678901 12345678901"; do N=$
 # kaynak adları (1.16.40, bulgu 31): kutunun başlığı (SRC_LABELS, URL kodlu) önce, hazır listenin adı, alt liste "Ad · parça"; panelin clName / svName'i
 for fn in src_lbl cl_one cloud_label sv_one svc_label; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) \\{" {p=1} p{print} p && /^}$|esac; }$/{exit}' "$REPO/csf_autogroup.sh")"; done
 SVC_CATALOG="google bing microsoft365"; SRC_LABELS="cl:hetzner=Hetzner%20Bulut%20%C3%BC svc:odeme=%C3%96deme%20sa%C4%9Flay%C4%B1c%C4%B1 cl:aws--eu=Avrupa"
+# hazır kaynağın alt listesi panelin adıyla (H53, 1.19.26: motorun TR sözlüğündeki M_SVS_* satırları; önce "Google · common")
+eval "$(grep -m2 '^  M_SVS_' "$REPO/csf_autogroup.sh")"
 for c in "cloud_label|aws|AWS" "cloud_label|x-hetzner|Hetzner Bulut ü" "cloud_label|x-aws--eu|AWS · Avrupa" "cloud_label|x-aws--us-east-2|AWS · us-east-2" \
-    "cloud_label|x-yok|yok" "svc_label|google-common|Google · common" "svc_label|microsoft365|Microsoft 365" "svc_label|extra-odeme|Ödeme sağlayıcı" \
-    "svc_label|extra-odeme--yeni|Ödeme sağlayıcı · yeni" "svc_label|extra-baska|baska"; do
+    "cloud_label|x-yok|yok" "svc_label|google-common|Googlebot" "svc_label|google-user-google|Kullanıcı istekleri (Google)" "svc_label|openai-gptbot|GPTBot" \
+    "svc_label|microsoft365|Microsoft 365" "svc_label|extra-odeme|Ödeme sağlayıcı" \
+    "svc_label|extra-odeme--yeni|Ödeme sağlayıcı · yeni" "svc_label|extra-baska|baska" "svc_label|google-yeni|Google · yeni"; do
     IFS='|' read -r f a w <<< "$c"; N=$((N + 1)); "$f" "$a"
     if [ "$REPLY" = "$w" ]; then echo "  ✓ $f $a → $REPLY"; else F=$((F + 1)); echo "  ✗ $f $a → «$REPLY» (beklenen «$w»)"; fi; done
 # acct_files (1.16.64): çağıranın IFS'i ne olursa olsun aynı günlük listeye bir kez girer (POP3D_LOG = IMAPD_LOG; önce iki kez
@@ -341,14 +344,24 @@ for c in "8080,443/udp|port 8080, UDP 443" "443/udp|UDP 443" "8080,5000_5010|por
 # wl_short (1.16.67): izin kaydının okunur biçimi, panelin wlShort işleviyle aynı kural (Include yolu yok, izinli servis görünen adıyla,
 # birden çok kayıt ayrı ayrı); bildirimler ve düz metin sorgu bundan. Çağıranın IFS'inden bağımsız
 for fn in wl_short stamp_text; do eval "$(awk -v f="$fn" '$0 ~ "^" f "\\(\\) *\\{" { p = 1 } p { print } p && /^\}/ { exit }' "$REPO/csf_autogroup.sh")"; done
-M_WL_SVC="izinli servis %s (%s)"
-for c in "csf.allow → csf_autogroup.services.allow (google-common): 66.249.64.0/19|izinli servis Google · common (66.249.64.0/19)" \
+M_WL_SVC="izinli servis %s (%s)"; M_WL_SVC0="izinli servis listesi (%s)"
+# IPv6 izin satırı (H54, 1.19.26): v6_scan'in biçimi "csf_autogroup.services.allow: aralık (csf_autogroup: service AD)" servisin adıyla
+for c in "csf.allow → csf_autogroup.services.allow (google-common): 66.249.64.0/19|izinli servis Googlebot (66.249.64.0/19)" \
+         "csf_autogroup.services.allow: 2001:4860:4801:11::/64 (csf_autogroup: service google-common)|izinli servis Googlebot (2001:4860:4801:11::/64)" \
+         "csf_autogroup.services.allow: 2001:db8::/48|izinli servis listesi (2001:db8::/48)" \
          "csf.allow → /etc/csf/cpanel.allow: 1.2.3.4 (ofis)|csf.allow: 1.2.3.4 (ofis)" \
          "csf.allow: 1.2.3.4 (tcp in d=22)|csf.allow: 1.2.3.4 (tcp in d=22)" \
          "csf.allow: 1.2.3.4 · csf.allow → csf_autogroup.services.allow (extra-odeme): 5.6.7.0/24|csf.allow: 1.2.3.4 · izinli servis Ödeme sağlayıcı (5.6.7.0/24)" \
          "csf.ignore: 9.9.9.9|csf.ignore: 9.9.9.9"; do
     N=$((N + 1)); OI="$IFS"; IFS=','; wl_short "${c%%|*}"; IFS="$OI"
     if [ "$REPLY" = "${c#*|}" ]; then echo "  ✓ wl_short «${c%%|*}»"; else F=$((F + 1)); echo "  ✗ wl_short «${c%%|*}» → «$REPLY» (beklenen «${c#*|}»)"; fi; done
+# CDN arkasından gelen (H51, 1.19.26): bildirimin kararı (ub_cdn) ile haftalık özetin sayısı (AWK_UBC ubcdn) aynı alanlardan aynı sonucu verir
+eval "$(awk '/^ub_cdn\(\) *\{/ { print; exit }' "$REPO/csf_autogroup.sh")"
+eval "$(awk '/^AWK_UBC=/ { p = 1 } p { print } p && /\}'"'"'$/ { exit }' "$REPO/csf_autogroup.sh")"
+for c in "2 2 0 1" "3 2 0 0" "2 2 1 0" "1 0 0 0" "1 1 0 1" "0 0 0 0"; do set -- $c; N=$((N + 1))
+    b=0; ub_cdn "$1" "$2" "$3" && b=1
+    a=$(printf '{"t":1,"type":"under_ban","cidr":"","ck":"cl","cn":"gcp","since":1,"n":%s,"csfr":%s,"cr_t":0,"cdn":%s,"cdn_s":"x","ips":[{"ip":"1.2.3.4","n":9}]}\n' "$1" "$3" "$2" | awk "$AWK_UBC"' { print ubcdn($0) ? 1 : 0 }')
+    if [ "$b" = "$4" ] && [ "$a" = "$4" ]; then echo "  ✓ ub_cdn / ubcdn n=$1 cdn=$2 csfr=$3 → $4"; else F=$((F + 1)); echo "  ✗ ub_cdn n=$1 cdn=$2 csfr=$3 → bash $b awk $a (beklenen $4)"; fi; done
 # stamp_text (1.16.67): bildirim ve düz metin çıktının gün + saati tek işlevden, panelin stamp biçimi (TR "05.10 14:20", EN "Oct 5, 14:20");
 # başka yıldan kayıtta yıl da; "day" ile yalnız gün. Önce altı yerde elle "%d.%m %H:%M" (EN e-postada da)
 YS=$(date '+%Y'); TS1=$(date -d "$YS-10-05 14:20" '+%s'); TS0=$(date -d "2020-10-05 14:20" '+%s')

@@ -527,9 +527,14 @@ else echo "DÜŞTÜ: ban penceresinin her şey kipinde ihlal bilgisi yok (h_att_
 wlb=$(grep -nE "addrHtml\(x, ip\)[^;]*\.join\('<br>'\)" "$J" | grep "wlKind(d.wl) === 'alw'" | cut -c1-140)
 wlb="$wlb$(grep -nE "num\(b\.ts\), sk\.wl|t\('v_wl_svc', wsv," "$J" | cut -c1-140)"
 wlm=$(grep -nE 'M_WL_B" "\$disp" "\$2" "\$WL_HIT"|M_WL_NOTE" "\$WL_HIT"|M_WLP" "\$wlp"|lk_row "\$M_L_WL" "\$wl"' "$E" | cut -c1-140)
-if [ -z "$wlb$wlm" ] && [ "$(grep -c '^wl_short() {' "$E")" = 1 ] && [ "$(grep -c 'wl_short "' "$E")" -ge 5 ] && grep -q "function wlShort(wl)" "$J" \
+if [ -z "$wlb$wlm" ] && [ "$(grep -c '^wl_short() {' "$E")" = 1 ] && [ "$(grep -c 'wl_short "' "$E")" -ge 5 ] && grep -qE "function wlShort\(wl(, sv)?\)" "$J" \
     && [ "$(grep -c "M_WL_SVC=" "$E")" = 2 ]; then echo "GEÇTİ: izin kaydı metni tek biçim (wlShort / wl_short)"
 else echo "DÜŞTÜ: izin kaydı bir yerde ham basılıyor (wlShort / wl_short'tan geçmiyor)"; printf '%s\n' "$wlb" "$wlm" | grep .; F=$((F + 1)); fi
+# IPv6 İZİN SATIRI (H54, 1.19.26): v6_scan'in izinli servis satırı ("csf_autogroup.services.allow: aralık (csf_autogroup: service AD)") da
+# servisin adıyla — wlShort ve wl_short IPv6 biçimini tanır; birim satırı durum kaydının al.svc'iyle, aralık kartı tablosu v6Src'le (ham r.src yok)
+if grep -q 'services\\.allow: (\[0-9a-fA-F' "$J" && grep -q 'services\\.allow:\\ (\[0-9A-Fa-f' "$E" && grep -q "wlShort(s.al.src, s.al.svc)" "$J" \
+    && ! grep -q "esc(r.src) + '</div>' : '') + (r.t === 'tallow'" "$J" && grep -q 'ASV\[j\]:+,\\"svc\\"' "$E"; then echo "GEÇTİ: IPv6 izin satırı servisin adıyla (wlShort / wl_short / v6Src)"
+else echo "DÜŞTÜ: IPv6 izinli servis satırı ham dosya adıyla (wlShort / wl_short IPv6 biçimi, al.svc, v6Src)"; F=$((F + 1)); fi
 # BİLDİRİM VE DÜZ METİN TARİHİ TEK İŞLEV (1.16.67, aile Z): gün + saat stamp_text'ten (panelin stamp biçimi, dile göre); elle date biçimi yok
 dtb=$(grep -nE "date [^|;]*'\+%d\.%m|'\+%Y-%m-%d %H:%M'" "$E" | grep -v '^[0-9]*:stamp_text\|^[0-9]*: *#' | cut -c1-140)
 if [ -z "$dtb" ] && [ "$(grep -c '^stamp_text() {' "$E")" = 1 ]; then echo "GEÇTİ: bildirim tarihi tek işlevden (stamp_text)"

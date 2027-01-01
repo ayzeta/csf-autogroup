@@ -271,6 +271,7 @@ mcheck "izinsiz IP'nin banı işliyor: Geçmiş'e izinli ihlal olayı yazılmaz"
 # e-posta sınıfları (IE_*): tur bildirimi kapalıyken blok banı mail yazmaz; liste doluyor uyarısı aynı turda yine gider, ban bölümü girmez
 mkm() { mk "$1"; kok_on || return 0; sed -i 's/^ALERT_MAIL=$/ALERT_MAIL=root@test.invalid/' "$R/app/config.env"; printf '%s\n' "SENDMAIL_BIN=$W/bin/sendmail" "DIGEST=0" "IE_RUN=$2" "LFD_LOG=$R/lfd.log" >> "$R/app/config.env"; : > "$R/lfd.log"; }   # boş lfd günlüğü: makinenin gerçek lfd.log'u maile karışmasın
 mtext() { awk '/^Content-Type: text\/plain/ { f = 1 } f && /^--/ { exit } f && !/^Content-/ && NF' "$R/mails/01.eml" | base64 -d 2>/dev/null; }   # ilk mailin düz metni
+amtext() { local f; for f in "$R"/mails/*.eml; do [ -e "$f" ] || continue; awk '/^Content-Type: text\/plain/ { g = 1 } g && /^--/ { exit } g && !/^Content-/ && NF' "$f" | base64 -d 2>/dev/null; done; }   # bütün maillerin düz metni
 mkm mailcat1 1; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
 mcheck "IE_RUN=1: blok banı yazan tur bir e-posta gönderir, blok içinde" "[ \$(grep -c sendmail '$R/mail_calls.log') = 1 ] && mtext | grep -q '151.80.7.0/24'"
 mkm mailcat0 0; for x in 1 2 3; do single 151.80.7.$x sshd; done; quiet
@@ -1565,6 +1566,29 @@ mcheck "ban altında ihlal maili: CDN sebebi satırı (panelle aynı alanlardan)
 mkm cvcsfm 1; printf '%s\n' "151.80.7.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"; quiet; cvback 172800
 echo "$CR4" > "$R/var/lib/csf_autogroup/csfpost.times"; single 151.80.7.9 sshd "$(pdt now)"; quiet
 mcheck "ban altında ihlal maili: CSF yeniden yüklenme sebebi saatiyle" "mtext | grep -q \"1 IP: banından önceki 60 dk içinde CSF yeniden yüklendi (en son \$(date -d @$CR4 '+%d.%m %H:%M'))\""
+# CDN ARKASINDAN GELEN (H51, 1.19.26): kaydın BÜTÜN yeni IP'leri CDN arkasındaki siteyi hedeflemiş ve hiçbiri CSF yüklenirken banlanmamış →
+# sızıntı değil: olay (Geçmiş, tür yine under_ban) ve Kontrol satırı kalır, e-posta / Slack bölümüne girmez, haftalık özetin sayısına girmez.
+# Karışık kayıt (cvcdnm: 2 IP'nin biri CDN'li) eskisi gibi bildirilir. Karışık tur: CDN'li kayıt düşer, öteki kayıt bildirilir (konu sayısı 1)
+cvcdn1() {      # cvcdn'in tek IP'lisi: yalnız CDN arkasındaki siteyi hedefleyen 151.80.7.1
+    printf '%s\n' 'CC_DENY_PORTS = "FR"' 'CC_DENY_PORTS_TCP = "80,443"' 'CC_DENY_PORTS_UDP = "443"' "MODSEC_LOG = \"$R/error_log\"" >> "$R/etc/csf/csf.conf"
+    printf '%s\n' "#t|$(date +%s)" 'site-c.example|www.site-c.example|192.0.2.80|Cloudflare' > "$R/var/lib/csf_autogroup/cdn_sites"
+    [ -n "${1:-}" ] && printf '%s\n' "151.80.50.0/24 # Manually denied - $(pdt '-3 days')" >> "$D"    # karışık tur: ayrıca tam aralık banı
+    quiet; cvback 172800
+    printf '%s\n' "[$DTA] [error] [client 151.80.7.1] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1302\"] [msg \"WP LOGIN\"] [hostname \"www.site-c.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
+    single 151.80.7.1 mod_security "$(pdt now)"; [ -n "${1:-}" ] && single 151.80.50.9 sshd "$(pdt now)"; quiet
+}
+mkm ubcdn 1; kok_on && { cvcdn1; run --digest > "$W/out/ubcdn.dg" 2>&1; }
+mcheck "CDN arkasından gelen: olay Geçmiş'e yazılır (under_ban, n 1, csfr 0, cdn 1), Kontrol satırı kurulur" "grep -q '\"type\":\"under_ban\",\"ck\":\"cc\".*\"n\":1,\"csfr\":0,.*\"cdn\":1,' \"\$(EVF)\" && rvrow 151.80.7.1 | grep -q '\"type\":\"under_ban\".*\"cdn\":1,'"
+mcheck "CDN arkasından gelen: ban altında ihlal e-postası yok, günlükte 'bildirilmez'; haftalık özetin sayısı 0" "! amtext | grep -q 'ihlal edilen servisi kapatırken' && grep -q 'CDN arkasından gelen (Geçmiş.e yazıldı, bildirilmez)' '$R/autogroup.log' && grep -q '· 0 ban altında ihlal kaydı' '$W/out/ubcdn.dg'"
+mkm ubcdnk 1; kok_on && cvcdn1 karisik
+mcheck "karışık tur: CDN'li kayıt bildirilmez, tam aralık banının kaydı bildirilir (konu 1, aralık 151.80.50.0/24 var, CDN satırı yok); iki olay da yazılır" "[ \"\$(uev)\" = 2 ] && amtext | grep -q '151.80.50.0/24' && ! amtext | grep -q 'hedeflediği site CDN arkasında' && ! amtext | grep -q 'www.site-c.example'"
+# haftalık özetin sayısı (M_DG_RV üçüncü sayı) bildirimle aynı kuralla (AWK_UBC ubcdn = ub_cdn): CDN'li kayıt sayılmaz, csf -r sebebi de olan sayılır
+mk ubdg; EV="$R/var/lib/csf_autogroup/events.jsonl"
+printf '{"t":%s,"type":"under_ban","cidr":"","ck":"cc","cn":"FR","cm":"ports","since":1,"n":1,"csfr":0,"cr_t":0,"cr_iv":60,"cdn":1,"cdn_s":"www.x.example (Cloudflare)","total":1,"ips":[{"ip":"151.80.7.1","n":3}]}\n' $(( NOW - 30 )) >> "$EV"
+printf '{"t":%s,"type":"under_ban","cidr":"151.80.50.0/24","ck":"ban","cn":"151.80.50.0/24","cm":"all","since":1,"n":1,"csfr":0,"cr_t":0,"cr_iv":60,"cdn":0,"cdn_s":"","total":1,"ips":[{"ip":"151.80.50.9"}]}\n' $(( NOW - 20 )) >> "$EV"
+printf '{"t":%s,"type":"under_ban","cidr":"151.80.60.0/24","ck":"ban","cn":"151.80.60.0/24","cm":"all","since":1,"n":1,"csfr":1,"cr_t":1,"cr_iv":60,"cdn":1,"cdn_s":"www.x.example (Cloudflare)","total":1,"ips":[{"ip":"151.80.60.9"}]}\n' $(( NOW - 10 )) >> "$EV"
+kok_on && run --digest > "$W/out/ubdg.txt" 2>&1
+mcheck "haftalık özet: ban altında ihlal sayısı CDN arkasından gelen kaydı saymaz (3 kayıt → 2; csf -r sebebi de olan sayılır)" "grep -q '· 2 ban altında ihlal kaydı' '$W/out/ubdg.txt'"
 # CSF blok listesi (csf.blocklists; 1.15.113). Biçim WSL gerçek CSF 16.33'ten (2026-11-23): satır "AD|süre|en çok|adres", lfd listeyi
 # $CSF_VAR/csf.block.AD'ye satır başına IP / CIDR yazar; satır kaldırılınca dosya kalır. Önce eklenti listeyi hiç bilmiyordu: IP kartı
 # listedeki adres için "banlı değil" diyordu, sonradan gelen lfd banı eşiğe sayılıyordu.
@@ -3770,7 +3794,8 @@ v6cdn() {
     for a in 2001:db8:60:1::b 2a03:2880::5; do
         printf '%s\n' "[$DTA] [:error] [pid 3:tid 4] [client $a:51234] ModSecurity: Access denied with code 403 (phase 2). Pattern match \"x\" at ARGS. [file \"/etc/x.conf\"] [line \"1\"] [id \"1234\"] [hostname \"www.site6.example\"] [uri \"/wp-login.php\"] [unique_id \"a\"]" >> "$R/error_log"
     done
-    printf '%s\n' "2001:db8:60:1::b # lfd: (mod_security) mod_security (id:1234) triggered by 2001:db8:60:1::b (Unknown): 1 in the last 3600 secs - $DT" "2001:db8:60:1::c # lfd: (sshd) Failed SSH login from 2001:db8:60:1::c (Unknown): 10 in the last 3600 secs - $DT" >> "$D"
+    printf '%s\n' "2001:db8:60:1::b # lfd: (mod_security) mod_security (id:1234) triggered by 2001:db8:60:1::b (Unknown): 1 in the last 3600 secs - $DT" >> "$D"
+    [ "${3:-}" = only ] || printf '%s\n' "2001:db8:60:1::c # lfd: (sshd) Failed SSH login from 2001:db8:60:1::c (Unknown): 10 in the last 3600 secs - $DT" >> "$D"   # only: yalnız CDN'li adres (H51)
     rm -f "$R/var/lib/csf_autogroup/denemeler"     # ilk turun (günlük yokken) kurduğu önbellek 10 dk geçerli: bu tur yeniden kursun
     quiet; run --status --json > "$W/out/$1.st" 2>/dev/null; run --inside 2.0.0.0/8 --json > "$W/out/$1.in" 2>/dev/null
 }
@@ -3784,6 +3809,11 @@ mcheck "IPv4 aralık penceresinin günlük denemeleri IPv6 anahtarını saymaz (
 v6cdn v6cdn1 1
 mcheck "IPv6 CDN sebebi: lfd günlüğünde LF_APACHE_ERRPORT 1 iken port atılmaz (lfd de atmaz): CDN sebebi yok" \
     "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"cdn\":0,\"cdn_s\":\"\",' \"\$(EVF)\""
+# CDN ARKASINDAN GELEN — IPv6 ikizi (H51, 1.19.26): kaydın bütün yeni adresleri CDN arkasındaki siteyi hedeflemiş, csf -r yok → olay (Geçmiş)
+# ve Kontrol satırı var, e-posta bölümü yok (IPv4'ün kuralı ub_cdn; günlükte "bildirilmez")
+v6cdn v6cdnc "" only
+mcheck "IPv6 CDN arkasından gelen: olay ve Kontrol satırı var (n 1, cdn 1, csfr 0), ban altında ihlal e-postası yok, günlükte bildirilmez sözü" \
+    "grep -q '\"type\":\"under_ban\",\"cidr\":\"2001:db8:60::/48\".*\"n\":1,\"csfr\":0,.*\"cdn\":1,.*\"kind\":\"net6\"' \"\$(EVF)\" && python3 -c 'import sys, json; R = [x for x in json.load(open(sys.argv[1]))[\"v6\"][\"rv\"] if x[\"type\"] == \"under_ban\" and x[\"cidr\"] == \"2001:db8:60::/48\"]; sys.exit(0 if R and R[0][\"cdn\"] == 1 and R[0][\"n\"] == 1 and R[0][\"csfr\"] == 0 else 1)' '$W/out/v6cdnc.st' && ! amtext | grep -q 'ihlal edilen servisi kapatırken' && grep -q 'CDN arkasından gelen (Geçmiş.e yazıldı, bildirilmez)' '$R/autogroup.log'"
 if [ -n "${AG_KOK:-}" ]; then             # süzgeçli koşu: ekran tablosu ve K7 bütün kökleri ister; yalnız süzgeçteki köklerin işleri
     RC=0
     { [ -s "$W/out/bkl-inside.json" ] || [ -s "$W/out/abuse-lookup.json" ]; } && { node "$(wp "$H/kapsama-ad.js")" "$(wp "${AG_JS:-$REPO/whm/assets/ag.js}")" "$(wp "$W/out/bkl-inside.json")" "$(wp "$W/out/abuse-lookup.json")" "$(wp "$W/out/abuse-inside.json")" || RC=1; }

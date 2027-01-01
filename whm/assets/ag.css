@@ -1085,8 +1085,10 @@ details.ag-urls li.ag-url-r { padding: 6px 0; border-top: 1px solid var(--ag-lin
   .ag-tbl .ag-tr-note { padding-left: 16px; padding-right: 10px; }
   .ag-tbl .ag-own-n { display: none; }   /* telefonda sahip kendi satırında */
 }
-/* çok dar ekranda adres ile durum rozeti aynı satıra sığmıyor: adres kesiliyordu (320 px'te ölçüldü) → rozet adresin altında */
-@media (max-width: 360px) {
+/* çok dar ekranda adres ile durum rozeti aynı satıra sığmıyor: adres kesiliyordu (320 px'te ölçüldü) → rozet adresin altında.
+   1.19.26: eşik 360 → 420 px — "CDN arkasından gelen" rozeti (172 px) 390 px'te 198.51.100.201'i ve IPv6 adresini kesiyordu (arayüz testi);
+   rozet yazısı sarılamaz (tek satır kuralı), telefonda rozet her satırda adresin altında */
+@media (max-width: 420px) {
   .ag-tbl > .ag-item > .ag-tr.ag-tr-r { grid-template-columns: minmax(0, 1fr) 32px; grid-template-areas: "main act" "state state" "now now" "why why" "own own" "when btn"; }
   .ag-tr.ag-tr-r .ag-td-state { justify-self: start; }
 }

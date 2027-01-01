@@ -18,7 +18,8 @@ src = src.slice(0, tail) + `globalThis.__AG = { set: function (s, l) { S = s; LA
   asnItems: typeof asnItems === 'function' ? asnItems : null, asnEvs: typeof asnEvs === 'function' ? asnEvs : null, asnCardBody: asnCardBody,
   bannedAsn: bannedAsn, topAsn: topAsn, provLayers: provLayers, ui: function () { return UI; },
   srcCardHtml: typeof srcCardHtml === 'function' ? srcCardHtml : null, evName: typeof evName === 'function' ? evName : null, u6Items: typeof u6Items === 'function' ? u6Items : null, coverBits: typeof coverBits === 'function' ? coverBits : null,
-  hrLine: typeof hrLine === 'function' ? hrLine : null, stText: typeof stText === 'function' ? stText : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; } };\n` + src.slice(tail);
+  hrLine: typeof hrLine === 'function' ? hrLine : null, stText: typeof stText === 'function' ? stText : null, review: review, allows: typeof allows === 'function' ? allows : null, pendingRows: pendingRows, seen: function (v) { SEEN0 = v; },
+  ubCdn: typeof ubCdn === 'function' ? ubCdn : null, evPill: typeof evPill === 'function' ? evPill : null, rvKind: typeof rvKind === 'function' ? rvKind : null };\n` + src.slice(tail);
 const el = () => new Proxy(function () {}, { get: (t, k) => k === 'length' ? 0 : k === Symbol.toPrimitive ? () => '' : el(), apply: () => el(), set: () => true });
 globalThis.window = { AG_BOOT: {}, addEventListener() {}, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }) };
 globalThis.document = { getElementById: () => el(), querySelector: () => el(), querySelectorAll: () => [], addEventListener() {}, createElement: el, body: el(), documentElement: el(), hidden: true };
@@ -197,6 +198,33 @@ for (const lang of ['tr', 'en']) {
   const adEks = cat('CLOUD_CATALOG').filter(k => !clT[k] || clT[k] !== pvTR('cl_' + k)).map(k => 'cl:' + k + '=' + clT[k] + '/' + pvTR('cl_' + k))
     .concat(cat('SVC_CATALOG').filter(k => !svT[k] || svT[k] !== pvTR('pv_src_' + k)).map(k => 'svc:' + k + '=' + svT[k] + '/' + pvTR('pv_src_' + k)));
   chk('motorun hazır kaynak adları panelinkiyle aynı (cl_one / sv_one ↔ cl_* / pv_src_*)', cat('CLOUD_CATALOG').length >= 7 && cat('SVC_CATALOG').length >= 15 && !adEks.length, adEks.join(', '));
+  // 1.19.26 (H53): hazır kaynağın ALT LİSTELERİ de (svc_urls'in "ad|adres" kayıtları; google-common, openai-gptbot …) iki dilde panelin adıyla —
+  // panel svName svs_* ("Googlebot"), motor svc_label "Google · common" diyordu; bekçi yalnız kutu adlarına bakıyordu. Motorun adı dil
+  // bloklarındaki M_SVS_<ad> (tire alt çizgi), panelinki svs_<ad>; ikisinde de TR ilk, EN ikinci tanım
+  const suB = (/\nsvc_urls\(\) \{[\s\S]*?\n\}/.exec(mot) || [''])[0];
+  const subs = Array.from(new Set((suB.match(/[ "]([a-z0-9]+-[a-z0-9-]+)\|(?:https?:|\$)/g) || []).map(x => x.slice(1, x.indexOf('|')))));
+  const allV = (re) => { const o = []; let m; while ((m = re.exec(src)) !== null) o.push(m[1]); return o; };
+  const subEks = [];
+  subs.forEach(n => {
+    const pv = allV(new RegExp("'svs_" + n.replace(/-/g, '\\-') + "': '((?:[^'\\\\]|\\\\.)*)'", 'g'));
+    const mv = []; const re = new RegExp('M_SVS_' + n.replace(/-/g, '_') + '="([^"]*)"', 'g'); let m; while ((m = re.exec(mot)) !== null) mv.push(m[1]);
+    if (pv.length < 2 || mv.length < 2 || pv[0] !== mv[0] || pv[1] !== mv[1]) subEks.push(n + ' panel ' + pv.join('/') + ' motor ' + mv.join('/'));
+  });
+  chk('motorun alt liste adları panelinkiyle aynı, iki dilde (M_SVS_* ↔ svs_*)', subs.length >= 7 && !subEks.length, 'alt liste ' + subs.length + ': ' + subEks.join(', '));
+  // 1.19.26 (H51): "CDN arkasından gelen" — motorun ub_cdn'i (bildirim) / AWK_UBC (özet sayısı) ile panelin ubCdn'i (rozet, süzgeç) aynı
+  // alanlardan (n, cdn, csfr) aynı kararı verir; rozetin adı, rengi ve Kontrol süzgeci o karardan. Tablo birim testindekiyle aynı
+  const ubT = [[2, 2, 0, 1], [3, 2, 0, 0], [2, 2, 1, 0], [1, 0, 0, 0], [1, 1, 0, 1], [0, 0, 0, 0]], ubE = [];
+  const motUb = /\nub_cdn\(\) \{ \[ "\$\{2:-0\}" -gt 0 \] && \[ "\$\{2:-0\}" -ge "\$\{1:-0\}" \] && \[ "\$\{3:-0\}" -eq 0 \]; \}/.test(mot);
+  if (AG.ubCdn && AG.evPill && AG.rvKind) {
+    AG.set({ config: {}, review: [], events: [] }, 'tr');
+    ubT.forEach(([n, c, r, w]) => {
+      const e = { type: 'under_ban', cidr: '198.51.100.9', ck: 'cc', cn: 'FR', n: n, cdn: c, csfr: r };
+      const p = AG.evPill(e), k = AG.rvKind(e);
+      const ok = (AG.ubCdn(e) ? 1 : 0) === w && (w ? /data-st="warn"/.test(p) || /ag-pill-dw|ag-pill-warn/.test(p) : /leak/.test(p)) && p.indexOf(AG.t(w ? 'ev_under_cdn' : 'ev_under_ban')) >= 0 && k === (w ? 'ubc' : 'ub');
+      if (!ok) ubE.push(n + '/' + c + '/' + r + ' → ' + p + ' ' + k);
+    });
+  } else ubE.push('ubCdn / evPill / rvKind yok');
+  chk('CDN arkasından gelen tek kural: motor ub_cdn ↔ panel ubCdn aynı tabloda; rozet adı, rengi (leak değil) ve Kontrol süzgeci ondan', motUb && !ubE.length, (motUb ? '' : 'motorda ub_cdn kuralı değişti · ') + ubE.join(' | '));
   // 1.16.40: arızanın adı ve motorun konusu yan yana yazılınca ad bir kez (hrLine / hrDet); çubuk, sorun satırı ve Geçmiş satırı
   const hrRaw = (src.match(/hrName\([a-z.]+\) \+ \([a-z.]+ \? ': ' \+|e\.m !== hrName\(/g) || []);
   const hl = typeof AG.hrLine === 'function' ? AG.hrLine('CdnFail', AG.t('hr_cdnfail') + ' (4)') : '';

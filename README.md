@@ -210,6 +210,11 @@ settings, with no prompts. `config.env` is left untouched.
   CDN (the firewall sees the CDN, not the visitor). The CDN cause is found for
   IPv6 addresses too: Apache writes the client as `ADDRESS:port`, and the port
   is dropped the way lfd drops it (`LF_APACHE_ERRPORT`).
+  When every new IP of such a record hit a site behind a CDN and none of them
+  was banned while CSF was reloading, the record shows as *Behind a CDN*
+  instead (its own finding name, filter and amber badge): it is not a leak, so
+  it is not sent by email or Slack and the weekly summary does not count it;
+  History and *Needs review* still keep it.
   Every row says the latest date it drops off the list by itself if nothing new comes:
   the review period (*Days kept in the list*, default 7 days) after its last attempt,
   warning or violation. Rows are re-checked against today's data and drop earlier
@@ -564,7 +569,7 @@ its own:
   server-IP, open-service and violation-under-a-ban rows of *Needs review*,
   sent once per IP, range or ban per day (an ignored IP only once its failed
   attempts reach lfd's own threshold within `LF_INTERVAL`; a violation under a ban only when
-  a new IP shows up) and never for what you muted. Both go by email at the end
+  a new IP shows up, and not when all its new IPs came from behind a CDN) and never for what you muted. Both go by email at the end
   of the run and on Slack collected into at most one message per
   `SLACK_BATCH_MIN` minutes (default 60); problems (firewall and plugin, list
   filling up, sources) go to Slack right away (once when they start and once when

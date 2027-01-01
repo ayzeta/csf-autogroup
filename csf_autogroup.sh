@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.25" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.26" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -910,7 +910,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AVIOL="İzinli IP'den ihlal (Geçmiş'e yazıldı): %s → %s, son 24 saatte %s kez"
   M_POPEN="Açık servis (Geçmiş'e yazıldı): %s kısmi banından sonra açık kalan servislere %s IP ihlal etti"
   M_AVIOL_SUBJ="%s izinli IP'den ihlal"; M_AVIOL_BODY="lfd'nin ban eşiğine ulaşan ama banlanmayan ya da banı işlemeyen IP'ler (izinli, yoksayılan ya da sunucunun kendi adresi); IP başına günde bir kez:"
-  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"; M_WL_SVC="izinli servis %s (%s)"; M_V6_SVCOFF="izin CSF'e girmiyor (IPv6 izin satırları yalnız CSF'te IPv6 açık ve sunucunun genel IPv6 adresi varken yazılır): banlar bu adrese işler"
+  M_AV_N="%s kez"; M_AV_SRC="izin kaydı: %s"; M_AV_LAST="son: %s (%s)"; M_WL_SVC="izinli servis %s (%s)"; M_WL_SVC0="izinli servis listesi (%s)";M_V6_SVCOFF="izin CSF'e girmiyor (IPv6 izin satırları yalnız CSF'te IPv6 açık ve sunucunun genel IPv6 adresi varken yazılır): banlar bu adrese işler"
   # günlüklerde denenenler (acct_text; panelde ac_*)
   M_ACCT_mail="denenen posta hesapları: %s"; M_ACCT_ssh="denenen SSH kullanıcıları: %s"; M_ACCT_ftp="denenen FTP hesapları: %s"
   M_ACCT_cp="denenen cPanel/WHM girişleri: %s"; M_ACCT_htp="denenen web şifresi kullanıcıları: %s"; M_ACCT_web="hedef: %s"; M_ACCT_N="hatalı giriş"; M_ACCT_NW="engellendi"; M_ACCT_MORE="ve %s tane daha"
@@ -921,6 +921,9 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_AVK_b="ban işlemiyor"; M_AVK_i="lfd yoksaydı"; M_AVK_y="yoksayılıyor"; M_AVK_s="sunucu IP'si"
   M_POPEN_SUBJ="%s açık servis"; M_POPEN_BODY="Kısmi banın açık bıraktığı servislere eşik kadar ihlal geldi; ban değiştirilip onlar da kapatılabilir:"; M_POPEN_L="%s · açık servislere bandan sonra %s IP ihlal etti"
   M_UNDER="Ban altında ihlal (Geçmiş'e yazıldı): %s altında %s yeni IP"
+  M_UNDER_C="CDN arkasından gelen (Geçmiş'e yazıldı, bildirilmez): %s altında %s yeni IP"
+  M_SVS_google_common="Googlebot"; M_SVS_google_special="Özel botlar"; M_SVS_google_user="Kullanıcı istekleri"; M_SVS_google_user_google="Kullanıcı istekleri (Google)"
+  M_SVS_openai_gptbot="GPTBot"; M_SVS_openai_search="Arama botu"; M_SVS_openai_user="ChatGPT kullanıcı istekleri"
   M_LFDNB_SUBJ="%s lfd ağ banı"; M_LFDNB_BODY="lfd, CSF'in LF_NETBLOCK ayarıyla aşağıdaki blokları kendisi kalıcı banladı (eklentinin kararı değil; Ayarlar → Ban kuralları'nda kapatılması önerilir):"
   M_LFDNB_L="%s -> %s"
   M_UNDER_SUBJ="%s ban altında ihlal"; M_UNDER_BODY="Bir ban ihlal edilen servisi kapatırken lfd'nin sonradan banladığı IP'ler (eşiklere sayılmaz); ban başına günde bir kez, yalnız yeni IP'ler:"
@@ -1298,7 +1301,7 @@ else
   M_AVIOL="Violation from allowed IP (recorded in History): %s → %s, %s times in the last 24 hours"
   M_POPEN="Open service (recorded in History): after the partial ban on %s, %s IPs hit the services it leaves open"
   M_AVIOL_SUBJ="%s violations from allowed IPs"; M_AVIOL_BODY="IPs that reached lfd's ban threshold but were not banned or whose ban does not work (allowed, ignored or the server's own address); once per IP per day:"
-  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"; M_V6_SVCOFF="the allow is not in CSF (IPv6 allow lines are written only while IPv6 is on in CSF and the server has a public IPv6 address): bans apply to this address"
+  M_AV_N="%s times"; M_AV_SRC="allow entry: %s"; M_AV_LAST="last: %s (%s)"; M_WL_SVC="the allowed service %s (%s)"; M_WL_SVC0="an allowed-service list (%s)";M_V6_SVCOFF="the allow is not in CSF (IPv6 allow lines are written only while IPv6 is on in CSF and the server has a public IPv6 address): bans apply to this address"
   M_ACCT_mail="mail accounts tried: %s"; M_ACCT_ssh="SSH users tried: %s"; M_ACCT_ftp="FTP accounts tried: %s"
   M_ACCT_cp="cPanel/WHM logins tried: %s"; M_ACCT_htp="web password users tried: %s"; M_ACCT_web="targets: %s"; M_ACCT_N="failed"; M_ACCT_NW="blocked"; M_ACCT_MORE="and %s more"
   M_PERMB="Repeat ban (PERMBLOCK): in the last %s, at least %s temp bans, made permanent"; M_PB_SVC="earlier ban: %s"; M_SVCN_manual="manual ban"
@@ -1307,6 +1310,9 @@ else
   M_AVK_b="ban not working"; M_AVK_i="ignored by lfd"; M_AVK_y="ignored"; M_AVK_s="server IP"
   M_POPEN_SUBJ="%s open services"; M_POPEN_BODY="The services a partial ban leaves open took violations up to the threshold; change the ban to close them too:"; M_POPEN_L="%s · %s IPs hit the open services since the ban"
   M_UNDER="Violation under a ban (recorded in History): under %s, %s new IPs"
+  M_UNDER_C="Behind a CDN (recorded in History, not notified): under %s, %s new IPs"
+  M_SVS_google_common="Googlebot"; M_SVS_google_special="Special bots"; M_SVS_google_user="User requests"; M_SVS_google_user_google="User requests (Google)"
+  M_SVS_openai_gptbot="GPTBot"; M_SVS_openai_search="Search bot"; M_SVS_openai_user="ChatGPT user requests"
   M_LFDNB_SUBJ="%s lfd network ban(s)"; M_LFDNB_BODY="lfd banned the following blocks permanently on its own through CSF's LF_NETBLOCK setting (not the plugin's decision; turning it off under Settings → Ban rules is recommended):"
   M_LFDNB_L="%s -> %s"
   M_UNDER_SUBJ="%s violations under a ban"; M_UNDER_BODY="IPs lfd banned later although a ban already closed the service they hit (not counted towards thresholds); once per ban per day, new IPs only:"
@@ -2293,6 +2299,17 @@ part_open_events() {
 # bir, yalnız daha önce bildirilmemiş IP'lerle (yeni IP yoksa yinelenmez). İşaret dosyası under.seen: "gün<TAB>IP'ler<TAB>anahtar".
 # Banın anında csf -r çalışıyorsa söylenir: yükleme sırasında güvenlik duvarı kısa süre açık kalır (ölçüldü, CSF 16.33: ~2,7 sn).
 # Kaynak tur kayıtları (run olayının csfr / csfr_t alanları: turun kendi yüklemeleri ve izinli servis aracınınki) ve süren tur.
+# CDN ARKASINDAN GELEN (H51, 1.19.26) — TEK TANIM: kaydın BÜTÜN yeni IP'leri CDN arkasındaki bir siteyi hedeflemiş (cdn_hit) ve hiçbiri CSF
+# yeniden yüklenirken banlanmamış (csfr 0). Güvenlik duvarı bu istekleri CDN'in adresinden görür, ban onları kesemez: sızıntı değil.
+# Olay türü yine under_ban (dış sözleşme: tür / durum adları değişmez), ayrım olayın n / cdn / csfr alanlarından. Karar üç yerde aynı
+# alanlarla: bu işlev (bildirim), AWK_UBC ubcdn (haftalık özetin sayısı) ve panelin ubCdn'i (rozet, süzgeç). Bildirime (e-posta / Slack)
+# girmez; olay Geçmiş'e yine yazılır, Kontrol edilecekler satırı yine kurulur. Karışık kayıt (bir IP bile CDN dışı ya da csf -r) eskisi gibi
+ub_cdn() { [ "${2:-0}" -gt 0 ] && [ "${2:-0}" -ge "${1:-0}" ] && [ "${3:-0}" -eq 0 ]; }     # N CDN CSFR → 0: CDN arkasından gelen
+AWK_UBC='function ubcdn(l,  n, c, r) { n = c = r = 0
+    if (match(l, /"n":[0-9]+/)) n = substr(l, RSTART + 4, RLENGTH - 4) + 0
+    if (match(l, /"cdn":[0-9]+/)) c = substr(l, RSTART + 6, RLENGTH - 6) + 0
+    if (match(l, /"csfr":[0-9]+/)) r = substr(l, RSTART + 7, RLENGTH - 7) + 0
+    return c > 0 && c >= n && r == 0 }'
 under_events() {
     UB_MAIL=(); UB_N=0
     sgl_elig
@@ -2326,12 +2343,13 @@ under_events() {
         # yeniden yüklendi (kaç IP, en son yükleme, pencere dk); cdn / cdn_s — hedeflenen site CDN arkasında (kaç IP, "site (kim)")
         jstr "$cds"
         ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=$cd" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J"
+        SD[$key]="$TODAY"; SI[$key]+="$nw"
+        if ub_cdn "$cnt" "$cd" "$cr"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; continue; fi     # CDN arkasından gelen: bildirilmez (H51)
         log "$(m "$M_UNDER" "$desc" "$cnt")"
         UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
         [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
         [ "$cd" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$cd" "${cds//(other)/($M_CDN_OTHER)}")")
         UB_MAIL+=("${x%$NL}"); UB_N=$((UB_N + cnt))
-        SD[$key]="$TODAY"; SI[$key]+="$nw"
     done < <(printf '%s\n' "${!UK[@]}" | sort)
     # işaretler yalnız yürürlükteki kapsamalar için tutulur (kapsama kalkınca defterle birlikte düşer)
     [ "$DRY" = 1 ] && return 0          # deneme turu hesaplar ve bildirimi gösterir; olay (ev) ve işaret yazılmaz
@@ -4173,6 +4191,11 @@ wl_short() {     # İZİN_KAYDI_METNİ → REPLY = okunur biçim; panelin wlShor
         if [[ "$s" == *" · "* ]]; then x="${s%%" · "*}"; s="${s#*" · "}"; else x="$s"; s=""; fi
         if [[ "$x" =~ services\.allow\ \(([^\)]+)\):\ ([0-9./]+) ]]; then
             a="${BASH_REMATCH[1]}"; b="${BASH_REMATCH[2]}"; svc_label "$a"; x=$(m "$M_WL_SVC" "$REPLY" "$b")
+        elif [[ "$x" =~ services\.allow:\ ([0-9A-Fa-f:./]+)(\ \(csf_autogroup:\ service\ ([A-Za-z0-9_-]+)\))? ]]; then
+            # IPv6 izin satırı (v6_scan: "csf_autogroup.services.allow: aralık (csf_autogroup: service AD)"; H54, 1.19.26): ham dosya adı değil
+            # servisin adı; yorumsuz satırda yalnız "izinli servis listesi"
+            b="${BASH_REMATCH[1]}"; a="${BASH_REMATCH[3]}"
+            if [ -n "$a" ]; then svc_label "$a"; x=$(m "$M_WL_SVC" "$REPLY" "$b"); else x=$(m "$M_WL_SVC0" "$b"); fi
         elif [[ "$x" == *" → "* ]]; then
             pre="${x%%" → "*}"; rest="${x#*" → "}"; x="$pre${rest#"${rest%%:*}"}"
         fi
@@ -8194,6 +8217,7 @@ v6_ub_events() {
         cov_text "$tk"; desc="$REPLY"; cov_parts "$tk"; jstr "$CVN"; b="$REPLY"
         ip6_lines "$nw" UB; x="$REPLY"; jstr "$cds"
         ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$cr" "cr_t=$crt" "cr_iv=$(( CW_IV / 60 ))" "cdn=$cd" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\""
+        if ub_cdn "$cnt" "$cd" "$cr"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; SD[$key]="$TODAY"; SI[$key]+="$nw"; continue; fi   # CDN arkasından gelen (H51): bildirilmez
         log "$(m "$M_UNDER" "$desc" "$cnt")"
         UB_MAIL+=("$(m "$M_UNDER_L" "$desc" "$(stamp_text "@$t0"; printf '%s' "$REPLY")" "$cnt")")
         [ "$cr" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$cr" "$(( CW_IV / 60 ))" "$(stamp_text "@$crt"; printf '%s' "$REPLY")" "$([ "$kd" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
@@ -8834,7 +8858,7 @@ declare -A L6_CM=() L6_INC=()
 do_lookup6() {
     local ip="$1" h txt now csf6=0 i t a m tc ud en x1 x2 deny="" temp="" wl="" lig="" wfull=0 self=false u s f al_l="" al_t="" svcin=0
     L6_CM=(); L6_INC=(); L6_ST=""; L6_TXT=""; L6_SELF=false; L6_CSF6=0; L6_CL=""
-    local -a KS=("" "" "" "" "" "") FU=(0 0 0 0 0 0) PA=(0 0 0 0 0 0) AF=(-1 -1 -1 -1 -1 -1) AS=("" "" "" "" "" "") UN=()
+    local -a KS=("" "" "" "" "" "") FU=(0 0 0 0 0 0) PA=(0 0 0 0 0 0) AF=(-1 -1 -1 -1 -1 -1) AS=("" "" "" "" "" "") ASV=("" "" "" "" "" "") UN=()
     if [[ "$ip" == */* ]] || ! ip6_hex "$ip"; then
         if [ "$JSON" = 1 ]; then jstr "$(m "$M_BAD_IP6" "$ip")"; echo "{\"ok\":false,\"error\":$REPLY}"; else m "$M_BAD_IP6" "$ip"; echo; fi
         return 2
@@ -8895,7 +8919,9 @@ do_lookup6() {
                 fi ;;
             allow|tallow)     # düz izin ve portsuz geçici izin: bütün portlar (ff 1); gelişmiş satır tek portluk (ff 0)
                 [ "$m" = all ] && s=1 || s=0
-                if [ "$s" -gt "${AF[i]}" ]; then AF[i]=$s; AS[i]="$x1"; fi
+                if [ "$s" -gt "${AF[i]}" ]; then AF[i]=$s; AS[i]="$x1"
+                    # izinli servis satırının servisi (yorum "csf_autogroup: service AD"; H54, 1.19.26): kart ham dosya adı yerine servisin adını yazar
+                    ASV[i]=""; [[ "$x2" =~ csf_autogroup:\ service\ ([A-Za-z0-9_-]+) ]] && ASV[i]="${BASH_REMATCH[1]}"; fi
                 # izinli servisin IPv6 izni CSF'te kural (H49, 1.19.25): satır eklentinin izinli servis dosyasından (SVC_OUT; yalnız IPv6 kapısı açıkken yazılır)
                 [ "$i" = 1 ] && [ "$t" = allow ] && [[ "$x1" == "${SVC_OUT##*/}: "* ]] && svcin=1
                 if [ "$i" = 1 ] && { [ -z "$wl" ] || [ "$s" = 1 ] && [ "$wfull" = 0 ]; }; then wl="$x1${x2:+ ($x2)}"; wfull=$s; fi
@@ -8933,7 +8959,7 @@ do_lookup6() {
         [ "${PA[j]}" = 1 ] && e=part; [ "${FU[j]}" = 1 ] && e=ban; [ "${AF[j]}" = 1 ] && e=alw
         [ "$j" = 1 ] && [ "$self" = true ] && e=alw
         o="{\"e\":\"$e\",\"k\":[${KS[j]}]"
-        if [ "${AF[j]}" -ge 0 ]; then jstr "${AS[j]}"; o+=",\"al\":{\"ff\":${AF[j]},\"src\":$REPLY}"; fi
+        if [ "${AF[j]}" -ge 0 ]; then jstr "${AS[j]}"; o+=",\"al\":{\"ff\":${AF[j]},\"src\":$REPLY${ASV[j]:+,\"svc\":\"${ASV[j]}\"}}"; fi
         [ "$j" = 1 ] && [ "$self" = true ] && o+=",\"self\":1"
         [ "$j" -ge 2 ] && [ "${SU[j]}" = 1 ] && o+=",\"self\":1"     # birimin içinde sunucunun adresi (kart ban sunmaz)
         REPLY="$o}"; ST6_E="$e"; }
@@ -10272,10 +10298,13 @@ sv_one() { src_lbl "svc:$1" && return 0
         pingdom) REPLY="Pingdom" ;; statuscake) REPLY="StatusCake" ;; monitoring360) REPLY="360 Monitoring" ;; shortpixel) REPLY="ShortPixel" ;;
         microsoft365) REPLY="Microsoft 365" ;; quiccloud) REPLY="QUIC.cloud" ;;
         *) local c; for c in $SVC_CATALOG; do [[ "$1" == "$c"-* ]] && { sv_one "$c"; REPLY="$REPLY · ${1#"$c"-}"; return 0; }; done; REPLY="$1" ;; esac; }
-svc_label() {    # İZİNLİ SERVİS KAYNAĞI → REPLY = görünen ad: "google-common" → "Google · common", "extra-odeme" → kutunun başlığı
-    local r
+svc_label() {    # İZİNLİ SERVİS KAYNAĞI → REPLY = görünen ad: "google-common" → "Googlebot", "extra-odeme" → kutunun başlığı
+    # Hazır kaynağın alt listesi (google-common, openai-gptbot …) panelin adıyla (svName'in svs_* metinleri; H53, 1.19.26: önce motor
+    # "Google · common", panel "Googlebot" diyordu). Sıra panelinkiyle aynı: alt listenin adı, sonra kutu başlığı / katalog adı
+    local r v
     case "$1" in extra-*--*) r="${1#extra-}"; sv_one "${r%%--*}"; local b="$REPLY"; src_lbl "svc:$r" || REPLY="${r#*--}"; REPLY="$b · $REPLY" ;;
-        extra-*) sv_one "${1#extra-}" ;; *) sv_one "$1" ;; esac
+        extra-*) sv_one "${1#extra-}" ;;
+        *) v="M_SVS_${1//-/_}"; if [[ "$v" =~ ^[A-Za-z0-9_]+$ ]] && [ -n "${!v:-}" ]; then REPLY="${!v}"; else sv_one "$1"; fi ;; esac
 }
 cloud_srcline() { # HAZIR_LİSTE_ADI → REPLY = araca verilecek "ad|adres[|süzgeç[|desen]]" satırı (adresi yoksa boş). Tek kurucu:
     # cloud_srclist (seçili listeler) ve cloud_probe (seçili olmayanlar) aynı satırı verir. Önce cloud_probe süzgeçsiz ve desensiz
@@ -13908,9 +13937,10 @@ digest_build() { # → DG_SUBJ, DG_BODY
     local -A C=()
     if [ -r "$EVENTS_FILE" ]; then
         local d0; d0=$(date -d "$(date -d "@$since" +%Y-%m-%d) 00:00" +%s 2>/dev/null) || d0=$since    # gün kovaları yerel gece yarısından (grafikle aynı)
-        while IFS='|' read -r k a; do C[$k]="$a"; done < <(awk -v s="$since" -v d0="$d0" "$AWK_EVC"'
+        while IFS='|' read -r k a; do C[$k]="$a"; done < <(awk -v s="$since" -v d0="$d0" "$AWK_EVC"$'\n'"$AWK_UBC"'
             match($0, /"t":[0-9]+/) { t = substr($0, RSTART + 4, RLENGTH - 4) + 0 } t < s { next }
             match($0, /"type":"[a-z0-9_]+"/) { ty = substr($0, RSTART + 8, RLENGTH - 9)
+                if (ty == "under_ban" && ubcdn($0)) next      # CDN arkasından gelen (H51): bildirim gibi özetin sayısına da girmez
                 # blok olayları grafikteki gibi sayılır: sınıf + adres + gün bir kez (evcls)
                 cd = ""; if (match($0, /"cidr":"[0-9a-fA-F.:\/]+"/)) cd = substr($0, RSTART + 8, RLENGTH - 9)
                 L = evcls(ty, cd)
