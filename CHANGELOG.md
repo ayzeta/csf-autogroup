@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.19.28
+
+- An intermediary only hides a violation under a ban when it is known: its address is on the server's allow list
+  (an allowed service, `csf.allow` or a file it includes, `csf.ignore`, a temporary allow, the Imunify360 allow list;
+  for IPv6 the IPv6 allow lines and the allowed services' IPv6 ranges) or Apache wrote port `0` (mod_remoteip takes
+  the address from a header only for its own trusted proxies). Before, any connecting address counted, so someone
+  connecting directly and writing another address into the client address header made the record *Behind a CDN*
+  and it was not reported. An IP whose request was brought by an address not on the allow list is now reported
+  as a violation under a ban, and the email, Slack, History, *Needs review* and the cards add a line naming that
+  address: either someone connects directly and writes the header themselves, or the intermediary in use has not
+  been added to the allowed services. New event fields at the end of `under_ban`: `vu` (how many IPs) and `vu_s`
+  (those addresses); `via` now counts only IPs brought by a known intermediary. The same holds for IPv6.
+- Several addresses of the same allowed service are written once with its name ("QUIC.cloud (address, address)")
+  instead of repeating the name for each address.
+- The intermediary's name is found in every allow entry that covers its address; before, only the first one was
+  read, so an address also written by hand in `csf.allow` showed without the service's name.
+- A "could not be measured" answer is kept with the list of sources looked at; when that list changes (a log
+  becomes readable, its path changes) the question is asked again for the same ban instead of keeping the old
+  answer until it expires.
+
 ## 1.19.27
 
 - *Behind a CDN* is now measured instead of assumed. For a violation under a ban caused by web requests, the plugin

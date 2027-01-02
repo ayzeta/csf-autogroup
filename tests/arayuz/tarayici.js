@@ -574,6 +574,12 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
         ips: [uip('198.51.100.202', 'mod_security (id:2008) triggered', 'web')], via: 1, via_s: 'QUIC.cloud (65.109.39.175)', vx: 0, vq: '' });
       if (!mute('198.51.100.203')) j.review.push({ t: d1 - 50, type: 'under_ban', cidr: '198.51.100.203', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1 - 50, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 1, cdn_s: 'www.site-c.example (QUIC.cloud)', total: 1,
         ips: [uip('198.51.100.203', 'mod_security (id:2008) triggered', 'web')], via: 0, via_s: '', vx: 1, vq: '/usr/local/apache/logs/error_log, /var/log/imunify360-webshield/access.log (-)' });
+      // 1.19.28 (H66 + H68): 204 isteği aynı izinli servisin iki adresi getirdi (motor via_join: ad bir kez) → CDN arkasından gelen; 205 isteği izin
+      // listesinde olmayan bir adres getirdi (vu 1; motor via_of viau) → ban altında ihlal, notta ub_vu satırı ve adresin kart bağlantısı
+      if (!mute('198.51.100.204')) j.review.push({ t: d1 - 60, type: 'under_ban', cidr: '198.51.100.204', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1 - 60, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: 1,
+        ips: [uip('198.51.100.204', 'mod_security (id:2008) triggered', 'web')], via: 1, via_s: 'QUIC.cloud (65.109.39.175, 65.109.39.176)', vx: 0, vq: '', vu: 0, vu_s: '' });
+      if (!mute('198.51.100.205')) j.review.push({ t: d1 - 70, type: 'under_ban', cidr: '198.51.100.205', ck: 'cl', cn: 'aws', cm: 'svc', tcp: '80,443', udp: '443', since: d0, n: 1, last: d1 - 70, csfr: 0, cr_t: 0, cr_iv: 60, cdn: 0, cdn_s: '', total: 1,
+        ips: [uip('198.51.100.205', 'mod_security (id:2008) triggered', 'web')], via: 0, via_s: '', vx: 0, vq: '', vu: 1, vu_s: '203.0.113.50' });
       // 1.16.57: bu IP'nin kendi geçici banı (canlıdaki gibi: kiralık listede ihlal, sonra lfd geçici banladı) → Şu an "geçici banlı",
       // kalan süre çipin altında. Önce çipin içindeydi, dar sütunda çip üç satırlık bir kütleye dönüyordu (canlı, 20.38.175.95)
       if (!j.sts || Array.isArray(j.sts)) j.sts = {};
@@ -1439,7 +1445,7 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     if (cdn && cdn.chip) {
       await tik(page, '#ag-sec-review [data-act="rvf"][data-f="ubc"]'); await page.waitForTimeout(400);
       const fr = await page.evaluate(() => Array.from(document.querySelectorAll('#ag-lb-rv .ag-item[data-row]')).map(r => r.getAttribute('data-row')));
-      check('Kontrol edilecekler · "CDN arkasından gelen" süzgeci yalnız o kayıtları gösterir', fr.length >= 1 && fr.every(c => c === '198.51.100.201' || c === '198.51.100.202'), fr.join(', '));
+      check('Kontrol edilecekler · "CDN arkasından gelen" süzgeci yalnız o kayıtları gösterir', fr.length >= 1 && fr.every(c => c === '198.51.100.201' || c === '198.51.100.202' || c === '198.51.100.204'), fr.join(', '));
       await tik(page, '#ag-sec-review [data-act="rvf"][data-f="all"]'); await page.waitForTimeout(400);
     }
     // 1.19.27 (H52): karar ölçülen aracıdan — 202 (via 1, hedef site CDN'siz) CDN arkasından gelen, notta aracının adı ve adresi; 203 (hedef site CDN
@@ -1450,6 +1456,14 @@ function apiSon(n) {      // son n API isteği: "a=… başladı +ms, süre ms |
     check('Kontrol edilecekler · isteği kim getirdi (H52): aracı üzerinden gelen kayıt amber, notta "QUIC.cloud (65.109.39.175)"; ölçülemeyen kayıt leak, notta bakılan kaynaklar ve okunamayan; CDN sözü iddiasız',
       !!via.a && !!via.b && via.a.st === 'warn' && /QUIC\.cloud \(65\.109\.39\.175\)/.test(via.a.note) && via.b.st === 'leak' && /(ölçülemedi|could not be measured)/.test(via.b.note) &&
       /access\.log \((okunamadı|unreadable)\)/.test(via.b.note) && /www\.site-c\.example \(QUIC\.cloud\)/.test(via.b.note) && !/(kesemez|cannot cut)/.test(via.b.note.replace(/^.*?(CDN arkasında|behind a CDN)/, '')), JSON.stringify(via));
+    // 1.19.28 (H66 + H68): tanınmayan aracı satırı (ub_vu) ban altında ihlal rozetiyle, notta açıklama ve aracının adresi kart bağlantısı (asıl bağlanan);
+    // aynı izinli servisin iki adresi adıyla bir kez, iki adres de bağlantı. Eski panelde ub_vu yok: düşer
+    const vu = await page.evaluate(() => { const g = c => { const r = document.querySelector('.ag-item[data-row="' + c + '"]'), p = r && r.querySelector('.ag-td-state [data-st]'), n = r && r.querySelector('.ag-tr-note');
+      return r ? { st: p ? p.getAttribute('data-st') : '', note: ((n || {}).textContent || '').replace(/\s+/g, ' '), links: n ? Array.from(n.querySelectorAll('.ag-cidr[data-ip]')).map(e => e.getAttribute('data-ip')) : [] } : null; };
+      return { a: g('198.51.100.204'), b: g('198.51.100.205') }; });
+    check('Kontrol edilecekler · tanınmayan aracı (H66): kayıt ban altında ihlal (leak), notta "izin listesinde olmayan" satırı ve aracının adresi kart bağlantısı; aynı servisin iki adresi "QUIC.cloud (a, b)" (H68), ikisi de bağlantı',
+      !!vu.a && !!vu.b && vu.b.st === 'leak' && /(izin listesinde olmayan bir adres getirdi|not on the allow list)/.test(vu.b.note) && vu.b.links.indexOf('203.0.113.50') >= 0 &&
+      vu.a.st === 'warn' && /QUIC\.cloud \(65\.109\.39\.175, 65\.109\.39\.176\)/.test(vu.a.note) && vu.a.links.indexOf('65.109.39.175') >= 0 && vu.a.links.indexOf('65.109.39.176') >= 0, JSON.stringify(vu));
     // tek kural (rvStates): satırın bütün durumları Durum sütununda rozet; not bölümü yalnız açıklama — rozet taşımaz
     const np = await page.evaluate(() => Array.from(document.querySelectorAll('.ag-tbl .ag-tr-note [data-st], .ag-tbl .ag-tr-note .ag-pill')).map(e => e.textContent.trim()).join(', '));
     check('durum standardı: Kontrol edilecekler satırlarının not bölümünde rozet yok (durumlar Durum sütununda)', np === '', np);

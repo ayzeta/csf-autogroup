@@ -883,6 +883,19 @@ cv10=$(grep -c 'function ubCdn(u) { if (!u) return false; var v = u.via != null 
 if [ "$cv1" = 5 ] && [ "$cv2" = 1 ] && [ "$cv3" = 1 ] && [ "$cv3b" = 1 ] && [ "$cv4" = 4 ] && [ "$cv5" = 0 ] && [ "$cv6" = 1 ] && [ "$cv7" = 2 ] && [ "$cv8" = 2 ] && [ "$cv9" -ge 1 ] && [ "$cv10" = 1 ]; then
     echo "GEÇTİ: isteği kim getirdi tek işlev (via_of / via_load; dört yol ua_add'den, bildirim ub_mail'den, WebShield yalnız kaynak kataloğunda, panel ubCdn via alanından)"
 else echo "DÜŞTÜ: isteği kim getirdi tek işlev değil (tanımlar $cv1/5, AWK_VIA $cv2/1, via_of çağrısı $cv3/1 (ua_add'de $cv3b/1), ua_add çağıran yol $cv4/4, yollarda doğrudan csfr_hit / cdn_hit $cv5/0, M_UNDER_L $cv6/1, ub_mail çağrısı $cv7/2, WEBSHIELD_LOG $cv8/2, PEER $cv9/1+, panel ubCdn via $cv10/1)"; F=$((F + 1)); fi
+# TANINAN ARACI TEK KARAR (H66 + H64 + H68, 1.19.28): aracının tanınıp tanınmadığı (VIA_NK) ve adı yalnız via_name'de (izin listesinin okuyucuları:
+# wl_overlap, wl_svc_of, v6_svc_of, v6_alw_has), via_of VIA_NK'yı okur; izinli servis kaydının adı "services.allow (AD)" yalnız wl_svc_of'ta
+# ve gösterimde (wl_short) okunur — ilk çakışan kaydın metnine bakan ikinci yer yok; aracıların yazımı (UA_VS / UA_US) yalnız via_join'den;
+# panel tanınmayan aracıyı ub_vu satırıyla gösterir, ubCdn kuralı değişmez (via alanı yalnız tanınan). Eski motorda via_join / VIA_NK yok: düşer
+cw1=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /VIA_NK=/ { print fn }' "$SHF" | sort -u | paste -sd' ' -)
+cw2=$(awk '/^via_of\(\) \{/ { p = 1 } p && /VIA_NK/ { n++ } p && /^}$/ { exit } END { print n + 0 }' "$SHF")
+cw3=$(awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(.*/, "", fn) } !/^[[:space:]]*#/ && /services\\\.allow\\ \\\(/ { print fn }' "$SHF" | sort -u | paste -sd' ' -)
+cw4=$(grep -c '^via_join() {' "$SHF"); cw5=$(grep -v '^ *#' "$SHF" | grep -oE 'UA_(VS|US)="[^"]*"' | LC_ALL=C sort -u | paste -sd' ' -)
+cw6=$(awk '/^via_name\(\) \{/ { p = 1 } p && /wl_overlap "/ { a++ } p && /wl_svc_of "/ { b++ } p && /v6_svc_of "/ { c++ } p && /v6_alw_has "/ { d++ } p && /^}$/ { exit } END { print (a && b && c && d) ? 1 : 0 }' "$SHF")
+cw7=$(awk '/^  function ubCause\(u\) \{/ { p = 1 } p && /ub_vu/ { n++ } p && /^  \}$/ { exit } END { print n + 0 }' "$J")
+if [ "$cw1" = via_name ] && [ "$cw2" -ge 1 ] && [ "$cw3" = "wl_short wl_svc_of" ] && [ "$cw4" = 1 ] && [ "$cw5" = 'UA_US="" UA_US="$REPLY" UA_VS="" UA_VS="$REPLY"' ] && [ "$cw6" = 1 ] && [ "$cw7" = 1 ]; then
+    echo "GEÇTİ: tanınan aracı tek karar (via_name; ad bütün çakışan kayıtlardan wl_svc_of, yazım via_join, panel ub_vu)"
+else echo "DÜŞTÜ: tanınan aracı tek karar değil (VIA_NK yazan «$cw1» (via_name olmalı), via_of VIA_NK okur $cw2/1+, services.allow adını okuyan «$cw3» (wl_short wl_svc_of olmalı), via_join $cw4/1, UA_VS / UA_US yazımı «$cw5», via_name okuyucuları $cw6/1, panel ub_vu $cw7/1)"; F=$((F + 1)); fi
 # CSF ARTIĞI IPv6 KURALI TEK OKUYUCU (H16, 1.19.17): ip6tables kural dökümü motorda yalnız v6_stray_pass'de okunur (turda v6_stray_scan'den; aday varsa ikinci kez), sonuç
 # dosyası (v6stray) yalnız v6_stray_scan'de yazılır ve v6_stray_load'da okunur; kart, durum, ip_info ve sağlık kaydı o dosyadan. Eklenti
 # CSF'in kuralını SİLMEZ: motorda "ip6tables -D" yalnız kullanıcıya verilen komut metninde (v6_stray_cmd) geçer. Panel S.v6.stray'i yalnız

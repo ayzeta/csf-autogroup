@@ -223,7 +223,17 @@ settings, with no prompts. `config.env` is left untouched.
   is shown as information only. The same holds for IPv6 addresses (Apache
   writes the client as `ADDRESS:port`; the port is dropped the way lfd drops it,
   `LF_APACHE_ERRPORT`).
-  When an intermediary (a CDN or another proxy) brought the requests of every
+  An intermediary counts only when it is known: its address is on the server's
+  allow list (an allowed service, `csf.allow` or a file it includes, `csf.ignore`,
+  a temporary allow, the Imunify360 allow list) or Apache wrote port `0`
+  (mod_remoteip takes the address from a header only for the proxies trusted in
+  its own settings). An IP whose request was brought by an address not on the
+  allow list is reported as a violation under a ban, with a line naming that
+  address: either someone connects directly and writes the client address header
+  themselves, or the intermediary in use has not been added to the allowed
+  services. Several addresses of the same allowed service are written once with
+  its name, e.g. "QUIC.cloud (address, address)".
+  When a known intermediary (a CDN or another proxy) brought the requests of every
   new IP of such a record and none of them was banned while CSF was reloading,
   the record shows as *Behind a CDN* instead (its own finding name, filter and
   amber badge): the ban cannot cut those requests, so it is not a leak, it is
@@ -1231,7 +1241,7 @@ Rebuilt by the next runs (no need to back up): `owners*` (owner data),
 ranges, allocation records, AS names), `services/`, `bkl/`, `cdn_sites`,
 `imunify`, `imunify_white`, `modsec_msgs`, `mailports`, `ccignore`, the
 `*.cache` files, `abuseipdb/c/`, `block_hits`, `block_hits6` (the same for IPv6 ranges), `own_blocks`, `perm_cls`,
-`temp.since`, `csfpost.times`, `via` (who brought the requests of a violation under a ban, as measured from the logs), `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file; `svcx.sig` the settings each combined file was last written with), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
+`temp.since`, `csfpost.times`, `via` (who brought the requests of a violation under a ban, as measured from the logs; a "could not be measured" answer keeps the list of sources looked at and is asked again when that list changes), `guard.sum`, `.guard.v6fail` and `.hits.v6fail` (why the IPv6 twin of the ban guard or of the block counter could not be applied), `dns.end`, `svcx.*` and `svcx6.check` (the Apache test of the IPv6 combined file; `svcx.sig` the settings each combined file was last written with), `v6stray` (leftover CSF IPv6 rules seen by the last run), `st.geo` /
 `st.clp` / `st.sig` (the covering ranges and their rules, kept until an input changes), `st.alw` /
 `st.alw.meta` / `st.alc` (the allow entries and their comments, kept until an allow file changes or a temporary allow ends), `karar.json`
 (the panel's decisions from the last run, see below), and the queues `mailq`,

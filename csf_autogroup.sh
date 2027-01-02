@@ -181,7 +181,7 @@ dirname() {
     printf '%s\n' "${p:-/}"
 }
 
-VERSION="1.19.27" # sürüm — başlangıç log satırında görünür
+VERSION="1.19.28" # sürüm — başlangıç log satırında görünür
 # ── KARAR SABİTLERİ (ayar olmayan, ama bir kararı belirleyen sayılar): adıyla ve TEK yerde. Kodun içinde çıplak sayı yazılmaz
 # (bekçi tests/tek-kaynak "karar sabitleri"); değeri metinde anılan sabit o metinle birlikte denetlenir.
 TEMP_BLOCK_DEF=43200   # CSF'te tek bir geçici ban süresi yokken geçici blok banının süresi (12 saat; 1.15.179 öncesinde her durumda bu)
@@ -934,6 +934,7 @@ if [ "$MSG_LANG" = "tr" ]; then
   M_UNDER_CDN="   %s IP: hedeflediği site CDN arkasında (%s), ama isteği CDN getirmedi ya da kimin getirdiği ölçülemedi"
   M_UNDER_VX="   İsteği kimin getirdiği ölçülemedi: %s (bakılan: %s)"
   M_UNDER_VIA="   Ayrıca %s IP'nin isteğini bir aracı sunucu getirdi (%s): ban bu istekleri kesemez, listede yok"
+  M_UNDER_VU="   %s IP'nin isteğini izin listesinde olmayan bir adres getirdi (%s): ya istemci adresi başlığını kendisi yazan biri doğrudan bağlanıyor ya da kullanılan aracı izinli servislere eklenmemiş. Aracı güvenilir bir servisse izinli servislere ya da csf.allow'a eklenir, değilse bu adres banlanır"
   M_VIA_NOREAD="okunamadı"; M_VIA_NOADDR="adresini günlüğe yazmayan bir aracı"
   M_CDN_OTHER="başka adres"
   M_UK_ban="aralık banı %s"; M_UK_temp="geçici aralık banı %s"; M_UK_part="kısmi ban %s"; M_UK_asn="sağlayıcı banı %s"; M_UK_cc="ülke banı %s"; M_UK_cl="kiralık liste %s"; M_UK_bk="blok listesi %s"
@@ -1326,6 +1327,7 @@ else
   M_UNDER_CDN="   %s IPs: the site they hit is behind a CDN (%s), but the request did not come through the CDN or who brought it could not be measured"
   M_UNDER_VX="   Who brought the request could not be measured: %s (looked at: %s)"
   M_UNDER_VIA="   Also %s IPs had their requests brought by an intermediary server (%s): the ban cannot cut these requests, not listed"
+  M_UNDER_VU="   The requests of %s IPs were brought by an address not on the allow list (%s): either someone connects directly and writes the client address header themselves, or the intermediary in use has not been added to the allowed services. If the intermediary is a trusted service, add it to the allowed services or csf.allow; otherwise ban this address"
   M_VIA_NOREAD="unreadable"; M_VIA_NOADDR="an intermediary that does not log its address"
   M_CDN_OTHER="another address"
   M_UK_ban="range ban %s"; M_UK_temp="temporary range ban %s"; M_UK_part="partial ban %s"; M_UK_asn="provider ban %s"; M_UK_cc="country ban %s"; M_UK_cl="rented-server list %s"; M_UK_bk="blocklist %s"
@@ -2308,7 +2310,7 @@ part_open_events() {
 # Banın anında csf -r çalışıyorsa söylenir: yükleme sırasında güvenlik duvarı kısa süre açık kalır (ölçüldü, CSF 16.33: ~2,7 sn).
 # Kaynak tur kayıtları (run olayının csfr / csfr_t alanları: turun kendi yüklemeleri ve izinli servis aracınınki) ve süren tur.
 # CDN ARKASINDAN GELEN — TEK TANIM (H51 1.19.26; ölçüye bağlandı H52 1.19.27): kaydın BÜTÜN yeni IP'lerinin isteğini bir aracı (CDN, vekil)
-# bağlayıp getirmiş (via_of "via": günlükte ölçülen bağlanan adres) ve hiçbiri CSF yeniden yüklenirken banlanmamış (csfr 0). Ban bu istekleri
+# bağlayıp getirmiş (via_of "via": günlükte ölçülen bağlanan adres, izin listesinde — tanınmayan aracı "viau" sayılmaz, H66) ve hiçbiri CSF yeniden yüklenirken banlanmamış (csfr 0). Ban bu istekleri
 # kesemez: sızıntı değil. Hedef sitenin CDN arkasında olması (cdn_hit) artık karar DEĞİL, yalnız bilgi. Olay türü yine under_ban (dış sözleşme:
 # tür / durum adları değişmez), ayrım olayın n / via / csfr alanlarından; "via" alanı olmayan eski kayıtta 1.19.26 kuralı (cdn). Karar üç
 # yerde aynı alanlarla: bu işlev (bildirim), AWK_UBC ubcdn (haftalık özetin sayısı) ve panelin ubCdn'i (rozet, süzgeç). Karışık kayıtta
@@ -2358,7 +2360,7 @@ under_events() {
         # yüklendi (kaç IP, en son yükleme, pencere dk); cdn / cdn_s — hedeflenen site CDN arkasında (bilgi); SONDA (1.19.27) via / via_s —
         # isteği bir aracı getirdi (kaç IP, aracılar), vx / vq — kimin getirdiği ölçülemedi (kaç IP, bakılan kaynaklar)
         jstr "$UA_CDS"; cds="$REPLY"; ua_json
-        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$cds" "total=$IPS_TOTAL" "ips=$IPS_J" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ"
+        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$cds" "total=$IPS_TOTAL" "ips=$IPS_J" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ" "vu=$UA_VU" "vu_s=$UA_JU"
         SD[$key]="$TODAY"; SI[$key]+="$nw"
         if ub_cdn "$cnt" "$UA_VN" "$UA_CR"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; continue; fi     # CDN arkasından gelen: bildirilmez (H51, H52)
         log "$(m "$M_UNDER" "$desc" "$cnt")"
@@ -4134,6 +4136,19 @@ wl_overlap() {   # LO HI → WL_HIT = çakışan beyaz liste kaydı, satır yoru
     done
     return 1
 }
+wl_svc_of() {    # LO HI → REPLY = aralıkla çakışan izin kayıtlarından İZİNLİ SERVİS kaydının kaynak adı (ham: "quiccloud"), yoksa boş (dönüş 1).
+    # ÇAKIŞAN BÜTÜN kayıtlara bakar (H64, 1.19.28): aynı adres hem elle csf.allow satırında hem izinli servis listesinde olabilir, okuma sırasında
+    # elle satır önce gelir. Kovalı (wl_cands): öğe başına soru izin listesini baştan sona dolaşmaz. Görünen ad svc_label'dan
+    local i
+    REPLY=""
+    [ "$WL_LOADED" = 1 ] || load_whitelist
+    wl_cands "$1" "$2"
+    for i in "${WLCA[@]}"; do
+        (( WL_LO[i] <= $2 && WL_HI[i] >= $1 )) || continue
+        [[ "${WL_TXT[i]}" =~ services\.allow\ \(([^\)]+)\): ]] && { REPLY="${BASH_REMATCH[1]}"; return 0; }
+    done
+    return 1
+}
 wl_pair_txt() {  # İZİN_METNİ → 0 = gelişmiş satırın karşı yön satırı da var (çift: aynı protokol, adres ve port; port alanı karşı türde:
     # gelen d=P ↔ giden s=P, gelen s=P ↔ giden d=P; bütün portlarda tür fark etmez). Ban altında yalnız çift satır trafiği geçirir,
     # tek yönlü satırın açtığı bağlantının cevabı öbür yönde düşer (ölçüldü, CSF 16.33). IP kartı ve aralık banı kararı aynı işlev
@@ -5336,9 +5351,10 @@ cdn_match() {    # ANAHTAR SEBEP → cdn_hit / cdn_hit6'nın ortak çekirdeği: 
 # (tedbirli: gerçek sızıntı kaçmasın); yoksa aracı satırı varsa via; hiç satır yoksa unk. Yalnız web sınıfı sorulur (SSH, posta sorulmaz:
 # bugünkü gibi gerçek ihlal). TOPLU ÖN HESAP: çağıran adayları via_want ile toplar, via_load günlükleri BİR kez okur (adres başına tarama
 # yok); sonuç VIA_FILE'da ("adres|ban anı|sonuç|aracılar", REVIEW_DAYS + 1 gün): panelin durum istekleri aynı adresi yeniden okumaz.
-# Aracının adı izin listesinin okuyucularından (IPv4 wl_overlap, IPv6 v6_svc_of): izinli servis listesindeyse servisin görünen adı.
+# Aracının adı ve TANINIP TANINMADIĞI izin listesinin okuyucularından (via_name; IPv4 wl_overlap + wl_svc_of, IPv6 v6_svc_of + v6_alw_has):
+# izinli servis listesindeyse servisin görünen adı. Tanınmayan aracı (izin listesinde değil; H66 1.19.28) via_of'ta "viau": bildirilir.
 # Adres anahtarı IPv4 yazımı ya da IPv6 32 hane (IPv6 yeni yol: IPv4 okuyucusuna IPv6 verilmez)
-declare -A VIA_Q=() VIA_R=() VIA_A=() VIA_C=() VIA_NM=(); VIA_LD=""; VIA_SRC=""; VIA_FL=(); VIA_TOL=()
+declare -A VIA_Q=() VIA_R=() VIA_A=() VIA_C=() VIA_NM=(); VIA_LD=""; VIA_SRC=""; VIA_FL=(); VIA_TOL=(); VIA_TOU=(); UA_VK=(); UA_UK=()
 AWK_VIA='
 BEGIN { n = split(q, Q, " "); for (i = 1; i <= n; i++) { split(Q[i], f, ","); LO[f[1]] = f[2] + 0; HI[f[1]] = f[3] + 0 }
     split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", mo, " "); for (i = 1; i <= 12; i++) MO[mo[i]] = i; lz = zsec(lz) }
@@ -5381,15 +5397,21 @@ via_want() {     # ADRES BAN_ANI SINIF → yalnız web sınıfı soruya girer (a
     [[ "$2" =~ ^[0-9]+$ ]] && [ "$2" -gt 0 ] || { [ -n "${VIA_R[$1]+x}" ] || { VIA_R[$1]=unk; VIA_A[$1]=""; }; return 0; }
     [ "${VIA_Q[$1]:-0}" -ge "$2" ] || VIA_Q[$1]=$2
 }
-via_srcs() {     # → VIA_SRC = bakılan kaynaklar (yazım: "yol, yol"; okunamayan "yol (-)"); VIA_FL = okunacak dosyalar (BAŞLANGIÇ'tan sonra değişen dönmüş kopyalar dahil)
-    local f r d b s=""; VIA_FL=()
+via_sig() {      # → VIA_SRC = bakılan kaynaklar (yazım: "yol, yol"; okunamayan "yol (-)"). Aynı dizgi "ölçülemedi" sonucunun önbellek imzası (H65):
+    # kaynak okunur olunca ya da yolu değişince imza değişir, soru yeniden sorulur. Dosya listesi kurmaz (ucuz; önbellek denetiminden önce)
+    local f s
     f=$(conf_val MODSEC_LOG); s="${f:-MODSEC_LOG}"; [ -n "$f" ] && [ -r "${f%% *}" ] || s+=" (-)"
+    f="$WEBSHIELD_LOG"; s+=", $f"; [ -n "$f" ] && [ -r "$f" ] || s+=" (-)"
+    VIA_SRC="$s"; VIA_WSF="$f"       # WebShield günlüğünün yolu: via_srcs dosya listesini buradan kurar (yol yalnız burada okunur)
+}
+via_srcs() {     # BAŞLANGIÇ → VIA_SRC (via_sig); VIA_FL = okunacak dosyalar (BAŞLANGIÇ'tan sonra değişen dönmüş kopyalar dahil)
+    local f r d b; VIA_FL=()
+    via_sig
     acct_files MODSEC_LOG && VIA_FL+=("${ACCT_FL[@]}")
-    f="$WEBSHIELD_LOG"; s+=", $f"
+    f="$VIA_WSF"
     if [ -n "$f" ] && [ -r "$f" ]; then VIA_FL+=("$f"); d=$(dirname "$f"); b=$(basename "$f")
         while IFS= read -r r; do [ -r "$r" ] && VIA_FL+=("$r"); done < <(find "$d" -maxdepth 1 -name "$b[-.]*" -newermt "@${1:-0}" 2>/dev/null | sort)
-    else s+=" (-)"; fi
-    VIA_SRC="$s"
+    fi
 }
 via_self() {     # ADRES (anahtar biçimi) → 0 = sunucunun kendi adresi (aracı yerel bir vekil: karar vermez); adres okuyucuları wl (IPv4) / srv6_load
     local a
@@ -5397,16 +5419,20 @@ via_self() {     # ADRES (anahtar biçimi) → 0 = sunucunun kendi adresi (arac�
     srv6_load; for a in "${SRV6_HEX[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1
 }
 via_load() {     # VIA_Q'daki adresler → VIA_R[adres] = direct | via | unk, VIA_A[adres] = aracıların adresleri (virgüllü; "?" = adresi yazılmamış)
-    local IFS=$' \t\n' k t r a x lo=0 now pf="" q="" z; local -a miss=(); local -A VD=() V0=() VC=()
+    local IFS=$' \t\n' k t r a x s sg lo=0 now pf="" q="" z; local -a miss=(); local -A VD=() V0=() VC=()
     printf -v now '%(%s)T' -1
+    # önbellek satırı "adres|ban anı|sonuç|aracılar|imza": imza yalnız unk'ta (bakılan kaynaklar, via_sig; H65) — imzası bugünkü kaynaklardan
+    # farklı (ya da imzasız eski) unk satırı kullanılmaz, soru yeniden sorulur; direct / via kaynaktan bağımsız saklanır
     if [ -z "$VIA_LD" ]; then VIA_LD=1
-        [ -r "$VIA_FILE" ] && while IFS='|' read -r k t r a; do [ -n "$r" ] && VIA_C["$k|$t"]="$r|$a"; done < "$VIA_FILE"
+        [ -r "$VIA_FILE" ] && while IFS='|' read -r k t r a s; do [ -n "$r" ] && VIA_C["$k|$t"]="$r|$a|$s"; done < "$VIA_FILE"
     fi
-    cov_pay
+    cov_pay; via_sig; sg="${VIA_SRC//|/_}"
     for k in "${!VIA_Q[@]}"; do
         [ -n "${VIA_R[$k]+x}" ] && continue
         t="${VIA_Q[$k]}"
-        if [ -n "${VIA_C[$k|$t]+x}" ]; then r="${VIA_C[$k|$t]}"; VIA_R[$k]="${r%%|*}"; VIA_A[$k]="${r#*|}"; continue; fi
+        if [ -n "${VIA_C[$k|$t]+x}" ]; then r="${VIA_C[$k|$t]}"; s="${r##*|}"; r="${r%|*}"
+            if [ "${r%%|*}" != unk ] || [ "$s" = "$sg" ]; then VIA_R[$k]="${r%%|*}"; VIA_A[$k]="${r#*|}"; continue; fi
+        fi
         miss+=("$k"); x=$(( t - COV_PAY - 120 )); q+=" $k,$x,$(( t + 120 ))"; { [ "$lo" = 0 ] || [ "$x" -lt "$lo" ]; } && lo=$x
         if [[ "$k" == *.* ]]; then pf+="$k"$'\n'; else ip6_text "$k"; pf+="$REPLY"$'\n'; fi
     done
@@ -5427,7 +5453,8 @@ via_load() {     # VIA_Q'daki adresler → VIA_R[adres] = direct | via | unk, VI
         fi
         VIA_R[$k]=$r; VIA_A[$k]=$a
         # önbelleğe yalnız penceresi kapanmış ve kaynağı olan soru: sonradan yazılacak satır sonucu değiştirmesin
-        [ "${#VIA_FL[@]}" -gt 0 ] && [ $(( VIA_Q[$k] + 120 )) -lt "$now" ] && VIA_C["$k|${VIA_Q[$k]}"]="$r|$a"
+        s=""; [ "$r" = unk ] && s="$sg"
+        [ "${#VIA_FL[@]}" -gt 0 ] && [ $(( VIA_Q[$k] + 120 )) -lt "$now" ] && VIA_C["$k|${VIA_Q[$k]}"]="$r|$a|$s"
     done
     [ "$DRY" = 1 ] && return 0          # deneme turu hesaplar, dosya yazmaz
     local cut=$(( now - (REVIEW_DAYS + 1) * 86400 )) out=""
@@ -5436,21 +5463,48 @@ via_load() {     # VIA_Q'daki adresler → VIA_R[adres] = direct | via | unk, VI
     else rm -f "$VIA_FILE" 2>/dev/null; fi
     return 0
 }
-via_name() {     # ADRES (anahtar biçimi) → REPLY = "ad (adres)" izinli servis listesindeyse, değilse adres; "?" aynen
-    [ "$1" = "?" ] && { REPLY="?"; return 0; }
-    [ -n "${VIA_NM[$1]+x}" ] && { REPLY="${VIA_NM[$1]}"; return 0; }
-    local t n=""
-    if [[ "$1" == *.* ]]; then t="$1"; ip2int "$1"
-        wl_overlap "$REPLY" "$REPLY" && [[ "$WL_HIT" =~ services\.allow\ \(([^\)]+)\): ]] && { svc_label "${BASH_REMATCH[1]}"; n="$REPLY"; }
-    else ip6_text "$1"; t="$REPLY"; v6_svc_of "$1" && [ -n "$V6SVC_N" ] && { svc_label "$V6SVC_N"; n="$REPLY"; }; fi
-    if [ -n "$n" ]; then REPLY="$n ($t)"; else REPLY="$t"; fi
-    VIA_NM[$1]="$REPLY"
+via_name() {     # ADRES (anahtar biçimi) → VIA_NN = izinli servisin görünen adı (yoksa boş), VIA_NT = adresin yazımı; "?" aynen.
+    # Aracı TANINIYOR MU (H66, 1.19.28) aynı soruda: VIA_NK = 1 adres sunucunun izin listesinde (IPv4: izin listesinin tek okuyucusu wl_overlap —
+    # csf.allow ve Include ettiği dosyalar, izinli servis listesi, csf.ignore, GLOBAL_ALLOW, geçici izin, DynDNS, Imunify360 izin listesi; IPv6:
+    # v6_scan'in izin satırları ya da izinli servisin IPv6 aralığı v6_svc_of) ya da "?" (Apache port 0: mod_remoteip adresi yalnız kendi ayarındaki
+    # güvenilen vekillerden alır); 0 değil — istemci adresi başlığını kendisi yazan biri doğrudan bağlanmış olabilir. Adı ÇAKIŞAN BÜTÜN izin
+    # kayıtlarında izinli servis kaydı aranarak (wl_svc_of; H64: önce ilk kayıt, elle csf.allow satırı önce gelince ad çıkmıyordu)
+    [ "$1" = "?" ] && { VIA_NN=""; VIA_NT="?"; VIA_NK=1; return 0; }
+    if [ -n "${VIA_NM[$1]+x}" ]; then VIA_NK="${VIA_NM[$1]%%$'\037'*}"; VIA_NN="${VIA_NM[$1]#*$'\037'}"; VIA_NT="${VIA_NN#*$'\037'}"; VIA_NN="${VIA_NN%%$'\037'*}"; return 0; fi
+    local n="" k=0 lo
+    if [[ "$1" == *.* ]]; then VIA_NT="$1"; ip2int "$1"; lo="$REPLY"
+        wl_overlap "$lo" "$lo" && k=1
+        [ "$k" = 1 ] && wl_svc_of "$lo" "$lo" && { svc_label "$REPLY"; n="$REPLY"; }
+    else ip6_text "$1"; VIA_NT="$REPLY"
+        if v6_svc_of "$1"; then k=1; [ -n "$V6SVC_N" ] && { svc_label "$V6SVC_N"; n="$REPLY"; }; elif v6_alw_has "$1"; then k=1; fi
+    fi
+    VIA_NN="$n"; VIA_NK=$k; VIA_NM[$1]="$k"$'\037'"$n"$'\037'"$VIA_NT"
 }
-via_of() {       # ADRES → REPLY = direct | via | unk | "" (sorulmadı: web sınıfı değil); VIA_TOL = aracıların adları (via_name; "?" adresi yazılmamış)
-    local a r; VIA_TOL=()
+via_join() {     # ADRES… (anahtar biçimi) → REPLY = aracıların TEK yazımı (H68): aynı izinli servisin adresleri adıyla bir kez "QUIC.cloud (a, b)",
+    # adsız adresler tek tek, "?" aynen; sıra ilk görülüş. Olay / satır (via_s, vu_s), e-posta ve panel bu dizgiyi gösterir (panel yeniden kurmaz)
+    local a n o="" IFS=$' \t\n'; local -a ord=(); local -A G=()
+    for a in "$@"; do
+        via_name "$a"; n="$VIA_NN"
+        if [ -z "$n" ]; then ord+=("=$VIA_NT"); continue; fi
+        [ -n "${G[$n]+x}" ] || ord+=("@$n")
+        [[ ", ${G[$n]}, " == *", $VIA_NT, "* ]] || G[$n]+="${G[$n]:+, }$VIA_NT"
+    done
+    for a in "${ord[@]}"; do
+        if [ "${a:0:1}" = "=" ]; then n="${a:1}"; else n="${a:1} (${G[${a:1}]})"; fi
+        [[ ", $o, " == *", $n, "* ]] || o+="${o:+, }$n"
+    done
+    REPLY="$o"
+}
+via_of() {       # ADRES → REPLY = direct | via | viau | unk | "" (sorulmadı: web sınıfı değil). via: isteği getiren aracıların HEPSİ tanınıyor
+    # (via_name VIA_NK); viau: en az biri tanınmıyor (H66) — ban bu istekleri kesemez ama getiren adres izin listesinde değil: bildirilir.
+    # VIA_TOL = tanınan aracıların anahtarları (yalnız via), VIA_TOU = tanınmayanlar (yalnız viau); yazım via_join'den
+    local a r; VIA_TOL=(); VIA_TOU=()
     r="${VIA_R[$1]:-}"
     if [ -z "$r" ] && [ -n "${VIA_Q[$1]+x}" ]; then via_load; r="${VIA_R[$1]:-}"; fi
-    if [ "$r" = via ]; then for a in ${VIA_A[$1]//,/ }; do via_name "$a"; VIA_TOL+=("$REPLY"); done; fi
+    if [ "$r" = via ]; then
+        for a in ${VIA_A[$1]//,/ }; do via_name "$a"; if [ "$VIA_NK" = 1 ]; then VIA_TOL+=("$a"); else VIA_TOU+=("$a"); fi; done
+        [ "${#VIA_TOU[@]}" -gt 0 ] && { r=viau; VIA_TOL=(); }
+    fi
     REPLY="$r"
 }
 ub_cls() {       # IP SEBEP → REPLY = banın servis sınıfı (cov_prep'in COV_K'sı; PERMBLOCK'ta önceki geçici banın servisi)
@@ -5461,9 +5515,10 @@ ub_cls() {       # IP SEBEP → REPLY = banın servis sınıfı (cov_prep'in COV
 }
 # BAN ALTINDA İHLAL KAYDININ IP'LERİ — TEK TOPLAYICI (1.19.27): IPv4 / IPv6 olayı ve Kontrol edilecekler satırı aynı işlevden sayar.
 #   UA_N IP, UA_CR / UA_CRT CSF yeniden yüklenmesi (csfr_hit), UA_CD / UA_CDS hedeflenen site CDN arkasında (cdn_hit / cdn_hit6; bilgi, karar
-#   değil), UA_VN / UA_VS aracı üzerinden gelen (via_of) ve aracılar, UA_VX / UA_XI ölçülemeyen, UA_M / UA_MN bildirime girecek IP'ler
-#   (aracı üzerinden gelmeyen ya da CSF yüklenirken banlanan), UA_MCD / UA_MCDS onlardan hedefi CDN arkasında olanlar
-ua_reset() { UA_N=0; UA_CR=0; UA_CRT=0; UA_CD=0; UA_CDS=""; UA_VN=0; UA_VS=""; UA_VX=0; UA_XI=""; UA_M=""; UA_MN=0; UA_MCD=0; UA_MCDS=""; }
+#   değil), UA_VN / UA_VS TANINAN aracı üzerinden gelen (via_of via) ve aracılar, UA_VU / UA_US tanınmayan aracı üzerinden gelen (via_of viau;
+#   H66 1.19.28: bildirilir) ve o aracılar, UA_VX / UA_XI ölçülemeyen, UA_M / UA_MN bildirime girecek IP'ler (tanınan aracı üzerinden gelmeyen ya
+#   da CSF yüklenirken banlanan), UA_MCD / UA_MCDS onlardan hedefi CDN arkasında olanlar. UA_VS / UA_US yazımı via_join'den (UA_VK / UA_UK anahtarları)
+ua_reset() { UA_N=0; UA_CR=0; UA_CRT=0; UA_CD=0; UA_CDS=""; UA_VN=0; UA_VS=""; UA_VK=(); UA_VU=0; UA_US=""; UA_UK=(); UA_VX=0; UA_XI=""; UA_M=""; UA_MN=0; UA_MCD=0; UA_MCDS=""; }
 ua_add() {       # AİLE ANAHTAR BAN_ANI SEBEP (AİLE 4: anahtar IPv4; 6: 32 hane) — via_want / via_load önce çağrılmış olmalı
     local k="$2" c=0 d="" v x
     UA_N=$((UA_N + 1))
@@ -5471,7 +5526,8 @@ ua_add() {       # AİLE ANAHTAR BAN_ANI SEBEP (AİLE 4: anahtar IPv4; 6: 32 han
     if [ "$1" = 6 ]; then cdn_hit6 "$k" "$4"; else cdn_hit "$k" "$4"; fi && { d="$REPLY"; UA_CD=$((UA_CD + 1)); [[ ", $UA_CDS, " == *", $d, "* ]] || UA_CDS+="${UA_CDS:+, }$d"; }
     via_of "$k"; v="$REPLY"
     case "$v" in
-        via) UA_VN=$((UA_VN + 1)); for x in "${VIA_TOL[@]}"; do [[ ", $UA_VS, " == *", $x, "* ]] || UA_VS+="${UA_VS:+, }$x"; done ;;
+        via) UA_VN=$((UA_VN + 1)); UA_VK+=("${VIA_TOL[@]}"); via_join "${UA_VK[@]}"; UA_VS="$REPLY" ;;
+        viau) UA_VU=$((UA_VU + 1)); UA_UK+=("${VIA_TOU[@]}"); via_join "${UA_UK[@]}"; UA_US="$REPLY" ;;
         unk) UA_VX=$((UA_VX + 1)); [ "$UA_VX" -le 10 ] && { if [ "$1" = 6 ]; then ip6_text "$k"; x="$REPLY"; else x="$k"; fi; UA_XI+="${UA_XI:+, }$x"; } ;;
     esac
     if [ "$v" != via ] || [ "$c" = 1 ]; then
@@ -5480,10 +5536,11 @@ ua_add() {       # AİLE ANAHTAR BAN_ANI SEBEP (AİLE 4: anahtar IPv4; 6: 32 han
     fi
     return 0
 }
-ua_json() {      # → REPLY = olayın / satırın sonuna eklenecek alanlar (yeni alanlar SONDA): via, via_s, vx, vq (bakılan kaynaklar; yalnız vx > 0)
-    # (UA_JS / UA_JQ: via_s / vq JSON dizgisi — olayın ev anahtarları için)
-    jstr "$UA_VS"; UA_JS="$REPLY"; jstr "$([ "$UA_VX" -gt 0 ] && printf '%s' "$VIA_SRC")"; UA_JQ="$REPLY"
-    REPLY="\"via\":$UA_VN,\"via_s\":$UA_JS,\"vx\":$UA_VX,\"vq\":$UA_JQ"
+ua_json() {      # → REPLY = olayın / satırın sonuna eklenecek alanlar (yeni alanlar SONDA): via, via_s, vx, vq (bakılan kaynaklar; yalnız vx > 0),
+    # vu, vu_s (1.19.28, H66: tanınmayan aracı üzerinden gelen IP sayısı ve o aracılar). (UA_JS / UA_JQ / UA_JU: via_s / vq / vu_s JSON dizgisi —
+    # olayın ev anahtarları için)
+    jstr "$UA_VS"; UA_JS="$REPLY"; jstr "$([ "$UA_VX" -gt 0 ] && printf '%s' "$VIA_SRC")"; UA_JQ="$REPLY"; jstr "$UA_US"; UA_JU="$REPLY"
+    REPLY="\"via\":$UA_VN,\"via_s\":$UA_JS,\"vx\":$UA_VX,\"vq\":$UA_JQ,\"vu\":$UA_VU,\"vu_s\":$UA_JU"
 }
 ub_mail() {      # AÇIKLAMA BAŞLANGIÇ TÜR IP_SATIRLARI → kaydın bildirim bölümü (UB_MAIL): yalnız UA_M'deki IP'ler sayılır ve listelenir; aracı
     # üzerinden gelenler tek satırda; ölçülemeyenler bakılan kaynaklarla. IP_SATIRLARI: UA_M'nin ip_lines / ip6_lines çıktısı
@@ -5491,6 +5548,7 @@ ub_mail() {      # AÇIKLAMA BAŞLANGIÇ TÜR IP_SATIRLARI → kaydın bildirim 
     [ "$UA_CR" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CSFR" "$UA_CR" "$(( CW_IV / 60 ))" "$(stamp_text "@$UA_CRT"; printf '%s' "$REPLY")" "$([ "$3" = cl ] && printf '%s' "$M_UNDER_CSFR_CL")")")
     [ "$UA_MCD" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_CDN" "$UA_MCD" "${UA_MCDS//(other)/($M_CDN_OTHER)}")")
     [ "$UA_VX" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_VX" "$UA_XI$([ "$UA_VX" -gt 10 ] && printf ' (+%s)' "$(( UA_VX - 10 ))")" "${VIA_SRC//(-)/($M_VIA_NOREAD)}")")
+    [ "$UA_VU" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_VU" "$UA_VU" "$UA_US")")     # tanınmayan aracı (H66): bu IP'ler yukarıda listede
     [ "$(( UA_N - UA_MN ))" -gt 0 ] && UB_MAIL+=("$(m "$M_UNDER_VIA" "$(( UA_N - UA_MN ))" "${UA_VS//\?/$M_VIA_NOADDR}")")
     UB_MAIL+=("${4%$NL}"); UB_N=$((UB_N + UA_MN))
 }
@@ -8407,7 +8465,7 @@ v6_ub_events() {
         [ "${SD[$key]}" = "$TODAY" ] && continue                             # kapsama başına günde bir: kalanlar yarın
         cov_text "$tk"; desc="$REPLY"; cov_parts "$tk"; jstr "$CVN"; b="$REPLY"
         ip6_lines "$nw" UB; x="$REPLY"; ua_json; jstr "$UA_CDS"
-        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\"" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ"
+        ev under_ban "$d" "ck=\"$kd\"" "cn=$b" "cm=\"$CVM\"" "tcp=\"$CVT\"" "udp=\"$CVU\"" "since=$t0" "n=$cnt" "csfr=$UA_CR" "cr_t=$UA_CRT" "cr_iv=$(( CW_IV / 60 ))" "cdn=$UA_CD" "cdn_s=$REPLY" "total=$IPS_TOTAL" "ips=$IPS_J" "kind=\"$([ -n "$d" ] && echo net6 || echo ip6)\"" "via=$UA_VN" "via_s=$UA_JS" "vx=$UA_VX" "vq=$UA_JQ" "vu=$UA_VU" "vu_s=$UA_JU"
         if ub_cdn "$cnt" "$UA_VN" "$UA_CR"; then log "$(m "$M_UNDER_C" "$desc" "$cnt")"; SD[$key]="$TODAY"; SI[$key]+="$nw"; continue; fi   # CDN arkasından gelen (H51, H52): bildirilmez
         log "$(m "$M_UNDER" "$desc" "$cnt")"
         ip6_lines "$UA_M" UB; ub_mail "$desc" "$t0" "$kd" "$REPLY"; MAIL_V6=1     # bildirim yalnız aracı üzerinden gelmeyenler; alt not IPv6 birimleri (mail_gloss)
@@ -12529,6 +12587,17 @@ v6_own() {       # HEX → adresin KENDİ kayıtları ve onu kapsayanlar (v6_sca
                     [ "$own" = 1 ] && V6O_TALW="$en" ;;
         esac
     done < <(v6_scan "$h" "$now")
+}
+v6_alw_has() {   # HEX → 0 = adresi kapsayan bir izin satırı var (v6_scan seviye 1: kalıcı ya da geçici izin, portlu ya da bütün portlar). Tanınan
+    # aracı sorusu (via_name, H66) için: IPv4'te wl_overlap ne sayıyorsa IPv6'da bu
+    local i t rest now IFS=$' \t\n'
+    printf -v now '%(%s)T' -1
+    v6_files
+    while IFS=$'\037' read -r i t rest; do
+        [ "$i" = 1 ] || continue
+        case "$t" in allow|tallow) return 0 ;; esac
+    done < <(v6_scan "$1" "$now")
+    return 1
 }
 do_action6() {   # AD ADRES (do_action'dan; kilit alınmış)
     local name="$1" t h txt a cm self=0 jn nt="" re_bad='[#|\"`$;<>'"'"']'
